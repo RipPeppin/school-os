@@ -287,8 +287,15 @@ describePostgres("forbidden calls on PostgreSQL", () => {
         sectionId: A.section,
         latePercentPerDay: 10,
         missingPercent: 0,
-        dropLowest: {},
+        categories: [{ name: "Homework", weight: 1, dropLowest: 0 }],
+        version: "",
       }),
+    "gradebook.gradingRules": (c) => c.gradebook.gradingRules({ sectionId: A.section }),
+    "gradebook.standardCategories": (c) => c.gradebook.standardCategories(),
+    "gradebook.setStandardCategories": (c) =>
+      c.gradebook.setStandardCategories({ categories: [{ name: "x", weight: 1 }], version: "" }),
+    "gradebook.setTeachersChangeCategories": (c) =>
+      c.gradebook.setTeachersChangeCategories({ on: false }),
     "gradebook.setResult": (c) =>
       c.gradebook.setResult({ lineItemId: A.item, studentId: DEMO.student612, score: 1 }),
     "gradebook.trend": (c) => c.gradebook.trend({ studentId: DEMO.student612 }),
@@ -999,6 +1006,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     const made = (await sectionsOf()).filter((s) => s.courseName === "Art 8").map((s) => s.id);
     await db.delete(t.importRef).where(inArray(t.importRef.recordId, made));
     await db.delete(t.sectionMember).where(inArray(t.sectionMember.sectionId, made));
+    await db.delete(t.category).where(inArray(t.category.sectionId, made));
     await db.delete(t.section).where(inArray(t.section.id, made));
     await principal.core.takeRole({ roleId: role.id, personId: DEMO.teacher });
     await principal.core.deleteRole({ roleId: role.id });
@@ -1659,8 +1667,20 @@ describePostgres("forbidden calls on PostgreSQL", () => {
         sectionId: f.notTaught.id,
         latePercentPerDay: 10,
         missingPercent: 0,
-        dropLowest: {},
+        categories: [{ name: "Homework", weight: 1, dropLowest: 0 }],
+        version: "",
       }),
+    "gradebook.gradingRules": (f) =>
+      as(DEMO.teacher).gradebook.gradingRules({ sectionId: f.notTaught.id }),
+    // The school's grade categories (issue 861) are school settings.
+    "gradebook.standardCategories": () => as(DEMO.teacher).gradebook.standardCategories(),
+    "gradebook.setStandardCategories": () =>
+      as(DEMO.office).gradebook.setStandardCategories({
+        categories: [{ name: "x", weight: 1 }],
+        version: "",
+      }),
+    "gradebook.setTeachersChangeCategories": () =>
+      as(DEMO.office).gradebook.setTeachersChangeCategories({ on: false }),
     "gradebook.setResult": (f) =>
       as(DEMO.teacher).gradebook.setResult({
         lineItemId: f.notTaught.assignment,
@@ -2060,6 +2080,11 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "gradebook.section": "read",
     "gradebook.setFinalGrade": "grade.overridden",
     "gradebook.setGradingRules": "gradingRules.changed",
+    "gradebook.gradingRules": "read",
+    "gradebook.standardCategories": "read",
+    // Like the other school settings; they change no class that exists.
+    "gradebook.setStandardCategories": "not-logged",
+    "gradebook.setTeachersChangeCategories": "not-logged",
     "gradebook.setResult": "grade.changed",
     "gradebook.trend": "read",
     "gradebook.glance": "read",
@@ -2933,13 +2958,10 @@ describePostgres("forbidden calls on PostgreSQL", () => {
       },
       "gradebook.setGradingRules": {
         actor: DEMO.teacher,
-        call: (c) =>
-          c.gradebook.setGradingRules({
-            sectionId,
-            latePercentPerDay: 7,
-            missingPercent: 0,
-            dropLowest: {},
-          }),
+        call: async (c) => {
+          const rules = await c.gradebook.gradingRules({ sectionId });
+          return c.gradebook.setGradingRules({ ...rules, sectionId, latePercentPerDay: 7 });
+        },
         subject: sectionId,
       },
       "gradebook.setResult": {

@@ -231,6 +231,8 @@ export const shell = {
       "This topic was merged. Review your reply in the combined conversation before sending.",
     standardUnavailable:
       "A standard you ticked can't be picked any more: it was retired, or its set changed or was turned off. Untick it and save again.",
+    categoryInUse:
+      "Nothing was saved: a category you removed has assignments. Close this and open it again to see how many, and move them to another category first.",
     recordChanged:
       "This changed after you opened it. Someone else may have changed it, or you in another tab, or your last save may have gone through after all. Nothing was saved just now, and your changes are still here.",
     unauthorized: "You're signed out. Sign in again.",

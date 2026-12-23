@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { apiErrors } from "../errors.ts";
 import { BySection, ByStudent, api, id } from "../procedure.ts";
 import { Id, IsoDateTime, SchoolScoped } from "../record.ts";
 import { Person, PersonId, Section, SectionId, WorkKind } from "../schemas.ts";
@@ -11,10 +12,49 @@ export const GradingRules = z.object({
   missingPercent: z.number().min(0).max(100),
 });
 
-/** A class's rules plus how many lowest scores each category drops, by category ID. */
+/** A class's grading settings as the audit record keeps them. */
 export const GradingSettings = GradingRules.extend({
+  /** How many lowest scores each category drops, by category ID. */
   dropLowest: z.record(z.string(), z.number().int().min(0).max(50)),
+  /** The class's categories, in order; entries from before issue 861 have none. */
+  categories: z.array(z.object({ id: Id, name: z.string(), weight: z.number() })).optional(),
 });
+
+/** A grade category's name and its share of the grade, 0–1. */
+const CategoryShare = z.object({
+  name: z.string().trim().min(1).max(100),
+  weight: z.number().min(0).max(1),
+});
+
+/** Two categories with one name can't be told apart in a list or matched by an import. */
+export const sameCategoryName = (a: string, b: string) =>
+  a.trim().toLowerCase() === b.trim().toLowerCase();
+
+/**
+ * A whole list of categories, in the order people see. The weights needn't add up to 1, since
+ * `weightedPercent` scales them, but with no weight at all nobody would have an average.
+ */
+const categoryList = <T extends typeof CategoryShare>(row: T) =>
+  z
+    .array(row)
+    .min(1)
+    .max(30)
+    .refine(
+      (list) =>
+        list.every((c, i) => list.findIndex((o) => sameCategoryName(o.name, c.name)) === i) &&
+        list.some((c) => c.weight > 0),
+    );
+
+/** The school's standard categories, which every new class starts with a copy of (issue 861). */
+export const StandardCategories = categoryList(CategoryShare);
+export type StandardCategories = z.infer<typeof StandardCategories>;
+
+/** What a school starts with. Stored text the school changes, not a translation. */
+export const DEFAULT_GRADE_CATEGORIES = [
+  { name: "Homework", weight: 0.3 },
+  { name: "Quizzes", weight: 0.3 },
+  { name: "Tests", weight: 0.4 },
+] as const satisfies StandardCategories;
 
 export const ResultStatus = z.enum([
   "notSubmitted",
@@ -33,7 +73,7 @@ export type ResultStatus = z.infer<typeof ResultStatus>;
 export const Category = SchoolScoped.extend({
   sectionId: SectionId,
   name: z.string(),
-  /** Share of the grade, 0–1. A section's weights add up to 1. */
+  /** Share of the grade, 0–1. A section's weights usually add up to 1; `weightedPercent` scales them. */
   weight: z.number().min(0).max(1),
   /** How many of a student's lowest scores in this category don't count (issue 204). */
   dropLowest: z.number().int().min(0),
@@ -134,6 +174,22 @@ export const ClassPage = z.object({
 
 export type ClassPage = z.infer<typeof ClassPage>;
 
+/** What the Grading rules editor opens with. */
+export const ClassGradingRules = GradingRules.extend({
+  categories: z.array(
+    CategoryShare.extend({
+      id: Id,
+      dropLowest: z.number().int(),
+      /** How many assignments it has, in every grading period: one with any can't be removed. */
+      work: z.number().int(),
+    }),
+  ),
+  /** False when the school keeps categories from teachers (`setTeachersChangeCategories`). */
+  mayChangeCategories: z.boolean(),
+  version: z.string(),
+});
+export type ClassGradingRules = z.infer<typeof ClassGradingRules>;
+
 export const gradebookProcedures = {
   studentGrades: api
     .route({
@@ -197,16 +253,73 @@ export const gradebookProcedures = {
       }),
     )
     .output(z.object({ percent: z.number().nullable() })),
+  gradingRules: api
+    .route({
+      method: "GET",
+      path: "/sections/{sectionId}/grading-rules",
+      summary:
+        "A class's late and missing rules and its categories, to change them; the class's teachers and the principal only",
+    })
+    .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
+    .input(BySection)
+    .output(ClassGradingRules),
   setGradingRules: api
     .route({
       method: "PUT",
       path: "/sections/{sectionId}/grading-rules",
       summary:
-        "Set a class's late and missing rules and how many low scores each category drops (categories left out keep theirs); the class's teachers and the principal only; audited",
+        "Set a class's late and missing rules and its whole list of categories: one left out is removed, unless it has assignments. The class's teachers and the principal only, and the school can keep category changes from teachers; refused if the rules changed since `version`; audited",
     })
-    .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
-    .input(BySection.extend(GradingSettings.shape))
-    .output(GradingSettings),
+    .errors({ FORBIDDEN: {}, NOT_FOUND: {}, BAD_REQUEST: apiErrors.BAD_REQUEST })
+    .input(
+      BySection.extend({
+        ...GradingRules.shape,
+        categories: categoryList(
+          CategoryShare.extend({
+            /** Without one, or with one the class no longer has, the category is new. */
+            id: id.optional(),
+            dropLowest: z.number().int().min(0).max(50),
+          }),
+        ),
+        version: z.string(),
+      }),
+    )
+    .output(z.void()),
+  standardCategories: api
+    .route({
+      method: "GET",
+      path: "/school/grade-categories",
+      summary:
+        "The categories every new class starts with, and whether teachers may change their own classes'. Needs changeSchoolSettings",
+    })
+    .errors({ FORBIDDEN: {} })
+    .output(
+      z.object({
+        categories: StandardCategories,
+        teachersMayChange: z.boolean(),
+        version: z.string(),
+      }),
+    ),
+  setStandardCategories: api
+    .route({
+      method: "PUT",
+      path: "/school/grade-categories",
+      summary:
+        "Set the categories new classes start with; classes that exist keep theirs. Refused if the list changed since `version`. Needs changeSchoolSettings",
+    })
+    .errors({ FORBIDDEN: {}, BAD_REQUEST: apiErrors.BAD_REQUEST })
+    .input(z.object({ categories: StandardCategories, version: z.string() }))
+    .output(z.object({ version: z.string() })),
+  setTeachersChangeCategories: api
+    .route({
+      method: "PUT",
+      path: "/school/teachers-change-grade-categories",
+      summary:
+        "Whether teachers may change the categories of their own classes. Needs changeSchoolSettings",
+    })
+    .errors({ FORBIDDEN: {} })
+    .input(z.object({ on: z.boolean() }))
+    .output(z.void()),
   setResult: api
     .route({
       method: "PUT",

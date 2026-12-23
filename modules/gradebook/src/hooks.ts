@@ -82,13 +82,25 @@ export function useSetFinalGrade({ onError }: { onError: () => void }) {
   );
 }
 
-/** Saves a class's late and missing rules and drop-lowest counts, then refreshes every grade. */
+/** A class's grading rules, to change them. Asked afresh each time the editor opens. */
+export function useGradingRules(sectionId: string) {
+  const api = useApi();
+  return useQuery({
+    ...api.gradebook.gradingRules.queryOptions({ input: { sectionId } }),
+    gcTime: 0,
+  });
+}
+
+/** Saves a class's categories and rules, then refreshes every grade and the lists that offer the categories. */
 export function useSetGradingRules() {
   const api = useApi();
   const queryClient = useQueryClient();
   return useMutation(
     api.gradebook.setGradingRules.mutationOptions({
-      onSuccess: () => queryClient.invalidateQueries({ queryKey: api.gradebook.key() }),
+      onSuccess: () => {
+        void queryClient.invalidateQueries({ queryKey: api.gradebook.key() });
+        void queryClient.invalidateQueries({ queryKey: api.assignments.key() });
+      },
     }),
   );
 }

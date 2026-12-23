@@ -379,6 +379,27 @@ export function useSetDrillSelfMark() {
   );
 }
 
+/** The categories new classes start with. Asked afresh on each visit, so an editor never opens on an old list. */
+export function useStandardCategories() {
+  const api = useApi();
+  return useQuery({ ...api.gradebook.standardCategories.queryOptions(), gcTime: 0 });
+}
+
+export function useSetStandardCategories() {
+  const api = useApi();
+  return useMutation(api.gradebook.setStandardCategories.mutationOptions());
+}
+
+export function useSetTeachersChangeCategories() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation(
+    api.gradebook.setTeachersChangeCategories.mutationOptions({
+      onSuccess: () => queryClient.invalidateQueries({ queryKey: api.gradebook.key() }),
+    }),
+  );
+}
+
 /** Shows emergency alerts to staff, or not, from the next alert on (issue 734). */
 export function useSetStaffAlerts() {
   const api = useApi();

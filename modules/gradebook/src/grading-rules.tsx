@@ -2,7 +2,7 @@ import { useId, useState } from "react";
 import type { FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { SlidersHorizontalIcon } from "lucide-react";
-import type { Category, GradingRules } from "@school-os/contract";
+import { changedVersion, type ClassGradingRules, errorKind } from "@school-os/contract";
 import { Button } from "@school-os/ui/components/button";
 import {
   Dialog,
@@ -14,7 +14,6 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@school-os/ui/components/dialog";
-import { ErrorText } from "@school-os/ui/components/error-text";
 import {
   Field,
   FieldDescription,
@@ -24,139 +23,227 @@ import {
   FieldSet,
 } from "@school-os/ui/components/field";
 import { Input } from "@school-os/ui/components/input";
+import { ListSkeleton } from "@school-os/ui/components/list-skeleton";
+import { QueryError } from "@school-os/ui/components/query-error";
+import { SaveProblem } from "@school-os/ui/components/save-problem";
 import { toast } from "@school-os/ui/components/toast";
 
-import { useSetGradingRules } from "./hooks.ts";
+import {
+  CategoriesField,
+  categoriesProblem,
+  categoriesToSave,
+  draftCategories,
+  percentOf,
+  weightsChanged,
+} from "./categories-field.tsx";
+import { useGradingRules, useSetGradingRules } from "./hooks.ts";
 
-/** A class's late and missing rules and how many low scores each category drops (issue 204). */
-export function GradingRulesDialog({
-  sectionId,
-  rules,
-  categories,
-}: {
-  sectionId: string;
-  rules: GradingRules;
-  categories: Category[];
-}) {
+/** A class's categories (issue 861) and its late, missing and drop-lowest rules (issue 204). */
+export function GradingRulesDialog({ sectionId }: { sectionId: string }) {
   const { t } = useTranslation();
-  const ids = useId();
   const [open, setOpen] = useState(false);
-  const save = useSetGradingRules();
-
-  function submit(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    if (save.isPending) return;
-    const form = new FormData(e.currentTarget);
-    // The inputs' min, max and step keep these in range; an empty box means 0.
-    const num = (key: string) => Number(form.get(key) ?? 0) || 0;
-    save.mutate(
-      {
-        sectionId,
-        latePercentPerDay: num("late"),
-        missingPercent: num("missing"),
-        dropLowest: Object.fromEntries(categories.map((c) => [c.id, num(`drop-${c.id}`)])),
-      },
-      {
-        onSuccess: () => {
-          setOpen(false);
-          toast.add({ title: t("classes.gradebook.rules.saved"), type: "success" });
-        },
-      },
-    );
-  }
-
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(o) => {
-        setOpen(o);
-        save.reset();
-      }}
-    >
+    <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger render={<Button variant="outline" size="sm" />}>
         <SlidersHorizontalIcon aria-hidden />
         {t("classes.gradebook.rules.open")}
       </DialogTrigger>
-      <DialogContent>
-        <form onSubmit={submit} className="contents">
-          <DialogHeader>
-            <DialogTitle>{t("classes.gradebook.rules.title")}</DialogTitle>
-            <DialogDescription>{t("classes.gradebook.rules.description")}</DialogDescription>
-          </DialogHeader>
-          <FieldGroup>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <Field>
-                <FieldLabel htmlFor={`${ids}-late`}>{t("classes.gradebook.rules.late")}</FieldLabel>
-                <Input
-                  id={`${ids}-late`}
-                  name="late"
-                  type="number"
-                  inputMode="decimal"
-                  min={0}
-                  max={100}
-                  step="any"
-                  defaultValue={String(rules.latePercentPerDay)}
-                  aria-describedby={`${ids}-late-help`}
-                />
-                <FieldDescription id={`${ids}-late-help`}>
-                  {t("classes.gradebook.rules.lateHelp")}
-                </FieldDescription>
-              </Field>
-              <Field>
-                <FieldLabel htmlFor={`${ids}-missing`}>
-                  {t("classes.gradebook.rules.missing")}
-                </FieldLabel>
-                <Input
-                  id={`${ids}-missing`}
-                  name="missing"
-                  type="number"
-                  inputMode="decimal"
-                  min={0}
-                  max={100}
-                  step="any"
-                  defaultValue={String(rules.missingPercent)}
-                  aria-describedby={`${ids}-missing-help`}
-                />
-                <FieldDescription id={`${ids}-missing-help`}>
-                  {t("classes.gradebook.rules.missingHelp")}
-                </FieldDescription>
-              </Field>
-            </div>
-            <FieldSet>
-              <FieldLegend variant="label">{t("classes.gradebook.rules.drop")}</FieldLegend>
-              <FieldDescription>{t("classes.gradebook.rules.dropHelp")}</FieldDescription>
-              <div className="grid gap-3 sm:grid-cols-3">
-                {categories.map((c) => (
-                  <Field key={c.id}>
-                    <FieldLabel htmlFor={`${ids}-drop-${c.id}`}>{c.name}</FieldLabel>
-                    <Input
-                      id={`${ids}-drop-${c.id}`}
-                      name={`drop-${c.id}`}
-                      type="number"
-                      inputMode="numeric"
-                      min={0}
-                      max={50}
-                      step={1}
-                      defaultValue={String(c.dropLowest)}
-                    />
-                  </Field>
-                ))}
-              </div>
-            </FieldSet>
-            {save.isError && <ErrorText>{t("classes.gradebook.rules.failed")}</ErrorText>}
-          </FieldGroup>
-          <DialogFooter>
-            <DialogClose render={<Button variant="ghost" type="button" />}>
-              {t("classes.gradebook.rules.cancel")}
-            </DialogClose>
-            <Button type="submit" disabled={save.isPending}>
-              {save.isPending
-                ? t("classes.gradebook.rules.saving")
-                : t("classes.gradebook.rules.save")}
-            </Button>
-          </DialogFooter>
-        </form>
+      <DialogContent className="sm:max-w-xl">
+        <DialogHeader>
+          <DialogTitle>{t("classes.gradebook.rules.title")}</DialogTitle>
+          <DialogDescription>{t("classes.gradebook.rules.description")}</DialogDescription>
+        </DialogHeader>
+        <RulesEditor sectionId={sectionId} onSaved={() => setOpen(false)} />
       </DialogContent>
     </Dialog>
+  );
+}
+
+const focus = (el: HTMLElement | null) => el?.focus();
+
+/** Loads the rules afresh each time the dialog opens. */
+function RulesEditor({ sectionId, onSaved }: { sectionId: string; onSaved: () => void }) {
+  const rules = useGradingRules(sectionId);
+  // Loading someone else's version starts the form again from it.
+  const [round, setRound] = useState(0);
+  if (!rules.data)
+    return rules.isError ? (
+      <QueryError kind={errorKind(rules.error)} onRetry={rules.refetch} />
+    ) : (
+      <ListSkeleton rows={4} />
+    );
+  return (
+    <div key={round} tabIndex={-1} ref={round ? focus : undefined} className="outline-none">
+      <RulesForm
+        sectionId={sectionId}
+        opened={rules.data}
+        onSaved={onSaved}
+        theirs={{
+          load: () => void rules.refetch().then((now) => now.isSuccess && setRound((n) => n + 1)),
+          pending: rules.isRefetching,
+          failed: rules.isRefetchError,
+        }}
+      />
+    </div>
+  );
+}
+
+function RulesForm({
+  sectionId,
+  opened,
+  onSaved,
+  theirs,
+}: {
+  sectionId: string;
+  opened: ClassGradingRules;
+  onSaved: () => void;
+  theirs: { load: () => void; pending: boolean; failed: boolean };
+}) {
+  const { t } = useTranslation();
+  const ids = useId();
+  // What the form started from: a later refresh doesn't change it under the person's hands.
+  const [{ mayChangeCategories, version, ...start }] = useState(opened);
+  const [late, setLate] = useState(String(start.latePercentPerDay));
+  const [missing, setMissing] = useState(String(start.missingPercent));
+  const [categories, setCategories] = useState(() => draftCategories(start.categories));
+  const save = useSetGradingRules();
+  const changed = changedVersion(save.error);
+
+  const send = (over: string) => {
+    if (save.isPending || theirs.pending || categoriesProblem(categories)) return;
+    save.mutate(
+      {
+        sectionId,
+        // The inputs' min, max and step keep these in range; an empty box means 0.
+        latePercentPerDay: Number(late) || 0,
+        missingPercent: Number(missing) || 0,
+        categories: categoriesToSave(categories),
+        version: over,
+      },
+      {
+        onSuccess: () => {
+          onSaved();
+          toast.add({ title: t("classes.gradebook.rules.saved"), type: "success" });
+        },
+      },
+    );
+  };
+  const kind = errorKind(save.error);
+  return (
+    <form
+      onSubmit={(e: FormEvent) => {
+        e.preventDefault();
+        send(version);
+      }}
+      className="flex flex-col gap-4"
+    >
+      <FieldGroup inert={theirs.pending}>
+        {mayChangeCategories ? (
+          <CategoriesField
+            value={categories}
+            onChange={setCategories}
+            help={t("classes.gradebook.rules.categoriesHelp")}
+            drops
+          />
+        ) : (
+          <FieldSet>
+            <FieldLegend variant="label">{t("classes.gradebook.rules.drop")}</FieldLegend>
+            <FieldDescription>
+              {t("classes.gradebook.rules.dropHelp")} {t("classes.gradebook.rules.schoolSets")}
+            </FieldDescription>
+            <div className="grid gap-3 sm:grid-cols-3">
+              {categories.map((c) => (
+                <Field key={c.key}>
+                  <FieldLabel htmlFor={`${ids}-drop-${c.key}`}>
+                    {t("classes.gradebook.categories.nameAndWeight", {
+                      name: c.name,
+                      weight: percentOf(c.saved?.weight ?? 0),
+                    })}
+                  </FieldLabel>
+                  <Input
+                    id={`${ids}-drop-${c.key}`}
+                    type="number"
+                    inputMode="numeric"
+                    min={0}
+                    max={50}
+                    step={1}
+                    value={c.drop}
+                    onChange={(e) =>
+                      setCategories((all) =>
+                        all.map((o) => (o.key === c.key ? { ...o, drop: e.target.value } : o)),
+                      )
+                    }
+                  />
+                </Field>
+              ))}
+            </div>
+          </FieldSet>
+        )}
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field>
+            <FieldLabel htmlFor={`${ids}-late`}>{t("classes.gradebook.rules.late")}</FieldLabel>
+            <Input
+              id={`${ids}-late`}
+              type="number"
+              inputMode="decimal"
+              min={0}
+              max={100}
+              step="any"
+              value={late}
+              onChange={(e) => setLate(e.target.value)}
+              aria-describedby={`${ids}-late-help`}
+            />
+            <FieldDescription id={`${ids}-late-help`}>
+              {t("classes.gradebook.rules.lateHelp")}
+            </FieldDescription>
+          </Field>
+          <Field>
+            <FieldLabel htmlFor={`${ids}-missing`}>
+              {t("classes.gradebook.rules.missing")}
+            </FieldLabel>
+            <Input
+              id={`${ids}-missing`}
+              type="number"
+              inputMode="decimal"
+              min={0}
+              max={100}
+              step="any"
+              value={missing}
+              onChange={(e) => setMissing(e.target.value)}
+              aria-describedby={`${ids}-missing-help`}
+            />
+            <FieldDescription id={`${ids}-missing-help`}>
+              {t("classes.gradebook.rules.missingHelp")}
+            </FieldDescription>
+          </Field>
+        </div>
+      </FieldGroup>
+      {/* Always there, so a screen reader hears it when a weight changes. */}
+      <output className="block text-sm font-medium">
+        {weightsChanged(categories) && t("classes.gradebook.rules.averagesChange")}
+      </output>
+      {save.isError && (
+        <SaveProblem
+          kind={kind}
+          refused={t(
+            kind === "categoryInUse"
+              ? "errors.categoryInUse"
+              : kind === "forbidden"
+                ? "classes.gradebook.rules.notAllowed"
+                : "classes.gradebook.rules.failed",
+          )}
+          theirs={theirs}
+          onSaveMine={() => changed !== undefined && send(changed)}
+        />
+      )}
+      <DialogFooter>
+        <DialogClose render={<Button variant="ghost" type="button" />}>
+          {t("classes.gradebook.rules.cancel")}
+        </DialogClose>
+        <Button type="submit" disabled={save.isPending || changed !== undefined}>
+          {save.isPending ? t("classes.gradebook.rules.saving") : t("classes.gradebook.rules.save")}
+        </Button>
+      </DialogFooter>
+    </form>
   );
 }

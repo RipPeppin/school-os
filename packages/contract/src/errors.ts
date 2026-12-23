@@ -17,6 +17,8 @@ export const ErrorReason = z.enum([
   "recordChanged",
   /** A standard just ticked is retired, in a set that is off, or a heading (issue 607). `ids` says which. */
   "standardUnavailable",
+  /** A grade category to remove still has assignments (issue 861). `ids` says which. */
+  "categoryInUse",
   /** An alert refused before any text: the host has set up no SMS provider. */
   "smsNotSetUp",
 ]);

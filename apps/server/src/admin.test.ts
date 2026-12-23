@@ -619,6 +619,20 @@ describePostgres("admin command line on PostgreSQL", () => {
     const weights = (await conn.db.select().from(t.category)).map((k) => k.weight);
     expect(weights.toSorted((x, y) => x - y)).toEqual([0.4, 0.6]);
 
+    // A class the file gives no categories starts with the school's own (issue 861).
+    const plain = structuredClone(good);
+    Object.assign(plain.sections[0]!, { id: "art-3", categories: undefined, students: [] });
+    await writeFile(file, JSON.stringify(plain));
+    const added = await cli("setup", "--school", c, "--file", file, "--json");
+    expect(JSON.parse(added.out).report).toMatchObject({ sectionsAdded: 1, categoriesAdded: 3 });
+    const art = await conn.db
+      .select()
+      .from(t.category)
+      .where(sql`${t.category.sectionId} = 'art-3'`);
+    expect(art.toSorted((x, y) => x.position - y.position).map((k) => [k.name, k.weight])).toEqual(
+      school!.gradeCategories.map((k) => [k.name, k.weight]),
+    );
+
     // An unknown teacher and student: every problem is listed and nothing is saved.
     const bad = structuredClone(good);
     bad.sections[0]!.id = "science-3";
@@ -635,7 +649,7 @@ describePostgres("admin command line on PostgreSQL", () => {
     expect(out.message).toContain("Zaid Nobody");
     expect(out.message).toContain("huda@example.org is listed more than once");
     expect(out.message).toContain("category weights add up to 40");
-    expect(await conn.db.select().from(t.section)).toHaveLength(1);
+    expect(await conn.db.select().from(t.section)).toHaveLength(2);
   });
 
   it("backs nothing up on a start with no migrations to apply", async () => {

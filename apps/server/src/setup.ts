@@ -7,6 +7,7 @@ import { AdminPermission, PersonId, SectionId, STARTER_ROLES } from "@school-os/
 import { eq } from "drizzle-orm";
 import * as z from "zod";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
+import { addStandardCategories } from "./gradebook.ts";
 
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "a date like 2026-09-01");
 const time = z
@@ -81,11 +82,6 @@ export class SetupProblems extends Error {
   }
 }
 
-const slug = (v: string) =>
-  v
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-|-$/g, "");
 const lower = (v: string) => v.trim().toLowerCase();
 
 /** Applies the file. Additive: people, classes and enrolments missing from the file stay as they are. */
@@ -239,6 +235,9 @@ export async function setupSchool(db: SchoolDb, schoolId: string, raw: unknown) 
       if (!existing) {
         await tx.insert(t.section).values({ id, schoolId, ...fields });
         report.sectionsAdded++;
+        // The school's standard categories, unless the file names the class's own.
+        if (s.categories.length === 0)
+          report.categoriesAdded += await addStandardCategories(tx, schoolId, [id]);
       } else if (
         JSON.stringify(fields) !==
         JSON.stringify({
@@ -287,15 +286,16 @@ export async function setupSchool(db: SchoolDb, schoolId: string, raw: unknown) 
         report.studentsEnrolled += added.filter((m) => m.kind === "student").length;
       }
       const categories = await tx.select().from(t.category).where(eq(t.category.sectionId, id));
-      for (const c of s.categories) {
+      for (const [i, c] of s.categories.entries()) {
         const known = categories.find((k) => lower(k.name) === lower(c.name));
         if (!known) {
           await tx.insert(t.category).values({
-            id: `${s.id}-cat-${slug(c.name)}`,
+            id: `category-${randomUUID()}`,
             schoolId,
             sectionId: id,
             name: c.name,
             weight: c.weight / 100,
+            position: categories.length + i,
           });
           report.categoriesAdded++;
         } else if (known.weight !== c.weight / 100)
