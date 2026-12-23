@@ -311,16 +311,14 @@ describePostgres("forbidden calls on PostgreSQL", () => {
         weekOf: "2026-12-07",
         heading: "x",
         body: "y",
-        category: "general" as const,
-        audience: { scope: "school" as const },
+        audience: { scope: "school" as const, to: "both" as const },
       }),
     "memo.edit": (c) =>
       c.memo.edit({
         id: "memo-none",
         heading: "x",
         body: "y",
-        category: "general" as const,
-        audience: { scope: "school" as const },
+        audience: { scope: "school" as const, to: "both" as const },
       }),
     "memo.review": (c) => c.memo.review({ id: "memo-none", decision: { kind: "approve" } }),
     "memo.publish": (c) => c.memo.publish({ weekOf: "2026-12-07" }),
@@ -1485,8 +1483,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
       weekOf: "2026-12-07",
       heading: "Map check",
       body: "x",
-      category: "general",
-      audience: { scope: "school" },
+      audience: { scope: "school", to: "both" },
     });
     const taught = sections.find((s) => s.teacherIds.includes(DEMO.teacher))!;
     const [thread] = await as(DEMO.teacher).messaging.start({
@@ -1696,16 +1693,14 @@ describePostgres("forbidden calls on PostgreSQL", () => {
         weekOf: "2026-12-07",
         heading: "x",
         body: "y",
-        category: "general" as const,
-        audience: { scope: "school" as const },
+        audience: { scope: "school" as const, to: "both" as const },
       }),
     "memo.edit": (f) =>
       as(DEMO.teacher).memo.edit({
         id: f.memoItem,
         heading: "x",
         body: "y",
-        category: "general" as const,
-        audience: { scope: "school" as const },
+        audience: { scope: "school" as const, to: "both" as const },
       }),
     "memo.review": (f) =>
       as(DEMO.teacher).memo.review({ id: f.memoItem, decision: { kind: "approve" } }),

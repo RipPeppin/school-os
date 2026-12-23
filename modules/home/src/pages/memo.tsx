@@ -1,10 +1,20 @@
 import { useSourceTarget } from "@school-os/ui/lib/source-target";
-import { errorKind, MemoCategory, type MemoAudience, type MemoItem } from "@school-os/contract";
+import {
+  errorKind,
+  hasRole,
+  isSchoolEvent,
+  MemoPlace,
+  MemoReaders,
+  type MemoAudience,
+  type MemoItem,
+  type MemoWhen,
+} from "@school-os/contract";
+import { Link } from "@tanstack/react-router";
 import { ChevronLeftIcon, ChevronRightIcon, PlusIcon } from "lucide-react";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Badge } from "@school-os/ui/components/badge";
-import { Button } from "@school-os/ui/components/button";
+import { Button, buttonVariants } from "@school-os/ui/components/button";
 import {
   Dialog,
   DialogContent,
@@ -13,7 +23,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@school-os/ui/components/dialog";
-import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@school-os/ui/components/empty";
 import { ErrorText } from "@school-os/ui/components/error-text";
 import { Input } from "@school-os/ui/components/input";
 import { ListSkeleton } from "@school-os/ui/components/list-skeleton";
@@ -31,12 +40,21 @@ import {
 } from "@school-os/ui/components/select";
 import { Textarea } from "@school-os/ui/components/textarea";
 import { toast } from "@school-os/ui/components/toast";
-import { addDays, gradeName, longDate, personName } from "@school-os/ui/lib/format";
-import { memoCategoryIcon } from "@school-os/ui/lib/icons";
+import {
+  addDays,
+  dayParts,
+  gradeName,
+  longDate,
+  personName,
+  shortDate,
+  time,
+} from "@school-os/ui/lib/format";
+import { cn } from "@school-os/ui/lib/utils";
 
 import {
   useAddMemoItem,
   useEditMemoItem,
+  useEvents,
   useMe,
   usePrintSettings,
   useRefreshForPrint,
@@ -127,11 +145,18 @@ export function MemoPage({ initialWeek }: { initialWeek?: string | undefined }) 
         items={published}
         onEdit={data.mayReview ? edit : undefined}
         titled={data.mayReview || mine.length > 0}
+        forWriters={data.mayReview || data.mayContribute}
       />
 
       {/* On paper: what a reader gets, this week's published items, without the review tools. */}
       <PrintDocument schoolName={me.school.name} title={title} settings={print}>
-        <PublishedMemo items={published} onEdit={undefined} titled={false} />
+        <PublishedMemo
+          items={published}
+          onEdit={undefined}
+          titled={false}
+          printed
+          forWriters={data.mayReview || data.mayContribute}
+        />
       </PrintDocument>
 
       {editing && (
@@ -202,6 +227,8 @@ function ItemList({ items, week, onEdit }: { items: MemoItem[]; week: Week; onEd
   const { t } = useTranslation();
   const review = useReviewMemoItem();
   const audience = useAudienceLabel();
+  const when = useWhenLabel();
+  const place = usePlaceLabel();
   const target = useSourceTarget();
   const [returning, setReturning] = useState<MemoItem | null>(null);
   const decide = (item: MemoItem, kind: "approve" | "nextWeek") =>
@@ -234,8 +261,12 @@ function ItemList({ items, week, onEdit }: { items: MemoItem[]; week: Week; onEd
             </p>
             <p className="text-xs text-muted-foreground">
               {[
-                t(`memo.categories.${item.category}`),
+                when(item.when),
                 audience(item.audience, item.groupName),
+                item.button &&
+                  t("memo.buttonIs", {
+                    label: place(item.button.place, parentsBook(item.audience)),
+                  }),
                 week.mayReview && t("memo.from", { name: personName(item.author) }),
               ]
                 .filter(Boolean)
@@ -285,64 +316,214 @@ function ItemList({ items, week, onEdit }: { items: MemoItem[]; week: Week; onEd
   );
 }
 
-/** The memo as readers get it, by category, on screen and in the printout. */
+/** The day a part is about: its own, or its linked event's. */
+const startOf = (when: MemoItem["when"]) =>
+  when?.kind === "day" ? when.day : when?.event?.startsAt;
+
+/** "Wednesday, December 16 · 5:30 PM – 7:00 PM", read from the linked event when there is one. */
+function useWhenLabel() {
+  const { t } = useTranslation();
+  return (when: MemoItem["when"]) => {
+    if (when?.kind === "day") return longDate(when.day);
+    if (!when) return undefined;
+    // Only the writer and reviewers get a link whose event they can't see or that is gone.
+    if (!when.event) return t("memo.eventGone");
+    const { day, more } = eventLabel(when.event);
+    return [day, more].filter(Boolean).join(" · ");
+  };
+}
+
+/**
+ * A linked event in two pieces: the one day it is on, which the date tile already shows, and what
+ * the tile can't (its times, or the days a longer one covers).
+ */
+function eventLabel({
+  startsAt,
+  endsAt,
+  allDay,
+}: {
+  startsAt: string;
+  endsAt: string;
+  allDay: boolean;
+}) {
+  const oneDay = startsAt.slice(0, 10) === endsAt.slice(0, 10);
+  const times = allDay
+    ? undefined
+    : startsAt === endsAt
+      ? time(startsAt)
+      : `${time(startsAt)} – ${time(endsAt)}`;
+  return oneDay
+    ? { day: longDate(startsAt), more: times }
+    : {
+        day: undefined,
+        more: [`${longDate(startsAt)} – ${longDate(endsAt)}`, times].filter(Boolean).join(" · "),
+      };
+}
+
+/** A button's words. Parents pick conference times; everyone else opens the page. */
+function usePlaceLabel() {
+  const { t } = useTranslation();
+  return (place: MemoPlace, books: boolean) =>
+    place === "conferences" && !books
+      ? t("memo.buttons.conferencesStaff")
+      : t(`memo.buttons.${place}`);
+}
+
+/** Whether a part's readers are families, so its conference button books a time. */
+const parentsBook = (audience: MemoAudience) =>
+  audience.scope === "school" || audience.scope === "grade";
+
+/** The calendar opens a linked event only when told its day too, the school's own day. */
+function calendarSearch(when: MemoItem["when"]) {
+  if (when?.kind === "day") return { date: when.day };
+  return when
+    ? { event: when.eventId, ...(when.event && { date: when.event.startsAt.slice(0, 10) }) }
+    : {};
+}
+
+/**
+ * The memo as readers get it, on screen and on paper: one letter, the dates soonest first and then
+ * what else is good to know.
+ */
 function PublishedMemo({
   items,
   onEdit,
   titled,
+  printed = false,
+  forWriters = false,
 }: {
   items: MemoItem[];
   onEdit: Edit | undefined;
   titled: boolean;
+  printed?: boolean;
+  /** People who write or check parts see who every part is for, on screen and on paper. */
+  forWriters?: boolean;
 }) {
   const { t } = useTranslation();
   const audience = useAudienceLabel();
+  const place = usePlaceLabel();
+  const me = useMe();
+  const isParent = hasRole(me.person, "parent");
   const target = useSourceTarget();
+  const Heading = titled ? "h3" : "h2";
+  const ItemHeading = titled ? "h4" : "h3";
+  const dated = items
+    .filter((i) => startOf(i.when))
+    .sort((a, b) => (startOf(a.when) ?? "").localeCompare(startOf(b.when) ?? ""));
+  const parts = [
+    { title: t("memo.dates"), items: dated },
+    { title: t("memo.goodToKnow"), items: items.filter((i) => !startOf(i.when)) },
+  ].filter((p) => p.items.length > 0);
+
   const body =
     items.length === 0 ? (
-      <Empty>
-        <EmptyHeader>
-          <EmptyTitle>{t("memo.none")}</EmptyTitle>
-          <EmptyDescription>{t("memo.noneHint")}</EmptyDescription>
-        </EmptyHeader>
-      </Empty>
+      <p className="text-sm text-muted-foreground">
+        {titled ? t("memo.none") : t("memo.nothingForYou")}
+      </p>
     ) : (
-      <div className="typeset typeset-post">
-        {MemoCategory.options
-          .filter((c) => items.some((i) => i.category === c))
-          .map((c) => {
-            const Icon = memoCategoryIcon[c];
-            return (
-              <section key={c}>
-                <h2 className="flex items-center gap-2">
-                  <Icon className="size-5 text-muted-foreground" aria-hidden />
-                  {t(`memo.categories.${c}`)}
-                </h2>
-                {items
-                  .filter((i) => i.category === c)
-                  .map((i) => (
-                    <article key={i.id} {...target("memo-" + i.id)} className="break-inside-avoid">
-                      <h3 dir="auto">{i.heading}</h3>
-                      <p dir="auto" className="whitespace-pre-line">
-                        {i.body}
-                      </p>
-                      <p className="text-muted-foreground">
-                        <small>
-                          {[audience(i.audience, i.groupName), i.editedAt && t("memo.updated")]
-                            .filter(Boolean)
-                            .join(" · ")}
-                        </small>
-                      </p>
-                      {onEdit && (
-                        <Button size="sm" variant="outline" onClick={() => onEdit(i)}>
-                          {t("memo.edit")}
-                        </Button>
+      <div className="flex flex-col gap-6">
+        {parts.map((part) => (
+          <section key={part.title} className="flex flex-col gap-2">
+            {/* Under "Published", a step quieter so the two levels read apart. */}
+            <Heading
+              className={
+                titled
+                  ? "text-sm font-semibold text-muted-foreground"
+                  : "font-heading text-lg font-bold"
+              }
+            >
+              {part.title}
+            </Heading>
+            <ul className="flex flex-col divide-y rounded-xl border bg-card print:border-0">
+              {part.items.map((i) => {
+                const start = startOf(i.when);
+                const day = start ? dayParts(start) : undefined;
+                const event =
+                  i.when?.kind === "event" && i.when.event ? eventLabel(i.when.event) : undefined;
+                const full = i.when?.kind === "day" ? longDate(i.when.day) : event?.day;
+                // Paper never carries the writer's "linked event" line.
+                const gone = !printed && i.when?.kind === "event" && !i.when.event;
+                // Readers are told only what tells parts apart: one grade's, or one staff group's.
+                const who = forWriters
+                  ? audience(i.audience, i.groupName)
+                  : i.audience.scope === "grade"
+                    ? gradeName(i.audience.gradeLevel)
+                    : i.audience.scope === "staffGroup"
+                      ? i.groupName
+                      : undefined;
+                return (
+                  <li key={i.id} className="break-inside-avoid">
+                    <article
+                      {...target("memo-" + i.id)}
+                      className="flex gap-3 p-4 print:px-0 print:py-2"
+                    >
+                      {day && (
+                        <div aria-hidden className="w-11 shrink-0 text-center text-xs">
+                          <span className="block text-muted-foreground">{day.month}</span>
+                          <span className="block text-xl font-bold">{day.day}</span>
+                          <span className="text-muted-foreground">{day.weekday}</span>
+                        </div>
                       )}
+                      <div className="flex min-w-0 flex-1 flex-col items-start gap-1.5">
+                        <div className="flex w-full items-start justify-between gap-2">
+                          <ItemHeading dir="auto" className="min-w-0 font-medium">
+                            {i.heading}
+                          </ItemHeading>
+                          {onEdit && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="shrink-0"
+                              onClick={() => onEdit(i)}
+                            >
+                              {t("memo.edit")}
+                            </Button>
+                          )}
+                        </div>
+                        {who && <p className="text-xs font-medium text-muted-foreground">{who}</p>}
+                        {/* The tile is hidden from screen readers, which get the whole date here. */}
+                        {(full || event?.more) && (
+                          <p className={event?.more ? "text-sm text-muted-foreground" : "sr-only"}>
+                            {full && <span className="sr-only">{full} </span>}
+                            {event?.more}
+                          </p>
+                        )}
+                        {gone && (
+                          <p className="text-sm text-muted-foreground">{t("memo.eventGone")}</p>
+                        )}
+                        <p dir="auto" className="max-w-prose text-sm whitespace-pre-line">
+                          {i.body}
+                        </p>
+                        {!printed && i.button?.usable && (
+                          <Link
+                            to={`/${i.button.place}`}
+                            {...(i.button.place === "calendar" && {
+                              search: calendarSearch(i.when),
+                            })}
+                            className={cn(buttonVariants({ variant: "outline", size: "sm" }))}
+                          >
+                            {place(i.button.place, isParent)}
+                          </Link>
+                        )}
+                        {/* Only the writer and reviewers get a button they can't use. */}
+                        {!printed && i.button && !i.button.usable && (
+                          <p className="text-sm text-muted-foreground">
+                            {t("memo.buttonIs", {
+                              label: place(i.button.place, parentsBook(i.audience)),
+                            })}
+                          </p>
+                        )}
+                        {i.editedAt && (
+                          <p className="text-xs text-muted-foreground">{t("memo.updated")}</p>
+                        )}
+                      </div>
                     </article>
-                  ))}
-              </section>
-            );
-          })}
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        ))}
       </div>
     );
   return titled ? <PageSection title={t("memo.publishedTitle")}>{body}</PageSection> : body;
@@ -352,22 +533,22 @@ function useAudienceLabel() {
   const { t } = useTranslation();
   return (a: MemoAudience, groupName?: string) =>
     a.scope === "school"
-      ? t("memo.allFamilies")
+      ? t(`memo.schoolReaders.${a.to}`)
       : a.scope === "grade"
-        ? t("memo.gradeFamilies", { grade: gradeName(a.gradeLevel) })
+        ? t(`memo.gradeReaders.${a.to}`, { grade: gradeName(a.gradeLevel) })
         : a.scope === "staff"
           ? t("memo.allStaff")
           : (groupName ?? t("memo.staff"));
 }
 
-const audienceOf = (choice: string): MemoAudience =>
+const audienceOf = (choice: string, to: MemoReaders): MemoAudience =>
   choice === "staff"
     ? { scope: "staff" }
     : choice.startsWith("group-")
       ? { scope: "staffGroup", groupId: choice.slice("group-".length) }
       : choice.startsWith("grade-")
-        ? { scope: "grade", gradeLevel: Number(choice.slice("grade-".length)) }
-        : { scope: "school" };
+        ? { scope: "grade", gradeLevel: Number(choice.slice("grade-".length)), to }
+        : { scope: "school", to };
 
 const choiceOf = (a: MemoAudience) =>
   a.scope === "grade"
@@ -376,7 +557,12 @@ const choiceOf = (a: MemoAudience) =>
       ? `group-${a.groupId}`
       : a.scope;
 
-type Errors = { heading?: string | undefined; body?: string | undefined };
+type Errors = {
+  heading?: string | undefined;
+  body?: string | undefined;
+  day?: string | undefined;
+  event?: string | undefined;
+};
 
 /** Write or change one item. The author's change goes back for review; a reviewer's doesn't. */
 function ItemDialog({
@@ -398,8 +584,25 @@ function ItemDialog({
   const groups = staffGroups.isSuccess ? staffGroups.data : [];
   const [heading, setHeading] = useState(editing?.heading ?? "");
   const [body, setBody] = useState(editing?.body ?? "");
-  const [category, setCategory] = useState<MemoCategory>(editing?.category ?? "general");
   const [choice, setChoice] = useState(editing ? choiceOf(editing.audience) : "school");
+  const [to, setTo] = useState<MemoReaders>(
+    editing && "to" in editing.audience ? editing.audience.to : "both",
+  );
+  const [dateKind, setDateKind] = useState<"none" | MemoWhen["kind"]>(
+    editing?.when?.kind ?? "none",
+  );
+  const [day, setDay] = useState(editing?.when?.kind === "day" ? editing.when.day : "");
+  const [eventId, setEventId] = useState(
+    editing?.when?.kind === "event" ? editing.when.eventId : "",
+  );
+  const [place, setPlace] = useState<MemoPlace | "none">(editing?.button?.place ?? "none");
+  // The shared events this person sees from the memo's week on (the calendar gives 100 days at most).
+  const events = useEvents(week.weekOf, addDays(week.weekOf, 90));
+  const placeLabel = usePlaceLabel();
+  // A part already linked to an event before that list: its own day finds it too.
+  const linkedDay =
+    editing?.when?.kind === "event" ? editing.when.event?.startsAt.slice(0, 10) : undefined;
+  const linked = useEvents(linkedDay ?? week.weekOf, linkedDay ?? addDays(week.weekOf, 90));
   const [errors, setErrors] = useState<Errors>({});
 
   const submit = (e: FormEvent) => {
@@ -407,13 +610,30 @@ function ItemDialog({
     const found: Errors = {};
     if (!heading.trim()) found.heading = t("memo.errors.heading");
     if (!body.trim()) found.body = t("memo.errors.body");
+    if (dateKind === "day" && !day) found.day = t("memo.errors.day");
+    // An empty list is never the writer's mistake: say it is loading, failed or really empty.
+    if (dateKind === "event" && !eventId)
+      found.event = events.isError
+        ? t("memo.eventsFailed")
+        : events.isPending
+          ? t("memo.eventsLoading")
+          : eventOptions.length
+            ? t("memo.errors.event")
+            : t("memo.noEvents");
     setErrors(found);
     const first = Object.keys(found)[0];
     if (first) {
       document.getElementById(`memo-${first}`)?.focus();
       return;
     }
-    const item = { heading, body, category, audience: audienceOf(choice) };
+    const item = {
+      heading,
+      body,
+      audience: audienceOf(choice, to),
+      ...(dateKind === "day" && { when: { kind: dateKind, day } }),
+      ...(dateKind === "event" && { when: { kind: dateKind, eventId } }),
+      ...(place !== "none" && { button: place }),
+    };
     const done = (message: string) => () => {
       toast.add({ title: message, type: "success" });
       onClose();
@@ -425,18 +645,44 @@ function ItemDialog({
         { onSuccess: done(week.mayReview ? t("memo.addedApproved") : t("memo.added")) },
       );
   };
-  const categories = MemoCategory.options.map((c) => ({
-    value: c,
-    label: t(`memo.categories.${c}`),
-  }));
   const audiences = [
-    { value: "school", label: t("memo.allFamilies") },
-    ...week.gradeLevels.map((g) => ({
-      value: `grade-${g}`,
-      label: t("memo.gradeFamilies", { grade: gradeName(g) }),
-    })),
+    { value: "school", label: t("memo.wholeSchool") },
+    ...week.gradeLevels.map((g) => ({ value: `grade-${g}`, label: gradeName(g) })),
     { value: "staff", label: t("memo.allStaff") },
     ...groups.map((g) => ({ value: `group-${g.id}`, label: g.name })),
+  ];
+  const readers = MemoReaders.options.map((r) => ({ value: r, label: t(`memo.readers.${r}`) }));
+  const dateKinds = (["none", "day", "event"] as const).map((k) => ({
+    value: k,
+    label: t(`memo.dateKinds.${k}`),
+  }));
+  const listed = events.isSuccess ? events.data.filter(isSchoolEvent) : [];
+  const older = (linked.isSuccess ? linked.data : [])
+    .filter(isSchoolEvent)
+    .filter(
+      (e) =>
+        editing?.when?.kind === "event" &&
+        e.id === editing.when.eventId &&
+        !listed.some((l) => l.id === e.id),
+    );
+  const shared = [...older, ...listed];
+  const eventOptions = [
+    ...shared.map((e) => ({ value: e.id, label: `${shortDate(e.startsAt)} · ${e.title}` })),
+    // A kept link to an event outside the list stays chosen.
+    ...(eventId && !shared.some((e) => e.id === eventId)
+      ? [{ value: eventId, label: t("memo.linkedEvent") }]
+      : []),
+  ];
+  const chosen = shared.find((e) => e.id === eventId)?.audience;
+  // The linked event keeps its own audience, so some of this part's readers may not get its date.
+  const fewer =
+    chosen &&
+    chosen.scope !== "school" &&
+    !(chosen.scope === "grade" && choice === `grade-${chosen.gradeLevel}`);
+  const books = parentsBook(audienceOf(choice, to));
+  const places = [
+    { value: "none", label: t("memo.noButton") },
+    ...MemoPlace.options.map((p) => ({ value: p, label: placeLabel(p, books) })),
   ];
 
   return (
@@ -483,24 +729,6 @@ function ItemDialog({
               aria-describedby={errors.body ? "memo-body-error" : undefined}
             />
           </Field>
-          <Field id="memo-category" label={t("memo.category")}>
-            <Select
-              items={categories}
-              value={category}
-              onValueChange={(v) => setCategory(MemoCategory.catch("general").parse(v))}
-            >
-              <SelectTrigger id="memo-category" className="w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {categories.map((c) => (
-                  <SelectItem key={c.value} value={c.value}>
-                    {c.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </Field>
           <Field id="memo-audience" label={t("memo.for")}>
             <Select
               items={audiences}
@@ -534,6 +762,69 @@ function ItemDialog({
               </SelectContent>
             </Select>
           </Field>
+          {(choice === "school" || choice.startsWith("grade-")) && (
+            <ChoiceField
+              id="memo-readers"
+              label={t("memo.readersLabel")}
+              options={readers}
+              value={to}
+              onChange={(v) => setTo(MemoReaders.catch("both").parse(v))}
+            />
+          )}
+          <ChoiceField
+            id="memo-date-kind"
+            label={t("memo.date")}
+            options={dateKinds}
+            value={dateKind}
+            onChange={(v) => setDateKind(v === "day" || v === "event" ? v : "none")}
+          />
+          {dateKind === "day" && (
+            <Field id="memo-day" label={t("memo.day")} error={errors.day}>
+              <Input
+                id="memo-day"
+                type="date"
+                value={day}
+                onChange={(e) => {
+                  setDay(e.target.value);
+                  setErrors((prev) => ({ ...prev, day: undefined }));
+                }}
+                aria-invalid={!!errors.day || undefined}
+                aria-describedby={errors.day ? "memo-day-error" : undefined}
+              />
+            </Field>
+          )}
+          {dateKind === "event" &&
+            (events.isError ? (
+              <div id="memo-event" tabIndex={-1} className="flex flex-col gap-1.5">
+                <p className="text-sm font-medium">{t("memo.eventsFailed")}</p>
+                <QueryError kind={errorKind(events.error)} onRetry={events.refetch} />
+              </div>
+            ) : (
+              <>
+                <ChoiceField
+                  id="memo-event"
+                  label={t("memo.event")}
+                  options={eventOptions}
+                  value={eventId}
+                  onChange={(v) => {
+                    setEventId(v);
+                    setErrors((prev) => ({ ...prev, event: undefined }));
+                  }}
+                  error={errors.event}
+                />
+                {events.isSuccess && eventOptions.length === 0 && !errors.event && (
+                  <p className="text-sm text-muted-foreground">{t("memo.noEvents")}</p>
+                )}
+                {fewer && <output className="block text-sm">{t("memo.eventNarrow")}</output>}
+              </>
+            ))}
+          <ChoiceField
+            id="memo-button"
+            label={t("memo.button")}
+            options={places}
+            value={place}
+            onChange={(v) => setPlace(MemoPlace.safeParse(v).data ?? "none")}
+          />
 
           <DialogFooter className="flex-wrap items-center">
             {save.isError && <ErrorText className="me-auto">{t("memo.failed")}</ErrorText>}
@@ -612,6 +903,44 @@ function SendBackDialog({ item, onClose }: { item: MemoItem; onClose: () => void
         </form>
       </DialogContent>
     </Dialog>
+  );
+}
+
+function ChoiceField({
+  id,
+  label,
+  options,
+  value,
+  onChange,
+  error,
+}: {
+  id: string;
+  label: string;
+  options: { value: string; label: string }[];
+  value: string;
+  onChange: (value: string) => void;
+  error?: string | undefined;
+}) {
+  return (
+    <Field id={id} label={label} error={error}>
+      <Select items={options} value={value} onValueChange={(v) => onChange(v ?? "")}>
+        <SelectTrigger
+          id={id}
+          className="w-full"
+          aria-invalid={!!error || undefined}
+          aria-describedby={error ? `${id}-error` : undefined}
+        >
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {options.map((o) => (
+            <SelectItem key={o.value} value={o.value}>
+              {o.label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </Field>
   );
 }
 

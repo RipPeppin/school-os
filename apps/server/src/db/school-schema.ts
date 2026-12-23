@@ -38,8 +38,9 @@ import {
   type WorkAttachment,
   type AnnouncementAudience,
   type MemoAudience,
-  type MemoCategory,
+  type MemoPlace,
   type MemoStatus,
+  type MemoWhen,
   type Audience,
   type CalendarEvent,
   type FeedSettings,
@@ -1428,8 +1429,10 @@ export const memoItem = pgTable(
       .references(() => person.id),
     heading: text().notNull(),
     body: text().notNull(),
-    category: text().$type<MemoCategory>().notNull(),
     audience: jsonb().$type<MemoAudience>().notNull(),
+    /** Its day, or the calendar event whose day it shows. */
+    when: jsonb().$type<MemoWhen>(),
+    button: text().$type<MemoPlace>(),
     status: text().$type<MemoStatus>().notNull(),
     /** The reviewer's reason for sending it back; cleared once it is approved. */
     note: text(),

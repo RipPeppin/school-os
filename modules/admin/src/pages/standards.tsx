@@ -3,6 +3,7 @@
 import {
   errorKind,
   holds,
+  MAX_STANDARDS_BYTES,
   STANDARD_COLUMNS,
   standardsCsv,
   toCsv,
@@ -460,6 +461,7 @@ function Choose({
               ? ".json,application/json"
               : ".json,.csv,application/json,text/csv"
         }
+        limit={{ bytes: MAX_STANDARDS_BYTES, tooBig: t("standards.fileTooBig") }}
         onFile={(file, name) => {
           if (!busy) onFile(file, name);
         }}

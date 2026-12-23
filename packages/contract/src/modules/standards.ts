@@ -3,10 +3,11 @@ import { api, id, postRead } from "../procedure.ts";
 import { Id, IsoDateTime, NoNul, SchoolScoped } from "../record.ts";
 import { SectionId } from "../schemas.ts";
 import { toCsv } from "../import.ts";
-import { MAX_IMPORT_BYTES } from "./imports.ts";
 
 /** Columns of a school-written standards spreadsheet (issue 606), in the order the template has them. */
 export const STANDARD_COLUMNS = ["id", "code", "text", "subject", "grade", "parent_code"] as const;
+/** The largest standards file, in UTF-8 bytes: room above the largest state subject (about 12 MB), and less time blocking the server. */
+export const MAX_STANDARDS_BYTES = 15 * 1024 * 1024;
 /** The most standards one set may hold: Florida's largest subject has about 1,700. */
 export const MAX_STANDARDS = 20_000;
 /** The most standards a preview lists by name for each kind of change; the counts cover all of them. */
@@ -76,8 +77,8 @@ export type StandardSetSummary = z.infer<typeof StandardSetSummary>;
 
 const file = z
   .string()
-  .max(MAX_IMPORT_BYTES)
-  .refine((s) => new TextEncoder().encode(s).length <= MAX_IMPORT_BYTES, "Over 20 MB.");
+  .max(MAX_STANDARDS_BYTES)
+  .refine((s) => new TextEncoder().encode(s).length <= MAX_STANDARDS_BYTES, "Over 15 MB.");
 /** Where an import's standards come from: a CASE 1.1 package by link or file, or a school's spreadsheet. */
 export const StandardsSource = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("link"), url: z.url({ protocol: /^https?$/ }).max(2000) }),

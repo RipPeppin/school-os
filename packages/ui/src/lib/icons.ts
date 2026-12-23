@@ -17,10 +17,6 @@ import {
   SparklesIcon,
   UserCheckIcon,
   BusIcon,
-  BellIcon,
-  LibraryIcon,
-  NewspaperIcon,
-  TrophyIcon,
   CalendarDaysIcon,
   CheckIcon,
   CircleAlertIcon,
@@ -129,15 +125,6 @@ export const senderIcon = {
 
 /** Feedback about the app: the button that sends it and the page that reads it. */
 export const feedbackIcon = MessageSquareHeartIcon;
-
-/** Weekly memo categories (MemoCategory in the contract). Neutral, like every category. */
-export const memoCategoryIcon = {
-  general: NewspaperIcon,
-  academics: LibraryIcon,
-  events: CalendarDaysIcon,
-  athletics: TrophyIcon,
-  reminders: BellIcon,
-} as const satisfies Record<string, LucideIcon>;
 
 /** How far a class is with a curriculum standard (CoverageState in the contract): the circle fills up. */
 export const coverageIcon = {
