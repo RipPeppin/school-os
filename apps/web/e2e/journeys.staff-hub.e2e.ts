@@ -300,6 +300,12 @@ for (const ar of [false, true])
       );
     expect(await small()).toEqual([]);
 
+    // A message taller than the screen, so there is something to scroll.
+    await reply.fill(Array.from({ length: 30 }, (_, i) => `Shift ${i + 1}`).join("\n"));
+    await button(page, words.send).tap();
+    await expect(button(page, words.mic)).toBeVisible();
+    await button(page, words.more).tap();
+
     // Picking a tool goes back to the box; writing swaps the microphone for Send.
     await button(page, words.mention).tap();
     await expect(button(page, words.files)).toHaveCount(0);
