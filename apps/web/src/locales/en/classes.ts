@@ -105,6 +105,11 @@ export const classes = {
       lateHelp: "Taken off the points possible for each day late. A part day counts as a day.",
       missing: "Missing work: percent given",
       missingHelp: "What missing work with no score counts as. 0 counts it as zero.",
+      categoriesHelp:
+        "Each piece of work counts in one category. You can also leave out each student's lowest scores in a category; one always counts.",
+      schoolSets: "Your school sets the categories and their weights, so they can't change here.",
+      averagesChange:
+        "You changed a weight. When you save, students' averages change in every quarter, closed ones too, and families see the new averages at once. Final grades you typed in stay.",
       drop: "Drop lowest scores",
       dropHelp:
         "How many of each student's lowest scores in a category don't count. One always counts.",
@@ -112,7 +117,28 @@ export const classes = {
       save: "Save rules",
       saving: "Saving…",
       saved: "Grading rules saved",
-      failed: "The rules weren't saved. Please try again.",
+      failed: "The rules weren't saved. Check them and try again.",
+      notAllowed:
+        "The rules weren't saved: your school no longer lets you change this class's categories. Close this and open it again to change the other rules.",
+    },
+    categories: {
+      title: "Categories",
+      name: "Category",
+      weight: "Weight (%)",
+      drop: "Lowest dropped",
+      add: "Add category",
+      remove: "Remove {{name}}",
+      unnamed: "the new category",
+      nameAndWeight: "{{name}} ({{weight}}%)",
+      total: "Total: {{total}}%",
+      notHundred:
+        "The weights don't add up to 100%. That still works: each category counts for its share of the total.",
+      repeated: "Two categories have the same name. Change one of them.",
+      noWeight: "Give at least one category a weight above 0.",
+      hasWork_one:
+        "“{{name}}” has {{count}} assignment, so it can't be removed yet. In Assignments, open it, choose Edit and pick another category. Then remove this one.",
+      hasWork_other:
+        "“{{name}}” has {{count}} assignments, so it can't be removed yet. In Assignments, open each one, choose Edit and pick another category. Then remove this one.",
     },
   },
   attendance: {

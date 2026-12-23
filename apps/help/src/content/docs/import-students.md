@@ -24,4 +24,6 @@ Import your files in this order, because each file uses records from the files b
 8. Tap **Import**. If the import fails, school-os saves nothing from that file.
 9. If some rows were left out, tap **Download the rows left out**. Correct them in the spreadsheet and import that file again.
 
+A new class starts with the school's grade categories, so its teacher can add work at once. In a grades file, use the names of the class's own categories.
+
 Students and parents see imported grades at once. Importing sends no messages. You invite families later, when you choose. School-os doesn't keep your file after it reads it.

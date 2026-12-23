@@ -1,5 +1,6 @@
 import { useId, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
+import { Link } from "@tanstack/react-router";
 import { wordCount, type RichText, type SectionId } from "@school-os/contract";
 import { Button } from "@school-os/ui/components/button";
 import { Card, CardContent } from "@school-os/ui/components/card";
@@ -183,10 +184,24 @@ export function NewDiscussion({
                     onChange={(e) => setDueAt(e.target.value ? `${e.target.value}:00` : "")}
                   />
                 </Field>
-                {tried && gradedBad && (
+                {categories.data?.length === 0 ? (
                   <FieldError className="sm:col-span-3">
-                    {t("discussions.form.gradedBad")}
+                    {t("work.noCategories")}{" "}
+                    <Link
+                      to="/classes/$sectionId/grades"
+                      params={{ sectionId }}
+                      className="underline underline-offset-4"
+                    >
+                      {t("work.addCategories")}
+                    </Link>
                   </FieldError>
+                ) : (
+                  tried &&
+                  gradedBad && (
+                    <FieldError className="sm:col-span-3">
+                      {t("discussions.form.gradedBad")}
+                    </FieldError>
+                  )
                 )}
               </div>
             )}
