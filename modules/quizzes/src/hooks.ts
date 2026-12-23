@@ -1,6 +1,6 @@
 // The only file in this module that talks to the API (ADR 0002).
 import { useCallback, useEffect } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { PersonId, QUIZ_LOG_LIMIT, QuizLogEvent, type SectionId } from "@school-os/contract";
 import { useApi } from "@school-os/contract/react";
 
@@ -68,6 +68,12 @@ export function useStartQuiz() {
 export function useMarkQuiz() {
   const api = useApi();
   return useMutation(api.quizzes.mark.mutationOptions({ onSuccess: useRefresh() }));
+}
+
+/** Whether points are being saved: until then the grade on screen is the one from before them. */
+export function useMarkingQuiz() {
+  const api = useApi();
+  return useIsMutating({ mutationKey: api.quizzes.mark.mutationKey() }) > 0;
 }
 
 /** Entries waiting on this device for the server. Anything unreadable counts as none. */

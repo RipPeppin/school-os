@@ -450,6 +450,12 @@ export async function restoreLocked(opts: RestoreOptions) {
           sql`update school set memo_settings = (memo_settings - 'since' - 'from') || ${JSON.stringify(off)}::jsonb`,
         );
       }
+      // From before 0075: its backfill ran on empty tables, so it runs again on the rows.
+      const results = backupFile.tables["result"] ?? [];
+      if (!opts.atBackupVersion && results[0] && !("handed_in_since" in results[0]))
+        await tx.execute(
+          sql`update result set handed_in_since = true where status = 'missing' and submitted_at > graded_at`,
+        );
       for (const k of keys)
         await tx.execute(
           sql`alter table ${quote(k.owner)} add constraint ${quote(k.name)} ${sql.raw(k.definition)}`,

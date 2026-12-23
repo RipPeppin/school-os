@@ -2,8 +2,9 @@
 // closed grading period, and what each reader says of it (issue 893): the teacher's "turned in" count, the
 // student's to-do list, the family's pages and the average. Add a state here before you add a rule about one.
 import { DEMO } from "@school-os/fake-data";
-import { SectionId } from "@school-os/contract";
+import { SectionId, workStatus } from "@school-os/contract";
 import { eq } from "drizzle-orm";
+import * as z from "zod";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { FAKE_SCHOOL_NOW, serverAs, suiteDatabases } from "./test-databases.ts";
 import { describePostgres } from "./testing.ts";
@@ -426,6 +427,181 @@ describePostgres("the states of a piece of work on PostgreSQL", () => {
     await db.delete(t.sectionMember).where(eq(t.sectionMember.sectionId, id));
     return { ...said, disagree };
   }
+
+  // Marked missing, then handed in once the quarter had closed (issue 893). `workStatus` answers for the work
+  // itself; the average, and what a family is told is missing, go by the mark. Every reader is here.
+  it("work that came in after its quarter closed says the same everywhere, unscored and scored", async () => {
+    const reply = {
+      type: "doc" as const,
+      content: [{ type: "paragraph", content: [{ type: "text", text: "Here." }] }],
+    };
+    const said: Record<string, unknown> = {};
+    for (const kind of ["file", "discussion", "quiz"] as const) {
+      at("10-21");
+      const { id, categoryId } = await classWithRules(`came in: ${kind}`);
+      let send: () => Promise<unknown>;
+      let assignmentId: string;
+      if (kind === "discussion") {
+        const discussion = await teacher.discussions.create({
+          sectionId: id,
+          title: kind,
+          prompt: reply,
+          minWords: 0,
+          postFirst: false,
+          graded: { categoryId, pointsPossible: 10, dueAt: DAYS.q1.due },
+        });
+        assignmentId = discussion.assignmentId!;
+        send = () => student.discussions.reply({ id: discussion.id, body: reply, attachments: [] });
+      } else {
+        const { lineItem } = await teacher.assignments.save({
+          sectionId: id,
+          categoryId,
+          title: kind,
+          kind: kind === "quiz" ? "quiz" : "homework",
+          description: "",
+          dueAt: DAYS.q1.due,
+          pointsPossible: 10,
+          submission: kind === "quiz" ? "quiz" : "online",
+          attachments: [],
+        });
+        assignmentId = lineItem.id;
+        send = () => student.assignments.submit({ assignmentId, text: "Here.", attachments: [] });
+      }
+      if (kind === "quiz") {
+        await teacher.quizzes.save({
+          assignmentId,
+          questions: [{ kind: "essay", id: "q1", prompt: "Why?", points: 10 }],
+          attempts: 1,
+          accommodations: [],
+        });
+        send = async () => {
+          await student.quizzes.start({ assignmentId });
+          await student.quizzes.submit({ assignmentId, answers: [{ kind: "essay", text: "So." }] });
+        };
+      }
+      await teacher.assignments.setPosted({ assignmentId, posted: true });
+      const grade = (edit: { score: number | null; status?: "missing"; comment?: string }) =>
+        teacher.assignments.grade({ assignmentId, studentId, ...edit });
+      await grade({ score: null, status: "missing" });
+
+      const everywhere = async () => {
+        const isIt = (x: { lineItem: { id: string } }) => x.lineItem.id === assignmentId;
+        const toGrade = await teacher.assignments.toGrade();
+        const home = await teacher.home.teacher();
+        const { assignments } = await teacher.assignments.list({ sectionId: id });
+        const book = await teacher.gradebook.section({ sectionId: id, gradingPeriodId: "q1" });
+        const queue = await teacher.assignments.queue({ assignmentId });
+        const inGrid = book.results.find((r) => r.studentId === studentId)!;
+        const onPage = queue.entries.find((e) => e.student.id === studentId)!.result!;
+        const glance = await teacher.gradebook.glance({ sectionId: id });
+        const mine = (await parent.gradebook.studentGrades({ studentId })).find(
+          (g) => g.section.id === id,
+        )!;
+        const page = await parent.gradebook.classPage({ studentId, sectionId: id });
+        const family = await parent.assignments.get({ assignmentId, studentId });
+        return {
+          todo: [
+            (await student.assignments.todo({ studentId })).some(isIt),
+            (await student.home.student()).todo.some(isIt),
+          ],
+          toGrade: toGrade.find(isIt)?.waiting ?? 0,
+          homeAgrees: home.grading.waiting === toGrade.reduce((n, g) => n + g.waiting, 0),
+          turnedIn: assignments[0]!.turnedIn,
+          grid: workStatus(inGrid),
+          gradingPage: workStatus(onPage),
+          glance: glance.missingByItem.map((x) => x.missing),
+          familyCount: mine.missingCount,
+          familyMissing: page.missing.map((m) => m.turnIn),
+          familyScores: page.scores.map((x) => x.score),
+          familyStatus: family.result?.status,
+          averages: [book.averages[studentId], mine.percent, page.percent],
+        };
+      };
+      // Between the quarters: Quarter 1 has closed and is still the one families see.
+      at("10-24");
+      const before = await everywhere();
+      const notices = () =>
+        Promise.all([
+          db.$count(t.noticeDelivery),
+          db.$count(t.webhookDelivery),
+          db.$count(t.auditEntry),
+        ]);
+      const sentBefore = await notices();
+      await send();
+      const unscored = await everywhere();
+      // Handing in tells no one: no notice, no event for another program, no grade change in the log.
+      expect(await notices()).toEqual(sentBefore);
+      const files = await principal.exports.full({});
+      const row = z
+        .array(z.looseObject({ lineItemId: z.string() }))
+        .parse(JSON.parse(files["result.json"]!))
+        .find((r) => r.lineItemId === assignmentId);
+      expect(row).toMatchObject({ status: "missing", score: null, handedInSince: true });
+      // Its own due date still ahead: nothing to grade yet.
+      const setDue = (dueAt: string | null) =>
+        teacher.assignments.setDueDate({ assignmentId, studentId, dueAt });
+      await setDue("2026-10-26T15:00:00");
+      expect((await everywhere()).toGrade).toBe(0);
+      await setDue(null);
+      // The same mark again with a comment, as the grading page saves it.
+      await grade({ score: null, comment: "Seen." });
+      expect(await everywhere()).toEqual(unscored);
+      if (kind === "quiz")
+        await teacher.quizzes.mark({
+          assignmentId,
+          studentId,
+          attempt: 0,
+          points: [{ questionId: "q1", points: 7 }],
+        });
+      else await grade({ score: 7 });
+      said[kind] = { before, unscored, scored: await everywhere() };
+      await db.delete(t.sectionMember).where(eq(t.sectionMember.sectionId, id));
+    }
+    const owed = {
+      todo: [true, true],
+      toGrade: 0,
+      homeAgrees: true,
+      turnedIn: 0,
+      grid: "missing",
+      gradingPage: "missing",
+      glance: [1],
+      familyCount: 1,
+      familyMissing: ["online"],
+      familyScores: [],
+      familyStatus: "missing",
+      averages: [0, 0, 0],
+    };
+    const waiting = {
+      ...owed,
+      todo: [false, false],
+      toGrade: 1,
+      turnedIn: 1,
+      grid: "submitted",
+      gradingPage: "submitted",
+      familyMissing: ["handedIn"],
+    };
+    // Four days late at 10% a day.
+    const scored = {
+      ...waiting,
+      toGrade: 0,
+      grid: "graded",
+      gradingPage: "graded",
+      glance: [],
+      familyCount: 0,
+      familyMissing: [],
+      familyScores: [3],
+      familyStatus: "graded",
+      averages: [30, 30, 30],
+    };
+    const all = { before: owed, unscored: waiting, scored };
+    // A quiz's own marking says it was late; a score a teacher types says graded.
+    const late = { grid: "late", gradingPage: "late", familyStatus: "late" };
+    expect(said).toEqual({
+      file: all,
+      discussion: all,
+      quiz: { ...all, scored: { ...scored, ...late } },
+    });
+  }, 120_000);
 
   for (const period of ["q1", "q2"] as const)
     for (const [kind, states] of [

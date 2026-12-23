@@ -187,3 +187,131 @@ test("a teacher changes a weight: the open quarter moves and the closed one stay
   await expect(phone.getByRole("columnheader", { name: "Colour test one" })).toContainText("Tests");
   expect(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
+
+test("an essay marked missing comes in after its quarter closed: the teacher finds it, and its points stick @staffing", async ({
+  as,
+}) => {
+  const f = family();
+  const office = await as("staff-office");
+  const principal = await as("staff-principal");
+  const { fileId, sectionId, teacherId } = await importClassWithTeacher(office, principal);
+  await importAll(
+    office,
+    "Students and families",
+    csv(STUDENTS, `${f.id(1)},Layth,${f.name},7,Rima,${f.name},${f.email("rima")},${f.phone}`),
+    1,
+  );
+  await importAll(office, "Class lists", csv(CLASS_LIST, `${fileId},${f.id(1)}`));
+  const teacher = await as(teacherId);
+  const recipients: {
+    section: { id: string };
+    students: { student: { id: string }; guardians: { id: string }[] }[];
+  }[] = await (await teacher.request.get("/api/me/recipients")).json();
+  const layth = recipients.find((c) => c.section.id === sectionId)?.students[0];
+  const studentId = layth?.student.id ?? "no student";
+  const student = await as(studentId);
+  const parent = await as(layth?.guardians[0]?.id ?? "no parent");
+
+  // An essay quiz due in Quarter 1, by the principal, who may still add to it.
+  const call = async (path: string, method: string, data: object) => {
+    const answer = await principal.request.fetch(`/api${path}`, { method, data });
+    expect(answer.status(), path).toBe(200);
+    return answer.json();
+  };
+  const { categories }: { categories: { id: string }[] } = await (
+    await principal.request.get(`/api/sections/${sectionId}/assignments`)
+  ).json();
+  const title = `Essay ${f.name}`;
+  const { lineItem }: { lineItem: { id: string } } = await call("/assignments", "POST", {
+    sectionId,
+    categoryId: categories[0]?.id,
+    title,
+    kind: "quiz",
+    description: "",
+    dueAt: "2026-10-20T15:00:00",
+    pointsPossible: 10,
+    submission: "quiz",
+    attachments: [],
+  });
+  const work = `/assignments/${lineItem.id}`;
+  await call(`${work}/quiz`, "PUT", {
+    questions: [{ kind: "essay", id: "q1", prompt: "Why do leaves fall?", points: 10 }],
+    attempts: 1,
+    accommodations: [],
+  });
+  await call(`${work}/posted`, "PUT", { posted: true });
+
+  /** The closed quarter as the family gets it: no family screen shows a past quarter. */
+  const familyGets = async () => {
+    const grades: { section: { id: string }; percent: number; missingCount: number }[] = await (
+      await parent.request.get(`/api/students/${studentId}/grades?gradingPeriodId=q1`)
+    ).json();
+    const mine = grades.find((g) => g.section.id === sectionId);
+    return [mine?.missingCount, mine?.percent];
+  };
+  const turnedIn = async (page: Page, count: string) => {
+    await open(page, `/classes/${sectionId}/assignments`);
+    await expect(page.getByRole("listitem").filter({ hasText: title })).toContainText(count);
+  };
+  const todo = student.getByRole("main").getByRole("link", { name: title });
+
+  const grading = `/classes/${sectionId}/assignments/${lineItem.id}`;
+  await open(principal, grading);
+  const form = principal.getByRole("form", { name: `Layth ${f.name}` });
+  const markAs = form.getByRole("combobox", { name: "Mark as" });
+  const pick = async (mark: string) => {
+    await markAs.click();
+    await principal.getByRole("option", { name: mark, exact: true }).click();
+  };
+  const saveNext = form.getByRole("button", { name: "Save and next" });
+  const saved = principal.getByText(`Saved for Layth ${f.name}`);
+  await pick("Missing");
+  await saveNext.click();
+  await expect(saved).toBeVisible();
+  expect(await familyGets()).toEqual([1, 0]);
+  await turnedIn(teacher, "0 of 1");
+
+  await open(student, "/");
+  await todo.click();
+  await student.getByRole("button", { name: "Start the quiz" }).click();
+  await student.getByRole("textbox", { name: "Your answer" }).fill("To save water.");
+  await student.getByRole("button", { name: "Hand in" }).click();
+  await expect(student.getByText(/Your score shows once the teacher marks/)).toBeVisible();
+  await open(student, "/");
+  await expect(todo).toHaveCount(0);
+
+  // Nothing moves for the family, and the class's teacher sees that it came in and waits for a score.
+  expect(await familyGets()).toEqual([1, 0]);
+  await turnedIn(teacher, "1 of 1");
+  await open(teacher, "/");
+  await expect(teacher.getByText("1 piece of work to grade")).toBeVisible();
+  await open(teacher, `/classes/${sectionId}/grades`);
+  await teacher.getByRole("combobox", { name: "Grading period" }).click();
+  await teacher.getByRole("option", { name: "Quarter 1" }).click();
+  await expect(teacher.getByRole("textbox", { name: title })).toHaveAccessibleDescription(
+    /Turned in, waiting for a grade/,
+  );
+
+  // Points for the essay, then "Save and next" at once with nothing else touched: the points stay the grade.
+  await open(principal, grading);
+  await expect(markAs).toHaveText("From the score");
+  const points = form.getByRole("spinbutton", { name: "Points" });
+  await points.fill("7");
+  await form.getByRole("button", { name: "Save points" }).click();
+  await saveNext.click();
+  await expect(saved).toBeVisible();
+  await expect(form.getByRole("spinbutton", { name: "Score" })).toHaveValue("7");
+  expect(await familyGets()).toEqual([0, 70]);
+  await turnedIn(teacher, "1 of 1");
+  await open(teacher, "/");
+  await expect(teacher.getByText(/pieces? of work to grade/)).toHaveCount(0);
+  await open(student, "/");
+  await expect(todo).toHaveCount(0);
+
+  // A mark picked on purpose is kept when points are saved after it.
+  await pick("Excused");
+  await points.fill("8");
+  await form.getByRole("button", { name: "Save points" }).click();
+  await expect(form.getByText("Saved. The attempt's score is 8.")).toBeVisible();
+  await expect(markAs).toHaveText("Excused");
+});

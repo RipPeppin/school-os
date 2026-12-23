@@ -7,6 +7,7 @@ import {
   type LineItem,
   type Person,
   type Result,
+  workStatus,
 } from "@school-os/contract";
 import { LockIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -312,7 +313,7 @@ function GradeCell({
     save.mutate({ lineItemId: item.id, studentId: student.id, score });
   }
 
-  const status = result?.status;
+  const status = result && workStatus(result);
   const waiting = status === "submitted" && value === "";
   // A late penalty or the class's missing score changes what the saved score counts as (issue 204).
   const counted = result ? countedScore(result, item, rules, dueDates) : null;

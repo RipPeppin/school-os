@@ -20,6 +20,15 @@ export const periodClosed = (
   today: string,
 ) => periods.some((p) => p.id === id && p.endsOn < today);
 
+/**
+ * Where the work itself stands: handed in, waiting for a score, or still to come. To-do lists, "turned in" and "to
+ * grade" counts and the grading screens ask this. Work handed in after its grading period closed keeps its missing
+ * mark until someone the school lets decides (issue 893), but nobody is waiting for the student any more. What the
+ * grade counts, and so what a family is told is missing, is `status` itself.
+ */
+export const workStatus = (r: Pick<Result, "status" | "handedInSince">): Result["status"] =>
+  r.status === "missing" && r.handedInSince ? "submitted" : r.status;
+
 /** Does this result count toward the grade? Missing work counts as zero; excused and ungraded work don't count. */
 export function counts(result: Result) {
   return result.status === "missing" || (result.score !== null && result.status !== "excused");
@@ -117,7 +126,7 @@ export function weightedPercent(
   return weightUsed === 0 ? null : Math.round((weighted / weightUsed) * 1000) / 10;
 }
 
-/** Statuses that count as handed in for a class's "turned in" count. */
+/** Values of `workStatus` that count as handed in for a class's "turned in" count. */
 export const TURNED_IN = ["submitted", "graded", "late"] as const satisfies Result["status"][];
 
 /**
@@ -137,11 +146,12 @@ export type TodoState = "done" | "overdue" | "dueToday" | "upcoming";
 
 /** Where work due on `due` (a day) stands for a student: anything but not handed in or missing is done. */
 export function todoState(
-  result: Pick<Result, "status"> | null,
+  result: Pick<Result, "status" | "handedInSince"> | null,
   due: string,
   today: string,
 ): TodoState {
-  if (result && result.status !== "notSubmitted" && result.status !== "missing") return "done";
+  const status = result ? workStatus(result) : "notSubmitted";
+  if (status !== "notSubmitted" && status !== "missing") return "done";
   return due < today ? "overdue" : due === today ? "dueToday" : "upcoming";
 }
 

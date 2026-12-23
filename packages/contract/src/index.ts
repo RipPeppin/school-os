@@ -125,6 +125,7 @@ export {
   todoState,
   trendWithFinal,
   TURNED_IN,
+  workStatus,
   weightedPercent,
 } from "./grading.ts";
 export { countWords, plainText, wordCount } from "./discussions.ts";

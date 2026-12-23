@@ -29,7 +29,7 @@ export const home = {
     missingWork_few: "لدى {{name}} {{count}} واجبات ناقصة",
     missingWork_many: "لدى {{name}} {{count}} واجبًا ناقصًا",
     missingWork_other: "لدى {{name}} {{count}} واجب ناقص",
-    missingWorkDetail: "يُحسب الواجب الناقص صفرًا حتى يُسلَّم.",
+    missingWorkDetail: "يُحسب الواجب الناقص صفرًا حتى يُسلَّم، أو حتى يُقيَّم إن كان ربعه مغلقًا.",
     seeGrades: "عرض الدرجات",
   },
   student: {

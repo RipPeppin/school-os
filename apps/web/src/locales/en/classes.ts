@@ -229,6 +229,7 @@ export const classes = {
     missing: "Missing",
     canTurnInSelf: "You can still turn this in.",
     canTurnIn: "It can still be turned in.",
+    cameInLate: "Turned in after the quarter closed, so it still counts as missing.",
     askSelf: "Ask your teacher if you can still turn this in.",
     ask: "Ask the teacher if it can still be turned in.",
     scores: "Scores",

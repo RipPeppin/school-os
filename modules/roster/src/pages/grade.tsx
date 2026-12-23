@@ -4,6 +4,7 @@ import {
   type SectionId,
   type SubmissionMode,
   mayInClass,
+  workStatus,
 } from "@school-os/contract";
 import { Link } from "@tanstack/react-router";
 import {
@@ -40,7 +41,7 @@ import { personName, shortDate } from "@school-os/ui/lib/format";
 import { useScreenCommand } from "@school-os/ui/lib/shortcuts";
 import { gradeCommands } from "../manifest.ts";
 import { cn } from "@school-os/ui/lib/utils";
-import { QuizMarking, QuizTaken } from "@school-os/module-quizzes";
+import { QuizMarking, QuizTaken, useMarkingQuiz } from "@school-os/module-quizzes";
 import { RubricGrading } from "@school-os/module-rubrics";
 import { StandardsDetails } from "@school-os/module-standards";
 
@@ -292,7 +293,7 @@ export function GradePage({
 
 function StatusBadge({ entry }: { entry: QueueEntry }) {
   const { t } = useTranslation();
-  const status = entry.result?.status ?? "notSubmitted";
+  const status = entry.result ? workStatus(entry.result) : "notSubmitted";
   if (entry.result?.score != null)
     return <span className="text-sm tabular-nums">{entry.result.score}</span>;
   return (
@@ -409,13 +410,17 @@ function GradeForm({
   const ids = { score: useId(), comment: useId(), mark: useId() };
   const scoreInput = useRef<HTMLInputElement>(null);
   const { student, submission, result } = entry;
-  const [score, setScore] = useState(result?.score == null ? "" : String(result.score));
+  const marking = useMarkingQuiz();
+  // Only what the teacher typed or picked and hasn't saved: the rest follows the result, which marking a quiz changes.
+  const [typed, setScore] = useState<string>();
+  const score = typed ?? (result?.score == null ? "" : String(result.score));
   const [comment, setComment, forgetComment] = useDraft(
     `grade-comment:${assignmentId}:${student.id}`,
     result?.comment,
   );
-  const initialMark = marks.find((m) => m === result?.status) ?? "auto";
-  const [mark, setMark] = useState<(typeof marks)[number] | "auto">(initialMark);
+  const [picked, setMark] = useState<(typeof marks)[number] | "auto">();
+  // Missing work that came in since is waiting for its score, so that score decides.
+  const mark = picked ?? marks.find((m) => result && m === workStatus(result)) ?? "auto";
   const name = personName(student);
 
   // Focus the score so a teacher can type, press Ctrl+Enter, and type the next one.
@@ -425,12 +430,12 @@ function GradeForm({
   }, []);
   const form = useRef<HTMLFormElement>(null);
   useScreenCommand(gradeCommands.saveNext, () => form.current?.requestSubmit(), {
-    enabled: !readOnly && !grade.isPending,
+    enabled: !readOnly && !grade.isPending && !marking,
   });
 
   const save = (e: FormEvent) => {
     e.preventDefault();
-    if (readOnly) return;
+    if (readOnly || marking) return;
     const value = score.trim() === "" ? null : Number(score);
     if (value !== null && !(value >= 0)) return;
     onSaved(undefined);
@@ -445,7 +450,12 @@ function GradeForm({
       {
         // No toast: it sat over "Save and next" (found by pnpm check:speed). An inline status
         // confirms instead, also when re-grading or saving the last student (no count change).
-        onSuccess: () => {
+        onSuccess: (saved) => {
+          // One saved for later has no result to follow yet.
+          if (saved) {
+            setScore(undefined);
+            setMark(undefined);
+          }
           forgetComment();
           onSaved(name);
           onNext?.();
@@ -604,7 +614,7 @@ function GradeForm({
           </Button>
         </div>
         {!readOnly && (
-          <Button type="submit" disabled={grade.isPending}>
+          <Button type="submit" disabled={grade.isPending || marking}>
             {t("work.saveNext")}
           </Button>
         )}

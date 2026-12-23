@@ -123,6 +123,8 @@ export const Result = SchoolScoped.extend({
   submittedAt: IsoDateTime.nullable(),
   gradedAt: IsoDateTime.nullable(),
   comment: z.string().optional(),
+  /** Only on missing work: it was handed in after it was marked, once its grading period had closed. Read `workStatus`. */
+  handedInSince: z.literal(true).optional(),
   /** Set when an import brought this score in (#22): where from, and the score it brought, kept after a teacher changes it. */
   imported: z.object({ source: z.enum(["csv", "classroom"]), score: z.number() }).optional(),
 });
@@ -184,7 +186,7 @@ export const ClassPage = z.object({
     z.object({
       lineItem: LineItem,
       /** "online" when the student can still hand it in in the app; else the teacher decides. */
-      turnIn: z.enum(["online", "teacher"]),
+      turnIn: z.enum(["online", "teacher", "handedIn"]),
       comment: SignedComment.nullable(),
     }),
   ),

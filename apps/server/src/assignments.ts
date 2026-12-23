@@ -21,7 +21,7 @@ import {
   todoState,
   TURNED_IN,
 } from "@school-os/contract";
-import { and, desc, eq, gte, inArray, lt, or, type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNull, lt, or, type SQL, sql } from "drizzle-orm";
 import type { MaterialSearch } from "./search-materials.ts";
 import { containsText } from "./search-query.ts";
 import {
@@ -54,6 +54,7 @@ import {
   setLineItemPosted,
   toLineItem,
   toResult,
+  workStatusSql,
 } from "./gradebook.ts";
 import { checkPickable, inOrder, standardsOn } from "./standard-tags.ts";
 import { addWorkToUnit } from "./units.ts";
@@ -231,9 +232,7 @@ export async function todoFor(context: SignedIn, input: { studentId: PersonId })
     const shown = !result || view.seesHeld ? result : familyResult(result, r?.posted ?? false);
     return { item, result: shown, state, due };
   });
-  const handedIn = new Set(missing.filter((m) => m.handedIn).map((m) => m.lineItemId));
   const items = found
-    .filter((x) => !handedIn.has(x.item.id))
     // Overdue work only when marked missing; otherwise what is due in the next two weeks.
     .filter((x) => onTodoList(x.state, x.result, x.due, today, horizon))
     .sort((a, b) => a.item.dueAt.localeCompare(b.item.dueAt) || a.item.id.localeCompare(b.item.id));
@@ -266,7 +265,8 @@ export async function toGradeFor(context: SignedIn) {
     .where(
       and(
         inArray(t.lineItem.sectionId, ids),
-        eq(t.result.status, "submitted"),
+        eq(workStatusSql, "submitted"),
+        isNull(t.result.score),
         // dueAtFor in SQL: each student's own date, or the class's (issue 197).
         sql`left(coalesce(${t.dueDate.dueAt}, ${t.lineItem.dueAt}), 10) <= ${today}`,
       ),
@@ -316,14 +316,7 @@ export const assignments = {
         .innerJoin(t.lineItem, eq(t.lineItem.id, t.result.lineItemId))
         .innerJoin(t.sectionMember, and(eq(t.sectionMember.personId, t.result.studentId), enrolled))
         .where(
-          and(
-            eq(t.lineItem.sectionId, input.sectionId),
-            or(
-              inArray(t.result.status, [...TURNED_IN]),
-              // It still counts as missing, but it came in since.
-              and(eq(t.result.status, "missing"), t.result.handedInSince),
-            ),
-          ),
+          and(eq(t.lineItem.sectionId, input.sectionId), inArray(workStatusSql, [...TURNED_IN])),
         )
         .groupBy(t.result.lineItemId),
     ]);

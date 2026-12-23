@@ -204,10 +204,14 @@ export const handsInOnline = (student: { gradeLevel?: number | null | undefined 
 /**
  * A result after a teacher's edit, the same in the gradebook grid and the grading queue: a score
  * marks the work graded unless a status is given; clearing the score keeps the status; a new score
- * or status stamps `gradedAt`, and the same ones again don't; a comment left out stays as it was, and an empty one clears it.
+ * or status stamps `gradedAt`, and the same ones again don't, nor do they
+ * forget a hand-in since; a comment left out stays as it was, and an empty one clears it.
  */
 export function gradeChange(
-  before: Pick<z.infer<typeof Result>, "score" | "status" | "gradedAt" | "comment"> | null,
+  before: Pick<
+    z.infer<typeof Result>,
+    "score" | "status" | "gradedAt" | "comment" | "handedInSince"
+  > | null,
   edit: {
     score: number | null;
     status?: z.infer<typeof ResultStatus> | undefined;
@@ -223,6 +227,7 @@ export function gradeChange(
     status,
     gradedAt: !same && (edit.score !== null || edit.status) ? now : (before?.gradedAt ?? null),
     comment: edit.comment === undefined ? (before?.comment ?? null) : edit.comment || null,
+    handedInSince: same && before.handedInSince === true,
   };
 }
 

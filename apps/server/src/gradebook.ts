@@ -33,6 +33,7 @@ import {
   sameCategoryName,
   type Result,
   scoreAsCounted,
+  workStatus,
   type SectionId,
   type StandardCategories,
   weightedPercent,
@@ -90,16 +91,22 @@ export const toResult = ({
   importSource,
   importedScore,
   readOnly: _r,
-  handedInSince: _h,
+  handedInSince,
   ...r
 }: typeof t.result.$inferSelect): Result => ({
   ...r,
+  ...(r.status === "missing" && handedInSince && { handedInSince }),
   ...(comment !== null && { comment }),
   ...(importSource &&
     importedScore !== null && {
       imported: { source: importSource, score: importedScore },
     }),
 });
+
+/** The contract's `workStatus`, for a query that counts results. */
+export const workStatusSql = sql<
+  Result["status"]
+>`case when ${t.result.status} = 'missing' and ${t.result.handedInSince} then 'submitted' else ${t.result.status} end`;
 
 // ---- Closed grading periods (issue 893). Every function here that writes a grade, or anything a grade is
 // worked out from, takes the `Grader` and calls `guardClosed`, so no way to change one can miss it.
@@ -358,9 +365,7 @@ export async function seenResultOf(db: SchoolDb, lineItemId: string, studentId: 
 }
 
 /**
- * The line items a student's results mark as missing. `handedIn`: it came in after that, too late for a closed
- * grading period (issue 893). It still counts as missing until someone the school lets decides, but the
- * student has nothing left to do.
+ * The line items a student's results mark as missing.
  */
 export const missingWork = batched(async (db: SchoolDb, ids: PersonId[]) =>
   byId(
@@ -368,7 +373,6 @@ export const missingWork = batched(async (db: SchoolDb, ids: PersonId[]) =>
       .select({
         lineItemId: t.result.lineItemId,
         studentId: t.result.studentId,
-        handedIn: t.result.handedInSince,
       })
       .from(t.result)
       .where(and(inArray(t.result.studentId, ids), eq(t.result.status, "missing"))),
@@ -477,10 +481,6 @@ export async function grade(
     const values = {
       ...change,
       commentBy: commentBy(prev, change.comment, w.importedFrom ? null : w.grader.id),
-      // A new score or mark is for the work as it is now; the same one saved again changes nothing.
-      ...((before?.score !== change.score || before.status !== change.status) && {
-        handedInSince: false,
-      }),
       ...(w.importedFrom && { importSource: w.importedFrom, importedScore: w.edit.score }),
       // A new score is for the work as it is now, so its late penalty counts from that hand-in. A quiz has
       // no submission: a typed score keeps the time of the attempt it corrects.
@@ -1250,20 +1250,15 @@ export const gradebook = {
       return result ? [{ lineItem, result }] : [];
     });
     const missingIds = work.filter((w) => w.result.status === "missing").map((w) => w.lineItem.id);
-    // How the student can still hand each one in. Null: it came in since, and stays missing until a teacher decides.
+    // How the student can still hand each one in.
     const modes = new Map(
       missingIds.length
         ? (
             await db
-              .select({
-                id: t.lineItem.id,
-                submission: t.lineItem.submission,
-                handedIn: t.result.handedInSince,
-              })
-              .from(t.result)
-              .innerJoin(t.lineItem, eq(t.lineItem.id, t.result.lineItemId))
-              .where(and(eq(t.result.studentId, studentId), inArray(t.lineItem.id, missingIds)))
-          ).map((r) => [r.id, r.handedIn ? null : r.submission])
+              .select({ id: t.lineItem.id, submission: t.lineItem.submission })
+              .from(t.lineItem)
+              .where(inArray(t.lineItem.id, missingIds))
+          ).map((r) => [r.id, r.submission])
         : [],
     );
     // A student who left the class can't hand work in any more.
@@ -1300,9 +1295,11 @@ export const gradebook = {
           return {
             lineItem,
             turnIn:
-              inApp && (mode === "online" || mode === "quiz" || mode === "discussion")
-                ? ("online" as const)
-                : ("teacher" as const),
+              workStatus(result) !== "missing"
+                ? ("handedIn" as const)
+                : inApp && (mode === "online" || mode === "quiz" || mode === "discussion")
+                  ? ("online" as const)
+                  : ("teacher" as const),
             comment: commentOf(result),
           };
         }),
