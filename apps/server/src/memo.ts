@@ -106,9 +106,15 @@ const formOf = (i: {
   button?: MemoPlace | null | undefined;
 }) => [i.heading, i.body, sorted(i.audience), sorted(i.when ?? null), i.button ?? null];
 
-/** Marked once it has gone out: a change saved after that reaches readers as "Updated". */
+/**
+ * What its editor must have seen before saving over it: that it has gone out (a change reaches
+ * readers as "Updated"), or was sent back (with a note).
+ */
+const newsOf = (status: Row["status"]) =>
+  status === "published" ? "sent" : status === "returned" ? "back" : "";
+
 const versionOfItem = (row: Parameters<typeof formOf>[0] & { status: Row["status"] }) =>
-  (row.status === "published" ? "sent" : "") + JSON.stringify(formOf(row));
+  newsOf(row.status) + JSON.stringify(formOf(row));
 
 /** What undoes the change about to be made to `row`. */
 const undoOf = (row: Row, by: PersonId, at: string): MemoUndo => ({
@@ -441,11 +447,11 @@ export const memo = {
         needed || row.status === "submitted" || (!memoSettings.check && row.status === "approved");
       if (!reviewer && (!can.contributeToMemo(viewer, memoSettings) || !theirs))
         throw new ORPCError("FORBIDDEN");
-      // Gone out since it was opened: refused even unchanged, so its editor hears of it first.
+      // Gone out or sent back since it was opened: refused even unchanged, so its editor hears first.
       if (input.version !== undefined) {
-        const wentOut = row.status === "published" && !input.version.startsWith("sent");
+        const unseen = !input.version.startsWith(newsOf(row.status));
         refuseStaleList(
-          { version: versionOfItem(row), contents: [wentOut, formOf(row)] },
+          { version: versionOfItem(row), contents: [unseen, formOf(row)] },
           [false, formOf(input)],
           input.version,
         );

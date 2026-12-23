@@ -112,13 +112,30 @@ test("weekly memo: any teacher adds an item, the checker sends it back, the teac
     .click();
   const correcting = theirs.getByRole("dialog", { name: "Change this item" });
   await correcting.getByLabel("Text").fill("Bring them back to the library.");
+  await choose(theirs, correcting, "Date", "A day");
+  await correcting.getByLabel("Day", { exact: true }).fill("2027-05-28");
   await correcting.getByRole("button", { name: "Save" }).click();
   await expect(correcting).toHaveCount(0);
   await other.close();
+  // A date chosen and taken off again is no change: theirs stays.
+  await choose(page, checking, "Date", "A day");
+  await checking.getByLabel("Day", { exact: true }).fill("2027-05-27");
+  await choose(page, checking, "Date", "No date");
   await checking.getByRole("button", { name: "Save" }).click();
   await expect(checking.getByRole("status")).toContainText("This changed after you started.");
   await expect(checking.getByLabel("Text")).toHaveValue("Bring them back to the library.");
   await expect(checking.getByLabel("Heading")).toHaveValue(`${heading} today`);
+  await expect(checking.getByLabel("Day", { exact: true })).toHaveValue("2027-05-28");
+  // Typing after the refused save goes in whole: focus doesn't jump back to the notice.
+  await checking.getByLabel("Heading").press("End");
+  await checking.getByLabel("Heading").pressSequentially(" now");
+  await expect(checking.getByLabel("Heading")).toHaveValue(`${heading} today now`);
+  const text = await checking.getByLabel("Heading").inputValue();
+  await checking.getByLabel("Heading").fill("");
+  await checking.getByRole("button", { name: "Save" }).click();
+  await expect(checking.getByLabel("Heading")).toBeFocused();
+  await checking.getByLabel("Heading").pressSequentially(text);
+  await expect(checking.getByLabel("Heading")).toHaveValue(text);
   await checking.getByRole("button", { name: "Save" }).click();
   await expect(checking).toHaveCount(0);
   await expect(card).toContainText("to the library");

@@ -247,6 +247,58 @@ describeServer("a memo item on the checker's page", () => {
     expect(queryText("Nothing is waiting for you.")).toBe(false);
   });
 
+  it("shows a note sent since the pop-up opened before the save goes through", async () => {
+    const school = fakeSchool(DEMO.principal);
+    school.viewAs(DEMO.teacher);
+    const item = await school.client.memo.add({
+      weekOf: "2026-12-07",
+      heading: "Sent back meanwhile",
+      body: "Text.",
+      audience,
+    });
+    await renderApp("/memo", school);
+    await click(await findButton("Change", await card("Sent back meanwhile")));
+    await type(await findField("Text"), "Still typing.");
+    school.viewAs(DEMO.principal);
+    await school.client.memo.review({
+      id: item.id,
+      decision: { kind: "sendBack", note: "Say which room." },
+    });
+    school.viewAs(DEMO.teacher);
+    await click(await findButton("Save"));
+    const notice = (await findText("Sent back since you started.")).closest("output")!;
+    expect(notice.textContent).toContain("Say which room.");
+    expect(document.activeElement).toBe(notice);
+    await click(await findButton("Save"));
+    await saved();
+  });
+
+  it("turns Save off for an item moved out of reach, and keeps what was typed", async () => {
+    const school = fakeSchool(DEMO.teacher);
+    const item = await school.client.memo.add({
+      weekOf: "2027-02-01",
+      heading: "Moves away",
+      body: "Text.",
+      audience,
+    });
+    await renderApp("/memo?week=2027-02-01", school);
+    await click(await findButton("Change", await card("Moves away")));
+    await type(await findField("Heading"), "My new heading");
+    school.viewAs(DEMO.principal);
+    await school.client.memo.edit({ id: item.id, heading: "Moves away", body: "Other.", audience });
+    await school.client.memo.review({ id: item.id, decision: { kind: "nextWeek" } });
+    school.viewAs(DEMO.teacher);
+    await click(await findButton("Save"));
+    await findText("This changed and moved since you opened it");
+    expect((await findButton("Save")).hasAttribute("disabled")).toBe(true);
+    await click(await findButton("Close"));
+    await saved();
+    await click(await findButton("Next week"));
+    await click(await findButton("Change", await card("Moves away")));
+    expect(await value("Heading")).toBe("My new heading");
+    expect(await value("Text")).toBe("Other.");
+  });
+
   // Sends the week's memo, so it comes last.
   it("tells the checker an item went out under the pop-up before saving onto it", async () => {
     const { school, item, change } = await teachersItem("Goes out");

@@ -64,7 +64,7 @@ import {
   useMemoSendPlan,
   useMemoWeek,
   usePublishMemo,
-  useRefreshMemo,
+  unsureSave,
   useRemoveMemoItem,
   useReviewMemoItem,
   useUndoMemoItem,
@@ -1030,7 +1030,14 @@ const PARTS = [
 ] as const;
 type Part = (typeof PARTS)[number];
 
-const differ = (a: Draft, b: Draft, part: Part) => part.some((key) => a[key] !== b[key]);
+/** What saving a group would send: what a hidden field still holds is not a change. */
+const savedAs = (d: Draft, part: Part) => {
+  if (part[0] === "choice") return JSON.stringify(audienceOf(d.choice, d.to));
+  if (part[0] !== "dateKind") return d[part[0]];
+  const chosen = d.dateKind === "day" ? d.day : d.dateKind === "event" ? d.eventId : "";
+  return JSON.stringify([d.dateKind, chosen]);
+};
+const differ = (a: Draft, b: Draft, part: Part) => savedAs(a, part) !== savedAs(b, part);
 
 /**
  * What a pop-up holds: what was typed (`form`) over the item as last seen (`base`). Kept as it is
@@ -1040,8 +1047,8 @@ type Editing = {
   base: Draft;
   form: Draft;
   version: string | undefined;
-  /** Whether the item had gone out when the person started. */
-  wasOut: boolean;
+  /** The item's status when the person started. */
+  startedAs: MemoItem["status"] | undefined;
   /** Someone else changed it since the person started. */
   changed: boolean;
   /** What both changed. */
@@ -1052,7 +1059,7 @@ const startEditing = (item: MemoItem | undefined): Editing => ({
   base: draftOf(item),
   form: draftOf(item),
   version: item?.version,
-  wasOut: item?.status === "published",
+  startedAs: item?.status,
   changed: false,
   clashes: [],
 });
@@ -1118,7 +1125,6 @@ function ItemDialog({
   const add = useAddMemoItem();
   const change = useEditMemoItem();
   const save = editing ? change : add;
-  const refresh = useRefreshMemo();
   // The item as it is now. One that left this page is looked for in its own week.
   const here = week.items.find((i) => i.id === editing?.id);
   const own = useMemoWeek(editing?.weekOf, Boolean(editing && !here));
@@ -1210,20 +1216,15 @@ function ItemDialog({
       });
       onClose();
     };
-    // A refusal means something changed: fetch it, so the pop-up can say what.
-    const onError = (error: unknown) => {
-      if (!unsure(errorKind(error))) void refresh();
-    };
     if (editing)
       change.mutate(
         { id: editing.id, version: state.version, ...sent },
-        { onSuccess: done(t("memo.saved")), onError },
+        { onSuccess: done(t("memo.saved")) },
       );
     else
       add.mutate(
         { weekOf: week.weekOf, ...sent },
         {
-          onError,
           onSuccess: done(
             week.mayReview || week.schedule?.checked === false
               ? t("memo.addedApproved")
@@ -1235,7 +1236,9 @@ function ItemDialog({
   const audienceLabel = useAudienceLabel();
   const whenLabel = useWhenLabel();
   const locked = lockedFor(week, live, Boolean(editing));
-  const goneOut = !state.wasOut && live?.status === "published";
+  const goneOut = state.startedAs !== "published" && live?.status === "published";
+  const sentBack = state.startedAs !== "returned" && live?.status === "returned";
+  const news = state.changed || goneOut || sentBack;
   const clashes = state.clashes.filter((part) => differ(form, state.base, part));
   /** The other person's value of each field, by the first field of its group. */
   const theirs = (): Record<Part[0], [string, string | undefined]> => ({
@@ -1248,21 +1251,27 @@ function ItemDialog({
       item?.button ? placeLabel(item.button.place, parentsBook(item.audience)) : t("memo.noButton"),
     ],
   });
+  // Refused, and the item is in neither week: it moved, so saving from here can't work.
+  const moved =
+    Boolean(editing) &&
+    !live &&
+    !own.isFetching &&
+    save.isError &&
+    !unsureSave(errorKind(save.error));
   const problem = () => {
     if (locked) return t(`memo.locked.${locked}`);
+    if (moved) return t("memo.movedAway");
     if (!save.isError) return undefined;
     const kind = errorKind(save.error);
-    if (unsure(kind)) return t(editing ? "saveProblem.unsure" : "memo.unsureNew");
-    if (editing && !live && (kind === "recordChanged" || kind === "notFound"))
-      return t("memo.movedAway");
+    if (unsureSave(kind)) return t(editing ? "saveProblem.unsure" : "memo.unsureNew");
     // Once the pop-up shows the newer item, its notice at the top says it.
-    if (kind === "recordChanged")
-      return state.changed || goneOut ? undefined : t("errors.recordChanged");
+    if (kind === "recordChanged") return news ? undefined : t("errors.recordChanged");
     return t("memo.failed");
   };
   const message = problem();
   // The Save button is off while a save runs, so without this keyboard focus falls to the page.
-  const focusAfterSave = save.isIdle ? undefined : (el: HTMLElement | null) => el?.focus();
+  // `focus` never changes, so React calls it once: when a save fails, and not on each keystroke.
+  const focusAfterSave = save.isError ? focus : undefined;
   const audiences = [
     { value: "school", label: t("memo.wholeSchool") },
     ...week.gradeLevels.map((g) => ({ value: `grade-${g}`, label: gradeName(g) })),
@@ -1320,15 +1329,19 @@ function ItemDialog({
             </DialogDescription>
           </DialogHeader>
 
-          {!locked && (state.changed || goneOut) && (
+          {!locked && news && (
             <output
-              key={state.version}
               ref={focusAfterSave}
               tabIndex={-1}
-              className="flex flex-col gap-2 rounded-lg border p-3 text-sm break-words outline-none"
+              className="flex min-w-0 flex-col gap-2 rounded-lg border p-3 text-sm wrap-anywhere outline-none"
             >
               {state.changed && <p>{t("memo.changedUnder")}</p>}
               {goneOut && <p>{t("memo.goneOut")}</p>}
+              {sentBack && (
+                <p>
+                  {t("memo.sentBackSince")} <bdi>{live.note}</bdi>
+                </p>
+              )}
               {clashes.length > 0 && (
                 <>
                   <p className="font-medium">{t("memo.bothChanged")}</p>
@@ -1474,15 +1487,16 @@ function ItemDialog({
           />
 
           {message && (
-            <div key={message} ref={focusAfterSave} tabIndex={-1} className="outline-none">
+            <div ref={focusAfterSave} tabIndex={-1} className="outline-none">
               <ErrorText>{message}</ErrorText>
             </div>
           )}
           <DialogFooter className="flex-wrap items-center">
-            <Button variant="ghost" type="button" onClick={() => onClose()}>
-              {t("memo.cancel")}
+            {/* The message says to close and reopen it: that keeps what was typed. */}
+            <Button variant="ghost" type="button" onClick={() => (moved ? keep() : onClose())}>
+              {moved ? t("memo.close") : t("memo.cancel")}
             </Button>
-            <Button type="submit" disabled={save.isPending || Boolean(locked)}>
+            <Button type="submit" disabled={save.isPending || Boolean(locked) || moved}>
               {save.isPending
                 ? t("memo.saving")
                 : editing || week.mayReview || week.schedule?.checked === false
@@ -1496,8 +1510,7 @@ function ItemDialog({
   );
 }
 
-/** A lost connection or a failed server: the save may or may not have landed. */
-const unsure = (kind: string) => ["network", "server", "unknown"].includes(kind);
+const focus = (el: HTMLElement | null) => el?.focus();
 
 /** Why the server will refuse this save however often it is tried (apps/server/src/memo.ts). */
 function lockedFor(week: Week, item: MemoItem | undefined, editing: boolean) {

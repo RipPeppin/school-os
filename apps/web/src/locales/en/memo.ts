@@ -138,7 +138,10 @@ export const memo = {
     "This changed after you started. It now shows the latest, with what you changed on top.",
   bothChanged: "You both changed these. Saving puts yours in place of theirs, shown here:",
   goneOut: "It has gone out since you started. If you save, readers see it marked Updated.",
-  movedAway: "This changed and moved since you opened it. Close this and open it where it is now.",
+  movedAway:
+    "This changed and moved since you opened it, so it can’t be saved here. Close this and open it where it is now. What you typed is kept.",
+  sentBackSince: "Sent back since you started. What to change:",
+  close: "Close",
   unsureNew:
     "We couldn’t tell if this was saved. Your draft is still here. Check the memo first, because saving again could add it twice.",
   waitsForCheck: "It is waiting for someone to check it.",

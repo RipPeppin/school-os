@@ -1,5 +1,6 @@
 // The only file in this module that talks to the API (ADR 0002).
 // shortcut: home reads every area's procedures from here; move each area's hooks to its module when that module is ported.
+import { errorKind } from "@school-os/contract";
 import { useSyncExternalStore } from "react";
 import {
   onlineManager,
@@ -249,20 +250,35 @@ export function useMemoWeek(weekOf: string | undefined, enabled = true) {
   return useQuery({ ...api.memo.week.queryOptions({ input: { weekOf } }), enabled });
 }
 
-export function useRefreshMemo() {
+function useRefreshMemo() {
   const api = useApi();
   const queryClient = useQueryClient();
   return () => queryClient.invalidateQueries({ queryKey: api.memo.key() });
 }
 
+/** A lost connection or a failed server: the save may or may not have landed. */
+export const unsureSave = (kind: string) => ["network", "server", "unknown"].includes(kind);
+
+/**
+ * A refusal means something changed: it is fetched before the save counts as failed, so the pop-up
+ * says what happened at once.
+ */
+function useSaveRefresh() {
+  const refresh = useRefreshMemo();
+  return {
+    onSuccess: refresh,
+    onError: (error: unknown) => (unsureSave(errorKind(error)) ? undefined : refresh()),
+  };
+}
+
 export function useAddMemoItem() {
   const api = useApi();
-  return useMutation(api.memo.add.mutationOptions({ onSuccess: useRefreshMemo() }));
+  return useMutation(api.memo.add.mutationOptions(useSaveRefresh()));
 }
 
 export function useEditMemoItem() {
   const api = useApi();
-  return useMutation(api.memo.edit.mutationOptions({ onSuccess: useRefreshMemo() }));
+  return useMutation(api.memo.edit.mutationOptions(useSaveRefresh()));
 }
 
 export function useReviewMemoItem() {

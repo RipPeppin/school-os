@@ -1115,6 +1115,26 @@ describePostgres("the weekly memo's schedule on PostgreSQL", () => {
     ).rejects.toMatchObject({ data: { reason: "recordChanged" } });
   });
 
+  it("refuses once a save over an item sent back since, so the note is read first", async () => {
+    await fresh("2031-03-17");
+    const own = await add(DEMO.teacher, "2031-03-17", "First");
+    const save = (version: string | undefined) =>
+      as(DEMO.teacher).memo.edit({
+        id: own.id,
+        version,
+        heading: "First",
+        body: "Text.",
+        audience: { scope: "school", to: "both" },
+      });
+    const opened = (await item(DEMO.teacher, own.id))!.version;
+    await as(DEMO.principal).memo.review({
+      id: own.id,
+      decision: { kind: "sendBack", note: "Say when." },
+    });
+    await expect(save(opened)).rejects.toMatchObject({ data: { reason: "recordChanged" } });
+    expect(await code(save((await item(DEMO.teacher, own.id))!.version))).toBe("ok");
+  });
+
   it("removes a part for its writer or a checker until it goes out, and puts it back", async () => {
     await fresh("2030-01-21");
     const week = "2030-01-21";
