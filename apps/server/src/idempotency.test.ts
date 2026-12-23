@@ -127,9 +127,10 @@ describePostgres("idempotency keys on PostgreSQL", () => {
       { cookie: office, "idempotency-key": "reused-key" },
     );
     expect(changed.status).toBe(422);
-    expect(obj(await changed.json())["message"]).toBe(
-      "This Idempotency-Key was used for a different request.",
-    );
+    const answer = obj(await changed.json());
+    expect(answer["message"]).toBe("This Idempotency-Key was used for a different request.");
+    // The offline queue knows this 422 by its code.
+    expect(obj(answer["json"])["code"]).toBe("IDEMPOTENCY_KEY_REUSED");
   });
 
   it("keeps one person's key away from another person", async () => {

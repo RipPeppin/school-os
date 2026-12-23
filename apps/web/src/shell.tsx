@@ -43,6 +43,7 @@ import {
   setQueueOwner,
   useRefusedChanges,
   useUnsentCount,
+  useUnsentKept,
 } from "./lib/device.ts";
 import type { RefusedChange } from "./lib/offline-queue.ts";
 import i18next, { storedLanguage } from "./lib/i18n.ts";
@@ -311,12 +312,15 @@ function Menu({ me }: { me: ReturnType<typeof useMe> }) {
 function UnsentBanner() {
   const { t } = useTranslation();
   const count = useUnsentCount();
+  const kept = useUnsentKept();
   if (!count) return null;
   return (
     <Alert className="mb-4">
       <CloudOffIcon aria-hidden />
-      <AlertTitle>{t("offline.title")}</AlertTitle>
-      <AlertDescription>{t("offline.description", { count })}</AlertDescription>
+      <AlertTitle>{t(kept ? "offline.title" : "offline.notKeptTitle")}</AlertTitle>
+      <AlertDescription>
+        {kept ? t("offline.description", { count }) : t("offline.notKept")}
+      </AlertDescription>
     </Alert>
   );
 }
