@@ -1,0 +1,113 @@
+---
+import { inlineLink } from "@/components/ui/link";
+import Section from "@/components/ui/Section.astro";
+import { site } from "@/data/site";
+
+const source = `${site.repoUrl}/blob/main`;
+const results = `${site.repoUrl}/blob/6d5ffa48f9ddcd9d59472f7c55543357cb05442b/docs/development.md#load-tests`;
+const heading = "text-2xl tracking-[-0.02em] sm:text-3xl";
+const row = "grid gap-4 border-t-2 border-paper-foreground pt-6 lg:grid-cols-[1fr_1.5fr] lg:gap-10";
+---
+
+<Section id="performance" title="Performance on school hardware">
+  <p class="mt-4 max-w-xl text-lg text-muted-foreground">
+    Our goal is to keep everyday tasks quick on inexpensive Chromebooks and older phones,
+    even on slow Wi-Fi. We’ve measured the server. Device tests are still ahead.
+  </p>
+  <p class="mt-4 max-w-xl">
+    The app loads screen code on demand, so opening Home doesn’t have to wait for the
+    gradebook. On supported phones and computers you can install it as a web app.
+    After the first page loads, a service worker saves the app’s static files for later visits.
+  </p>
+
+  <div class="mt-10 space-y-14">
+    <div class={row}>
+      <h3 class={heading}>What the browser tests check</h3>
+      <div class="max-w-xl space-y-4">
+        <p>
+          Starting on Home, already signed in, the tests count clicks and typed entries
+          at phone and desktop widths. These are <a class={inlineLink} href={`${source}/docs/usability.md#pilot-speed-bar`}>task limits</a>
+          for a generated school.
+        </p>
+        <ul class="divide-y">
+          <li class="py-3"><strong>Teacher · 3 taps</strong> to open attendance, mark one student absent and save.</li>
+          <li class="py-3"><strong>Parent · 1 tap</strong> to pick a child and see work due soon.</li>
+          <li class="py-3"><strong>Student · 1 tap</strong> to open the next item on the To do list.</li>
+        </ul>
+        <p>
+          The <a class={inlineLink} href={`${source}/apps/web/e2e/speed.e2e.ts`}>automated tests</a>
+          also enforce time limits. We still need to see how long people take on their own devices.
+        </p>
+      </div>
+    </div>
+
+    <div class={row}>
+      <div>
+        <h3 class={heading}>Server results under load</h3>
+        <p class="mt-4 max-w-xl text-muted-foreground">
+          On 20 December 2026 we ran <code>pnpm load</code> on a Windows development PC
+          with a Ryzen 9 3950X and shared PostgreSQL in Docker on WSL.
+        </p>
+      </div>
+      <div class="max-w-xl space-y-5">
+        <p>
+          We changed the server to combine database reads when a whole class opens the
+          same work. We timed individual API reads in two runs before and two runs after
+          the change, using a generated school and a fresh server for each scenario.
+          These times exclude sign-in, school Wi-Fi and drawing the screen.
+        </p>
+        <table class="w-full text-start tabular-nums">
+          <caption class="mb-2 text-start font-semibold">95% of reads finished within these times (p95)</caption>
+          <thead>
+            <tr class="border-b-2 border-paper-foreground">
+              <th scope="col" class="py-3 text-start">Scenario</th>
+              <th scope="col" class="ps-3 text-end">Before</th>
+              <th scope="col" class="ps-3 text-end">After</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr class="border-b">
+              <th scope="row" class="py-4 text-start font-normal">
+                <strong class="block">Classroom</strong>
+                30 students open Home and the same assignment at once.
+              </th>
+              <td class="ps-3 text-end whitespace-nowrap"><span class="block">969 ms</span>1,030 ms</td>
+              <td class="ps-3 text-end whitespace-nowrap">372 ms</td>
+            </tr>
+            <tr class="border-b">
+              <th scope="row" class="py-4 text-start font-normal">
+                <strong class="block">Morning rush</strong>
+                250 staff and students sign in over 30 seconds and open Home.
+              </th>
+              <td class="ps-3 text-end whitespace-nowrap"><span class="block">29 ms</span>30 ms</td>
+              <td class="ps-3 text-end whitespace-nowrap">30 ms</td>
+            </tr>
+          </tbody>
+        </table>
+        <p>
+          Both runs after the change gave the same p95 for each scenario.
+        </p>
+        <p>
+          In the classroom test on 16 December 2026 on the same PC, the server peaked
+          at 276 MiB of memory. The PostgreSQL container peaked at 863 MiB across all its databases.
+          <a class={inlineLink} href={results}>Read the dated results and test conditions</a>.
+        </p>
+      </div>
+    </div>
+
+    <div class={row}>
+      <h3 class={heading}>How to test your own devices</h3>
+      <div class="max-w-xl space-y-4">
+        <p>
+          Try the same three tasks on a 4 GB Chromebook and an older Android phone.
+          Compare normal and slow Wi-Fi, first visits and repeat visits. Record when Home
+          becomes usable, how long each tap takes to show a result and how much memory the browser uses.
+        </p>
+        <p>
+          Follow the <a class={inlineLink} href={`${source}/docs/benchmark-protocol.md`}>device and server test plan</a>
+          to repeat the classroom and morning rush with generated data.
+        </p>
+      </div>
+    </div>
+  </div>
+</Section>
