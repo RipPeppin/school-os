@@ -1,5 +1,5 @@
 import { generateOperationKey } from "@orpc/tanstack-query";
-import type { QueryClient } from "@tanstack/react-query";
+import type { Query, QueryClient } from "@tanstack/react-query";
 import type { Contract, ProcedurePath } from "./index.ts";
 
 /** How long data stays fresh before a screen showing it asks the server again (issue 445). */
@@ -35,9 +35,20 @@ export function setFreshness(queryClient: QueryClient) {
     queryClient.setQueryDefaults(scopeKey(scope), { staleTime: FRESH_FOR.settled });
 }
 
-/** Marks the queries under these scopes stale and refetches the ones on screen. */
-export const refresh = (queryClient: QueryClient, scopes: readonly QueryScope[]) =>
-  Promise.all(scopes.map((s) => queryClient.invalidateQueries({ queryKey: scopeKey(s) })));
+/**
+ * Marks the queries under these scopes stale and refetches the ones on screen. `only` leaves some
+ * of them alone.
+ */
+export const refresh = (
+  queryClient: QueryClient,
+  scopes: readonly QueryScope[],
+  only?: (query: Query) => boolean,
+) =>
+  Promise.all(
+    scopes.map((s) =>
+      queryClient.invalidateQueries({ queryKey: scopeKey(s), ...(only && { predicate: only }) }),
+    ),
+  );
 
 /**
  * Refreshes like `refresh`, waits for any queries that starts (such as a new week's list), then
