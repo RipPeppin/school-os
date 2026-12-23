@@ -22,7 +22,7 @@ Status: **beta**. Read [Known gaps](#known-gaps) before you put a school on it.
    openssl rand -hex 32   # use for BETTER_AUTH_SECRET
    ```
 
-   Set `SCHOOL_HOSTNAMES` to the school's host name. Each setting is explained in `.env.example`.
+   Set `SCHOOL_HOSTNAMES` to the school's host name. Each setting is explained in `.env.example`. Keep a copy of `.env` in a password manager: you need it if [the server is lost](#if-the-server-is-lost).
 3. Build and start:
 
    ```sh
@@ -83,7 +83,15 @@ git pull
 docker compose up -d --build
 ```
 
-On a start where a school has new migrations, the app first backs up each school, runs them, and restores every school from that backup if one fails. A start with nothing to migrate backs nothing up, so a crash loop can't fill the disk. If the app doesn't come back, check `docker compose logs app`; the error names the next step.
+On a start where a school has new migrations, the app first backs up each school, runs them one school at a time, and stops at the first that fails. It restores the schools it reached from that backup; the others never changed. A start with nothing to migrate backs nothing up.
+
+If the app doesn't come back, check `docker compose logs app`. After `Upgrade failed`, no school is served, and Docker keeps restarting the app, which tries again and writes another backup each time. Stop it, then run the release you had before, which the schools still match:
+
+```sh
+docker compose stop -t 600 app   # time to finish putting a school back
+git checkout <old commit>
+docker compose up -d --build
+```
 
 ### Moving from PostgreSQL 18 to 19
 
@@ -158,12 +166,57 @@ docker run --rm -v school-os_pgdata18:/v:ro postgres:19.0-alpine test -f /v/18/d
 - Each backup file is written to a temporary `.partial` file and renamed when complete, and ends with a SHA-256 checksum. A restore refuses a file that is damaged, edited or cut short. Each file also records the school's host name, so a lost control database can be rebuilt with `add-school`.
 - Each backup also copies the school's uploaded files to `/backups/files/<school>/`, only the new ones each time. A copy is removed only when no kept backup lists its file, so restoring any backup from the last `BACKUP_KEEP_DAYS` finds its files. A restore puts back any listed file that storage has lost.
 - If a backup finds no stored files while earlier backups list some, it stops with `files_unreachable` and changes nothing: the process can't see the files (check the `files` volume or `S3_BUCKET`).
-- The backups live on the same server. Copy the `backups` volume somewhere else daily: a host or VPS snapshot schedule does this, or copy `/var/lib/docker/volumes/school-os_backups`.
-- Test a restore before the school relies on it.
+- The backups live on the same server, so copy them to another one daily, with their `files` folder. They hold all of a school's personal data, so keep the copy private. A host or VPS snapshot schedule does this, or run this and move the file off the server:
+
+  ```sh
+  umask 077
+  docker compose exec -T backup tar -C /backups -c . > ~/school-os-backups.tar
+  ```
+
+- Test a restore before the school relies on it. `scripts/smoke.sh` runs the steps below in CI with two generated schools.
+
+### If the server is lost
+
+You need the copy of the backups, the copy of `.env`, and a new server with Docker. Anything written after the last copied backup is lost.
+
+1. On the new server, get the same release of school-os (or a newer one) and put `.env` back. Build the image, but **don't start the server yet**:
+
+   ```sh
+   docker compose build
+   ```
+
+   No copy of `.env`? Make a new one as in [First install](#first-install). Everyone then signs in again, each webhook needs a new secret, and teachers reconnect Google Classroom.
+2. Put the backups in the empty `backups` volume and list them:
+
+   ```sh
+   docker compose run --rm -T --no-deps app tar -C /backups -x < ~/school-os-backups.tar
+   docker compose run --rm --no-deps app ls -l /backups
+   ```
+
+   From a plain folder instead of a `.tar` file, use `tar -C <folder> -c . | docker compose run --rm -T --no-deps app tar -C /backups -x`. Both leave the files owned by the app's user, which the next backup needs.
+3. Create the control database, then add each school and restore its newest file. The file name starts with the school's ID. Use the ID the school had; `--name` is replaced by the restore.
+
+   ```sh
+   docker compose run --rm app school-os install
+   docker compose run --rm app school-os add-school --id oak --hostname school.example.org --name "Oak School"
+   docker compose run --rm app school-os restore --file /backups/oak-<newest>.json --yes
+   ```
+
+   Forgot a host name? Run the restore first: it changes nothing and prints the `add-school` command with the host name in it. If the restore says stored files were not in the backup, the copy's `files` folder is missing or incomplete.
+4. When every school is restored, start the server and check it:
+
+   ```sh
+   docker compose up -d
+   docker compose exec app school-os doctor
+   ```
+
+5. Point each host name's DNS at the new server. Sign in to each school and open an uploaded file.
+
+**How long it takes:** in the first rehearsal (2026-12-23, two small generated schools, on a busy PC), steps 2 to 4 took 76 seconds with the image already built. Building the image comes on top, and took 13 minutes there. A school with years of records and files takes longer. `scripts/smoke.sh` prints the restore time on every run.
 
 ## Adding another school
 
-Add its host name to `SCHOOL_HOSTNAMES` (comma-separated), run `docker compose up -d` so Caddy picks it up, then run `add-school` and `add-principal` for it.
+Add its host name to `SCHOOL_HOSTNAMES`, with a comma **and a space** between names (`oak.example.org, elm.example.org`; without the space Caddy won't start, and every school goes offline), run `docker compose up -d` so Caddy picks it up, then run `add-school` and `add-principal` for it.
 
 Webhooks never reach the host's own network unless `WEBHOOKS_ALLOW_PRIVATE=on`: then a principal may tick "This address is on the school's own network" for a system on it. Leave it off when the host runs more than one school, or anything a principal shouldn't reach. Link-local addresses (`169.254.0.0/16`, `fe80::/10`, where clouds serve instance metadata) are refused either way.
 

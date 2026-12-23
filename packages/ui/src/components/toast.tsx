@@ -159,6 +159,97 @@ function ToastIcon({ type }: { type: string | undefined }) {
   );
 }
 
+/** Whether a control of the page itself, such as the next button, is under this point of a toast. */
+function coversControl(x: number, y: number) {
+  const page = document
+    .elementsFromPoint(x, y)
+    .find((el) => !el.closest('[data-slot="toast-region"]'));
+  return !!page?.closest(
+    'a[href], button, input, select, textarea, label, summary, [role="button"], [tabindex]:not([tabindex="-1"])',
+  );
+}
+
+/**
+ * The library stops every toast's timer while the pointer is in the region, even when the toast
+ * appeared under a resting pointer, so "Changes saved" could cover the next button for good (issue
+ * 902). It has no option for this. So this holds back its `pointerenter` until the pointer has moved
+ * on purpose, and isn't on a page control that the toast only covers. With an error or a toast that
+ * has an action on screen, it holds at once, as the library does.
+ */
+function hoverOnPurpose(region: HTMLElement) {
+  // More than a hand's tremor, in CSS pixels.
+  const onPurpose = 10;
+  let at = { x: 0, y: 0 };
+  let last: typeof at | undefined;
+  // Where the pointer was when the toast came under it, or before it moved onto the toast.
+  let from: typeof at | undefined;
+  let moved = false;
+  let held = false;
+  let watching: ReturnType<typeof setInterval> | undefined;
+
+  const reset = () => {
+    clearInterval(watching);
+    watching = from = undefined;
+    moved = held = false;
+  };
+  const decide = () => {
+    const el = document.elementFromPoint(at.x, at.y);
+    const over = !!el && region.contains(el);
+    const hold =
+      over &&
+      (!!region.querySelector('[data-slot="toast"]:not([data-only-tells])') ||
+        (moved && (!!el.closest("button, a") || !coversControl(at.x, at.y))));
+    if (hold !== held) {
+      held = hold;
+      region.dispatchEvent(
+        new PointerEvent(hold ? "pointerenter" : "pointerleave", { pointerType: "mouse" }),
+      );
+    }
+    if (!over) reset();
+  };
+  const track = (event: PointerEvent) => {
+    if (event.pointerType === "touch") return;
+    at = { x: event.clientX, y: event.clientY };
+    if (event.target instanceof Element && region.contains(event.target)) {
+      from ??= last;
+      // A toast that comes under the pointer sends no `pointermove`, so a first one is the person's.
+      moved ||= from
+        ? Math.hypot(at.x - from.x, at.y - from.y) > onPurpose
+        : event.type === "pointermove";
+      // The page can scroll or change under a resting pointer, so look again until it leaves.
+      watching ??= setInterval(decide, 250);
+      decide();
+    }
+    if (event.type === "pointermove") last = at;
+  };
+  const enter = (event: PointerEvent) => {
+    if (event.isTrusted && event.target === region && event.pointerType !== "touch")
+      event.stopPropagation();
+  };
+  const leave = (event: PointerEvent) => {
+    if (event.isTrusted) reset();
+  };
+
+  document.addEventListener("pointerover", track, true);
+  document.addEventListener("pointermove", track, true);
+  document.addEventListener("pointerenter", enter, true);
+  region.addEventListener("pointerleave", leave);
+  return () => {
+    reset();
+    document.removeEventListener("pointerover", track, true);
+    document.removeEventListener("pointermove", track, true);
+    document.removeEventListener("pointerenter", enter, true);
+    region.removeEventListener("pointerleave", leave);
+  };
+}
+
+/** Pressing a toast that only covers the control the person wants puts the toast away. */
+function putAway(event: React.MouseEvent<HTMLElement>, id: string) {
+  if (!event.currentTarget.matches("[data-only-tells]")) return;
+  if (event.target instanceof Element && event.target.closest("button, a")) return;
+  if (coversControl(event.clientX, event.clientY)) toast.dismiss(id);
+}
+
 function Toaster({
   children,
   ...props
@@ -168,9 +259,13 @@ function Toaster({
   return (
     <>
       {children}
-      <ToastRegion {...props}>
+      <ToastRegion ref={hoverOnPurpose} {...props}>
         {(toastItem) => (
-          <Toast>
+          <Toast
+            // Neither an error nor anything to press but Close.
+            data-only-tells={toastItem.action || toastItem.type === "error" ? undefined : ""}
+            onClick={(event) => putAway(event, toastItem.id)}
+          >
             <ToastContent>
               <ToastIcon type={toastItem.type} />
               <div className="flex min-w-0 flex-1 flex-col gap-1">
