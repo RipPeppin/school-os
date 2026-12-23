@@ -311,8 +311,8 @@ for (const [label, screen] of Object.entries(screens)) {
   }
 }
 
-// Phones with large text (issue 894): at 200% on the narrowest phone, no page is wider than the screen.
-// Not yet here: the office's and principal's Home, whose "needs a mark" row is still too wide.
+// Phones with large text (issue 894): at 200% on the narrowest phone, no page is wider than the screen,
+// a date field shows its whole date, and titles that once shrank to nothing keep room.
 const c = "/classes/section-49";
 const largeText: Record<string, string[]> = {
   [teacher]: [
@@ -334,9 +334,10 @@ const largeText: Record<string, string[]> = {
     `${c}/attendance`,
     `${c}/people`,
     "/calendar",
+    "/conferences",
   ],
-  [principal]: ["/calendar", "/memo"],
-  "staff-office": ["/inbox", "/calendar"],
+  [principal]: ["/", "/calendar", "/memo", "/lunch/manage"],
+  "staff-office": ["/", "/inbox", "/calendar"],
   [parent]: ["/", "/inbox", "/calendar", "/grades", "/classes/section-55/student/student-demo-10"],
   "student-demo-10": ["/", "/classes", "/calendar", "/grades", "/discussions"],
 };
@@ -356,6 +357,30 @@ for (const [viewer, paths] of Object.entries(largeText)) {
           () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
         );
         if (extra > 0) tooWide.push(`${path}: ${extra}px`);
+        const squeezed = await page.evaluate(() => {
+          const pen = document.createElement("canvas").getContext("2d");
+          const narrow = (selector: string, needs: (el: Element) => number) =>
+            [...document.querySelectorAll(selector)]
+              .filter((el) => el.getClientRects().length && el.clientWidth < needs(el))
+              .map(
+                (el) =>
+                  `${el.id || el.getAttribute("type") || el.textContent}: ${el.clientWidth}px`,
+              );
+          return [
+            // A date, then room for the browser's picker button.
+            ...narrow("input[type=date], input[type=datetime-local]", (el) => {
+              const { font, fontSize, paddingLeft, paddingRight } = getComputedStyle(el);
+              if (pen) pen.font = font;
+              const date = pen?.measureText("00/00/0000").width ?? 0;
+              return (
+                date + parseFloat(fontSize) + parseFloat(paddingLeft) + parseFloat(paddingRight)
+              );
+            }),
+            // A conversation's subject and a "Coming up" event's title: half the screen at least.
+            ...narrow('#thread-title, main a[href*="/calendar?"] .line-clamp-2', () => 160),
+          ];
+        });
+        tooWide.push(...squeezed.map((found) => `${path}: ${found}`));
       }
       expect(tooWide).toEqual([]);
     });

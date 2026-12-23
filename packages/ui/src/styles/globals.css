@@ -116,6 +116,47 @@
 }
 
 /*
+ * Large text on a phone (issue 894): side padding is in rem, so it doubles with the text and left a
+ * field a third of the screen. `--gutter` stays 1rem at normal size and shrinks to 8px at 200%.
+ */
+@layer utilities {
+  @media (width < 40rem) {
+    :root {
+      --gutter: clamp(8px, 32px - 1rem, 1rem);
+    }
+    main > .max-w-6xl,
+    [data-slot="page"],
+    :where(.border).p-4 {
+      padding-inline: var(--gutter);
+    }
+    :where(.border).p-3 {
+      padding-inline: min(0.75rem, var(--gutter));
+    }
+    [data-slot="card"] {
+      --card-spacing: var(--gutter);
+    }
+    :where(input, textarea).px-2\.5 {
+      padding-inline: min(0.625rem, var(--gutter));
+    }
+    /* A date and time that don't fit side by side go on two lines, not out of sight. */
+    input[type="datetime-local"] {
+      height: auto;
+      min-height: 2rem;
+    }
+    input[type="datetime-local"]::-webkit-datetime-edit,
+    input[type="datetime-local"]::-webkit-datetime-edit-fields-wrapper {
+      display: flex;
+      flex-wrap: wrap;
+    }
+    /* At large text only (the added 100em goes away), so the line breaks between the date and the
+       time, not inside the time. */
+    input[type="datetime-local"]::-webkit-datetime-edit {
+      max-width: calc(6.4em + max(0px, 17px - 1rem) * 1000);
+    }
+  }
+}
+
+/*
  * Phones (issue 840). `--phone-bar` is the bottom menu's measured height (app-shell.tsx); 0 when it is
  * hidden or on wider screens. A page's one main button docks just above it (`--phone-dock` is its room).
  */

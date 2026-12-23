@@ -276,9 +276,9 @@ function TeacherSection({ slots }: { slots: ConferenceSlot[] }) {
         title={t("conferences.offer.title")}
         description={t("conferences.offer.description")}
       >
-        <form onSubmit={submit} className="rounded-xl border bg-card p-4">
+        <form onSubmit={submit} className="@container rounded-xl border bg-card p-4">
           <FieldGroup>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-2 gap-3 @max-[12em]:grid-cols-1">
               <Field>
                 <FieldLabel htmlFor={`${ids}-date`}>{t("conferences.offer.date")}</FieldLabel>
                 <Input

@@ -195,9 +195,9 @@ function Absences() {
             const contact = guardians.find((g) => g.phone);
             return (
               <li key={record.id} className="flex flex-wrap items-center gap-3 p-3">
-                <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="truncate font-medium">{personName(student)}</span>
-                  <span className="truncate text-sm text-muted-foreground">
+                <span className="flex min-w-24 flex-1 flex-col">
+                  <span className="font-medium break-words">{personName(student)}</span>
+                  <span className="text-sm break-words text-muted-foreground">
                     {gradeName(student.gradeLevel ?? 0)}
                     {record.reason ? ` · ${record.reason}` : ""}
                   </span>
@@ -217,7 +217,7 @@ function Absences() {
                     : t(`attendance.status.${record.status}`)}
                 </Badge>
                 {!record.reason && (
-                  <span className="flex flex-wrap gap-1">
+                  <span className="flex min-w-0 flex-wrap gap-1">
                     {contact?.phone && (
                       <a
                         href={`tel:${contact.phone}`}

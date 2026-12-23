@@ -109,15 +109,15 @@ function LinkRow({
     .filter(Boolean)
     .join(" · ");
   return (
-    <li {...target("link-" + link.id)} className="flex items-start gap-1 p-3">
-      <span className="flex min-w-0 flex-1 flex-col">
+    <li {...target("link-" + link.id)} className="flex flex-wrap items-start gap-1 p-3">
+      <span className="flex min-w-24 flex-1 flex-col">
         <a
           href={link.url}
           target="_blank"
           rel="noreferrer"
           className="flex max-w-full items-center gap-1.5 self-start font-medium hover:underline"
         >
-          <span dir="auto" className="truncate">
+          <span dir="auto" className="min-w-0 break-words">
             {link.title}
           </span>
           <ExternalLinkIcon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
