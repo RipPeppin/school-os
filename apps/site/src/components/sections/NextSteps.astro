@@ -1,0 +1,22 @@
+---
+import { FileSignature, Phone, ReceiptText, Send, School } from "lucide-react";
+import Section from "@/components/ui/Section.astro";
+import Steps from "@/components/ui/Steps.astro";
+import type { Step } from "@/components/ui/steps";
+
+const steps: Step[] = [
+  { title: "Apply", text: "Fill in the form below.", icon: Send },
+  { title: "Short call", text: "You ask questions, and we learn what you need.", icon: Phone },
+  { title: "Agreement", text: "You read it and sign it.", icon: FileSignature },
+  { title: "Invoice", text: "One invoice for the year.", icon: ReceiptText },
+  { title: "Live", text: "Within a few days.", icon: School },
+];
+---
+
+<Section id="next" title="What happens next">
+  <Steps steps={steps} class="mt-10" />
+  <p class="mt-10 max-w-[36rem] text-muted-foreground">
+    Today we do the first two steps only. The agreement and the invoice come when school-os is ready
+    for real student data.
+  </p>
+</Section>
