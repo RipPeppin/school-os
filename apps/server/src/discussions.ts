@@ -141,6 +141,8 @@ export const discussions = {
   reply: os.discussions.reply.handler(async ({ context, input }) => {
     const { db } = context;
     const { discussion, student } = await openDiscussion(context, input.id);
+    // The office reads class work and changes none of it (docs/privacy.md, issue 875).
+    if (!student) await can.gradeWork(context, discussion.sectionId);
     // Threads are one level deep, and only within this discussion.
     const [parent] = input.parentId
       ? await db
