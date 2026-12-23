@@ -136,6 +136,14 @@
       [data-slot="card"] {
         --card-spacing: var(--gutter);
       }
+      /* The top bar's gaps grew too and pushed Help half off the screen. */
+      [data-slot="sidebar-inset"] > header {
+        gap: 0.125rem;
+        padding-inline: 0.5rem;
+      }
+      [data-slot="sidebar-inset"] > header > div {
+        gap: 0.125rem;
+      }
       /* A pop-up's margins and padding, and its footer that bleeds to its edges. */
       [data-slot="dialog-content"]:not(.p-0) {
         max-width: calc(100% - 2 * var(--gutter));

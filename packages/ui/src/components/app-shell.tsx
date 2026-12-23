@@ -141,7 +141,7 @@ export function AppShell({
           <SidebarRail />
         </Sidebar>
         <SidebarInset className="min-w-0">
-          <header className="sticky top-0 z-10 flex h-14 shrink-0 items-center gap-2 border-b bg-background px-4 max-sm:gap-1 large-text:gap-0.5 large-text:px-2">
+          <header className="sticky top-0 z-10 flex h-14 shrink-0 items-center gap-2 border-b bg-background px-4 max-sm:gap-1">
             <SidebarTrigger
               className="-ms-1 max-md:size-11"
               label={mobile ? accountLabel : menuLabel}
@@ -151,7 +151,7 @@ export function AppShell({
             <div className="min-w-0 flex-1">{header}</div>
             {/* Scrolls in itself at large text sizes: a wider page would push the phone menu off screen. */}
             {headerActions && (
-              <div className="relative -m-1 flex min-w-0 items-center gap-2 overflow-x-auto p-1 max-sm:gap-1 large-text:gap-0.5">
+              <div className="relative -m-1 flex min-w-0 items-center gap-2 overflow-x-auto p-1 max-sm:gap-1">
                 {headerActions}
               </div>
             )}
