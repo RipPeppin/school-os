@@ -702,9 +702,28 @@ type Snapshot = [QueryKey, unknown][];
 function snapshot(client: QueryClient, keys: QueryKey[]): Snapshot {
   return keys.flatMap((queryKey) => client.getQueriesData({ queryKey }));
 }
-function restore(client: QueryClient, saved: Snapshot | undefined) {
-  // A page refused meanwhile has no data, and stays that way.
-  for (const [key, value] of saved ?? []) client.setQueryData(key, (now: unknown) => now && value);
+type Undo = { queryKey: QueryKey; before: object; after: object };
+/** Each page an unconfirmed change made, with the page it was made from. */
+const madeFrom = new WeakMap<object, object>();
+function optimistic(client: QueryClient, keys: QueryKey[], patch: () => void): Undo[] {
+  const old = keys.flatMap((queryKey) => client.getQueriesData<object>({ queryKey }));
+  patch();
+  return old.flatMap(([queryKey, before]) => {
+    const after = client.getQueryData<object>(queryKey);
+    if (!before || !after || before === after) return [];
+    madeFrom.set(after, before);
+    return [{ queryKey, before, after }];
+  });
+}
+/** Take a failed change back, with any made on top of it, unless the school has answered with a newer page. */
+function restore(client: QueryClient, saved: Undo[]) {
+  for (const { queryKey, before, after } of saved) {
+    const query = client.getQueryCache().find<object>({ queryKey });
+    let page = query?.state.data;
+    while (page && page !== after) page = madeFrom.get(page);
+    // Not setQueryData: it stores a copy, which an earlier change could no longer recognise as its own.
+    if (page) query?.setState({ data: before });
+  }
 }
 /** Stop a load already on its way from overwriting the change. Pages still loading keep loading. */
 const settle = (client: QueryClient, keys: QueryKey[]) =>
@@ -899,7 +918,9 @@ export function useSend(savedKey: string) {
           ...replies.filter(({ row }) => row.id !== latest.id),
           { row: latest, received: false },
         ]);
-        patchTopic(client, api, target.topicId, (t) => ({ ...t, latest }));
+        optimistic(client, [history, inbox], () =>
+          patchTopic(client, api, target.topicId, (t) => ({ ...t, latest })),
+        );
         return { id: latest.id, inbox: saved };
       },
       onSuccess: (receipt, submitted, pending) => {
@@ -966,10 +987,10 @@ export function useAct() {
       onMutate: async ({ messageId, action }) => {
         if (!instantActs.has(action.kind)) return undefined;
         await settle(client, pages);
-        const saved = snapshot(client, pages);
         const viewer = me();
-        patchMessage(client, api, messageId, (m) => acted(m, action, viewer));
-        return saved;
+        return optimistic(client, pages, () =>
+          patchMessage(client, api, messageId, (m) => acted(m, action, viewer)),
+        );
       },
       onSuccess: (_, { action }) => {
         void refresh(client, instantActs.has(action.kind) ? messageViews : viewReads);
@@ -995,9 +1016,9 @@ export function useTopicState() {
         if (action.kind === "typing") return undefined;
         ownWrites.set(topicId, Date.now());
         // No cancel here: a read marker must never stop a page bringing in new messages.
-        const saved = snapshot(client, pages);
-        patchTopic(client, api, topicId, (t) => stated(t, action));
-        return saved;
+        return optimistic(client, pages, () =>
+          patchTopic(client, api, topicId, (t) => stated(t, action)),
+        );
       },
       onSuccess: (_, { action }) => {
         if (action.kind === "typing") return;

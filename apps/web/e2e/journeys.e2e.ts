@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page, type Route } from "@playwright/test";
 import { ThreadWithPeople } from "@school-os/contract";
 import { signIn } from "./sign-in.ts";
 
@@ -3254,6 +3254,59 @@ test.describe("Staff Hub", () => {
       await expect(closed).toBeVisible();
       await reader.close();
     });
+
+  test("a reaction that fails late leaves newer messages on screen, and takes only failed marks back", async ({
+    page,
+    browser,
+  }) => {
+    await start(page, "staff-principal");
+    const source = "Water the front garden";
+    const link = await postToOwnChannel(page, source + " crew", source, "Please check today.");
+    const reader = await browser.newPage();
+    await start(reader, "staff-math");
+    await go(reader, link);
+    const rows = reader.locator("article");
+    const retry = button(reader, "Try again");
+    const history = "**/rpc/staffHub/history";
+    const acts: Route[] = [];
+    await reader.route("**/rpc/staffHub/act", (route) => void acts.push(route));
+    const react = async (emoji: string) => {
+      const before = acts.length;
+      await rows.first().getByRole("button", { name: "React", exact: true }).click();
+      await button(reader, "React with " + emoji).click();
+      await expect(button(reader, emoji + " · 1 reaction")).toBeVisible();
+      await expect.poll(() => acts.length).toBe(before + 1);
+    };
+    // The reaction is refused, and the reload that follows fails too.
+    const refuse = async (n: number) => {
+      await reader.route(history, (route) => route.fulfill({ status: 429 }));
+      await acts[n]?.fulfill({ status: 429 });
+      await expect(retry).toBeVisible();
+    };
+
+    await react("👍");
+    await box(page, "Reply to " + source).fill("The hose is in the shed.");
+    await button(page, "Send").click();
+    await expect(rows).toHaveCount(2);
+    await refuse(0);
+    await expect(rows).toHaveCount(2);
+    await expect(button(reader, "👍 · 1 reaction")).toHaveCount(0);
+    await reader.unroute(history);
+    await retry.click();
+    await expect(retry).toHaveCount(0);
+
+    // Two quick reactions: the first fails, the second is saved.
+    await react("👍");
+    await react("✅");
+    await refuse(1);
+    await expect(button(reader, "👍 · 1 reaction")).toHaveCount(0);
+    await reader.unroute(history);
+    await acts[2]?.continue();
+    await expect(button(reader, "✅ · 1 reaction")).toBeVisible();
+    await expect(button(reader, "👍 · 1 reaction")).toHaveCount(0);
+    await expect(rows).toHaveCount(2);
+    await reader.close();
+  });
 
   for (const shared of [true, false])
     test(`a reply being sent stays, with its photo open, whatever else arrives, ${shared ? "on a shared device" : "in normal mode"}`, async ({
