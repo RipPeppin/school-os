@@ -914,4 +914,40 @@ test("weekly memo: a checker moves a sent item's day and takes it out, and a tea
   await go(page, week);
   await expect(article).toContainText("Tables are in the hall.");
   await expect(stub).toHaveCount(0);
+
+  // Two checkers have it open. While one's removal is saving, the pop-up can't be closed.
+  await viewAs(page, principal);
+  await go(page, week);
+  await article.getByRole("button", { name: "Change" }).click();
+  await changing.getByRole("button", { name: "Take it out" }).click();
+  const other = await page.context().newPage();
+  await start(other, "staff-principal");
+  await go(other, week);
+  await other
+    .getByRole("article")
+    .filter({ hasText: heading })
+    .getByRole("button", { name: "Change" })
+    .click();
+  await other.getByRole("dialog").getByRole("button", { name: "Take it out" }).click();
+  const theirs = other.getByRole("dialog", { name: "Take this item out?" });
+  let release = () => {};
+  const held = new Promise<void>((done) => (release = done));
+  await other.route("**/rpc/memo/remove", async (route) => {
+    await held;
+    await route.continue();
+  });
+  await theirs.getByRole("button", { name: "Take it out" }).click();
+  await expect(theirs.getByRole("button", { name: "Cancel" })).toBeDisabled();
+  await other.keyboard.press("Escape");
+  await expect(theirs).toBeVisible();
+  release();
+  await expect(toast(other, "Taken out. You can put it back.")).toBeVisible();
+  await other.close();
+
+  // The other checker is told what happened, not to try again.
+  await taking.getByRole("button", { name: "Take it out" }).click();
+  await expect(taking).toContainText("Someone else has already taken it out");
+  await expect(taking.getByRole("button", { name: "Take it out" })).toBeDisabled();
+  await taking.getByRole("button", { name: "Cancel" }).click();
+  await expect(changing).toContainText("removed");
 });

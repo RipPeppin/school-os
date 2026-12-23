@@ -5,10 +5,16 @@ import { ORPCError } from "@orpc/client";
 import { PersonId, type Audience, type MemoAudience, type MemoWhen } from "@school-os/contract";
 import { DEMO } from "@school-os/fake-data";
 import { and, eq, inArray } from "drizzle-orm";
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { addDays } from "./clock.ts";
 import { describePostgres } from "./testing.ts";
 import { FAKE_SCHOOL_NOW, serverAs, suiteDatabases } from "./test-databases.ts";
+
+// The long chains below ask far more than one person could in a minute.
+vi.mock("./request-guards.ts", async (original) => ({
+  ...(await original<typeof import("./request-guards.ts")>()),
+  rateLimit: () => () => true,
+}));
 
 describePostgres("changes to a memo that went out, on PostgreSQL", () => {
   let app: typeof import("./app.ts").app;
@@ -593,4 +599,414 @@ describePostgres("changes to a memo that went out, on PostgreSQL", () => {
     expect(await notices(DEMO.studentHigh, week)).toHaveLength(1);
     await set(DEMO.studentHigh, { gradeLevel: 10 });
   });
+
+  it("sends nothing early for a longer event already under way, unless today's part changes", async () => {
+    const week = "2027-11-22";
+    at(week, "12:00");
+    const span = (end: string, id?: string) =>
+      calendar().saveSchoolEvent({
+        ...(id && { id }),
+        title: "Fair week",
+        kind: "event",
+        allDay: true,
+        audience: { scope: "school" },
+        startsAt: "2027-11-22T00:00:00",
+        endsAt: `${end}T23:59:00`,
+      });
+    const made = await span("2027-11-26");
+    await sent(week, "Fair week", link(made.id));
+    at("2027-11-24", "10:00");
+    await span("2027-11-27", made.id);
+    at("2027-11-24", "10:03");
+    await runMemo();
+    expect(await notices(DEMO.parent, week)).toEqual([]);
+    at("2027-11-24", "10:11");
+    await runMemo();
+    expect(await notices(DEMO.parent, week)).toHaveLength(1);
+    // Called off while under way: today's part is gone, so it goes at once.
+    at("2027-11-24", "14:00");
+    await calendar().deleteSchoolEvent({ id: made.id });
+    at("2027-11-24", "14:03");
+    await runMemo();
+    expect(await notices(DEMO.parent, week)).toHaveLength(2);
+  });
+
+  it("sends one early notice about today's item, then waits as usual while it is still edited", async () => {
+    const week = "2027-11-29";
+    const part = await sent(week, "Busy day", day("2027-11-29"));
+    const TO = ["2027-11-30", "2027-11-29", "2027-12-01", "2027-11-29", "2027-11-30"];
+    for (let minute = 0; minute <= 12; minute += 1) {
+      at(week, `13:${String(minute).padStart(2, "0")}`);
+      if (minute % 3 === 0) await change(part.id, "Busy day", day(TO[minute / 3]!));
+      await runMemo();
+    }
+    expect(await notices(DEMO.parent, week)).toHaveLength(1);
+  });
+
+  it("previews the taken-out line a reader gets", async () => {
+    const week = "2027-12-27";
+    const part = await sent(week, "Called off", day("2027-12-30"));
+    await as(DEMO.principal).memo.remove({ id: part.id });
+    const preview = await as(DEMO.principal).memo.preview({
+      weekOf: week,
+      reader: "parent",
+      gradeLevel: 7,
+    });
+    expect(preview.takenOut).toEqual((await as(DEMO.parent).memo.week({ weekOf: week })).takenOut);
+    expect(preview.takenOut).toEqual([
+      { id: part.id, heading: "Called off", on: "2027-12-30T00:00:00" },
+    ]);
+  });
+
+  // Privacy of a part's past: nobody meets a day or a heading of a time they didn't have it.
+  // The oracle knows every state the part was in, and learns who has what from the live page.
+  type Who = { name: string; id?: string; preview?: ["parent" | "student" | "staff", number?] };
+  const WHO: Who[] = [
+    { name: "parent", id: DEMO.parent },
+    { name: "grade 11 guardian" },
+    { name: "student", id: DEMO.student612 },
+    { name: "teacher", id: DEMO.teacher },
+    { name: "homeroom teacher", id: DEMO.homeroomTeacher },
+    { name: "preview parent 7", preview: ["parent", 7] },
+    { name: "preview parent 11", preview: ["parent", 11] },
+    { name: "preview student 10", preview: ["student", 10] },
+    { name: "preview staff", preview: ["staff"] },
+  ];
+  const AUDIENCES = {
+    school: SCHOOL,
+    grade7: { scope: "grade", gradeLevel: 7, to: "both" },
+    grade11: { scope: "grade", gradeLevel: 11, to: "both" },
+    staff: { scope: "staff" },
+    group: { scope: "staffGroup", groupId: "demo-grade-six" },
+  } satisfies Record<string, MemoAudience>;
+  type To = keyof typeof AUDIENCES;
+  const EVENTS = { school: { scope: "school" }, grade11: GRADE11 } satisfies Record<
+    string,
+    Audience
+  >;
+  type Seen = keyof typeof EVENTS;
+
+  /** What this reader's memo of the week holds now, and every notice about it. */
+  async function held(who: Who, weekOf: string) {
+    if (who.preview) {
+      const [reader, gradeLevel] = who.preview;
+      const view = await as(DEMO.principal).memo.preview({
+        weekOf,
+        reader,
+        ...(gradeLevel && { gradeLevel }),
+      });
+      return { items: view.items, text: JSON.stringify([view.items, view.takenOut]), said: "" };
+    }
+    const id = who.id ?? (await inside()).guardian;
+    const view = await as(id).memo.week({ weekOf });
+    return {
+      items: view.items,
+      text: JSON.stringify([view.items, view.takenOut, await as(id).memo.needs()]),
+      said: (await notices(id, weekOf)).join("\n"),
+    };
+  }
+
+  /** Who has a part for each audience, and who sees each kind of day on it: asked of the page. */
+  async function probe() {
+    const week = "2027-12-27";
+    const monday = addDays(week, 7);
+    at(monday, "12:00");
+    const principal = as(DEMO.principal);
+    const kinds = ["typed", "school", "grade11"] as const;
+    const events = {
+      school: await event(addDays(monday, 2), EVENTS.school),
+      grade11: await event(addDays(monday, 2), EVENTS.grade11),
+    };
+    for (const [to, audience] of Object.entries(AUDIENCES))
+      for (const kind of kinds)
+        await principal.memo.add({
+          weekOf: monday,
+          heading: `${to} ${kind};`,
+          body: "Text.",
+          audience,
+          when: kind === "typed" ? day(addDays(monday, 2)) : link(events[kind].id),
+        });
+    await principal.memo.publish({ weekOf: monday });
+    const sees = new Map<string, { has: boolean; day: boolean }>();
+    for (const who of WHO) {
+      const { items } = await held(who, monday);
+      for (const to of Object.keys(AUDIENCES))
+        for (const kind of kinds) {
+          const found = items.find((i) => i.heading === `${to} ${kind};`);
+          const dated =
+            found?.when?.kind === "day" ||
+            Boolean(found?.when?.kind === "event" && found.when.event);
+          sees.set(`${who.name} ${to} ${kind}`, { has: Boolean(found), day: dated });
+        }
+    }
+    return sees;
+  }
+  let probed: ReturnType<typeof probe> | undefined;
+  const sight = () => (probed ??= probe());
+
+  /** One part followed through changes; after each, no reader meets more than they ever had. */
+  async function followed(monday: string, label: string, to: To, kind: "typed" | Seen) {
+    const sees = await sight();
+    const principal = as(DEMO.principal);
+    let minutes = 0;
+    const tick = (by: number) => {
+      minutes += by;
+      const clockTime = new Date(Date.parse(`${monday}T12:00:00Z`) + minutes * 60_000);
+      at(monday, clockTime.toISOString().slice(11, 16));
+    };
+    tick(0);
+    let used = 8;
+    let renamed = 0;
+    const nextDay = () => addDays(monday, ++used);
+    const nextName = () => `${label} n${++renamed};`;
+    const days: string[] = [];
+    const names: string[] = [];
+    const newDay = () => {
+      const d = nextDay();
+      days.push(d);
+      return d;
+    };
+    const first = newDay();
+    const part = {
+      to,
+      heading: nextName(),
+      // Its own day, a linked event, or neither.
+      date: kind === "typed" ? { day: first } : { event: kind },
+    } as { to: To; heading: string; date: { day: string } | { event: Seen } | null };
+    let linked: { id: string; day: string; to: Seen; gone: boolean } | undefined;
+    const relink = async (seenBy: Seen, d: string) => {
+      const made = await event(d, EVENTS[seenBy]);
+      linked = { id: made.id, day: d, to: seenBy, gone: false };
+    };
+    if (kind !== "typed") await relink(kind, first);
+    const whenOf = (): MemoWhen | undefined => {
+      if (!part.date) return undefined;
+      if ("day" in part.date) return day(part.date.day);
+      return linked && !linked.gone ? link(linked.id) : undefined;
+    };
+    const entitled = new Map(WHO.map((w) => [w.name, new Set<string>()]));
+    let takenToken: string | undefined;
+    /** Notes what the part is now, for whoever has it now. */
+    const now = () => {
+      names.push(part.heading);
+      if (takenToken !== undefined) return;
+      const dateKind = part.date && "event" in part.date ? linked?.to : "typed";
+      const shown =
+        part.date && "day" in part.date ? part.date.day : linked?.gone ? undefined : linked?.day;
+      for (const who of WHO) {
+        const own = entitled.get(who.name)!;
+        if (!sees.get(`${who.name} ${part.to} typed`)!.has) continue;
+        own.add(part.heading);
+        if (part.date && shown && sees.get(`${who.name} ${part.to} ${dateKind}`)!.day)
+          own.add(shown);
+      }
+    };
+    const added = await principal.memo.add({
+      weekOf: monday,
+      heading: part.heading,
+      body: "Text.",
+      audience: AUDIENCES[part.to],
+      ...(whenOf() && { when: whenOf() }),
+    });
+    await principal.memo.publish({ weekOf: monday });
+    now();
+
+    const met = { leaks: [] as string[], days: 0 };
+    async function check(step: string) {
+      for (const who of WHO) {
+        const own = entitled.get(who.name)!;
+        const { text, said } = await held(who, monday);
+        for (const name of new Set(names))
+          if (!own.has(name) && (text.includes(name) || said.includes(name)))
+            met.leaks.push(`${step}: ${who.name} met ${name}`);
+        for (const d of days) {
+          const words = ["en-US", "ar-u-nu-latn"].map((lang) =>
+            new Intl.DateTimeFormat(lang, {
+              month: "long",
+              day: "numeric",
+              timeZone: "UTC",
+            }).format(new Date(`${d}T00:00:00Z`)),
+          );
+          const found =
+            text.includes(d) || words.some((w) => new RegExp(`(?<!\\d)${w}(?!\\d)`).test(said));
+          if (found && !own.has(d)) met.leaks.push(`${step}: ${who.name} met ${d}`);
+          if (found) met.days += 1;
+        }
+      }
+    }
+    const save = () =>
+      change(added.id, part.heading, whenOf(), AUDIENCES[part.to]).then(() => now());
+    const steps = {
+      async audience(next: To) {
+        tick(1);
+        part.to = next;
+        part.heading = nextName();
+        await save();
+      },
+      /** One Save: the audience and the date together. */
+      async both(next: To, date: "clear" | "change") {
+        tick(1);
+        part.to = next;
+        part.heading = nextName();
+        if (date === "clear") part.date = null;
+        else if (part.date && "day" in part.date) part.date = { day: newDay() };
+        else if (linked && !linked.gone) {
+          // The event moves as the audience changes: before the Save, or after it.
+          linked.day = newDay();
+          await event(linked.day, EVENTS[linked.to], linked.id);
+          now();
+        }
+        await save();
+      },
+      async typed() {
+        tick(1);
+        part.date = { day: newDay() };
+        await save();
+      },
+      async linkTo(seenBy: Seen) {
+        tick(1);
+        await relink(seenBy, newDay());
+        part.date = { event: seenBy };
+        await save();
+      },
+      async clear() {
+        tick(1);
+        part.date = null;
+        await save();
+      },
+      async takeOut() {
+        tick(1);
+        takenToken = (await principal.memo.remove({ id: added.id })).undo ?? "";
+        now();
+      },
+      async putBack() {
+        tick(1);
+        await principal.memo.undo({ id: added.id, token: takenToken ?? "" });
+        takenToken = undefined;
+        now();
+      },
+      async eventMoves() {
+        if (!linked || linked.gone) return;
+        tick(1);
+        linked.day = newDay();
+        await event(linked.day, EVENTS[linked.to], linked.id);
+        if (part.date && "event" in part.date) now();
+      },
+      async eventNarrows() {
+        if (!linked || linked.gone) return;
+        tick(1);
+        linked.to = linked.to === "school" ? "grade11" : "school";
+        await event(linked.day, EVENTS[linked.to], linked.id);
+        if (part.date && "event" in part.date) now();
+      },
+      async eventGoes() {
+        if (!linked || linked.gone) return;
+        tick(1);
+        linked.gone = true;
+        await calendar().deleteSchoolEvent({ id: linked.id });
+        if (part.date && "event" in part.date) now();
+      },
+      async sweep() {
+        tick(11);
+        await runMemo();
+      },
+    };
+    return { steps, check, met, out: () => takenToken !== undefined };
+  }
+
+  it("never shows a part's past to someone who didn't have it then, for typed and linked days", async () => {
+    const paths: [To, ...To[]][] = [
+      ["staff", "school"],
+      ["grade7", "grade11"],
+      ["group", "school"],
+      ["school", "grade7", "school"],
+    ];
+    const actions = ["cleared", "changed", "taken out", "put back"] as const;
+    const leaks: string[] = [];
+    let week = 0;
+    let days = 0;
+    for (const [from, ...rest] of paths)
+      for (const action of actions)
+        for (const kind of ["typed", "school"] as const) {
+          const label = `${from} ${rest.join(" ")} ${action} ${kind}`;
+          const run = await followed(addDays("2028-02-07", 7 * week++), `c${week}`, from, kind);
+          for (const to of rest) {
+            if (action === "cleared") await run.steps.both(to, "clear");
+            else if (action === "changed") await run.steps.both(to, "change");
+            else {
+              await run.steps.audience(to);
+              await run.steps.takeOut();
+              if (action === "put back") await run.steps.putBack();
+            }
+            await run.check("untold");
+            await run.steps.sweep();
+            await run.check("told");
+            if (run.out()) break;
+          }
+          leaks.push(...run.met.leaks.map((l) => `${label}: ${l}`));
+          days += run.met.days;
+        }
+    expect(leaks).toEqual([]);
+    // Not an empty win: those who did have it still meet its days.
+    expect(days).toBeGreaterThan(100);
+  }, 300_000);
+
+  // MEMO_SEEDS=300 searches further; a failure names its seed. The suite keeps three that found a
+  // leak before (issue 859).
+  const far = Number(process.env["MEMO_SEEDS"] ?? 0);
+  const SEEDS = far ? Array.from({ length: far }, (_, i) => i + 1) : [5, 8, 11];
+  it(`never leaks a part's past through random chains of changes (${SEEDS.length} seeds)`, async () => {
+    const tos: To[] = ["school", "grade7", "grade11", "staff", "group"];
+    const leaks: string[] = [];
+    for (const seed of SEEDS) {
+      let state = seed;
+      const roll = (n: number) => {
+        // mulberry32: the same chain for the same seed, everywhere.
+        state = (state + 0x6d2b79f5) | 0;
+        let x = Math.imul(state ^ (state >>> 15), state | 1);
+        x ^= x + Math.imul(x ^ (x >>> 7), x | 61);
+        return (((x ^ (x >>> 14)) >>> 0) % 1_000_000) % n;
+      };
+      const pick = <T>(list: readonly T[]) => list[roll(list.length)]!;
+      const run = await followed(
+        addDays("2029-01-01", 7 * seed),
+        `s${seed}`,
+        pick(tos),
+        pick(["typed", "school", "grade11"] as const),
+      );
+      const { steps } = run;
+      const moves = {
+        audience: () => steps.audience(pick(tos)),
+        clear: () => steps.both(pick(tos), "clear"),
+        change: () => steps.both(pick(tos), "change"),
+        typed: () => steps.typed(),
+        link: () => steps.linkTo(pick(["school", "grade11"] as const)),
+        unlink: () => steps.clear(),
+        takeOut: () => steps.takeOut(),
+        eventMoves: () => steps.eventMoves(),
+        eventNarrows: () => steps.eventNarrows(),
+        eventGoes: () => steps.eventGoes(),
+        sweep: () => steps.sweep(),
+      };
+      const whileOut = ["putBack", "sweep", "eventMoves", "eventNarrows", "eventGoes"] as const;
+      const chain: string[] = [];
+      for (let i = 0; i < 8; i += 1) {
+        if (run.out()) {
+          const move = pick(whileOut);
+          chain.push(move);
+          await (move === "putBack" ? steps.putBack() : moves[move]());
+        } else {
+          const [name, move] = pick(Object.entries(moves));
+          chain.push(name);
+          await move();
+        }
+        await run.check(chain.join(" > "));
+        if (run.met.leaks.length) break;
+      }
+      await steps.sweep();
+      await run.check(`${chain.join(" > ")} > sweep`);
+      leaks.push(...run.met.leaks.slice(0, 2).map((l) => `seed ${seed}: ${l}`));
+    }
+    expect(leaks).toEqual([]);
+  }, 1_800_000);
 });

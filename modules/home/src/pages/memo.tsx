@@ -478,6 +478,7 @@ function PreviewDialog({ week, onClose }: { week: Week; onClose: () => void }) {
             items={preview.data.items.map((i) =>
               i.button ? { ...i, button: { ...i.button, usable: false } } : i,
             )}
+            takenOut={preview.data.takenOut}
             onEdit={undefined}
             titled={false}
           />
@@ -1218,6 +1219,7 @@ function ItemDialog({
   const [asking, setAsking] = useState(false);
   const backFromAsking = useRef(false);
   const takenOut = useRef(false);
+  const remove = useRemoveMemoItem();
   const stopAsking = () => {
     backFromAsking.current = true;
     setAsking(false);
@@ -1372,7 +1374,11 @@ function ItemDialog({
   ];
 
   return (
-    <Dialog open onOpenChange={(open) => !open && (asking ? stopAsking() : keep())}>
+    <Dialog
+      open
+      // While it is being taken out the pop-up stays: closing wouldn't stop it.
+      onOpenChange={(open) => !open && !remove.isPending && (asking ? stopAsking() : keep())}
+    >
       <DialogContent
         className={PHONE_FULL}
         // The button that opened this went with the item: the page's heading takes the focus.
@@ -1381,6 +1387,7 @@ function ItemDialog({
         {asking && item && (
           <TakeOut
             item={item}
+            remove={remove}
             onCancel={stopAsking}
             onDone={() => {
               takenOut.current = true;
@@ -1632,16 +1639,19 @@ const pageHeading = () => {
  */
 function TakeOut({
   item,
+  remove,
   onCancel,
   onDone,
 }: {
   item: MemoItem;
+  remove: ReturnType<typeof useRemoveMemoItem>;
   onCancel: () => void;
   onDone: () => void;
 }) {
   const { t } = useTranslation();
-  const remove = useRemoveMemoItem();
   const [named, setNamed] = useState(true);
+  // A refusal, not a lost connection: trying again can't work.
+  const refused = remove.isError && !unsureSave(errorKind(remove.error));
   // Focus lands on the safe choice, once.
   const start = useCallback((el: HTMLButtonElement | null) => el?.focus(), []);
   return (
@@ -1670,14 +1680,24 @@ function TakeOut({
         </div>
       </div>
       <DialogFooter className="flex-wrap items-center">
-        {remove.isError && <ErrorText className="me-auto">{t("memo.failed")}</ErrorText>}
-        <Button ref={start} variant="ghost" type="button" onClick={onCancel}>
+        {remove.isError && (
+          <ErrorText className="me-auto">
+            {t(refused ? "memo.takeOutRefused" : "memo.failed")}
+          </ErrorText>
+        )}
+        <Button
+          ref={start}
+          variant="ghost"
+          type="button"
+          disabled={remove.isPending}
+          onClick={onCancel}
+        >
           {t("memo.cancel")}
         </Button>
         <Button
           variant="destructive"
           type="button"
-          disabled={remove.isPending}
+          disabled={remove.isPending || refused}
           onClick={() =>
             remove.mutate(
               { id: item.id, hideHeading: !named },

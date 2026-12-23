@@ -163,8 +163,13 @@ describePostgres("admin command line on PostgreSQL", { timeout: 60_000 }, () => 
     const { memoItem } = index.schoolSchema;
     const day = { start: "2027-02-04T00:00:00", end: "2027-02-04T23:59:00", allDay: true };
     const told = {
-      had: [{ scope: "staff" as const }],
-      when: { ...day, seenBy: { scope: "grade" as const, gradeLevel: 11 } },
+      had: [
+        {
+          audience: { scope: "staff" as const },
+          when: { ...day, seenBy: { scope: "grade" as const, gradeLevel: 11 } },
+        },
+      ],
+      toldAt: "2027-02-01T16:00:00.000Z",
       next: {
         key: "k",
         since: "2027-02-01T18:00:00.000Z",

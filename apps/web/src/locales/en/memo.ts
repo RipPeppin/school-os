@@ -184,6 +184,7 @@ export const memo = {
     "People who had it see that it was taken out. If its day is still to come, they get a notice. You can put it back.",
   nameIt: "Say which item it was",
   nameItHelp: "Turn this off if its heading is wrong or private.",
+  takeOutRefused: "Someone else has already taken it out, or changed it.",
   takeOutDone: "Taken out. You can put it back.",
   putBack: "Put back",
   putBackDone: "Put back.",

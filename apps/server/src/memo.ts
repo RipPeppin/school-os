@@ -196,15 +196,6 @@ async function undoable(db: SchoolDb, rows: Row[], viewer: Viewer) {
   );
 }
 
-/** May this reader see a day as it was told? Their reach is read only when the school's won't do. */
-function sawDay(reader: Pick<Reader, "viewer" | "reach">) {
-  let reach: Awaited<ReturnType<Reader["reach"]>> | undefined;
-  return async (day: MemoSeen) =>
-    day.seenBy !== undefined &&
-    (day.seenBy.scope === "school" ||
-      seesDay(reader.viewer, (reach ??= await reader.reach()), day.seenBy));
-}
-
 /** Only a reviewer handles an item that isn't their own; to anyone else it isn't there. */
 async function reviewable(context: SignedIn, id: string) {
   const row = await found(context, id);
@@ -217,6 +208,8 @@ async function reviewable(context: SignedIn, id: string) {
 type Reader = {
   viewer: Viewer;
   reach: () => ReturnType<typeof viewerReach>;
+  /** The rows of an audience column that are theirs. Undefined: all of them. */
+  reaches: (audience: Column | SQL) => Promise<SQL | undefined>;
   events: (ids: string[]) => ReturnType<typeof seenSchoolEvents>;
   places: () => Promise<Set<MemoPlace>>;
 };
@@ -224,9 +217,44 @@ type Reader = {
 const signedInReader = (context: SignedIn): Reader => ({
   viewer: context.viewer,
   reach: () => viewerReach(context),
+  reaches: (audience) => memoReaches(context, audience),
   events: (ids) => seenSchoolEvents(context, ids),
   places: () => placesFor(context),
 });
+
+/**
+ * The one rule for a sent part's past, as this reader may know it. A telling counts only if they
+ * were in its audience (writers: every one), and its day only if they may see that day too. A part
+ * with no telling of theirs was never theirs. `day`: the last one they may be told of.
+ */
+async function pastOf(db: SchoolDb, reader: Reader, ids: string[]) {
+  const past = new Map<string, { day?: MemoSeen }>();
+  if (!ids.length) return past;
+  const m = t.memoItem;
+  const { viewer } = reader;
+  const theirs = await reader.reaches(sql`had.value->'audience'`);
+  const rows = await db
+    .select({ id: m.id, when: sql<MemoSeen | null>`had.value->'when'` })
+    .from(m)
+    .innerJoin(
+      sql`jsonb_array_elements(${m.told}->'had') with ordinality as had(value, n)`,
+      sql`true`,
+    )
+    .where(
+      and(
+        inArray(m.id, ids),
+        mayReview(viewer) ? undefined : theirs && or(eq(m.authorId, viewer.id), theirs),
+      ),
+    )
+    .orderBy(sql`had.n`);
+  const reach = rows.length ? await reader.reach() : undefined;
+  for (const { id, when } of rows) {
+    const known = past.get(id) ?? {};
+    if (reach && when && seesDay(viewer, reach, when.seenBy)) known.day = when;
+    past.set(id, known);
+  }
+  return past;
+}
 
 /** Rows as one person gets them: a linked event and a button only when they may use them. */
 async function items(
@@ -254,7 +282,11 @@ async function items(
   const undos = await undoable(db, rows, viewer);
   const { memoSettings } = await schoolRow(db);
   const waits = memoSettings.check ? undefined : await awaitingCheck(db, rows, memoSettings);
-  const saw = sawDay(reader);
+  const past = await pastOf(
+    db,
+    reader,
+    rows.map((r) => r.id),
+  );
   return Promise.all(
     rows.map(async ({ note, editedAt, movedFrom, when, button, removedAt, undo, told, ...r }) => {
       const author = mustExist(authors.get(r.authorId));
@@ -275,8 +307,12 @@ async function items(
               ? when
               : null;
       const dated = when?.kind === "day" || Boolean(event);
-      const prior = told?.when ?? told?.was;
-      const notOn = !dated && prior && (await saw(prior)) ? prior.start : undefined;
+      const notOn = dated ? undefined : past.get(r.id)?.day?.start;
+      // A told move of the linked event marks it changed, for those who see either of its days.
+      const changedAt = [editedAt, dated || notOn ? told?.movedAt : undefined]
+        .flatMap((at) => at ?? [])
+        .toSorted()
+        .at(-1);
       return {
         id: r.id,
         schoolId: r.schoolId,
@@ -296,7 +332,7 @@ async function items(
         ...(groupName && { groupName }),
         // A reviewer's words to the writer: never a reader's to see.
         ...(note && writer && { note }),
-        ...(editedAt && { editedAt }),
+        ...(changedAt && { editedAt: changedAt }),
         ...(notOn && { notOn }),
         ...(movedFrom && writer && { movedFrom }),
         ...(held.has(r.id) && writer && { held: held.get(r.id) }),
@@ -372,17 +408,15 @@ export const readableMemo = async (context: SignedIn) =>
   and(isNull(t.memoItem.removedAt), await readable(context));
 
 /**
- * The sent parts of a week that this person had and no longer has: taken out, or narrowed away
+ * The sent parts of a week that this reader had and no longer has: taken out, or narrowed away
  * from them. No text comes along. The day, and a heading if the remover chose to name it, only for
  * a removed part still addressed to them: one narrowed away may since say what isn't for them.
  */
-async function takenOut(context: SignedIn, weekOf: string) {
-  if (mayReview(context.viewer)) return [];
+async function takenOut(db: SchoolDb, weekOf: string, reader: Reader) {
+  if (mayReview(reader.viewer)) return [];
   const m = t.memoItem;
-  const has = await memoReaches(context, m.audience);
-  const audience: SQL = sql`had.audience`;
-  const had = await memoReaches(context, audience);
-  const rows = await context.db
+  const has = await reader.reaches(m.audience);
+  const rows = await db
     .select({
       id: m.id,
       heading: m.heading,
@@ -395,24 +429,28 @@ async function takenOut(context: SignedIn, weekOf: string) {
       and(
         eq(m.weekOf, weekOf),
         eq(m.status, "published"),
-        ne(m.authorId, context.viewer.id),
-        sql`exists (select 1 from jsonb_array_elements(${m.told}->'had') as had(audience) where ${had ?? sql`true`})`,
+        ne(m.authorId, reader.viewer.id),
         or(isNotNull(m.removedAt), has ? not(has) : undefined),
       ),
     )
     .orderBy(asc(m.createdAt), asc(m.id));
-  const saw = sawDay(signedInReader(context));
-  return Promise.all(
-    rows.map(async ({ id, heading, removedAt, told, still }) => {
-      if (!removedAt || !still) return { id };
-      const prior = told?.when ?? told?.was;
-      return {
+  const past = await pastOf(
+    db,
+    reader,
+    rows.map((r) => r.id),
+  );
+  return rows.flatMap(({ id, heading, removedAt, told, still }) => {
+    const known = past.get(id);
+    if (!known) return [];
+    if (!removedAt || !still) return [{ id }];
+    return [
+      {
         id,
         ...(!told?.hideHeading && { heading }),
-        ...(prior && (await saw(prior)) && { on: prior.start }),
-      };
-    }),
-  );
+        ...(known.day && { on: known.day.start }),
+      },
+    ];
+  });
 }
 
 export const memo = {
@@ -472,7 +510,7 @@ export const memo = {
       mayReview: mayReview(viewer),
       thisWeek: mondayOf(context.today),
       today: context.today,
-      takenOut: await takenOut(context, weekOf),
+      takenOut: await takenOut(db, weekOf, signedInReader(context)),
       gradeLevels: grades.map((g) => g.level),
       ...(contributor && { schedule: await scheduleOf(db, weekOf, await stamp(db)) }),
     };
@@ -782,41 +820,46 @@ export const memo = {
       [],
       false,
     );
+    const theirs = (audience: Column | SQL) =>
+      and(
+        reachFilter(audience, {
+          everything: false,
+          familyAlerts: false,
+          staff: kind === "staff",
+          staffGroupIds: [],
+          families: [],
+          runs: [],
+          gradeLevels: reach.students.flatMap((s) => s.gradeLevel ?? []),
+          sectionIds: [],
+        }),
+        forReaders(person, audience),
+      );
+    const weekOf = mondayOf(input.weekOf);
     const m = t.memoItem;
     const rows = await db
       .select()
       .from(m)
       .where(
         and(
-          eq(m.weekOf, mondayOf(input.weekOf)),
+          eq(m.weekOf, weekOf),
           // One taken out after it went is nobody's to get.
           isNull(m.removedAt),
-          or(
-            await readyIn(db, mondayOf(input.weekOf), memoSettings, await stamp(db)),
-            eq(m.status, "published"),
-          ),
-          reachFilter(m.audience, {
-            everything: false,
-            familyAlerts: false,
-            staff: kind === "staff",
-            staffGroupIds: [],
-            families: [],
-            runs: [],
-            gradeLevels: reach.students.flatMap((s) => s.gradeLevel ?? []),
-            sectionIds: [],
-          }),
-          forReaders(person, m.audience),
+          or(await readyIn(db, weekOf, memoSettings, await stamp(db)), eq(m.status, "published")),
+          theirs(m.audience),
         ),
       )
       .orderBy(asc(m.createdAt), asc(m.id));
     const as = { ...context, viewer: person };
+    const reader: Reader = {
+      viewer: person,
+      reach: () => Promise.resolve(reach),
+      reaches: (audience) => Promise.resolve(theirs(audience)),
+      events: (ids) => seenSchoolEvents(as, ids, reach),
+      places: () => placesFor(as, kind === "parent" ? [child] : []),
+    };
     return {
-      items: await items(context, rows, {
-        viewer: person,
-        reach: () => Promise.resolve(reach),
-        events: (ids) => seenSchoolEvents(as, ids, reach),
-        places: () => placesFor(as, kind === "parent" ? [child] : []),
-      }),
+      items: await items(context, rows, reader),
+      takenOut: await takenOut(db, weekOf, reader),
     };
   }),
   settings: os.memo.settings.handler(async ({ context }) => {

@@ -31,6 +31,13 @@ export const MemoWhen = z.discriminatedUnion("kind", [MemoDay, MemoEventLink]);
 /** Waiting for review, sent back to its author with a note, approved for the memo, or out. */
 export const MemoStatus = z.enum(["submitted", "returned", "approved", "published"]);
 
+/** A sent part the reader had and no longer has. */
+const TakenOut = z.object({
+  id: z.string(),
+  heading: z.string().optional(),
+  on: IsoDateTime.optional(),
+});
+
 export const MemoItem = SchoolScoped.extend({
   /** The Monday of the memo's week. */
   weekOf: IsoDate,
@@ -186,9 +193,7 @@ export const memoProcedures = {
          * Sent parts of this week that the signed-in person had and no longer has. `heading` is
          * left out unless the part was taken out and its remover chose to name it.
          */
-        takenOut: z.array(
-          z.object({ id: z.string(), heading: z.string().optional(), on: IsoDateTime.optional() }),
-        ),
+        takenOut: z.array(TakenOut),
         /** The grades the school teaches, for a contributor's audience choice; empty for others. */
         gradeLevels: z.array(z.number().int()),
         schedule: MemoSchedule.optional(),
@@ -302,7 +307,7 @@ export const memoProcedures = {
         gradeLevel: z.coerce.number().int().optional(),
       }),
     )
-    .output(z.object({ items: z.array(MemoItem) })),
+    .output(z.object({ items: z.array(MemoItem), takenOut: z.array(TakenOut) })),
   settings: api
     .route({
       method: "GET",

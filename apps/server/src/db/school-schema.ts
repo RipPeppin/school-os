@@ -1464,16 +1464,20 @@ export type MemoTiming = { start: string; end: string; allDay: boolean };
 /** A day as readers were told it, with who could see it then. Unknown means nobody. */
 export type MemoSeen = MemoTiming & { seenBy?: Audience | undefined };
 
-/** What a sent memo part's readers were last told (issue 859). */
+/** One thing readers were told: who had the part then, and its day. */
+export type MemoTelling = { audience: MemoAudience; when: MemoSeen | null };
+
+/** What a sent memo part's readers were told (issue 859). */
 export type MemoTold = {
-  /** Every audience that has had it; the last is who has it as told. */
-  had: MemoAudience[];
-  when: MemoSeen | null;
+  /** Every telling, oldest first; the last is current. Taking the part out adds none. */
+  had: MemoTelling[];
   removed?: boolean | undefined;
   /** Whoever took it out chose not to name it to readers. */
   hideHeading?: boolean | undefined;
-  /** The day it was on, once it has none. */
-  was?: MemoSeen | undefined;
+  /** When a move of its linked event was last told: the part itself wasn't edited. */
+  movedAt?: string | undefined;
+  /** The instant of the last notice about it. */
+  toldAt?: string | undefined;
   /**
    * A change not told yet. `since` and `first` are instants: when it last changed, and when it began
    * to wait. `on` is the school's clock at `first`, which decides whether its day was already over.

@@ -9,12 +9,12 @@ import { recipients } from "./announcements.ts";
 import { record } from "./audit.ts";
 import { addDays, now as instantNow, schoolNow } from "./clock.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
-import type { MemoSeen, MemoTiming, MemoTold } from "./db/school-schema.ts";
+import type { MemoSeen, MemoTelling, MemoTiming, MemoTold } from "./db/school-schema.ts";
 import { guardianLinks, type NewNotice } from "./notifications.ts";
 
 type Row = typeof t.memoItem.$inferSelect;
 type Reach = Awaited<ReturnType<typeof reachOf>>;
-type Now = Pick<MemoTold, "when"> & { audience: MemoAudience; removed: boolean };
+type Now = MemoTelling & { removed: boolean };
 
 /** The actor on the audit entry of a notice the server sent. */
 const SYSTEM = PersonId.parse("system");
@@ -29,7 +29,7 @@ async function linkedEvents(db: SchoolDb, rows: Pick<Row, "when">[]) {
 }
 type Events = Awaited<ReturnType<typeof linkedEvents>>;
 
-/** A day of the item's own is for everyone who gets the item. */
+/** A day of the item's own is for everyone who gets the item: its audience is the only limit. */
 const SCHOOL: Audience = { scope: "school" };
 
 /**
@@ -69,16 +69,20 @@ const stable = (value: unknown) =>
       : v,
   ) ?? "";
 
-const keyOf = (n: Now) => stable([n.removed, n.audience, n.when]);
+/** Taken out is taken out, whoever it was for and whatever its day. */
+const keyOf = (n: Now) => (n.removed ? "removed" : stable([n.audience, n.when]));
 
 /** The day and time alone: a change of who may see it, with the same day, is not news. */
 const timing = (w: MemoTiming | null) => w && `${w.start} ${w.end} ${w.allDay}`;
 
-const toldAs = (told: MemoTold): Now => ({
-  audience: told.had.at(-1) ?? { scope: "staff" },
-  removed: Boolean(told.removed),
-  when: told.when,
-});
+const toldAs = (told: MemoTold): Now => {
+  const last = told.had.at(-1);
+  return {
+    audience: last?.audience ?? { scope: "staff" },
+    removed: Boolean(told.removed),
+    when: told.removed ? null : (last?.when ?? null),
+  };
+};
 
 /** Records what a row says now as told, without a notice: it has just gone out. */
 export async function initTold(db: SchoolDb, rows: Row[]) {
@@ -87,7 +91,7 @@ export async function initTold(db: SchoolDb, rows: Row[]) {
   const done = new Map<string, Row>();
   for (const row of sent) {
     const { audience, when } = nowOf(row, events);
-    const told: MemoTold = { had: [audience], when };
+    const told: MemoTold = { had: [{ audience, when }] };
     // oxlint-disable-next-line no-await-in-loop -- a memo has a handful of items
     await db.update(t.memoItem).set({ told }).where(eq(t.memoItem.id, row.id));
     done.set(row.id, { ...row, told });
@@ -234,7 +238,9 @@ async function linesOf(
   const lines = new Map<PersonId, Line>();
   // Someone who gains the part is new to it: nothing changed for them. Someone who had it, was told
   // it was taken out and has it again, is told it is back.
-  const earlier = await Promise.all(told.had.slice(0, -1).map((a) => readers(db, a, today)));
+  const earlier = await Promise.all(
+    told.had.slice(0, -1).map((h) => readers(db, h.audience, today)),
+  );
   for (const id of new Set(earlier.flatMap((ids) => [...ids]))) {
     if (had.has(id) || !has.has(id)) continue;
     const is = known(id, now.when);
@@ -264,7 +270,7 @@ type Pending = { row: Row; told: MemoTold; now: Now; next: NonNullable<MemoTold[
  * Notes which of these sent rows now differ from what their readers were told, and since when. Run
  * in the transaction that changes them or their event, so the moment is the change's own.
  */
-async function note(db: SchoolDb, rows: Row[]) {
+export async function noteChanges(db: SchoolDb, rows: Row[]) {
   const events = await linkedEvents(db, rows);
   const on = await schoolNow(db);
   const instant = instantNow().toISOString();
@@ -291,15 +297,7 @@ async function note(db: SchoolDb, rows: Row[]) {
   return pending;
 }
 
-/** `note`, for rows just changed: called by the memo's own edits. */
-export async function noteChanges(db: SchoolDb, rows: Row[]) {
-  await note(
-    db,
-    rows.filter((r) => r.status === "published"),
-  );
-}
-
-/** `note`, for the sent items linked to a calendar event that was just saved or deleted. */
+/** `noteChanges`, for the sent items linked to a calendar event that was just saved or deleted. */
 export async function noteEventChange(db: SchoolDb, eventId: string) {
   // The sweep's own lock (memo-schedule.ts `lockMemo`), so the two never write `told` at once.
   await db.execute(sql`select pg_advisory_xact_lock(hashtext('memo'))`);
@@ -320,9 +318,35 @@ const LONGEST_WAIT = 60;
 const SOON_HOURS = 2;
 const URGENT_WAIT = 2;
 
+/** The share of `when` that falls on `date`, to see whether a change touches it. */
+function onDate(when: MemoTiming | null, date: string) {
+  const [from, to] = [`${date}T00:00:00`, `${date}T23:59:00`];
+  if (!when || when.start > to || when.end < from) return "";
+  return `${when.start > from ? when.start : from} ${when.end < to ? when.end : to}`;
+}
+
+/**
+ * Whether a change can't wait out the school's time: a start, old or new, is today or within two
+ * hours, or today's part changed. Within an hour of a notice about the part, only a start still
+ * ahead and within two hours does, so edit after edit doesn't send notice after notice.
+ */
+function urgent({ told, now, next }: Pending, at: string, recent: boolean) {
+  const date = next.on.slice(0, 10);
+  const soon = new Date(Date.parse(`${at}Z`) + SOON_HOURS * 3_600_000).toISOString().slice(0, 19);
+  const [was, is] = [toldAs(told).when, now.when];
+  const near = [was, is].some(
+    (w) =>
+      w &&
+      !over(w, next.on) &&
+      w.start <= soon &&
+      (recent ? w.start > next.on : w.start >= `${date}T00:00:00`),
+  );
+  return near || (!recent && onDate(was, date) !== onDate(is, date));
+}
+
 /**
  * Which waiting changes go now. All of them once nothing has changed for `wait` minutes, or the
- * oldest has waited an hour. Before that, only those whose old or new day is nearly here.
+ * oldest has waited an hour. Before that, only the urgent ones.
  */
 function due(pending: Pending[], wait: number, at: string) {
   const elapsed = (instant: string) => (instantNow().getTime() - Date.parse(instant)) / 60_000;
@@ -331,11 +355,10 @@ function due(pending: Pending[], wait: number, at: string) {
     pending.some((p) => elapsed(p.next.first) >= Math.max(wait, LONGEST_WAIT))
   )
     return pending;
-  const soon = new Date(Date.parse(`${at}Z`) + SOON_HOURS * 3_600_000).toISOString().slice(0, 19);
   return pending.filter(
     (p) =>
       elapsed(p.next.since) >= Math.min(wait, URGENT_WAIT) &&
-      [p.told.when, p.now.when].some((w) => w && w.start <= soon && !over(w, p.next.on)),
+      urgent(p, at, Boolean(p.told.toldAt) && elapsed(p.told.toldAt ?? "") < LONGEST_WAIT),
   );
 }
 
@@ -359,7 +382,7 @@ export async function tellChanges(
       .from(t.memoItem)
       .where(and(eq(t.memoItem.status, "published"), gte(t.memoItem.weekOf, since))),
   );
-  const sending = due(await note(tx, rows), wait, at);
+  const sending = due(await noteChanges(tx, rows), wait, at);
   if (!sending.length) return [];
 
   const people = new Map<string, Map<PersonId, Line[]>>();
@@ -372,25 +395,21 @@ export async function tellChanges(
     const week = people.get(row.weekOf) ?? new Map<PersonId, Line[]>();
     people.set(row.weekOf, week);
     for (const [id, text] of lines) week.set(id, [...(week.get(id) ?? []), text]);
-    const moved = timing(told.when) !== timing(now.when);
+    const last = told.had.at(-1);
+    const telling: MemoTelling = { audience: now.audience, when: now.when };
+    // A moved event changes what readers see without an edit: the item still says so. A day of its
+    // own only changes by an edit, which has said when.
+    const moved =
+      !now.removed && row.when?.kind === "event" && timing(last?.when ?? null) !== timing(now.when);
     const next: MemoTold = {
-      had:
-        stable(told.had.at(-1)) === stable(now.audience) ? told.had : [...told.had, now.audience],
-      when: now.when,
+      had: now.removed || stable(last) === stable(telling) ? told.had : [...told.had, telling],
       removed: now.removed,
       hideHeading: told.hideHeading,
-      was: now.when ? undefined : (told.when ?? told.was),
+      movedAt: moved ? waiting.on : told.movedAt,
+      toldAt: lines.size ? instantNow().toISOString() : told.toldAt,
     };
     // oxlint-disable-next-line no-await-in-loop -- only items that changed
-    await tx
-      .update(t.memoItem)
-      // A moved event changes what readers see without an edit: the item still says so. A day of its
-      // own only changes by an edit, which has said when.
-      .set({
-        told: next,
-        ...(moved && row.when?.kind === "event" && !now.removed && { editedAt: waiting.on }),
-      })
-      .where(eq(t.memoItem.id, row.id));
+    await tx.update(t.memoItem).set({ told: next }).where(eq(t.memoItem.id, row.id));
     if (lines.size)
       // oxlint-disable-next-line no-await-in-loop -- one entry per changed item
       await record(tx, {
@@ -400,7 +419,7 @@ export async function tellChanges(
         action: "memo.changeNotified",
         weekOf: row.weekOf,
         heading: row.heading,
-        before: told.when?.start ?? null,
+        before: last?.when?.start ?? null,
         after: now.when?.start ?? null,
         people: lines.size,
       });

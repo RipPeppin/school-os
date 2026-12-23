@@ -291,9 +291,10 @@ export function useReviewMemoItem() {
   return useMutation(api.memo.review.mutationOptions({ onSuccess: useRefreshMemo() }));
 }
 
+/** Refreshed after a refusal too: somebody else may have taken it out. */
 export function useRemoveMemoItem() {
   const api = useApi();
-  return useMutation(api.memo.remove.mutationOptions({ onSuccess: useRefreshMemo() }));
+  return useMutation(api.memo.remove.mutationOptions({ onSettled: useRefreshMemo() }));
 }
 
 /** Refreshed after a refusal too: somebody else changed the item, or its memo went out. */
