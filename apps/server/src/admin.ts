@@ -23,12 +23,7 @@ export {
   setup,
   upgrade,
 } from "./admin/lifecycle.ts";
-export {
-  addPrincipal,
-  grantPrincipal,
-  setLeavingDate,
-  setPersonDisabled,
-} from "./admin/people.ts";
+export { addPrincipal, grantPrincipal, setLeavingDate, setPersonDisabled } from "./admin/people.ts";
 
 if (import.meta.main) {
   const code = await main(process.argv.slice(2));

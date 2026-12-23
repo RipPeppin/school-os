@@ -122,11 +122,7 @@ export async function guardianLinks(db: SchoolDb, students: PersonId[]) {
       // Nothing through a student who left (issue 925), nor to a guardian who left (issue 537),
       // an emergency included.
       .where(
-        and(
-          inArray(guardianship.studentId, students),
-          atSchool(today),
-          atSchool(today, student),
-        ),
+        and(inArray(guardianship.studentId, students), atSchool(today), atSchool(today, student)),
       )
   );
 }
@@ -177,14 +173,16 @@ export function createNotifications(deps: {
         : [],
     );
     const rows = sends.flatMap(({ input, to }) =>
-      [...to].filter((id) => here.has(id)).map((recipientId) => ({
-        id: crypto.randomUUID(),
-        schoolId,
-        recipientId,
-        ...pick(input, languages.get(recipientId)),
-        emergency: input.emergency ?? false,
-        path: input.path,
-      })),
+      [...to]
+        .filter((id) => here.has(id))
+        .map((recipientId) => ({
+          id: crypto.randomUUID(),
+          schoolId,
+          recipientId,
+          ...pick(input, languages.get(recipientId)),
+          emergency: input.emergency ?? false,
+          path: input.path,
+        })),
     );
     await inBatches(rows, (batch) => db.insert(notice).values(batch));
     return rows.map((r) => r.id);

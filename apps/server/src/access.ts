@@ -20,7 +20,20 @@ import {
   type ViewerFacts,
 } from "@school-os/contract";
 import * as policy from "@school-os/contract";
-import { and, asc, desc, eq, gt, inArray, isNull, lte, or, gte, sql, type Column } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gt,
+  inArray,
+  isNull,
+  lte,
+  or,
+  gte,
+  sql,
+  type Column,
+} from "drizzle-orm";
 import { school as schoolRow, schoolToday, todayIn } from "./clock.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
 import { batched, byId, shared } from "./db/share.ts";
@@ -356,21 +369,15 @@ export async function withAccess<P extends Pick<Person, "id" | "roles">>(
  * the notice store and delivery, and what a family reads as news all ask it. `disabled` is someone
  * who left, or was locked out; `leftOn` a student's dated departure.
  */
-export const atSchool = (
-  today: string,
-  person: { disabled: Column; leftOn: Column } = t.person,
-) => and(eq(person.disabled, false), or(isNull(person.leftOn), gt(person.leftOn, today)));
+export const atSchool = (today: string, person: { disabled: Column; leftOn: Column } = t.person) =>
+  and(eq(person.disabled, false), or(isNull(person.leftOn), gt(person.leftOn, today)));
 
 /** `atSchool` for a row already read. */
 export const isAtSchool = (p: { disabled: boolean; leftOn: string | null }, today: string) =>
   !p.disabled && (p.leftOn === null || p.leftOn > today);
 
 /** Those of these people who are still at the school, in one query. */
-export async function stillAtSchool(
-  db: Pick<SchoolDb, "select">,
-  ids: PersonId[],
-  today: string,
-) {
+export async function stillAtSchool(db: Pick<SchoolDb, "select">, ids: PersonId[], today: string) {
   if (!ids.length) return [];
   const rows = await db
     .select({ id: t.person.id })
@@ -795,9 +802,10 @@ export async function familySections(v: Viewing, sectionId?: SectionId) {
 export async function discussionAccess(v: Viewing) {
   const { viewer, db, today } = v;
   const { teaches } = await factsOf(v);
-  const classes = hasRole(viewer, "student") && isAtSchool(viewer, today)
-    ? new Set(await sectionIdsOf(db, viewer.id, "student", today))
-    : undefined;
+  const classes =
+    hasRole(viewer, "student") && isAtSchool(viewer, today)
+      ? new Set(await sectionIdsOf(db, viewer.id, "student", today))
+      : undefined;
   return (sectionId: SectionId) => {
     if (classes?.has(sectionId)) return { student: true };
     if (holds(viewer, "viewWork", sectionId) || teaches.has(sectionId)) return { student: false };

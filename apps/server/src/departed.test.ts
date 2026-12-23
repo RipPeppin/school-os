@@ -186,9 +186,7 @@ describePostgres("families of students who left (issue 925)", () => {
     expect(all.has(solo)).toBe(false);
     await comeBack();
     const back = await told(await send[kind]());
-    if (kind !== "class") expect(back.has(soloChild) || back.has(solo)).toBe(true);
-    if (studentsOnly) return;
-    expect(back.has(solo)).toBe(true);
+    expect(back.has(studentsOnly ? soloChild : solo)).toBe(true);
   });
 
   it("keeps the news of a child who stayed, for a parent and a guardian of two families", async () => {
@@ -344,7 +342,11 @@ describePostgres("families of students who left (issue 925)", () => {
       .where(eq(t.person.id, soloChild));
     await db()
       .insert(t.pushSubscription)
-      .values({ endpoint: "https://push.example.test/1", personId: PersonId.parse(soloChild), keys: { p256dh: "a", auth: "b" } });
+      .values({
+        endpoint: "https://push.example.test/1",
+        personId: PersonId.parse(soloChild),
+        keys: { p256dh: "a", auth: "b" },
+      });
     held = [];
     const school = await index.schoolById(schoolId);
     await notifications.send(school, { title: "Held", body: "x", people: [soloChild] });
