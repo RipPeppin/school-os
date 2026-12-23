@@ -186,5 +186,6 @@ describeServer("a memo item on the checker's page", () => {
     school.network.refuse = "memo/needs";
     await renderApp("/", school);
     await findText("You don't have permission to do that.");
+    expect(queryText("Nothing is waiting for you.")).toBe(false);
   });
 });

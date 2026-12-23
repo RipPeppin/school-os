@@ -1040,17 +1040,17 @@ describePostgres("the weekly memo's schedule on PostgreSQL", () => {
         parts: 2,
         unchecked: 1,
       });
+      let reminded: string[] = [];
       if (auto) {
         // The day before, the checkers hear that it waits.
         at(`${week.slice(0, 8)}06T21:00:00Z`);
         await runMemo();
-        expect((await principal.core.inbox()).map((n) => n.title)).toContain(
-          "Memo items to check: 1",
-        );
+        reminded = (await principal.core.inbox()).map((n) => n.title);
         at(`${week.slice(0, 8)}07T21:00:00Z`);
         await runMemo();
       } else await principal.memo.publish({ weekOf: week });
       expect(await titles(DEMO.parent, week)).toEqual(["Checker", "Chosen"]);
+      expect(reminded.includes("Memo items to check: 1")).toBe(auto);
       // Left unsent, it moved on as any unchecked item does, and still waits.
       const { checkWeekOf: next = "", toCheck } = await principal.memo.needs();
       expect(toCheck).toBe(1);
@@ -1104,9 +1104,9 @@ describePostgres("the weekly memo's schedule on PostgreSQL", () => {
 
     // A checker removes anyone's; its writer can't bring that back.
     const taken = await as(DEMO.principal).memo.remove({ id: own.id });
-    const told = await item(DEMO.teacher, own.id);
-    expect(told).toMatchObject({ removed: true });
-    expect(told).not.toHaveProperty("undo");
+    const notice = await item(DEMO.teacher, own.id);
+    expect(notice).toMatchObject({ removed: true });
+    expect(notice).not.toHaveProperty("undo");
     expect(await code(undo(DEMO.teacher, own.id, taken.undo))).toBe("FORBIDDEN");
     await review(other.id, "approve");
     await as(DEMO.principal).memo.publish({ weekOf: week });
