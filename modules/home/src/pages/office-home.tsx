@@ -278,9 +278,9 @@ function NeedsMark({
               key={`${sectionId}:${student.id}`}
               className="flex flex-wrap items-center gap-3 p-3"
             >
-              <span className="flex min-w-0 flex-1 flex-col">
-                <span className="truncate font-medium">{personName(student)}</span>
-                <span className="truncate text-sm text-muted-foreground">{course}</span>
+              <span className="flex min-w-24 flex-1 flex-col break-words">
+                <span className="font-medium">{personName(student)}</span>
+                <span className="text-sm text-muted-foreground">{course}</span>
               </span>
               <Link
                 to="/classes/$sectionId/attendance"

@@ -179,7 +179,7 @@ export function InboxPage({
                         {g.key === "starred" ? t("messages.starred") : t("messages.everythingElse")}
                       </h3>
                     )}
-                    <ul className="flex flex-col divide-y overflow-hidden rounded-xl border bg-card">
+                    <ul className="@container flex flex-col divide-y overflow-hidden rounded-xl border bg-card">
                       {g.items.map((th) => (
                         <ThreadRow
                           key={th.id}
@@ -277,12 +277,17 @@ function ThreadRow({
         to="/inbox"
         search={{ c: th.id }}
         aria-current={selected ? "true" : undefined}
-        className="flex gap-3 p-3 outline-none hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring focus-visible:ring-inset aria-[current]:bg-accent"
+        className="flex gap-3 p-3 outline-none @max-[12em]:flex-wrap hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring focus-visible:ring-inset aria-[current]:bg-accent"
       >
         <PersonAvatar person={others[0]} />
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <div className="flex items-baseline gap-2">
-            <span className={cn("min-w-0 flex-1 truncate", th.unread && "font-semibold")}>
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5 break-words @max-[12em]:basis-full">
+          <div className="flex items-baseline gap-2 @max-[12em]:flex-wrap">
+            <span
+              className={cn(
+                "min-w-0 flex-1 truncate @max-[12em]:basis-full @max-[12em]:whitespace-normal",
+                th.unread && "font-semibold",
+              )}
+            >
               {others.length ? others.map(name).join(", ") : t("messages.onlyYou")}
             </span>
             {last && (
@@ -291,10 +296,17 @@ function ThreadRow({
               </time>
             )}
           </div>
-          {who && <span className="truncate text-xs text-muted-foreground">{who}</span>}
+          {who && (
+            <span className="truncate text-xs text-muted-foreground @max-[12em]:whitespace-normal">
+              {who}
+            </span>
+          )}
           <span
             dir="auto"
-            className={cn("truncate text-sm", th.unread ? "font-semibold" : "font-medium")}
+            className={cn(
+              "truncate text-sm @max-[12em]:whitespace-normal",
+              th.unread ? "font-semibold" : "font-medium",
+            )}
           >
             {th.unread && <span className="sr-only">{t("messages.unread")}: </span>}
             {th.subject}

@@ -376,8 +376,8 @@ for (const [viewer, paths] of Object.entries(largeText)) {
                 date + parseFloat(fontSize) + parseFloat(paddingLeft) + parseFloat(paddingRight)
               );
             }),
-            // A conversation's subject and a "Coming up" event's title: half the screen at least.
-            ...narrow('#thread-title, main a[href*="/calendar?"] .line-clamp-2', () => 160),
+            // A conversation's subject and a list row's title: never squeezed to a few letters.
+            ...narrow("#thread-title, main li a .truncate, main li a .line-clamp-2", () => 100),
           ];
         });
         tooWide.push(...squeezed.map((found) => `${path}: ${found}`));

@@ -17,18 +17,18 @@ export function GradeList({
 }) {
   const { t } = useTranslation();
   return (
-    <ul className="flex flex-col divide-y overflow-hidden rounded-xl border bg-card">
+    <ul className="@container flex flex-col divide-y overflow-hidden rounded-xl border bg-card">
       {grades.map((g) => (
         <li key={g.section.id}>
           <Link
             to="/grades"
             search={{ student: studentId, class: g.section.id }}
-            className="flex items-center gap-3 p-3 outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+            className="flex items-center gap-3 p-3 outline-none @max-[12em]:flex-wrap hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
           >
             <span className="flex size-11 shrink-0 items-center justify-center rounded-lg bg-secondary text-lg font-semibold text-secondary-foreground">
               {g.letter ?? "–"}
             </span>
-            <span className="flex min-w-0 flex-1 flex-col">
+            <span className="flex min-w-0 flex-1 flex-col break-words @max-[12em]:basis-full @max-[12em]:*:whitespace-normal">
               <span className="truncate font-medium">{g.section.courseName}</span>
               <span className="truncate text-sm text-muted-foreground">
                 {g.percent === null ? t("grades.noneYet") : percent(g.percent)} ·{" "}
@@ -39,7 +39,7 @@ export function GradeList({
               <Badge variant="destructive">{t("grades.missing", { count: g.missingCount })}</Badge>
             )}
             <ChevronRightIcon
-              className="size-4 shrink-0 text-muted-foreground rtl:rotate-180"
+              className="size-4 shrink-0 text-muted-foreground @max-[12em]:hidden rtl:rotate-180"
               aria-hidden
             />
           </Link>
