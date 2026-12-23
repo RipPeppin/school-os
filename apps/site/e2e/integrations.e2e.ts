@@ -1,6 +1,18 @@
 import { expect, test } from "@playwright/test";
 import { site } from "../src/data/site";
 
+test("the guide fits a narrow phone with double-size text", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 720 });
+  await page.goto("/integrations/");
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = "200%";
+  });
+  const main = page.getByRole("main");
+  await expect(main).toHaveJSProperty("scrollWidth", 320);
+  const title = main.getByRole("heading", { level: 1 });
+  expect(await title.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+});
+
 test("a teacher checks what a Classroom import does and opens the setup instructions", async ({
   page,
 }) => {
