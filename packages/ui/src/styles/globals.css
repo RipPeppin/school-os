@@ -45,6 +45,11 @@
   bdi {
     overflow-wrap: break-word;
   }
+  /* A screen-reader label is absolute, so where its text would have been it can poke past the
+     screen and widen the page, even from inside a clipped line. */
+  :where(.sr-only) {
+    inset-inline-start: 0;
+  }
   :where(.grid) > * {
     min-width: 0;
   }

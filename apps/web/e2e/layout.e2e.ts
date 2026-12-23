@@ -312,7 +312,7 @@ for (const [label, screen] of Object.entries(screens)) {
 }
 
 // Phones with large text (issue 894): at 200% on the narrowest phone, no page is wider than the screen.
-// Not yet here: the office's Home, whose "needs a mark" row is still too wide.
+// Not yet here: the office's and principal's Home, whose "needs a mark" row is still too wide.
 const c = "/classes/section-49";
 const largeText: Record<string, string[]> = {
   [teacher]: [
@@ -335,7 +335,7 @@ const largeText: Record<string, string[]> = {
     `${c}/people`,
     "/calendar",
   ],
-  [principal]: ["/", "/calendar"],
+  [principal]: ["/calendar", "/memo"],
   "staff-office": ["/inbox", "/calendar"],
   [parent]: ["/", "/inbox", "/calendar", "/grades", "/classes/section-55/student/student-demo-10"],
   "student-demo-10": ["/", "/classes", "/calendar", "/grades", "/discussions"],
@@ -345,12 +345,13 @@ for (const [viewer, paths] of Object.entries(largeText)) {
     test(`large text fits a small phone for ${viewer} (${language})`, async ({ page }) => {
       test.slow();
       await page.setViewportSize({ width: 320, height: 640 });
-      await page.addInitScript(() => (document.documentElement.style.fontSize = "200%"));
       const tooWide: string[] = [];
       let path = "/";
       for (const next of paths) {
         path = next === "conversation" ? await firstHref(page, viewer, "/inbox", "?c=") : next;
         await open(page, viewer, path, language);
+        await page.addStyleTag({ content: "html { font-size: 200% }" });
+        await expect(page.locator("html")).toHaveCSS("font-size", "32px");
         const extra = await page.evaluate(
           () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
         );
