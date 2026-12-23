@@ -20,7 +20,7 @@ import { Button } from "@school-os/ui/components/button";
 import { QueryError } from "@school-os/ui/components/query-error";
 import { cn } from "@school-os/ui/lib/utils";
 import { discardReply } from "../draft.ts";
-import { ReadingTopic, useHistory, useTopicState, useTopicTyping } from "../hooks.ts";
+import { ReadingTopic, refused, useHistory, useTopicState, useTopicTyping } from "../hooks.ts";
 import { Composer } from "./composer.tsx";
 import { Forward, Message } from "./message.tsx";
 import { Failure, Loading, useHub } from "./parts.tsx";
@@ -48,7 +48,7 @@ export function Conversation(props: Props) {
   );
   const query = useHistory(cursor);
   const go = (next: HubHistory) => navigate({ ...next });
-  const gone = query.error && ["forbidden", "notFound"].includes(errorKind(query.error));
+  const gone = query.error && refused(query.error);
   // An unavailable message says nothing about a topic supplied alongside it
   // in the URL. The live destination check handles access loss for saved drafts.
   const draftTopic = cursor.anchor ? undefined : cursor.topicId;
@@ -56,7 +56,7 @@ export function Conversation(props: Props) {
     if (gone && draftTopic) discardReply(draftTopic);
   }, [gone, draftTopic]);
   // A failed reload keeps the conversation, and any reply still being sent, on screen.
-  if (query.error && (gone || !query.data))
+  if (query.error && !query.data)
     return (
       <section className="flex min-w-0 flex-col items-start gap-3 p-5">
         <Button variant="outline" onClick={props.back}>

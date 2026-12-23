@@ -576,6 +576,7 @@ function anchorOf(input: HubHistory, data: HistoryData) {
   if (!input.firstUnread || !data.newer || !data.focus) return undefined;
   return data.messages.find((item) => item.seq === data.focus)?.id;
 }
+export const refused = (error: unknown) => ["forbidden", "notFound"].includes(errorKind(error));
 export function useHistory(input: HubHistory) {
   const api = useApi().staffHub;
   const client = useQueryClient();
@@ -620,7 +621,14 @@ export function useHistory(input: HubHistory) {
       const received = client
         .getQueryData<WaitingReply[]>(waitingReplies)
         ?.flatMap(({ row, received: known }) => (known ? [row.id] : []));
-      const data = await api.history.call(anchor ? { anchor } : input, { signal });
+      const data = await api.history
+        .call(anchor ? { anchor } : input, { signal })
+        .catch((error: unknown) => {
+          // Forget a page the reader lost, so a later error can't bring it back.
+          if (refused(error))
+            client.getQueryCache().find({ queryKey })?.setState({ data: undefined });
+          throw error;
+        });
       const opened = !anchor && anchorOf(input, data);
       if (opened && !signal.aborted) first.current = { cursor: input, anchor: opened };
       // A page asked for after the receipt has the last word. Once it is on screen, stop waiting.
@@ -695,7 +703,8 @@ function snapshot(client: QueryClient, keys: QueryKey[]): Snapshot {
   return keys.flatMap((queryKey) => client.getQueriesData({ queryKey }));
 }
 function restore(client: QueryClient, saved: Snapshot | undefined) {
-  for (const [key, value] of saved ?? []) client.setQueryData(key, value);
+  // A page refused meanwhile has no data, and stays that way.
+  for (const [key, value] of saved ?? []) client.setQueryData(key, (now: unknown) => now && value);
 }
 /** Stop a load already on its way from overwriting the change. Pages still loading keep loading. */
 const settle = (client: QueryClient, keys: QueryKey[]) =>

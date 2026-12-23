@@ -3211,6 +3211,51 @@ test.describe("Staff Hub", () => {
     });
 
   for (const shared of [true, false])
+    test(`a conversation someone was removed from stays closed when the next reload fails, ${shared ? "on a shared device" : "in normal mode"}`, async ({
+      page,
+      browser,
+    }) => {
+      await start(page, "staff-principal");
+      const source = shared ? "Sort the lost property" : "Label the lab shelves";
+      const link = await postToOwnChannel(page, source + " crew", source, "Please check today.");
+      const reader = await browser.newPage();
+      await start(reader, "staff-math");
+      // Without the channel in the address, only the conversation itself can tell that access ended.
+      const topic = new URLSearchParams(link.slice(link.indexOf("?"))).get("topic");
+      await go(reader, `/staff-hub?topic=${topic}`);
+      if (shared) await shareDevice(reader);
+      const rows = reader.locator("article");
+      // A reply still being sent must not bring the conversation back either.
+      await reader.route("**/rpc/staffHub/send", () => {});
+      await box(reader, "Reply to " + source).fill("On my way.");
+      await button(reader, "Send").click();
+      await expect(rows).toHaveCount(2);
+
+      await button(page, "Channel members (2)").click();
+      await button(page, "Manage members").click();
+      await button(page, "Sara Mansour Remove").click();
+      await button(page, "Save").click();
+      const closed = reader.getByText(/This conversation is unavailable/);
+      await expect(closed).toBeVisible();
+      await expect(rows).toHaveCount(0);
+
+      const history = "**/rpc/staffHub/history";
+      await reader.route(history, (route) => route.fulfill({ status: 429 }));
+      await reader.clock.setFixedTime(Date.now() + 2 * 60_000);
+      await reader.evaluate(() => void window.dispatchEvent(new Event("visibilitychange")));
+      const retry = button(reader, "Try again");
+      await expect(retry).toBeVisible();
+      await expect(rows).toHaveCount(0);
+      await expect(box(reader, "Reply to " + source)).toHaveCount(0);
+      await reader.setViewportSize({ width: 390, height: 800 });
+      await expect.poll(async () => (await retry.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+      await reader.unroute(history);
+      await retry.click();
+      await expect(closed).toBeVisible();
+      await reader.close();
+    });
+
+  for (const shared of [true, false])
     test(`a reply being sent stays, with its photo open, whatever else arrives, ${shared ? "on a shared device" : "in normal mode"}`, async ({
       page,
       browser,
