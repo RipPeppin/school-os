@@ -14,7 +14,7 @@ import { open, test, toast } from "./people.ts";
 // parent are this test's own. The fake school's today is Dec 9: Quarter 1 ended on Oct 23.
 test.describe.configure({ timeout: 180_000 });
 
-test("a teacher changes a weight: the open quarter moves and the closed one stays, for the parent too", async ({
+test("a teacher changes a weight: the open quarter moves and the closed one stays, for the parent too @staffing", async ({
   as,
 }) => {
   const f = family();
@@ -106,6 +106,7 @@ test("a teacher changes a weight: the open quarter moves and the closed one stay
   await rules.getByRole("button", { name: "Add category" }).click();
   await rules.getByRole("listitem").nth(3).getByRole("textbox", { name: "Category" }).fill("Mural");
   await weight(3).fill("10");
+  await rules.getByRole("listitem").nth(2).getByRole("textbox", { name: "Category" }).fill("Exams");
   await rules.getByRole("button", { name: "Save rules" }).click();
   await expect(rules).toHaveCount(0);
   const late = await as(teacherId, { refused: 400 });
@@ -132,6 +133,8 @@ test("a teacher changes a weight: the open quarter moves and the closed one stay
   await arabicRules.getByRole("button", { name: "إلغاء" }).tap();
   await quarter(phone, "الفترة الدراسية", "Sketch two", "Quarter 1");
   const arabicKeeps = phone.getByText(/Quarter 1\u2069 مغلق ويحتفظ بالقواعد التي كانت له/);
-  await expect(arabicKeeps).toContainText("Homework\u2069 (30%)");
+  await expect(arabicKeeps).toContainText("Tests\u2069 (40%)");
+  // The column above the test says the same name, though the category is Exams now.
+  await expect(phone.getByRole("columnheader", { name: "Colour test one" })).toContainText("Tests");
   expect(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });

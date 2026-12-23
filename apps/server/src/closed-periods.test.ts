@@ -508,6 +508,34 @@ describePostgres("closed grading periods on PostgreSQL", () => {
     ]);
   });
 
+  it("swapped names leave a closed quarter's work under the names its rules have", async () => {
+    const id = await newClass();
+    await fill(id, Q1_DUE);
+    const names = async (period: string) =>
+      (await book(id, period)).categories.map((c) => [c.id, c.name]);
+    const before = await names("q1");
+    const opened = await rules(id);
+    const [homework, quizzes, tests] = opened.categories;
+    await teacher.gradebook.setGradingRules({
+      ...opened,
+      sectionId: id,
+      categories: [{ ...homework!, name: "Tests" }, quizzes!, { ...tests!, name: "Homework" }],
+    });
+    await reweigh(id, [0.5, 0.3, 0.2]);
+    const q1 = await book(id, "q1");
+    expect(await names("q1")).toEqual(before);
+    expect(q1.keptRules?.categories.map((c) => [c.id, c.name])).toEqual(before);
+    expect(q1.averages[studentId]).toBe(50);
+    // The open quarter and the rules editor have today's names.
+    const today = [
+      [homework!.id, "Tests"],
+      [quizzes!.id, "Quizzes"],
+      [tests!.id, "Homework"],
+    ];
+    expect(await names("q2")).toEqual(today);
+    expect((await rules(id)).categories.map((c) => [c.id, c.name])).toEqual(today);
+  });
+
   it("the upgrade of a filled school moves no average", async () => {
     // Last: it takes this school back to before the migration.
     const id = await newClass();

@@ -739,14 +739,11 @@ const bookDueDates = batched(async (db: SchoolDb, ids: PersonId[], itemIds: stri
   byId(await dueDateRows(db, itemIds, ids), (d) => d.studentId),
 );
 
-/** The category as a closed period counts it, by the rules it keeps: one added since has no weight. */
-const asKept = (category: Category, kept: ClassRules): Category => {
-  const { weight, dropLowest } = kept.categories.find((k) => k.id === category.id) ?? {
-    weight: 0,
-    dropLowest: 0,
-  };
-  return { ...category, weight, dropLowest };
-};
+/** The category as a closed period names and counts it, by the rules it keeps: one added since has no weight. */
+const asKept = (category: Category, kept: ClassRules): Category => ({
+  ...category,
+  ...(kept.categories.find((k) => k.id === category.id) ?? { weight: 0, dropLowest: 0 }),
+});
 
 /**
  * Every average and counted score starts here, so a closed period counts by the rules it keeps.
