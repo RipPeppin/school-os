@@ -140,14 +140,17 @@ services:
       - sh
       - -c
       # Checks hourly and backs up when no backup is under a day old, so a restart never waits a
-      # day and a failure retries within the hour. Old backups go only after a backup succeeds.
+      # day and a failure retries within the hour. Old backups go only after a backup succeeds, and
+      # never on an install with no schools yet: a lost server's backups may be waiting there.
       - >-
         while true; do
         if [ -n "$$(find /backups -maxdepth 1 -name '*.json' -mmin -1440)" ]; then
         :;
         elif school-os backup --dir /backups --json; then
+        if [ -n "$$(find /backups -maxdepth 1 -name '*.json' -mmin -1440)" ]; then
         find /backups -maxdepth 1 -name '*.json' -mtime +$${BACKUP_KEEP_DAYS:-14} -delete;
         find /backups -maxdepth 1 -name '*.partial' -mmin +1440 -delete;
+        fi;
         else
         echo "ERROR school-os backup failed; older backups were kept. See the line above." >&2;
         fi;

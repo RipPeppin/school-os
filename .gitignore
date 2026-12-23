@@ -17,6 +17,8 @@ apps/server/files/
 test-results
 files/
 .smoke-upload.txt
+.smoke-backups.tar
+.smoke-upgrade/
 # Turborepo local cache and the TanStack Router generator's temp files.
 .turbo/
 apps/web/.tanstack/
