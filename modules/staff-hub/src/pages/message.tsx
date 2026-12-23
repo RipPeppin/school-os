@@ -391,8 +391,17 @@ export const Message = memo(function Message({
       e.preventDefault();
       openMenu(article);
     };
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== "ContextMenu" && !(e.shiftKey && e.key === "F10")) return;
+      e.preventDefault();
+      openMenu(article);
+    };
     article.addEventListener("contextmenu", context);
-    return () => article.removeEventListener("contextmenu", context);
+    article.addEventListener("keydown", key);
+    return () => {
+      article.removeEventListener("contextmenu", context);
+      article.removeEventListener("keydown", key);
+    };
   }, [openMenu]);
   const pressStart = (e: PointerEvent<HTMLElement>) => {
     cancelPress();
@@ -473,13 +482,6 @@ export const Message = memo(function Message({
         if (!p) return;
         if (Math.abs(e.clientY - p.y) > 32) cancelPress();
         else if (Math.hypot(e.clientX - p.x, e.clientY - p.y) > 10) clearTimeout(p.timer);
-      }}
-      onKeyDown={(e) => {
-        if (e.key !== "ContextMenu" && !(e.shiftKey && e.key === "F10")) return;
-        // A dialog opened from here is a React child too; its fields keep the browser's own menu.
-        if (!(e.target instanceof Node && e.currentTarget.contains(e.target))) return;
-        e.preventDefault();
-        openMenu(e.currentTarget);
       }}
       className={cn(
         "group/message flex min-w-0 items-start gap-2",

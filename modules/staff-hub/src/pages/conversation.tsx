@@ -322,7 +322,7 @@ function Discussion({
           const day = days.get(m.id);
           const picked = selected.includes(m.id);
           const prev = messages[i - 1];
-          const first =
+          const startsRun =
             !!day ||
             unread?.id === m.id ||
             prev?.authorId !== m.authorId ||
@@ -352,7 +352,7 @@ function Discussion({
               <Message
                 message={m}
                 topic={h}
-                first={first}
+                first={startsRun}
                 open={open}
                 jump={jump}
                 passage={messageId === m.id ? passage : undefined}

@@ -218,7 +218,7 @@ for (const phone of [false, true])
     };
     await act("React", "React");
     await button(teacher, "React with 👍").click();
-    await expect(button(teacher, "👍 · 1 reaction")).toBeVisible();
+    await expect(target.getByRole("button", { name: "👍 · 1 reaction" })).toBeVisible();
     await act("Quote", "Quote selection");
     await expect(button(teacher, "Remove quote")).toBeVisible();
     const reply = `Bubbles ${size}: yes, take it.`;

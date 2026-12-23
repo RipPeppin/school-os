@@ -537,9 +537,9 @@ export function TopicActions({ topic: h, latestSeq, firstUnread, ...nav }: Props
         variant="ghost"
         className="min-h-11 shrink-0 gap-1.5 px-1.5"
         title={details}
-        aria-label={details}
         onClick={() => show("details")}
       >
+        <span className="sr-only">{details}</span>
         <span className="flex" aria-hidden>
           {(others.length ? others : members).slice(0, 3).map((id, i) => (
             <Face
