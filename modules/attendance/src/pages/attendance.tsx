@@ -22,13 +22,20 @@ const markTone: Partial<Record<AttendanceStatus, string>> = {
   tardy: "group-aria-pressed/toggle:bg-warning group-aria-pressed/toggle:text-warning-foreground",
 };
 
+const outcomeText = {
+  saved: "classes.attendance.saved",
+  unchecked: "classes.attendance.savedUnchecked",
+  queued: "classes.attendance.savedOnDevice",
+  notKept: "offline.notKept",
+} as const;
+
 export function AttendancePage({ sectionId }: { sectionId: string }) {
-  return <Register of={{ sectionId }} />;
+  return <Register key={sectionId} of={{ sectionId }} />;
 }
 
 /** A group's register (issue 511), for the staff who run it, or the office for a student only it may mark (issue 815). */
 export function GroupAttendancePage({ groupId }: { groupId: string }) {
-  return <Register of={{ groupId }} />;
+  return <Register key={groupId} of={{ groupId }} />;
 }
 
 /**
@@ -52,11 +59,11 @@ function Register({ of }: { of: RegisterOf }) {
   // The register shows as saved at once; the save button stays free for the next change.
   const save = useTakeAttendance(of, {
     onSaving: () => setMarks({}),
-    onSuccess: (queued) =>
+    onSuccess: (outcome) =>
       toast.add({
-        title: t(queued ? "classes.attendance.savedOnDevice" : "classes.attendance.saved"),
-        // Kept on the device isn't finished yet, so it gets no tick.
-        ...(!queued && { type: "success" }),
+        title: t(outcomeText[outcome]),
+        // Anything else isn't finished yet, so it gets no tick.
+        ...(outcome === "saved" && { type: "success" }),
       }),
     // Refused: the marks go back to unsaved, under any made since, so the teacher can save again.
     onError: (failed) => {
@@ -76,15 +83,32 @@ function Register({ of }: { of: RegisterOf }) {
 
   const entries = today.data?.entries ?? [];
   const statuses = today.data?.codes ?? [];
+  const rowOf = (id: string) => entries.find((e) => e.student.id === id);
   /** Saved, here or on the server. A default waiting to be sent gives way to the server's mark. */
   const savedOf = (id: string) => {
-    const status = entries.find((e) => e.student.id === id)?.status;
+    const status = rowOf(id)?.status;
     const mark = waiting[id];
     return mark && !(mark.byDefault && status) ? mark.status : status;
   };
+  /** Choosing the mark shown changes nothing: the server has it, or a waiting save sends it. */
+  const settled = (id: string) => {
+    const mark = waiting[id];
+    return mark ? !mark.byDefault : !rowOf(id)?.unconfirmed;
+  };
   const statusOf = (id: string) => marks[id] ?? savedOf(id) ?? "present";
+  /**
+   * Nobody knows this mark: a save here set it and no reload has confirmed it. The row shows none
+   * until one is chosen or loads. While that save and its first reload run, it shows what was sent.
+   */
+  const unchecked = (id: string) => {
+    const unconfirmed = rowOf(id)?.unconfirmed;
+    if (!unconfirmed || marks[id] || waiting[id]) return false;
+    const reloading = (save.isPending || today.isFetching) && !today.isError && !today.isPaused;
+    return unconfirmed === "unchecked" || !reloading;
+  };
   // Staff never mark their own child (issue 119): that row has no marks and isn't sent.
   const mine = entries.filter((e) => !e.ownChild);
+  const someUnchecked = mine.some((e) => unchecked(e.student.id));
   const exceptions = mine.filter((e) => statusOf(e.student.id) !== "present").length;
 
   return (
@@ -129,7 +153,7 @@ function Register({ of }: { of: RegisterOf }) {
                 const chosen = marks[id];
                 if (!chosen)
                   return savedOf(id) ? [] : [{ studentId: id, status: "present", byDefault: true }];
-                return chosen === savedOf(id) && !waiting[id]?.byDefault
+                return chosen === savedOf(id) && settled(id)
                   ? []
                   : [{ studentId: id, status: chosen }];
               }),
@@ -137,6 +161,10 @@ function Register({ of }: { of: RegisterOf }) {
           }}
           className="flex flex-col gap-4"
         >
+          {/* The reload after a save failed, so these marks may not be the ones the school has. */}
+          {(today.isError || someUnchecked) && (
+            <QueryError kind={errorKind(today.error)} onRetry={today.refetch} />
+          )}
           {mine.some((e) => e.officeMarks) && (
             <p className="text-sm text-muted-foreground">{t("classes.attendance.officePart")}</p>
           )}
@@ -150,6 +178,11 @@ function Register({ of }: { of: RegisterOf }) {
                   <span className="font-medium" id={`name-${student.id}`}>
                     {personName(student)}
                   </span>
+                  {unchecked(student.id) && (
+                    <p id={`unchecked-${student.id}`} className="text-sm text-muted-foreground">
+                      {t("classes.attendance.notChecked")}
+                    </p>
+                  )}
                   {/* The one who took it left out their own child, so "present" here isn't saved. */}
                   {today.data.taken && !ownChild && !savedOf(student.id) && (
                     <p className="text-sm text-muted-foreground">
@@ -173,10 +206,12 @@ function Register({ of }: { of: RegisterOf }) {
                 ) : (
                   <ToggleGroup
                     aria-labelledby={`name-${student.id}`}
-                    value={[statusOf(student.id)]}
+                    aria-describedby={unchecked(student.id) ? `unchecked-${student.id}` : undefined}
+                    value={unchecked(student.id) ? [] : [statusOf(student.id)]}
                     onValueChange={(v) => {
-                      const next = statuses.find((s) => s === v[0]);
-                      if (next) setMarks({ ...marks, [student.id]: next });
+                      // Tapping the mark already shown gives none: that chooses it too.
+                      const next = statuses.find((s) => s === v[0]) ?? statusOf(student.id);
+                      setMarks({ ...marks, [student.id]: next });
                     }}
                     variant="outline"
                     size="sm"
@@ -201,9 +236,11 @@ function Register({ of }: { of: RegisterOf }) {
           {mine.length > 0 && (
             <div className="sticky bottom-[calc(var(--phone-bar,0px)+1rem)] flex justify-end">
               <Button type="submit" size="lg">
-                {exceptions === 0
-                  ? t("classes.attendance.saveAllPresent")
-                  : t("classes.attendance.save", { count: exceptions })}
+                {someUnchecked
+                  ? t("classes.attendance.saveChosen")
+                  : exceptions === 0
+                    ? t("classes.attendance.saveAllPresent")
+                    : t("classes.attendance.save", { count: exceptions })}
               </Button>
             </div>
           )}
