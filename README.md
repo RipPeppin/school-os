@@ -81,7 +81,7 @@ We started school-os because our local school uses outdated software, and the on
   <a href="docs/images/why-school-os.svg"><img src="docs/images/why-school-os.svg" width="1200" height="600" alt="Today, parents, students, teachers and the office each check up to four tools: School Pro, Google Classroom, Word and Excel files, email and WhatsApp. The goal is for everyone to sign in to one platform with a gradebook, attendance, messages, calendar, Hifdh tracking, report cards, billing and admissions."></a>
 </p>
 
-The paid platforms that do the whole job charge every year, per student or per staff member. school-os will be free.
+The paid platforms that do the whole job charge every year, per student or per staff member. school-os is free to run yourself, with every feature. If you want us to host it, the [Plans page](https://school-os-site.ayoub-abedrabbo.workers.dev/plans/) shows the price.
 
 ## What school-os will be
 

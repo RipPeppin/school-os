@@ -145,7 +145,7 @@ A warm, almost monochrome page: ink and paper, with one apricot accent. All valu
 
 ### Named Rules
 
-**The One Accent Rule.** Apricot is the only colour on the page. Use it for actions, links and at most one line per section. Status colours (red, amber, green, blue) mean status in the app; the site has no status, so it does not use them.
+**The One Accent Rule.** Apricot is the only colour on the page. Use it for actions, links and at most one line per section. Status colours (red, amber, green, blue) mean status in the app; the site has no status, so it does not use them. The one exception is an error in a form, which uses `destructive` with a message in words.
 
 **The Paper Rule.** The page is `bg-paper text-paper-foreground` on `body`. Sections never get their own background colour.
 
@@ -220,6 +220,10 @@ All buttons and the theme switch are the app's own components from `@school-os/u
 - **Header:** the Meadow logo (light and dark files, never recoloured), the nav links from 48rem, and the theme switch. Nav links are 44px tall, 0.875rem at 500, with a hover wash.
 - **Phone:** a `<details>` menu button opens a floating panel with a hairline border, the menu lift shadow and full-width links. No JavaScript.
 - **Footer:** a hairline top rule, the licence sentence in muted ink, and 44px links that turn to ink on hover.
+
+### Form fields
+
+The app's `Input`, `Label` and `Textarea`, 44px tall, with the label above and a `muted-foreground` border, so the edge shows on paper. An error sits under its field. Plan prices use the ruled list, not cards.
 
 ### Ruled list
 
