@@ -141,6 +141,7 @@
     /* A date and time that don't fit side by side go on two lines, not out of sight. */
     input[type="datetime-local"] {
       height: auto;
+      padding-block: clamp(0px, 1rem - 16px, 0.25rem);
       min-height: 2rem;
     }
     input[type="datetime-local"]::-webkit-datetime-edit,

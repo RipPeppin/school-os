@@ -29,7 +29,7 @@ export function UpcomingEvents({
           <Link
             to="/calendar"
             search={{ event: e.id, date: e.startsAt.slice(0, 10) }}
-            className="flex items-center gap-3 p-3 outline-none @max-[14em]:flex-wrap hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+            className="flex items-center gap-3 p-3 outline-none @max-[17em]:flex-wrap hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
           >
             <span className="flex w-24 shrink-0 flex-col text-sm">
               <span className="font-medium">{shortDate(e.startsAt)}</span>
@@ -39,12 +39,12 @@ export function UpcomingEvents({
             </span>
             {/* The icon shows the kind; screen readers get it as words. */}
             <IconTile icon={eventKindIcon[e.kind]} />
-            <span className="line-clamp-2 min-w-0 flex-1 font-medium break-words @max-[14em]:line-clamp-none @max-[14em]:basis-full">
+            <span className="line-clamp-2 min-w-0 flex-1 font-medium break-words @max-[17em]:line-clamp-none @max-[17em]:basis-full">
               <span className="sr-only">{t(`calendar.kind.${e.kind}`)}: </span>
               {e.title}
             </span>
             <ChevronRightIcon
-              className="size-4 shrink-0 text-muted-foreground @max-[14em]:hidden rtl:rotate-180"
+              className="size-4 shrink-0 text-muted-foreground @max-[17em]:hidden rtl:rotate-180"
               aria-hidden
             />
           </Link>
