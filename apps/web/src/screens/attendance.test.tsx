@@ -63,6 +63,10 @@ describeServer("taking attendance", () => {
     await renderApp(`/classes/${sectionId}/attendance`, school);
     const row = (await findGroup(`${child.givenName} ${child.familyName}`)).closest("li")!;
     expect(row.textContent).toContain("Not marked yet");
+    // It stays until the mark is saved, also after tapping one mark and back (issue 815).
+    await click(await findButton("Absent", row));
+    await click(await findButton("Present", row));
+    expect(row.textContent).toContain("Not marked yet");
     await click(await findButton("Save: everyone present"));
     await waitFor(() => !queryText("Not marked yet"), "the child to be marked");
   });

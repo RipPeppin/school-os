@@ -140,13 +140,11 @@ function Register({ of }: { of: RegisterOf }) {
                     {personName(student)}
                   </span>
                   {/* The one who took it left out their own child, so "present" here isn't saved. */}
-                  {today.data.taken &&
-                    !ownChild &&
-                    !(status ?? marks[student.id] ?? waiting[student.id]) && (
-                      <p className="text-sm text-muted-foreground">
-                        {t("classes.attendance.notMarkedYet")}
-                      </p>
-                    )}
+                  {today.data.taken && !ownChild && !(status ?? waiting[student.id]) && (
+                    <p className="text-sm text-muted-foreground">
+                      {t("classes.attendance.notMarkedYet")}
+                    </p>
+                  )}
                 </div>
                 {ownChild ? (
                   <span className="flex flex-col text-sm text-muted-foreground">
