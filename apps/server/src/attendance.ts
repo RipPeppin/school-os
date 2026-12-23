@@ -83,6 +83,15 @@ const codesOf = async (db: SchoolDb) => (await school(db)).attendanceCodes;
 
 const alerting = (s: AttendanceStatus | undefined) => s === "absent" || s === "tardy";
 
+/**
+ * The entries to save, given the register's marks read under its lock: a default (`byDefault`) goes
+ * only to a student who still has none, so it never replaces a mark someone made.
+ */
+const toSave = <E extends { studentId: PersonId; byDefault?: true | undefined }>(
+  entries: E[],
+  marks: MarkRow[],
+) => entries.filter((e) => !(e.byDefault && marks.some((x) => x.studentId === e.studentId)));
+
 /** Refuses a day outside the take window, a student marked twice, or a mark the school doesn't use. */
 async function checkMarks(
   db: SchoolDb,
@@ -357,7 +366,7 @@ export const attendance = {
     if (input.entries.length === 0) return { saved: 0 };
 
     const ids = input.entries.map((e) => e.studentId);
-    const toAlert = await db.transaction(async (tx) => {
+    const { saved, toAlert } = await db.transaction(async (tx) => {
       // Saves of one register take turns (a double click), so the second sees the first's marks and
       // doesn't alert families again.
       await tx
@@ -368,8 +377,10 @@ export const attendance = {
       const before = await tx
         .select()
         .from(m)
-        .where(and(inArray(m.studentId, ids), eq(m.date, day)));
-      const marks = input.entries.map((e) => ({
+        .where(and(eq(m.sectionId, section.id), inArray(m.studentId, ids), eq(m.date, day)));
+      const entries = toSave(input.entries, before);
+      if (entries.length === 0) return { saved: 0, toAlert: [] };
+      const marks = entries.map((e) => ({
         schoolId,
         studentId: e.studentId,
         date: day,
@@ -404,12 +415,11 @@ export const attendance = {
           set: status,
           setWhere: eq(m.fromSectionId, section.id),
         });
-      return input.entries
-        .filter((e) => {
-          const old = before.find((r) => r.sectionId === section.id && r.studentId === e.studentId);
-          return alerting(e.status) && old?.status !== e.status;
-        })
-        .map((e) => e.studentId);
+      const alerts = entries.filter((e) => {
+        const old = before.find((r) => r.studentId === e.studentId);
+        return alerting(e.status) && old?.status !== e.status;
+      });
+      return { saved: entries.length, toAlert: alerts.map((e) => e.studentId) };
     });
     if (toAlert.length > 0) {
       const people = await db.select().from(t.person).where(inArray(t.person.id, toAlert));
@@ -447,7 +457,7 @@ export const attendance = {
         }
       }
     }
-    return { saved: input.entries.length };
+    return { saved };
   }),
 
   absencesToday: os.attendance.absencesToday.handler(async ({ context }) => {
@@ -618,18 +628,17 @@ export const attendance = {
       if (input.entries.some((e) => !group.studentIds.includes(e.studentId)))
         throw new ORPCError("FORBIDDEN");
       await Promise.all(input.entries.map((e) => can.markStudent(inTx, e.studentId)));
-      const saved = { saved: input.entries.length };
-      if (input.entries.length === 0) return saved;
-      const before = office
-        ? await tx
-            .select()
-            .from(m)
-            .where(and(eq(m.groupId, group.id), eq(m.date, day)))
-        : [];
+      const before = await tx
+        .select()
+        .from(m)
+        .where(and(eq(m.groupId, group.id), eq(m.date, day)));
+      const entries = toSave(input.entries, before);
+      const saved = { saved: entries.length };
+      if (entries.length === 0) return saved;
       await tx
         .insert(m)
         .values(
-          input.entries.map((e) => ({
+          entries.map((e) => ({
             id: markId(e.studentId, group.id, day),
             schoolId,
             studentId: e.studentId,
@@ -642,7 +651,7 @@ export const attendance = {
         .onConflictDoUpdate({ target: m.id, set: { status: excluded(m.status) } });
       if (!office) return saved;
       // Someone from outside the group marked its student, so the log says who (issue 815).
-      const changes = input.entries.flatMap((e) => {
+      const changes = entries.flatMap((e) => {
         const old = before.find((x) => x.studentId === e.studentId)?.status ?? null;
         return old === e.status ? [] : [{ ...e, old }];
       });

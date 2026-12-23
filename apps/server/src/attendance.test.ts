@@ -631,6 +631,62 @@ describePostgres("attendance on PostgreSQL", () => {
     expect((await status()).needsMark).toEqual([]);
   });
 
+  it("a default never replaces a mark someone made in a class, nor tells the family", async () => {
+    await schoolDb.delete(index.schoolSchema.attendanceMark);
+    const { section, child } = await classWithOwnChild(DEMO.teacherParent, true);
+    const sectionId = section.id;
+    const [office, principal] = [as(DEMO.office), as(DEMO.principal)];
+    const { date, entries } = await office.attendance.sectionToday({ sectionId });
+    const ids = entries.map((e) => e.student.id).filter((id) => id !== child);
+    const present = (studentId: PersonId) => ({ studentId, status: "present" as const });
+    const byDefault = (studentId: PersonId) => ({
+      ...present(studentId),
+      byDefault: true as const,
+    });
+    const marks = async () =>
+      new Map(
+        (await office.attendance.sectionToday({ sectionId })).entries.map((e) => [
+          e.student.id,
+          e.status,
+        ]),
+      );
+    await as(DEMO.teacherParent).attendance.take({ sectionId, date, entries: ids.map(present) });
+
+    // Both have it open with the child unmarked. The office marks them; then the principal, who
+    // changes only another student, sends the child as shown.
+    const absent = { studentId: child, status: "absent" as const };
+    await office.attendance.take({ sectionId, date, entries: [absent] });
+    const sent = queued.length;
+    expect(
+      await principal.attendance.take({
+        sectionId,
+        date,
+        entries: [{ ...byDefault(child), status: "tardy" }, present(ids[0]!)],
+      }),
+    ).toEqual({ saved: 1 });
+    expect((await marks()).get(child)).toBe("absent");
+    expect(queued.length).toBe(sent);
+    const daily = await office.attendance.forStudent({ studentId: child });
+    expect(daily.records.find((r) => r.date === date)?.status).toBe("absent");
+    // A choice, or an older app that sends no flag, still replaces it.
+    await principal.attendance.take({ sectionId, date, entries: [present(child)] });
+    expect((await marks()).get(child)).toBe("present");
+
+    // Two first saves at once: each keeps the other's choice, whichever lands first.
+    await schoolDb.delete(index.schoolSchema.attendanceMark);
+    const [one, two] = [ids[0]!, ids[1]!];
+    const all = [...ids, child];
+    const first = (chosen: PersonId, status: "absent" | "tardy") =>
+      all.map((id) => (id === chosen ? { studentId: id, status } : byDefault(id)));
+    await Promise.all([
+      office.attendance.take({ sectionId, date, entries: first(one, "absent") }),
+      principal.attendance.take({ sectionId, date, entries: first(two, "tardy") }),
+    ]);
+    const after = await marks();
+    expect([after.get(one), after.get(two)]).toEqual(["absent", "tardy"]);
+    expect([...after.values()].filter((s) => s === "present")).toHaveLength(all.length - 2);
+  });
+
   it("a group register leaves out the own child of whoever runs it", async () => {
     const parent = DEMO.teacherParent;
     const { child } = await classWithOwnChild(parent, true);
@@ -817,6 +873,36 @@ describePostgres("attendance on PostgreSQL", () => {
       expect(
         await schoolDb.select().from(attendanceMark).where(eq(attendanceMark.groupId, group.id)),
       ).toEqual([]);
+    });
+
+    it("a default never replaces a mark someone made, nor is it logged", async () => {
+      await change({ studentIds: kids.slice(0, 2) });
+      const [one, two] = [kids[0]!, kids[1]!];
+      const save = (id: string, chosen: PersonId, status: "absent" | "tardy") =>
+        as(id).attendance.takeGroup({
+          groupId: group.id,
+          date: today,
+          entries: [one, two].map((studentId) =>
+            studentId === chosen
+              ? { studentId, status }
+              : { studentId, status: "present", byDefault: true },
+          ),
+        });
+      // Two first saves at once, then one more from a screen that still shows nobody marked.
+      await Promise.all([save(DEMO.office, one, "absent"), save(DEMO.principal, two, "tardy")]);
+      const marks = async () => (await register(DEMO.office)).entries.map((e) => e.status);
+      const order = (await register(DEMO.office)).entries.map((e) => e.student.id);
+      const want = order.map((id) => (id === one ? "absent" : "tardy"));
+      expect(await marks()).toEqual(want);
+      const logged = () =>
+        schoolDb.$count(
+          index.schoolSchema.auditEntry,
+          eq(index.schoolSchema.auditEntry.action, "attendance.changed"),
+        );
+      const before = await logged();
+      expect(await save(DEMO.principal, two, "tardy")).toEqual({ saved: 1 });
+      expect(await marks()).toEqual(want);
+      expect(await logged()).toBe(before);
     });
 
     it("covers brothers and sisters, and a group both parents run", async () => {

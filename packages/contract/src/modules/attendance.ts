@@ -42,7 +42,19 @@ const Register = z.object({
     }),
   ),
 });
-const Marks = z.array(z.object({ studentId: PersonId, status: AttendanceStatus })).max(200);
+const Marks = z
+  .array(
+    z.object({
+      studentId: PersonId,
+      status: AttendanceStatus,
+      /**
+       * Nobody chose this mark: the screen's "present" for a student without one. Saved only if the
+       * student still has no mark in this register; without the flag a mark always replaces.
+       */
+      byDefault: z.literal(true).optional(),
+    }),
+  )
+  .max(200);
 
 export const attendanceProcedures = {
   forStudent: api

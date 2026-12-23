@@ -40,7 +40,7 @@ type Marks = Record<string, AttendanceStatus>;
 /**
  * Shows the register as taken the moment it is saved; `onSaving` runs in the same update, so the
  * screen never shows the old marks in between. A refused save puts the register back and hands its
- * marks to `onError`, so the screen can keep them. `queued`: saved on this device only, to be sent
+ * chosen marks to `onError`, so the screen can keep them. `queued`: saved on this device only, to be sent
  * when the connection returns (ADR 0003).
  */
 export function useTakeAttendance(
@@ -57,7 +57,7 @@ export function useTakeAttendance(
     "groupId" in of
       ? api.attendance.groupToday.queryKey({ input: of })
       : api.attendance.sectionToday.queryKey({ input: of });
-  type Entries = { studentId: PersonId; status: AttendanceStatus }[];
+  type Entries = { studentId: PersonId; status: AttendanceStatus; byDefault?: true }[];
   return useMutation({
     // Both go through the offline queue (ADR 0003); a queued save resolves to undefined.
     mutationFn: ({ date, entries }: { date: string; entries: Entries }) =>
@@ -75,11 +75,15 @@ export function useTakeAttendance(
           entries: before.entries.map((e) => ({ ...e, status: marks[e.student.id] ?? e.status })),
         });
       options.onSaving();
-      return { queryKey, before, marks };
+      // A default isn't kept as a choice, or saving again would replace someone else's mark.
+      const chosen: Marks = Object.fromEntries(
+        entries.flatMap((e) => (e.byDefault ? [] : [[e.studentId, e.status]])),
+      );
+      return { queryKey, before, chosen };
     },
     onError: (_error, _input, context) => {
       if (context) queryClient.setQueryData(context.queryKey, context.before);
-      options.onError(context?.marks ?? {});
+      options.onError(context?.chosen ?? {});
     },
     onSuccess: async (result) => {
       if (result) await queryClient.invalidateQueries({ queryKey: api.attendance.key() });
@@ -92,21 +96,28 @@ const PendingTake = z.object({
   sectionId: z.string().optional(),
   groupId: z.string().optional(),
   date: z.string(),
-  entries: z.array(z.object({ studentId: z.string(), status: AttendanceStatus })),
+  entries: z.array(
+    z.object({
+      studentId: z.string(),
+      status: AttendanceStatus,
+      byDefault: z.literal(true).optional(),
+    }),
+  ),
 });
+type PendingMark = z.infer<typeof PendingTake>["entries"][number];
 /** Marks for a register's day saved on this device and not sent yet, by student; the latest wins. */
 export function usePendingMarks(
   of: RegisterOf,
   date: string | undefined,
-): Record<string, AttendanceStatus> {
-  const marks: Record<string, AttendanceStatus> = {};
+): Record<string, PendingMark> {
+  const marks: Record<string, PendingMark> = {};
   const group = "groupId" in of;
   for (const input of usePendingChanges(group ? "attendance.takeGroup" : "attendance.take")) {
     const take = PendingTake.safeParse(input);
     if (!take.success || take.data.date !== date) continue;
     if ((group ? take.data.groupId : take.data.sectionId) !== (group ? of.groupId : of.sectionId))
       continue;
-    for (const e of take.data.entries) marks[e.studentId] = e.status;
+    for (const e of take.data.entries) marks[e.studentId] = e;
   }
   return marks;
 }

@@ -75,11 +75,18 @@ describeServer("taking attendance", () => {
 describeServer("a register two people have open", () => {
   type Entries = { studentId: PersonId; status: AttendanceStatus }[];
 
-  async function classRegister() {
-    const school = fakeSchool(DEMO.teacher);
-    school.queue.setOwner(DEMO.teacher);
+  /** A class of this teacher's: by default their last, else their first with nobody marked. */
+  async function classRegister(teacher: string = DEMO.teacher, unmarked = false) {
+    const school = fakeSchool(teacher);
+    school.queue.setOwner(teacher);
     const { attendance, core } = school.client;
-    const sectionId = (await core.sections({})).at(-1)!.id;
+    const taught = (await core.sections({})).filter((s) => s.teacherIds.some((x) => x === teacher));
+    let sectionId = taught.at(-1)!.id;
+    if (unmarked)
+      for (const s of taught) {
+        const { entries } = await attendance.sectionToday({ sectionId: s.id });
+        if (entries.length > 2 && entries.every((e) => !e.status && !e.ownChild)) sectionId = s.id;
+      }
     return {
       school,
       path: `/classes/${sectionId}/attendance`,
@@ -133,7 +140,7 @@ describeServer("a register two people have open", () => {
   }
 
   it.each([
-    ["a class", classRegister],
+    ["a class", () => classRegister()],
     ["a group, by who runs it", () => groupRegister("runner")],
     ["a group, by the office", () => groupRegister("office")],
   ])("saves only the marks changed here, in %s", async (_, open) => {
@@ -152,6 +159,61 @@ describeServer("a register two people have open", () => {
     await click(await findButton("Save: 1 not present"));
     const saved = await savedOnce(read, second.student.id, "tardy");
     expect(saved.entries.find((e) => e.student.id === first.student.id)?.status).toBe("absent");
+  });
+
+  it.each([
+    ["a class", () => classRegister("staff-homeroom-3", true)],
+    ["a group, by who runs it", () => groupRegister("runner")],
+    ["a group, by the office", () => groupRegister("office")],
+  ])("keeps a mark made elsewhere for a student not touched here, in %s", async (_, open) => {
+    const { school, path, read, take } = await open();
+    const { date, entries } = await read();
+    expect(entries.every((e) => e.status === null)).toBe(true);
+    const [first, second, third] = [entries[0]!, entries[1]!, entries[2]!];
+    await renderApp(path, school);
+    await findGroup(nameOf(second));
+    await take(date, [{ studentId: first.student.id, status: "absent" }]);
+    await click(await findButton("Late", await findGroup(nameOf(second))));
+    await click(await findButton("Save: 1 not present"));
+    const saved = await savedOnce(read, second.student.id, "tardy");
+    const statusOf = (id: PersonId) => saved.entries.find((e) => e.student.id === id)?.status;
+    expect([statusOf(first.student.id), statusOf(third.student.id)]).toEqual(["absent", "present"]);
+    // The screen shows what the server kept.
+    const absent = await findButton("Absent", await findGroup(nameOf(first)));
+    await waitFor(() => absent.getAttribute("aria-pressed") === "true", "the kept mark to show");
+    await findButton("Save: 2 not present");
+  });
+
+  it("keeps newer marks when a save that waited offline arrives, unless its mark was chosen", async () => {
+    const { school, path, read } = await groupRegister("runner");
+    school.queue.setOwner(DEMO.teacher);
+    const { entries } = await read();
+    const [first, second, third] = [entries[0]!, entries[1]!, entries[2]!];
+    await renderApp(path, school);
+    await click(await findButton("Late", await findGroup(nameOf(second))));
+    school.network.offline = true;
+    await click(await findButton("Save: 1 not present"));
+    await waitFor(() => school.queue.pending().length === 1, "the save to wait");
+    // Tapped there and back, "present" is a choice, though it is what the waiting save shows.
+    await click(await findButton("Absent", await findGroup(nameOf(third))));
+    await click(await findButton("Present", await findGroup(nameOf(third))));
+    await click(await findButton("Save: 1 not present"));
+    await waitFor(() => school.queue.pending().length === 2, "both saves to wait");
+
+    // Another device, with nothing waiting on it.
+    const groupId = path.split("/")[2]!;
+    const { attendance } = fakeSchool(DEMO.teacher).client;
+    const { date } = await attendance.groupToday({ groupId });
+    await attendance.takeGroup({
+      groupId,
+      date,
+      entries: [first, second, third].map((e) => ({ studentId: e.student.id, status: "absent" })),
+    });
+    school.network.offline = false;
+    await act(() => school.queue.flush());
+    expect((await read()).entries.map((e) => e.status)).toEqual(["absent", "tardy", "present"]);
+    const absent = await findButton("Absent", await findGroup(nameOf(first)));
+    await waitFor(() => absent.getAttribute("aria-pressed") === "true", "the kept mark to show");
   });
 
   it("sends a save waiting offline, and then the one made after it", async () => {
