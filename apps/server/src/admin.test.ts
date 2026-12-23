@@ -9,7 +9,8 @@ import * as z from "zod";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { describePostgres } from "./testing.ts";
 
-describePostgres("admin command line on PostgreSQL", () => {
+// A restore cut off by the 5 s limit keeps its lock and fails the tests after it.
+describePostgres("admin command line on PostgreSQL", { timeout: 60_000 }, () => {
   let admin: typeof import("./admin.ts");
   let index: typeof import("./db/index.ts");
   let dir: string;
