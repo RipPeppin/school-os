@@ -229,7 +229,7 @@ export function Failure({ error, retry }: { error: unknown; retry?: () => unknow
 export const touchSizes =
   "max-md:[&_:is(button,summary,select,[role=combobox],[role=menuitem],[role=option],[data-slot=input-group],input:not([type=checkbox],[type=radio],[type=range],[type=file])):not([role=checkbox],[role=switch],[data-small])]:min-h-11 max-md:[&_button:not([role=checkbox],[role=switch],[data-small])]:min-w-11 max-md:[&_summary]:content-center";
 export const smallTouch =
-  "relative max-md:after:absolute max-md:after:inset-x-0 max-md:after:-inset-y-3";
+  "relative z-1 max-md:after:absolute max-md:after:inset-x-0 max-md:after:-top-4 max-md:after:-bottom-3.5";
 
 export function Modal({
   title,

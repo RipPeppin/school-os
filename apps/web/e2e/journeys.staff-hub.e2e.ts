@@ -204,6 +204,21 @@ for (const phone of [false, true])
     await expect(name(teacher.getByRole("article")).first()).toBeVisible();
     await expect(name(bubble(teacher, more))).toHaveCount(0);
 
+    // The name looks small; a finger still has 44px, counted where a press really lands.
+    if (phone)
+      expect(
+        await name(teacher.getByRole("article"))
+          .first()
+          .evaluate((el) => {
+            const box = el.getBoundingClientRect();
+            const x = box.x + box.width / 2;
+            let hit = 0;
+            for (let y = box.y - 30; y < box.bottom + 30; y++)
+              if (el.contains(document.elementFromPoint(x, y))) hit++;
+            return hit;
+          }),
+      ).toBeGreaterThanOrEqual(44);
+
     // A mouse gets buttons on hover; a finger gets one menu with the same actions.
     const target = bubble(teacher, asked);
     const act = async (label: "Quote" | "React", item: string) => {
@@ -339,6 +354,12 @@ for (const ar of [false, true])
     await button(page, words.back).tap();
     for (const each of await bars.all()) await expect(each).toBeVisible();
     expect(await small()).toEqual([]);
+
+    // A conversation that never loads still has its way back.
+    await page.route("**/rpc/staffHub/history", () => {});
+    await page.goto("/staff-hub?topic=demo-cover");
+    await button(page, words.back).tap();
+    for (const each of await bars.all()) await expect(each).toBeVisible();
   });
 
 test("an old activity link lands on the front page", async ({ as }) => {

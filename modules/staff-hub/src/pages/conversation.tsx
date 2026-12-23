@@ -57,22 +57,26 @@ export function Conversation(props: Props) {
   useEffect(() => {
     if (gone && draftTopic) discardReply(draftTopic);
   }, [gone, draftTopic]);
+  // On a phone the app's bars are away, so Back is here from the start, loading or not.
   // A failed reload keeps the conversation, and any reply still being sent, on screen.
-  if (query.error && !query.data)
+  if (!query.data)
     return (
       <section className="flex min-w-0 flex-col items-start gap-3 p-5">
         <Button variant="outline" onClick={props.back}>
           <ArrowLeftIcon className="rtl:rotate-180" aria-hidden />
           {t("back")}
         </Button>
-        {gone ? (
+        {!query.error ? (
+          <div className="w-full">
+            <Loading />
+          </div>
+        ) : gone ? (
           <p role="alert">{t("missing")}</p>
         ) : (
           <QueryError kind={errorKind(query.error)} onRetry={query.refetch} />
         )}
       </section>
     );
-  if (!query.data) return <Loading />;
   return (
     <Discussion
       {...props}
