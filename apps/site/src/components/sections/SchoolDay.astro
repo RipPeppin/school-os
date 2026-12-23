@@ -8,7 +8,7 @@ import { site } from "@/data/site";
 ---
 
 <section aria-label="Seven stops in the school day" class="mx-auto max-w-6xl px-5 pb-20 sm:px-8 sm:pb-28">
-  <ol class="day border-y-2 border-paper-foreground">
+  <ol class="day border-y-2 border-paper-foreground wrap-anywhere">
     {
       schoolDay.map((stop, index) => {
         const next = schoolDay[index + 1];
@@ -18,8 +18,10 @@ import { site } from "@/data/site";
               href={`#${stop.id}`}
               class="period flex min-h-14 items-center gap-3 border-b py-3 hover:text-primary focus-visible:outline-2 focus-visible:outline-ring sm:gap-5"
             >
-              <span class="w-18 shrink-0 text-sm tabular-nums">{stop.time}</span>
-              <span class="font-heading font-medium">{stop.label}</span>
+              <span class="flex flex-wrap items-center gap-x-3 sm:gap-x-5">
+                <span class="w-18 text-sm tabular-nums">{stop.time}</span>
+                <span class="font-heading font-medium">{stop.label}</span>
+              </span>
               <ArrowRight className="ms-auto size-5 shrink-0" aria-hidden="true" />
             </a>
             <article
@@ -29,7 +31,7 @@ import { site } from "@/data/site";
               class="scroll-mt-16 py-6 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring md:py-9"
             >
               <p class="font-semibold text-primary">
-                {stop.time} · Stop {index + 1} of {schoolDay.length}
+                <span class="hidden md:inline">{stop.time} · </span>Stop {index + 1} of {schoolDay.length}
               </p>
               <h2 id={`${stop.id}-title`} class="mt-3 max-w-[22ch] text-3xl tracking-[-0.03em] lg:text-4xl">
                 {stop.title}
@@ -38,7 +40,7 @@ import { site } from "@/data/site";
               <div class="mt-6 flex flex-wrap items-center gap-x-6 gap-y-2">
                 <a
                   href={`${site.demoUrl}${stop.path}`}
-                  class={cn(buttonVariants({ size: "lg" }), "h-auto min-h-11 whitespace-normal px-5 text-base")}
+                  class={cn(buttonVariants({ size: "lg" }), "h-auto min-h-11 max-w-full whitespace-normal px-5 text-base")}
                 >
                   Try as a {stop.role}
                   <ArrowUpRight aria-hidden="true" />
