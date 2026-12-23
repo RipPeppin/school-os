@@ -373,6 +373,44 @@ test("offline attendance: a corrected absence stays gone when the device is full
   expect(entries.filter((e) => e.status === "absent")).toEqual([]);
 });
 
+test("offline attendance: a save that another tab sends shows as saved in the first tab too", async ({
+  page,
+}) => {
+  await start(page, "staff-homeroom-2");
+  await go(page, "/classes/section-11/attendance");
+  const { entries } = await call(page, "attendance/sectionToday", { sectionId: "section-11" });
+  const { givenName, familyName } = entries[0].student;
+  const excused = page
+    .getByRole("group", { name: `${givenName} ${familyName}` })
+    .getByRole("button", { name: "Excused" });
+  await page.route("**/rpc/attendance/take", (route) => route.fulfill({ status: 503 }));
+  await excused.click();
+  await page.getByRole("button", { name: "Save: 1 not present" }).click();
+  await expect(toast(page, /^Saved on this device\./)).toBeVisible();
+
+  // Only the second tab reaches the school; the first still can't send.
+  const reads: string[] = [];
+  page.on("request", (r) => {
+    if (r.url().includes("/rpc/attendance/sectionToday")) reads.push(r.url());
+  });
+  const second = await page.context().newPage();
+  const sent = second.waitForResponse("**/rpc/attendance/take");
+  await second.goto("/");
+  expect((await sent).status()).toBe(200);
+  await expect
+    .poll(() => second.evaluate(() => localStorage.getItem("school-os:queue")))
+    .toBeNull();
+
+  await page.bringToFront();
+  await expect(page.getByText("Not sent yet")).toHaveCount(0);
+  await expect.poll(() => reads.length).toBeGreaterThan(0);
+  await expect(page.getByRole("main").getByRole("button", { name: "Try again" })).toHaveCount(0);
+  // Every row shows the mark the school has.
+  await expect(page.getByRole("main").locator('[aria-pressed="true"]')).toHaveCount(entries.length);
+  await expect(excused).toHaveAttribute("aria-pressed", "true");
+  await second.close();
+});
+
 test("attendance that can't reload after a save says so, and the teacher can still change a mark", async ({
   page,
 }) => {

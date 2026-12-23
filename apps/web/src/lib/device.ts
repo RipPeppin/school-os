@@ -14,7 +14,7 @@ let signedIn = false;
 export function startOfflineQueue(q: OfflineQueue) {
   queue = q;
   globalThis.addEventListener("online", () => void q.flush());
-  globalThis.addEventListener("storage", (event) => q.storageChanged(event.key));
+  globalThis.addEventListener("storage", (event) => q.storageChanged(event));
   // A server error (a deploy, an outage) leaves changes queued while the browser stays online.
   setInterval(() => void q.flush(), 30_000);
   void q.flush();

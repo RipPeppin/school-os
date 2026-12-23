@@ -387,6 +387,75 @@ describeServer("a register two people have open", () => {
     expect(await shown()).toEqual(["Absent", "Late", "Present"]);
   });
 
+  /** A mark waits on this device, then another tab takes it out: sent there, or refused. */
+  async function otherTab(outcome: "sent" | "refused") {
+    const { QUEUE_KEY } = await import("../lib/offline-queue.ts");
+    const { school, path, read, take } = await groupRegister("runner");
+    school.queue.setOwner(DEMO.teacher);
+    const { date, entries } = await read();
+    const names = entries.map(nameOf);
+    const { router } = await renderApp(path, school);
+    await click(await findButton("Excused", await findGroup(names[0]!)));
+    school.network.offline = true;
+    await click(await findButton("Save: 1 not present"));
+    await findText("Saved on this device");
+    school.network.offline = false;
+    if (outcome === "sent")
+      await take(date, [
+        { studentId: entries[0]!.student.id, status: "excused" },
+        ...entries.slice(1).map((e) => ({ studentId: e.student.id, status: "present" as const })),
+      ]);
+    const takeOut = () =>
+      act(async () => {
+        const oldValue = localStorage.getItem(QUEUE_KEY);
+        localStorage.removeItem(QUEUE_KEY);
+        school.queue.storageChanged({ key: QUEUE_KEY, oldValue, newValue: null });
+      });
+    const row = () => findGroup(names[0]!);
+    const mark = async () =>
+      (await row()).querySelector('[aria-pressed="true"]')?.textContent ?? "none";
+    return { school, router, path, read, takeOut, mark, row };
+  }
+
+  it("reloads a register whose waiting save another tab sent, with no blanks meanwhile", async () => {
+    const { school, takeOut, mark } = await otherTab("sent");
+    let answer = () => {};
+    school.network.held = new Promise((resolve) => (answer = resolve));
+    await takeOut();
+    expect(await mark()).toBe("Excused");
+    expect(queryText("Try again")).toBe(false);
+    school.network.held = undefined;
+    answer();
+    await findButton("Save: 1 not present");
+    expect(await mark()).toBe("Excused");
+    expect(queryText("Try again")).toBe(false);
+  });
+
+  it("shows no mark for a save another tab took out while the register can't reload", async () => {
+    const { school, takeOut, mark } = await otherTab("refused");
+    school.network.refuse = "attendance/groupToday";
+    await takeOut();
+    const retry = await findButton("Try again");
+    expect(await mark()).toBe("none");
+    // The other tab's save was refused, so the school has no mark: Present is only the default.
+    school.network.refuse = undefined;
+    await click(retry);
+    await waitFor(() => !queryText("Try again"), "the register to reload");
+    expect(await mark()).toBe("Present");
+    await findButton("Save: everyone present");
+  });
+
+  it("reloads a register that was closed when another tab's save was refused", async () => {
+    const { router, path, takeOut, mark } = await otherTab("refused");
+    await act(() => router.navigate({ to: "/groups" }));
+    await waitFor(() => !queryText("Save: 1 not present"), "the register to close");
+    await takeOut();
+    await act(() => router.navigate({ to: path }));
+    await findButton("Save: everyone present");
+    expect(await mark()).toBe("Present");
+    expect(queryText("Try again")).toBe(false);
+  });
+
   it("starts the next day's register afresh after a day nobody could check", async () => {
     const { school, shown } = await cannotReload();
     const { setNow } = await import("../../../server/src/clock.ts");

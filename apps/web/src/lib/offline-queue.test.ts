@@ -563,9 +563,39 @@ describe("offline queue", () => {
     const seen: number[] = [];
     b.subscribe(() => seen.push(b.pending().length));
     await a.call("p", 1);
-    b.storageChanged(QUEUE_KEY); // The browser's storage event.
-    b.storageChanged("something-else");
+    // The browser's storage event.
+    b.storageChanged({ key: QUEUE_KEY, oldValue: null, newValue: storage.getItem(QUEUE_KEY) });
+    b.storageChanged({ key: "something-else", oldValue: null, newValue: null });
     expect(seen).toEqual([1]);
+  });
+
+  it("refreshes before it stops showing this person's attendance that another tab took out", () => {
+    const events: unknown[] = [];
+    const queue = owned({
+      storage: memory(),
+      send: offline,
+      onSent: async (changes) => void events.push(changes.map((c) => c.key)),
+    });
+    queue.subscribe(() => events.push("notified"));
+    const change = (key: string, path: string, personId = "teacher-1") => ({
+      key,
+      path,
+      personId,
+      input: {},
+    });
+    const kept = change("kept", "attendance.take");
+    const all = [
+      change("section", "attendance.take"),
+      change("group", "attendance.takeGroup"),
+      change("score", "gradebook.setResult"),
+      change("other", "attendance.take", "teacher-2"),
+      kept,
+    ];
+    const [oldValue, newValue] = [JSON.stringify(all), JSON.stringify([kept])];
+    queue.storageChanged({ key: QUEUE_KEY, oldValue, newValue });
+    // Added, not taken out.
+    queue.storageChanged({ key: QUEUE_KEY, oldValue: newValue, newValue: oldValue });
+    expect(events).toEqual([["section", "group"], "notified", "notified"]);
   });
 
   it("ends a flush when a request times out, and the next flush sends the change", async () => {

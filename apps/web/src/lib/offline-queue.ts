@@ -110,6 +110,19 @@ function storedList<T>(storage: Storage, key: string, schema: z.ZodType<T>) {
   let memory: readonly T[] | undefined; // Set while storage lacks part of the list.
   let lastRaw: string | null | undefined;
   let last: readonly T[] = [];
+  const parse = (raw: string | null): readonly T[] => {
+    let parsed: unknown = [];
+    try {
+      parsed = JSON.parse(raw ?? "[]");
+    } catch {
+      // Corrupt: start empty rather than stop the app from starting.
+    }
+    const list = z.array(z.unknown()).catch([]).parse(parsed);
+    return list.flatMap((item) => {
+      const result = schema.safeParse(item);
+      return result.success ? [result.data] : [];
+    });
+  };
   const stored = (): readonly T[] => {
     let current: string | null = null;
     try {
@@ -119,17 +132,7 @@ function storedList<T>(storage: Storage, key: string, schema: z.ZodType<T>) {
     }
     if (current === lastRaw) return last;
     lastRaw = current;
-    let parsed: unknown = [];
-    try {
-      parsed = JSON.parse(current ?? "[]");
-    } catch {
-      // Corrupt: start empty rather than stop the app from starting.
-    }
-    const list = z.array(z.unknown()).catch([]).parse(parsed);
-    last = list.flatMap((item) => {
-      const result = schema.safeParse(item);
-      return result.success ? [result.data] : [];
-    });
+    last = parse(current);
     return last;
   };
   const get = () => memory ?? stored();
@@ -151,15 +154,15 @@ function storedList<T>(storage: Storage, key: string, schema: z.ZodType<T>) {
     // Everything unstored has gone: back to storage, which other tabs share.
     if (memory?.length === 0) memory = undefined;
   };
-  return { get, stored, update };
+  return { get, stored, parse, update };
 }
 
 export function createOfflineQueue(options: {
   storage: Storage;
   send: (change: QueuedChange) => Promise<unknown>;
   /**
-   * Once per flush that saved or refused changes, before saved ones leave the queue: refresh what
-   * screens show.
+   * Once per flush that saved or refused changes, before saved ones leave the queue, and when
+   * another tab took attendance out of it: refresh what screens show.
    */
   onSent?: ((changes: readonly QueuedChange[]) => Promise<unknown>) | undefined;
   lock?: Lock | undefined;
@@ -381,7 +384,20 @@ export function createOfflineQueue(options: {
       return () => void listeners.delete(listener);
     },
     /** Another tab changed storage: show its changes here too. */
-    storageChanged(key: string | null) {
+    storageChanged({
+      key,
+      oldValue,
+      newValue,
+    }: Pick<StorageEvent, "key" | "oldValue" | "newValue">) {
+      if (key === QUEUE_KEY) {
+        const left = new Set(queue.parse(newValue).map((c) => c.key));
+        // Sent or refused there: only the server knows which, so registers here reload (PR 922).
+        // That starts before screens hear the marks no longer wait, or their rows would go blank.
+        const gone = queue
+          .parse(oldValue)
+          .filter((c) => c.personId === owner && isRegister(c.path) && !left.has(c.key));
+        if (gone.length) void onSent?.(gone).catch(() => undefined);
+      }
       if (key === null || key === QUEUE_KEY || key === REFUSED_KEY) notify();
     },
     /** Signing out wipes the signed-in person's unsent and refused changes from the device; others' stay. */
