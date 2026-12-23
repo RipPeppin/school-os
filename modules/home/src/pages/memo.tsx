@@ -13,7 +13,7 @@ import {
 } from "@school-os/contract";
 import { Link } from "@tanstack/react-router";
 import { ChevronLeftIcon, ChevronRightIcon, PlusIcon } from "lucide-react";
-import { useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Badge } from "@school-os/ui/components/badge";
 import { Button, buttonVariants } from "@school-os/ui/components/button";
@@ -98,7 +98,6 @@ export function MemoPage({ initialWeek }: { initialWeek?: string | undefined }) 
   const [weekOf, setWeekOf] = useState(initialWeek);
   const week = useMemoWeek(weekOf);
   const [editing, setEditing] = useState<MemoItem | "new" | null>(null);
-  const [takingOut, setTakingOut] = useState<MemoItem | null>(null);
   // What was typed in a pop-up closed by a stray click or Escape, by what it was for.
   const [drafts] = useState(() => new Map<string, Editing>());
 
@@ -226,14 +225,8 @@ export function MemoPage({ initialWeek }: { initialWeek?: string | undefined }) 
             else drafts.delete(draftKey(editing));
             setEditing(null);
           }}
-          onTakeOut={(item) => {
-            drafts.delete(item.id);
-            setEditing(null);
-            setTakingOut(item);
-          }}
         />
       )}
-      {takingOut && <TakeOutDialog item={takingOut} onClose={() => setTakingOut(null)} />}
     </Page>
   );
 }
@@ -1163,13 +1156,11 @@ function ItemDialog({
   editing,
   draft,
   onClose,
-  onTakeOut,
 }: {
   week: Week & { items: MemoItem[] };
   editing: MemoItem | undefined;
   draft: Editing | undefined;
   onClose: (draft?: Editing) => void;
-  onTakeOut: (item: MemoItem) => void;
 }) {
   const { t } = useTranslation();
   const landed = useLandedLabel();
@@ -1223,6 +1214,14 @@ function ItemDialog({
   const linked = useEvents(linkedDay ?? week.weekOf, linkedDay ?? addDays(week.weekOf, 90));
   const [errors, setErrors] = useState<Errors>({});
   const focused = useRef<number>(undefined);
+  // "Take it out" asks first, in this same pop-up, so what was typed is still here on Cancel.
+  const [asking, setAsking] = useState(false);
+  const backFromAsking = useRef(false);
+  const takenOut = useRef(false);
+  const stopAsking = () => {
+    backFromAsking.current = true;
+    setAsking(false);
+  };
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -1373,21 +1372,38 @@ function ItemDialog({
   ];
 
   return (
-    <Dialog open onOpenChange={(open) => !open && keep()}>
-      <DialogContent className={PHONE_FULL}>
-        <form onSubmit={submit} noValidate className="flex flex-col gap-4">
-          <DialogHeader>
-            <DialogTitle>{editing ? t("memo.editTitle") : t("memo.addTitle")}</DialogTitle>
-            <DialogDescription>
-              {item?.status === "published"
-                ? t("memo.editPublishedHint", { count: week.schedule?.changeWait ?? 10 })
-                : week.mayReview
-                  ? t("memo.reviewerHint")
-                  : week.schedule?.checked === false
-                    ? t("memo.uncheckedHint")
-                    : t("memo.contributorHint")}
-            </DialogDescription>
-          </DialogHeader>
+    <Dialog open onOpenChange={(open) => !open && (asking ? stopAsking() : keep())}>
+      <DialogContent
+        className={PHONE_FULL}
+        // The button that opened this went with the item: the page's heading takes the focus.
+        finalFocus={() => (takenOut.current ? pageHeading() : null)}
+      >
+        {asking && item && (
+          <TakeOut
+            item={item}
+            onCancel={stopAsking}
+            onDone={() => {
+              takenOut.current = true;
+              onClose();
+            }}
+          />
+        )}
+        <form onSubmit={submit} noValidate className="flex flex-col gap-4" hidden={asking}>
+          {/* One title at a time: the dialog is named by whichever is showing. */}
+          {!asking && (
+            <DialogHeader>
+              <DialogTitle>{editing ? t("memo.editTitle") : t("memo.addTitle")}</DialogTitle>
+              <DialogDescription>
+                {item?.status === "published"
+                  ? t("memo.editPublishedHint", { count: week.schedule?.changeWait ?? 10 })
+                  : week.mayReview
+                    ? t("memo.reviewerHint")
+                    : week.schedule?.checked === false
+                      ? t("memo.uncheckedHint")
+                      : t("memo.contributorHint")}
+              </DialogDescription>
+            </DialogHeader>
+          )}
 
           {/* Always there, so a screen reader announces news that arrives later. */}
           <output
@@ -1564,7 +1580,12 @@ function ItemDialog({
                 type="button"
                 variant="destructive"
                 className="sm:me-auto"
-                onClick={() => onTakeOut(item)}
+                ref={(el) => {
+                  if (!el || asking || !backFromAsking.current) return;
+                  backFromAsking.current = false;
+                  el.focus();
+                }}
+                onClick={() => setAsking(true)}
               >
                 {t("memo.takeOut")}
               </Button>
@@ -1599,68 +1620,80 @@ function lockedFor(week: Week, item: MemoItem | undefined, editing: boolean) {
   return open ? undefined : "approved";
 }
 
+const pageHeading = () => {
+  const heading = document.querySelector<HTMLElement>("main h1");
+  if (heading) heading.tabIndex = -1;
+  return heading;
+};
+
 /**
  * Takes out a part that went out: its readers are told, without its text, so this asks first and
  * whether to name it.
  */
-function TakeOutDialog({ item, onClose }: { item: MemoItem; onClose: () => void }) {
+function TakeOut({
+  item,
+  onCancel,
+  onDone,
+}: {
+  item: MemoItem;
+  onCancel: () => void;
+  onDone: () => void;
+}) {
   const { t } = useTranslation();
   const remove = useRemoveMemoItem();
   const [named, setNamed] = useState(true);
+  // Focus lands on the safe choice, once.
+  const start = useCallback((el: HTMLButtonElement | null) => el?.focus(), []);
   return (
-    <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>{t("memo.takeOutTitle")}</DialogTitle>
-          <DialogDescription>{t("memo.takeOutHint")}</DialogDescription>
-        </DialogHeader>
-        <p dir="auto" className="font-medium wrap-anywhere">
-          {item.heading}
-        </p>
-        <div className="flex items-start gap-2 text-sm">
-          <Checkbox
-            id="memo-name-it"
-            aria-describedby="memo-name-it-help"
-            checked={named}
-            onCheckedChange={setNamed}
-          />
-          <div className="flex flex-col gap-1">
-            <label htmlFor="memo-name-it" className="font-medium">
-              {t("memo.nameIt")}
-            </label>
-            <p id="memo-name-it-help" className="text-muted-foreground">
-              {t("memo.nameItHelp")}
-            </p>
-          </div>
+    <>
+      <DialogHeader>
+        <DialogTitle>{t("memo.takeOutTitle")}</DialogTitle>
+        <DialogDescription>{t("memo.takeOutHint")}</DialogDescription>
+      </DialogHeader>
+      <p dir="auto" className="font-medium wrap-anywhere">
+        {item.heading}
+      </p>
+      <div className="flex items-start gap-2 text-sm">
+        <Checkbox
+          id="memo-name-it"
+          aria-describedby="memo-name-it-help"
+          checked={named}
+          onCheckedChange={setNamed}
+        />
+        <div className="flex flex-col gap-1">
+          <label htmlFor="memo-name-it" className="font-medium">
+            {t("memo.nameIt")}
+          </label>
+          <p id="memo-name-it-help" className="text-muted-foreground">
+            {t("memo.nameItHelp")}
+          </p>
         </div>
-        <DialogFooter className="flex-wrap items-center">
-          {remove.isError && <ErrorText className="me-auto">{t("memo.failed")}</ErrorText>}
-          <Button variant="ghost" type="button" onClick={onClose}>
-            {t("memo.cancel")}
-          </Button>
-          <Button
-            variant="destructive"
-            disabled={remove.isPending}
-            onClick={(e) => {
-              // The button that opened this is gone with the item: focus goes to the page.
-              const focus = keepFocus(e.currentTarget);
-              remove.mutate(
-                { id: item.id, hideHeading: !named },
-                {
-                  onSuccess: () => {
-                    toast.add({ title: t("memo.takeOutDone") });
-                    onClose();
-                    focus();
-                  },
+      </div>
+      <DialogFooter className="flex-wrap items-center">
+        {remove.isError && <ErrorText className="me-auto">{t("memo.failed")}</ErrorText>}
+        <Button ref={start} variant="ghost" type="button" onClick={onCancel}>
+          {t("memo.cancel")}
+        </Button>
+        <Button
+          variant="destructive"
+          type="button"
+          disabled={remove.isPending}
+          onClick={() =>
+            remove.mutate(
+              { id: item.id, hideHeading: !named },
+              {
+                onSuccess: () => {
+                  toast.add({ title: t("memo.takeOutDone") });
+                  onDone();
                 },
-              );
-            }}
-          >
-            {t("memo.takeOut")}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+              },
+            )
+          }
+        >
+          {t("memo.takeOut")}
+        </Button>
+      </DialogFooter>
+    </>
   );
 }
 

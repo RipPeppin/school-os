@@ -837,7 +837,12 @@ test("weekly memo: a checker moves a sent item's day and takes it out, and a tea
   page,
 }) => {
   const heading = "Journey: science fair";
-  const week = "/memo?week=2027-05-17";
+  // A run sends its week, so each repeat takes one of its own.
+  const later = (date: string) =>
+    new Date(Date.parse(date) + test.info().repeatEachIndex * 7 * 86_400_000)
+      .toISOString()
+      .slice(0, 10);
+  const week = `/memo?week=${later("2027-05-17")}`;
   const main = page.getByRole("main");
   const article = main.getByRole("article").filter({ hasText: heading });
   const stub = main.getByRole("listitem").filter({ hasText: "was taken out of this memo" });
@@ -850,7 +855,7 @@ test("weekly memo: a checker moves a sent item's day and takes it out, and a tea
   await adding.getByLabel("Heading").fill(heading);
   await adding.getByLabel("Text").fill("Tables are in the hall.");
   await choose(page, adding, "Date", "A day");
-  await adding.getByLabel("Day", { exact: true }).fill("2027-05-21");
+  await adding.getByLabel("Day", { exact: true }).fill(later("2027-05-21"));
   await adding.getByRole("button", { name: "Save" }).click();
   await page.getByRole("button", { name: "Send it now" }).click();
   await dialog("Send the memo now?").getByRole("button", { name: "Send it now" }).click();
@@ -860,7 +865,7 @@ test("weekly memo: a checker moves a sent item's day and takes it out, and a tea
   await article.getByRole("button", { name: "Change" }).click();
   const changing = dialog("Change this item");
   await expect(changing).toContainText("after 10 minutes without more changes");
-  await changing.getByLabel("Day", { exact: true }).fill("2027-05-28");
+  await changing.getByLabel("Day", { exact: true }).fill(later("2027-05-28"));
   await changing.getByRole("button", { name: "Save" }).click();
   await expect(article).toContainText("Changed today");
 
@@ -878,6 +883,13 @@ test("weekly memo: a checker moves a sent item's day and takes it out, and a tea
   await viewAs(page, principal);
   await go(page, week);
   await article.getByRole("button", { name: "Change" }).click();
+  // Asking first and changing your mind keeps what was typed, with focus back where it was.
+  await changing.getByLabel("Text").fill("Tables are in the gym.");
+  await changing.getByRole("button", { name: "Take it out" }).press("Enter");
+  await dialog("Take this item out?").getByRole("button", { name: "Cancel" }).press("Enter");
+  await expect(changing.getByLabel("Text")).toHaveValue("Tables are in the gym.");
+  await expect(changing.getByRole("button", { name: "Take it out" })).toBeFocused();
+  await changing.getByLabel("Text").fill("Tables are in the hall.");
   await changing.getByRole("button", { name: "Take it out" }).press("Enter");
   const taking = dialog("Take this item out?");
   await expect(taking.getByRole("checkbox", { name: "Say which item it was" })).toBeChecked();

@@ -178,6 +178,7 @@ describePostgres("admin command line on PostgreSQL", { timeout: 60_000 }, () => 
       weekOf: "2027-02-01",
       authorId: PersonId.parse(`${b}-p1`),
       heading: "Told",
+      createdAt: "2027-02-01T12:00:00",
       body: "Text.",
       audience: { scope: "staff" },
       status: "published",

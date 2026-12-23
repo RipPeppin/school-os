@@ -460,11 +460,13 @@ describePostgres("changes to a memo that went out, on PostgreSQL", () => {
     const members = await (await db()).select().from(sectionMember);
     const theirs = members.find((m) => m.personId === DEMO.teacher && m.kind === "teacher")!;
     const staff = [DEMO.principal, DEMO.office, DEMO.teacher, DEMO.homeroomTeacher];
-    const audiences: [string, Audience][] = [
-      ["2027-04-12", GRADE11],
-      ["2027-04-19", { scope: "section", sectionId: theirs.sectionId }],
+    const some: unknown = expect.any(Boolean);
+    // Principal, office, the class's teacher, a teacher without that class.
+    const audiences: [string, Audience, unknown[]][] = [
+      ["2027-04-12", GRADE11, [true, true, some, some]],
+      ["2027-04-19", { scope: "section", sectionId: theirs.sectionId }, [some, true, true, false]],
     ];
-    for (const [week, audience] of audiences) {
+    for (const [week, audience, expected] of audiences) {
       at(week, "12:00");
       const made = await event(addDays(week, 2), audience);
       await sent(week, "Class day", link(made.id), { scope: "staff" });
@@ -479,9 +481,7 @@ describePostgres("changes to a memo that went out, on PostgreSQL", () => {
         })),
       );
       expect(heard.map((h) => h.notice)).toEqual(heard.map((h) => h.page));
-      if (audience.scope === "section")
-        expect(heard.map((h) => h.notice)).toEqual([expect.any(Boolean), true, true, false]);
-      else expect(heard.slice(0, 2).map((h) => h.notice)).toEqual([true, true]);
+      expect(heard.map((h) => h.notice)).toEqual(expected);
     }
   });
 
