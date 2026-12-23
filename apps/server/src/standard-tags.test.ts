@@ -133,6 +133,7 @@ describePostgres("standards on units and assignments", () => {
       choices: [],
       total: 3,
       forClass: true,
+      version: "",
     });
     // No set is for biology, so the school's sets that are on show instead of nothing.
     const principal = as(DEMO.principal);
