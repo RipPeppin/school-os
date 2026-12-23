@@ -16,6 +16,7 @@ import {
   can,
   childrenOf,
   inForceOn,
+  isAtSchool,
   mustExist,
   type SignedIn,
   type Viewing,
@@ -98,7 +99,10 @@ const lock = (tx: Pick<SchoolDb, "execute">, key: string) =>
  */
 async function visibleSlots(v: SignedIn, slotId?: string): Promise<ConferenceSlot[]> {
   const { db, viewer: me, today } = v;
-  const kids = (await childrenOf(db, me.id)).map((k) => k.id);
+  const children = await childrenOf(db, me.id);
+  const kids = children.map((k) => k.id);
+  // No new times through a child who left (issue 925); bookings already made stay.
+  const here = new Set(children.filter((k) => isAtSchool(k, today)).map((k) => k.id));
   const m = t.sectionMember;
   const enrolled = kids.length
     ? await db
@@ -150,9 +154,9 @@ async function visibleSlots(v: SignedIn, slotId?: string): Promise<ConferenceSlo
   const name = await namesIn(db, rows);
   return rows.flatMap((r): ConferenceSlot[] => {
     const own = r.teacherId === me.id;
-    const taught = own ? [] : taughtBy(r.teacherId);
+    const taught = own ? [] : taughtBy(r.teacherId).filter((k) => here.has(k));
     const ours = r.studentId !== null && (own || kids.includes(r.studentId));
-    if (!own && (!taught.length || (r.studentId !== null && !ours))) return [];
+    if (!own && (r.studentId === null ? !taught.length : !ours)) return [];
     return [
       {
         id: r.id,

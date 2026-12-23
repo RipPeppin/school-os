@@ -98,6 +98,8 @@ export type Reach<S> = {
   everything: boolean;
   /** The students are the person's children, so class dates name the child. */
   forChildren: boolean;
+  /** A family with no student still at the school: school-wide news stops too (issue 925). */
+  familyGone?: boolean;
 };
 
 /**
@@ -127,9 +129,14 @@ export const audienceIncludes = (
   {
     students,
     sectionIds,
-  }: Pick<Reach<{ gradeLevel?: number | null | undefined }>, "students" | "sectionIds">,
+    familyGone,
+  }: Pick<
+    Reach<{ gradeLevel?: number | null | undefined }>,
+    "students" | "sectionIds" | "familyGone"
+  >,
 ) =>
-  a.scope === "school" ||
-  (a.scope === "grade"
-    ? students.some((s) => s.gradeLevel === a.gradeLevel)
-    : sectionIds.has(a.sectionId));
+  a.scope === "school"
+    ? !familyGone
+    : a.scope === "grade"
+      ? students.some((s) => s.gradeLevel === a.gradeLevel)
+      : sectionIds.has(a.sectionId);

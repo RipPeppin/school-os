@@ -20,7 +20,7 @@ import {
   type ViewerFacts,
 } from "@school-os/contract";
 import * as policy from "@school-os/contract";
-import { and, asc, desc, eq, inArray, isNull, lte, or, gte, sql, type Column } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNull, lte, or, gte, sql, type Column } from "drizzle-orm";
 import { school as schoolRow, schoolToday, todayIn } from "./clock.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
 import { batched, byId, shared } from "./db/share.ts";
@@ -350,7 +350,40 @@ export async function withAccess<P extends Pick<Person, "id" | "roles">>(
   });
 }
 
-/** A parent's children through their guardianships, youngest first. */
+/**
+ * Who gets news (issue 925, docs/privacy.md): people still at the school on `today`. A student who
+ * has left gets none, and neither does anyone through them. This is the one rule: recipient lists,
+ * the notice store and delivery, and what a family reads as news all ask it. `disabled` is someone
+ * who left, or was locked out; `leftOn` a student's dated departure.
+ */
+export const atSchool = (
+  today: string,
+  person: { disabled: Column; leftOn: Column } = t.person,
+) => and(eq(person.disabled, false), or(isNull(person.leftOn), gt(person.leftOn, today)));
+
+/** `atSchool` for a row already read. */
+export const isAtSchool = (p: { disabled: boolean; leftOn: string | null }, today: string) =>
+  !p.disabled && (p.leftOn === null || p.leftOn > today);
+
+/** Those of these people who are still at the school, in one query. */
+export async function stillAtSchool(
+  db: Pick<SchoolDb, "select">,
+  ids: PersonId[],
+  today: string,
+) {
+  if (!ids.length) return [];
+  const rows = await db
+    .select({ id: t.person.id })
+    .from(t.person)
+    .where(and(sql`${t.person.id} = any(${sql.param(ids)}::text[])`, atSchool(today)));
+  const here = new Set(rows.map((r) => r.id));
+  return ids.filter((id) => here.has(id));
+}
+
+/**
+ * A parent's children through their guardianships, youngest first, children who left included:
+ * their records stay open to the parent. For news, filter with `isAtSchool`.
+ */
 export async function childrenOf(db: SchoolDb, guardianId: PersonId) {
   return (await childRows(db, guardianId)).map((r) => r.person);
 }
@@ -422,8 +455,11 @@ const wardsOf = batched(async (db: SchoolDb, ids: PersonId[]) =>
         guardianId: t.guardianship.guardianId,
         studentId: t.guardianship.studentId,
         seesGrades: t.guardianship.seesGrades,
+        disabled: t.person.disabled,
+        leftOn: t.person.leftOn,
       })
       .from(t.guardianship)
+      .innerJoin(t.person, eq(t.person.id, t.guardianship.studentId))
       .where(inArray(t.guardianship.guardianId, ids)),
     (r) => r.guardianId,
   ),
@@ -435,9 +471,10 @@ async function gatherFacts({ db, viewer, today }: Viewing): Promise<ViewerFacts>
     hasRole(viewer, "teacher") ? coveredSectionIds(db, viewer.id, today) : [],
     wardsOf(db, viewer.id),
   ]);
-  const children = wards.map(({ studentId, seesGrades }) => ({
-    studentId,
-    seesGrades,
+  const children = wards.map((ward) => ({
+    studentId: ward.studentId,
+    seesGrades: ward.seesGrades,
+    ...(!isAtSchool(ward, today) && { left: true as const }),
   }));
   return { person: viewer, today, teaches: new Set(teaches), covers: new Set(covers), children };
 }
@@ -648,16 +685,22 @@ export const personRow = batched(async (db: SchoolDb, ids: PersonId[]) =>
 export async function reachOf(v: Viewing, studentId?: PersonId) {
   const { db, viewer: person, today } = v;
   if (studentId) await can.seeStudent(v, studentId);
-  const students = studentId ? await personRow(db, studentId) : await studentsOf(db, person);
+  const all = studentId ? await personRow(db, studentId) : await studentsOf(db, person);
+  // News comes only through students still at the school; with none left, a family gets no
+  // school-wide news either (issue 925). Staff keep theirs whatever happens to their children.
+  const students = all.filter((s) => isAtSchool(s, today));
+  const familyGone =
+    !isStaff(person) && (!isAtSchool(person, today) || (all.length > 0 && students.length === 0));
   const classes = (
     await Promise.all(students.map((s) => memberships(db, s.id, undefined, today)))
   ).flat();
-  return policy.reachOf(
+  const reach = policy.reachOf(
     await factsOf(v),
     students,
     classes.map((m) => m.id),
     Boolean(studentId),
   );
+  return familyGone ? { ...reach, familyGone } : reach;
 }
 
 /**
@@ -721,9 +764,10 @@ export const groupPlace = (
  * share a class. Prefer the viewer, then a child whose work the guardian may read. */
 export async function familySections(v: Viewing, sectionId?: SectionId) {
   const { viewer, db, today } = v;
-  const { children } = await factsOf(v);
-  if (!hasRole(viewer, "student") && !children.length) return new Map<SectionId, PersonId>();
-  const family = [viewer.id, ...children.map((c) => c.studentId)];
+  const children = (await factsOf(v)).children.filter((c) => !c.left);
+  const self = hasRole(viewer, "student") && isAtSchool(viewer, today);
+  if (!self && !children.length) return new Map<SectionId, PersonId>();
+  const family = [...(self ? [viewer.id] : []), ...children.map((c) => c.studentId)];
   const member = t.sectionMember;
   const rows = await db
     .select({ section: member.sectionId, id: member.personId })
@@ -751,7 +795,7 @@ export async function familySections(v: Viewing, sectionId?: SectionId) {
 export async function discussionAccess(v: Viewing) {
   const { viewer, db, today } = v;
   const { teaches } = await factsOf(v);
-  const classes = hasRole(viewer, "student")
+  const classes = hasRole(viewer, "student") && isAtSchool(viewer, today)
     ? new Set(await sectionIdsOf(db, viewer.id, "student", today))
     : undefined;
   return (sectionId: SectionId) => {

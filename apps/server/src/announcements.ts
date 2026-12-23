@@ -26,6 +26,9 @@ import {
   staffReached,
   withAccess,
   gradeStudents,
+  atSchool,
+  isAtSchool,
+  stillAtSchool,
   mustExist,
   reachOf,
   authed,
@@ -45,9 +48,15 @@ const isStaffAudience = (a: AnnouncementAudience): a is StaffAudience =>
 
 /**
  * Who an audience reaches as it stands now: the students whose families get it, and the staff who
- * do. A group follows its members, so a changed member gets the next notice (issue 509).
+ * do. A group follows its members, so a changed member gets the next notice (issue 509). A student
+ * who left the school is in no audience (issue 925).
  */
 export async function recipients(db: SchoolDb, a: AnnouncementAudience, today: string) {
+  const { students, staff } = await audienceMembers(db, a, today);
+  return { students: await stillAtSchool(db, students, today), staff };
+}
+
+async function audienceMembers(db: SchoolDb, a: AnnouncementAudience, today: string) {
   const none: PersonId[] = [];
   if (isStaffAudience(a)) return { students: none, staff: await staffReached(db, a) };
   if (a.scope === "group") {
@@ -92,8 +101,14 @@ const groupRows = shared((db: SchoolDb) =>
 
 async function groupAudiencesOf(v: Viewing, studentId?: PersonId) {
   const me = v.viewer.id;
+  // A child who left brings no group news (issue 925).
+  const { children } = await factsOf(v);
+  const gone = new Set(children.filter((c) => c.left).map((c) => c.studentId));
+  if (!isAtSchool(v.viewer, v.today)) gone.add(me);
   const kids = new Set<PersonId>(
-    studentId ? [studentId] : [me, ...(await factsOf(v)).children.map((c) => c.studentId)],
+    (studentId ? [studentId] : [me, ...children.map((c) => c.studentId)]).filter(
+      (id) => !gone.has(id),
+    ),
   );
   const rows = await groupRows(v.db);
   const runs = studentId
@@ -230,6 +245,7 @@ async function reachArgs(context: SignedIn, studentId?: PersonId) {
   const groups = await groupAudiencesOf(context, studentId);
   return {
     everything: reach.everything,
+    noSchoolWide: reach.familyGone ?? false,
     familyAlerts: can.seeFamilyAlerts(context.viewer),
     staff: staff.staff,
     staffGroupIds: staff.groupIds,
@@ -242,7 +258,10 @@ async function reachArgs(context: SignedIn, studentId?: PersonId) {
   };
 }
 
-export function reachFilter(a: Column, f: Awaited<ReturnType<typeof reachArgs>>): SQL | undefined {
+export function reachFilter(
+  a: Column,
+  f: Omit<Awaited<ReturnType<typeof reachArgs>>, "noSchoolWide"> & { noSchoolWide?: boolean },
+): SQL | undefined {
   return f.everything
     ? undefined
     : or(
@@ -258,7 +277,7 @@ export function reachFilter(a: Column, f: Awaited<ReturnType<typeof reachArgs>>)
           sql`${a}->>'to' = 'staff'`,
           inArray(sql`${a}->>'groupId'`, f.runs),
         ),
-        sql`${a}->>'scope' = 'school'`,
+        f.noSchoolWide ? undefined : sql`${a}->>'scope' = 'school'`,
         and(sql`${a}->>'scope' = 'grade'`, inArray(sql`(${a}->>'gradeLevel')::int`, f.gradeLevels)),
         and(sql`${a}->>'scope' = 'section'`, inArray(sql`${a}->>'sectionId'`, f.sectionIds)),
       );
@@ -337,7 +356,8 @@ export const announcements = {
     await postable(db, context.viewer, input.audience, context.today);
     const { students, staff } = await recipients(db, input.audience, context.today);
     if (students.length === 0) return { families: 0, staff: staff.length };
-    // A family counts only while one of its guardians is still at the school (issue 537).
+    // A family counts only while one of its guardians is still at the school (issue 537); students
+    // who left are already out of `students` (issue 925).
     const guardian = alias(t.familyMember, "guardian");
     const rows = await db
       .selectDistinct({ id: t.familyMember.familyId })
@@ -346,7 +366,7 @@ export const announcements = {
         guardian,
         and(eq(guardian.familyId, t.familyMember.familyId), eq(guardian.kind, "guardian")),
       )
-      .innerJoin(t.person, and(eq(t.person.id, guardian.personId), eq(t.person.disabled, false)))
+      .innerJoin(t.person, and(eq(t.person.id, guardian.personId), atSchool(context.today)))
       .where(and(eq(t.familyMember.kind, "student"), inArray(t.familyMember.personId, students)));
     return { families: rows.length, staff: 0 };
   }),

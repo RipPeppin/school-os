@@ -4,8 +4,16 @@
 // Who may order is the school's choice (lunch_settings), families and staff by default.
 import { ORPCError } from "@orpc/server";
 import { type LunchEater, type LunchOrderer, type LunchWeek } from "@school-os/contract";
-import { and, asc, eq, gt, gte, inArray, lt, ne, sql } from "drizzle-orm";
-import { authed, can, childrenOf, type SignedIn, type Viewer } from "./access.ts";
+import { and, asc, eq, gt, gte, inArray, lt, ne, or, sql } from "drizzle-orm";
+import {
+  atSchool,
+  authed,
+  can,
+  childrenOf,
+  isAtSchool,
+  type SignedIn,
+  type Viewer,
+} from "./access.ts";
 import { addDays, schoolNow } from "./clock.ts";
 import { excluded, schoolSchema as t, type SchoolDb } from "./db/index.ts";
 
@@ -33,7 +41,8 @@ export async function eatersOf(v: SignedIn, children?: Viewer[]): Promise<LunchE
   const staff = allowed.includes("staff") && can.orderLunchForSelf(viewer) ? [viewer] : [];
   const kids =
     allowed.includes("families") && can.orderLunchForChildren(viewer)
-      ? (children ?? (await childrenOf(db, viewer.id)))
+      ? // No lunch is ordered for a child who left (issue 925).
+        (children ?? (await childrenOf(db, viewer.id)).filter((k) => isAtSchool(k, v.today)))
       : [];
   return [...staff, ...kids].map((p) => ({
     personId: p.id,
@@ -262,7 +271,13 @@ export const lunch = {
       .from(t.lunchOrder)
       .innerJoin(t.lunchOption, eq(t.lunchOption.id, t.lunchOrder.optionId))
       .innerJoin(t.person, eq(t.person.id, t.lunchOrder.personId))
-      .where(eq(t.lunchOption.startsOn, input.startsOn))
+      // Nobody cooks for someone who left; days already served stay on the list (issue 925).
+      .where(
+        and(
+          eq(t.lunchOption.startsOn, input.startsOn),
+          or(atSchool(context.today), lt(t.lunchOrder.date, context.today)),
+        ),
+      )
       .orderBy(asc(t.lunchOrder.date), asc(t.person.familyName), asc(t.person.givenName));
     return rows.map((r) => ({
       personId: r.personId,

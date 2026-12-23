@@ -89,7 +89,10 @@ export async function groupMeetings(
   studentId?: PersonId,
 ): Promise<CalendarEvent[]> {
   const { db, viewer } = v;
-  const kids = new Set((await factsOf(v)).children.map((c) => c.studentId));
+  // A child who left brings no more meetings (issue 925).
+  const kids = new Set(
+    (await factsOf(v)).children.flatMap((c) => (c.left ? [] : [c.studentId])),
+  );
   const rows = (await scheduledGroups(db)).map(toGroup);
   return rows.flatMap((group) => {
     const s = group.schedule;

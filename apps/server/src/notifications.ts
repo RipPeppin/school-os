@@ -7,9 +7,12 @@
 import { createHash } from "node:crypto";
 import type { Language, PersonId } from "@school-os/contract";
 import { and, desc, eq, inArray, isNull, lt, ne, or, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { createTransport } from "nodemailer";
 import { sendNotification } from "web-push";
 import * as z from "zod";
+import { atSchool, stillAtSchool } from "./access.ts";
+import { schoolToday } from "./clock.ts";
 import { config } from "./config.ts";
 import { inBatches, type SchoolConnection, type SchoolDb } from "./db/index.ts";
 import {
@@ -104,6 +107,8 @@ export async function savePushSubscription(
 /** These students' guardians, with whether each takes notices. */
 export async function guardianLinks(db: SchoolDb, students: PersonId[]) {
   if (!students.length) return [];
+  const today = await schoolToday(db);
+  const student = alias(person, "student");
   return (
     db
       .select({
@@ -113,8 +118,16 @@ export async function guardianLinks(db: SchoolDb, students: PersonId[]) {
       })
       .from(guardianship)
       .innerJoin(person, eq(person.id, guardianship.guardianId))
-      // A guardian who left the school gets nothing more from it, an emergency included (issue 537).
-      .where(and(inArray(guardianship.studentId, students), eq(person.disabled, false)))
+      .innerJoin(student, eq(student.id, guardianship.studentId))
+      // Nothing through a student who left (issue 925), nor to a guardian who left (issue 537),
+      // an emergency included.
+      .where(
+        and(
+          inArray(guardianship.studentId, students),
+          atSchool(today),
+          atSchool(today, student),
+        ),
+      )
   );
 }
 
@@ -147,21 +160,24 @@ export function createNotifications(deps: {
           .map((l) => l.id),
       ]),
     }));
-    const translated = [
-      ...new Set(sends.flatMap(({ input, to }) => (input.translations ? [...to] : []))),
-    ];
+    // The last word on who gets a notice (issue 925): whatever a feature listed, nothing is stored
+    // for someone who has left.
+    const all = [...new Set(sends.flatMap(({ to }) => [...to]))];
+    const today = await schoolToday(db);
+    const here = new Set(await stillAtSchool(db, all, today));
+    const translated = sends.flatMap(({ input, to }) => (input.translations ? [...to] : []));
     const languages = new Map(
       translated.length
         ? (
             await db
               .select({ id: person.id, language: person.language })
               .from(person)
-              .where(inArray(person.id, translated))
+              .where(inArray(person.id, [...new Set(translated)]))
           ).map((p) => [p.id, p.language])
         : [],
     );
     const rows = sends.flatMap(({ input, to }) =>
-      [...to].map((recipientId) => ({
+      [...to].filter((id) => here.has(id)).map((recipientId) => ({
         id: crypto.randomUUID(),
         schoolId,
         recipientId,
@@ -229,7 +245,8 @@ export function createNotifications(deps: {
         .select({ notice, email: person.email, phone: person.phone })
         .from(notice)
         .innerJoin(person, eq(person.id, notice.recipientId))
-        .where(eq(notice.id, noticeId));
+        // Stored before they left, delivered after: not sent (issue 925).
+        .where(and(eq(notice.id, noticeId), atSchool(await schoolToday(db))));
       if (!row) return;
       const { notice: n } = row;
       const done = new Set(
