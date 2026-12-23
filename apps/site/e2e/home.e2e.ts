@@ -6,14 +6,17 @@ test("a principal can explore the school day or go straight to the demo", async 
   const main = page.getByRole("main");
   const header = page.getByRole("navigation", { name: "Main" });
   const footer = page.getByRole("navigation", { name: "Footer" });
-  await expect(main.getByRole("heading", { level: 1 })).toHaveText(
-    "One place for the whole school day.",
-  );
+  const heading = main.getByRole("heading", { level: 1 });
+  await expect(heading).toHaveText("One place for the whole school day.");
   await expect(main.getByRole("link").first()).toHaveAccessibleName("Try the demo");
-  await expect(main.getByRole("link", { name: "Walk through a school day" })).toHaveAttribute(
-    "href",
-    "/how-it-works/",
-  );
+  const walkthrough = main.getByRole("link", { name: "Walk through a school day" });
+  await expect(walkthrough).toHaveAttribute("href", "/how-it-works/");
+  await walkthrough.click();
+  await expect(page).toHaveURL("/how-it-works/");
+  await expect(heading).toHaveText("A day at Cedar Hill Academy");
+  await page.goBack();
+  await expect(page).toHaveURL("/");
+  await expect(heading).toHaveText("One place for the whole school day.");
   for (const path of ["/how-it-works/", "/features/", "/integrations/", "/plans/", site.helpUrl]) {
     await expect(header.locator(`a[href="${path}"]`)).toBeVisible();
   }
@@ -25,6 +28,28 @@ test("a principal can explore the school day or go straight to the demo", async 
   await page.route(site.demoUrl, (route) => route.fulfill({ body: "Demo" }));
   await main.getByRole("link", { name: "Try the demo" }).click();
   await expect(page).toHaveURL(site.demoUrl);
+});
+
+test("a school can follow the navigation and jump straight to performance results", async ({
+  page,
+}) => {
+  await page.goto("/");
+  for (const [menu, link, title] of [
+    ["Main", "Features", "What schools can do today"],
+    ["Main", "Integrations", "Integrations"],
+    ["Footer", "How it’s built", "How it's built"],
+  ] as const) {
+    const nav = page.getByRole("navigation", { name: menu });
+    await nav.getByRole("link", { name: link, exact: true }).click();
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(title);
+    await page.goBack();
+    await expect(page).toHaveURL("/");
+  }
+  await page.getByRole("link", { name: "See how we test speed" }).click();
+  await expect(page).toHaveURL("/how-its-built/#performance");
+  await expect(
+    page.getByRole("heading", { name: "Performance on school hardware" }),
+  ).toBeInViewport();
 });
 
 test("a keyboard user can dismiss the phone menu and follow a link on a short screen", async ({
