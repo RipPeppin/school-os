@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page, type Route } from "@playwright/test";
 import { ThreadWithPeople } from "@school-os/contract";
 import { signIn } from "./sign-in.ts";
 
@@ -3206,6 +3206,244 @@ test.describe("Staff Hub", () => {
       await expect(writer.locator('[data-message^="pending:"]')).toHaveCount(0);
       await expect(row).toHaveCount(1);
       await expect(row).toContainText(words.sent);
+      await expect(page.getByRole("article").filter({ hasText: body })).toHaveCount(1);
+      await writer.close();
+    });
+
+  for (const shared of [true, false])
+    test(`a conversation someone was removed from stays closed when the next reload fails, ${shared ? "on a shared device" : "in normal mode"}`, async ({
+      page,
+      browser,
+    }) => {
+      await start(page, "staff-principal");
+      const source = shared ? "Sort the lost property" : "Label the lab shelves";
+      const link = await postToOwnChannel(page, source + " crew", source, "Please check today.");
+      const reader = await browser.newPage();
+      await start(reader, "staff-math");
+      // Without the channel in the address, only the conversation itself can tell that access ended.
+      const topic = new URLSearchParams(link.slice(link.indexOf("?"))).get("topic");
+      await go(reader, `/staff-hub?topic=${topic}`);
+      if (shared) await shareDevice(reader);
+      const rows = reader.locator("article");
+      // A reply still being sent must not bring the conversation back either.
+      await reader.route("**/rpc/staffHub/send", () => {});
+      await box(reader, "Reply to " + source).fill("On my way.");
+      await button(reader, "Send").click();
+      await expect(rows).toHaveCount(2);
+
+      await button(page, "Channel members (2)").click();
+      await button(page, "Manage members").click();
+      await button(page, "Sara Mansour Remove").click();
+      await button(page, "Save").click();
+      const closed = reader.getByText(/This conversation is unavailable/);
+      await expect(closed).toBeVisible();
+      await expect(rows).toHaveCount(0);
+
+      const history = "**/rpc/staffHub/history";
+      await reader.route(history, (route) => route.fulfill({ status: 429 }));
+      await reader.clock.setFixedTime(Date.now() + 2 * 60_000);
+      await reader.evaluate(() => void window.dispatchEvent(new Event("visibilitychange")));
+      const retry = button(reader, "Try again");
+      await expect(retry).toBeVisible();
+      await expect(rows).toHaveCount(0);
+      await expect(box(reader, "Reply to " + source)).toHaveCount(0);
+      await reader.setViewportSize({ width: 390, height: 800 });
+      await expect.poll(async () => (await retry.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+      await reader.unroute(history);
+      await retry.click();
+      await expect(closed).toBeVisible();
+      await reader.close();
+    });
+
+  test("a reaction that fails late leaves newer messages on screen, and takes only failed marks back", async ({
+    page,
+    browser,
+  }) => {
+    await start(page, "staff-principal");
+    const source = "Water the front garden";
+    const link = await postToOwnChannel(page, source + " crew", source, "Please check today.");
+    const reader = await browser.newPage();
+    await start(reader, "staff-math");
+    await go(reader, link);
+    const rows = reader.locator("article");
+    const retry = button(reader, "Try again");
+    const history = "**/rpc/staffHub/history";
+    const acts: Route[] = [];
+    await reader.route("**/rpc/staffHub/act", (route) => void acts.push(route));
+    const react = async (emoji: string) => {
+      const before = acts.length;
+      await rows.first().getByRole("button", { name: "React", exact: true }).click();
+      await button(reader, "React with " + emoji).click();
+      await expect(button(reader, emoji + " · 1 reaction")).toBeVisible();
+      await expect.poll(() => acts.length).toBe(before + 1);
+    };
+    // The reaction is refused, and the reload that follows fails too.
+    const refuse = async (n: number) => {
+      await reader.route(history, (route) => route.fulfill({ status: 429 }));
+      await acts[n]?.fulfill({ status: 429 });
+      await expect(retry).toBeVisible();
+    };
+
+    await react("👍");
+    await box(page, "Reply to " + source).fill("The hose is in the shed.");
+    await button(page, "Send").click();
+    await expect(rows).toHaveCount(2);
+    await refuse(0);
+    await expect(rows).toHaveCount(2);
+    await expect(button(reader, "👍 · 1 reaction")).toHaveCount(0);
+    await reader.unroute(history);
+    await retry.click();
+    await expect(retry).toHaveCount(0);
+
+    // Two quick reactions: the first fails, the second is saved.
+    await react("👍");
+    await react("✅");
+    await refuse(1);
+    await expect(button(reader, "👍 · 1 reaction")).toHaveCount(0);
+    await reader.unroute(history);
+    await acts[2]?.continue();
+    await expect(button(reader, "✅ · 1 reaction")).toBeVisible();
+    await expect(button(reader, "👍 · 1 reaction")).toHaveCount(0);
+    await expect(rows).toHaveCount(2);
+    await reader.close();
+  });
+
+  for (const shared of [true, false])
+    test(`a reply being sent stays, with its photo open, whatever else arrives, ${shared ? "on a shared device" : "in normal mode"}`, async ({
+      page,
+      browser,
+    }) => {
+      await start(page, "staff-principal");
+      const source = shared ? "Fold the gym mats" : "Count the art aprons";
+      const link = await postToOwnChannel(page, source + " crew", source, "Please check today.");
+      const writer = await browser.newPage();
+      // Time for every step before the app gives up on the held send, on a slow test machine too.
+      await writer.addInitScript(() => {
+        const limit = AbortSignal.timeout.bind(AbortSignal);
+        AbortSignal.timeout = (ms) => limit(ms * 5);
+      });
+      // When the network returns, the outbox may ask again under the same key, which the school answers once.
+      const sends = new Set<string>();
+      writer.on("request", (r) => {
+        if (r.url().endsWith("/rpc/staffHub/send"))
+          sends.add(r.headers()["idempotency-key"] ?? `without a key ${sends.size}`);
+      });
+      await start(writer, "staff-math");
+      await go(writer, link);
+      if (shared) await shareDevice(writer);
+      const history = "**/rpc/staffHub/history";
+      const colleague = async (text: string) => {
+        await box(page, "Reply to " + source).fill(text);
+        await button(page, "Send").click();
+        await expect(page.getByRole("article").filter({ hasText: text })).toBeVisible();
+      };
+      const hold = () => {
+        let release = () => {};
+        const held = new Promise<void>((done) => (release = done));
+        return { held, release };
+      };
+
+      const body = "Here is what I found.";
+      // The open photo hides the page behind it from the accessibility tree, so look by content.
+      const rows = writer.locator("article").filter({ hasText: body });
+      const waiting = writer.locator('[data-message^="pending:"]').filter({ hasText: body });
+      const photo = writer.getByRole("dialog").getByRole("img", { name: "The cupboard" });
+      const stays = async () => {
+        await expect(photo).toBeVisible();
+        await expect(waiting).toHaveCount(1);
+        await expect(rows).toHaveCount(1);
+        // Always the newest, under anything that arrived meanwhile.
+        await expect(writer.locator("article").last()).toContainText(body);
+      };
+      const arrived = (text: string) =>
+        expect(writer.locator("article").filter({ hasText: text })).toHaveCount(1);
+      await writer.locator('input[capture="environment"]').setInputFiles({
+        name: "cupboard.png",
+        mimeType: "image/png",
+        buffer: Buffer.from(
+          "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+          "base64",
+        ),
+      });
+      await box(writer, "Caption or transcript for cupboard.png").fill("The cupboard");
+      await box(writer, "Reply to " + source).fill(body);
+
+      // The conversation is already loading, from before the reply, when the send starts.
+      const early = hold();
+      const asked = writer.waitForRequest(history);
+      await writer.route(history, async (route) => {
+        const response = await route.fetch();
+        await early.held;
+        await route.fulfill({ response });
+      });
+      await colleague("Asked before the send");
+      await asked;
+      const receipt = hold();
+      await writer.route("**/rpc/staffHub/send", async (route) => {
+        await receipt.held;
+        await route.continue();
+      });
+      await button(writer, "Send").click();
+      await rows.getByRole("button", { name: "Preview cupboard.png" }).click();
+      await stays();
+      early.release();
+      await arrived("Asked before the send");
+      await writer.unroute(history);
+      await stays();
+
+      await colleague("Arrived during the send");
+      await arrived("Arrived during the send");
+      await stays();
+
+      // Coming back to the tab, then to the network, asks for the conversation again.
+      const reloads = async (minutes: number, act: () => Promise<void>) => {
+        await writer.clock.setFixedTime(Date.now() + minutes * 60_000);
+        const loaded = writer.waitForResponse(history);
+        await act();
+        await loaded;
+        await stays();
+      };
+      await reloads(2, () =>
+        writer.evaluate(() => void window.dispatchEvent(new Event("visibilitychange"))),
+      );
+      await reloads(4, async () => {
+        await writer.context().setOffline(true);
+        await writer.context().setOffline(false);
+      });
+      await expect(rows).toContainText("Sending…");
+
+      // The receipt arrives but the conversation can't reload: the reply stays, now sent.
+      await writer.route(history, (route) => route.fulfill({ status: 500 }));
+      receipt.release();
+      const retry = writer.locator("button", { hasText: "Try again" });
+      await expect(retry).toHaveCount(1);
+      await stays();
+      await expect(rows).not.toContainText("Sending…");
+      await writer.unroute(history);
+
+      // The next message brings the school's copy, which takes over the same row.
+      await colleague("Arrived after the receipt");
+      await arrived("Arrived after the receipt");
+      await expect(waiting).toHaveCount(0);
+      await expect(retry).toHaveCount(0);
+      await expect(rows).toHaveCount(1);
+      await expect(photo).toBeVisible();
+      await writer.keyboard.press("Escape");
+      await expect(rows.getByRole("button", { name: "Preview cupboard.png" })).toBeFocused();
+      await expect(box(writer, "Reply to " + source)).toHaveValue("");
+
+      // A failed reload leaves the conversation readable, and Try again completes it.
+      await writer.route(history, (route) => route.fulfill({ status: 500 }));
+      await colleague("Missed at first");
+      await expect(retry).toBeVisible();
+      await expect(rows).toBeVisible();
+      await writer.unroute(history);
+      await retry.click();
+      await arrived("Missed at first");
+      await expect(retry).toHaveCount(0);
+      expect(sends.size).toBe(1);
+      await writer.reload();
+      await expect(rows).toHaveCount(1);
       await expect(page.getByRole("article").filter({ hasText: body })).toHaveCount(1);
       await writer.close();
     });
