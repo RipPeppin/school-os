@@ -677,7 +677,7 @@ describePostgres("the weekly memo's schedule on PostgreSQL", () => {
     at("2028-12-12T13:00:00Z");
     await runMemo();
     const edited = await change(writer, part.id, "Old date", "2028-12-08");
-    expect(edited).toMatchObject({ weekOf: week, status: "submitted", held: "past" });
+    expect(edited).toMatchObject({ weekOf: "2028-12-11", status: "submitted", held: "past" });
     const now = "2028-12-11";
     const principal = as(DEMO.principal);
     // Approving it doesn't let it go either.
@@ -818,6 +818,88 @@ describePostgres("the weekly memo's schedule on PostgreSQL", () => {
     expect(await set({ day: 5 })).not.toHaveProperty("nextWeekOf");
     await fridays("2029-05-11");
     expect(await as(DEMO.principal).memo.settings()).not.toHaveProperty("nextWeekOf");
+  });
+
+  /**
+   * Every unsent item is on this week's page or in a coming week, for its writer and for a checker:
+   * none is left in a week nobody opens.
+   */
+  const allInSight = async (writer: string, step: string) => {
+    const { memoItem } = index.schoolSchema;
+    const rows = (await (await outbox()).select().from(memoItem)).filter(
+      (r) => r.status !== "published",
+    );
+    const { mondayOf } = await import("./memo-schedule.ts");
+    const thisWeek = mondayOf(clock.wallTimeIn("America/New_York").slice(0, 10));
+    for (const who of [writer, DEMO.principal]) {
+      const page = (await as(who).memo.week({})).items.map((i) => i.id);
+      const lost = rows.filter((r) => r.weekOf < thisWeek && !page.includes(r.id));
+      expect(
+        lost.map((r) => r.heading),
+        `${step}, seen by ${who}`,
+      ).toEqual([]);
+    }
+  };
+
+  it("leaves no unsent item out of sight, whatever is done to it", async () => {
+    const writer = await coach();
+    await (await outbox()).delete(index.schoolSchema.memoItem);
+    at("2029-06-04T13:00:00Z");
+    await set({ auto: false });
+    const plain = await add(writer, "2029-06-04", "Plain");
+    const back = await add(writer, "2029-06-04", "Back");
+    const dated = await addAbout(writer, "2029-06-04", "Dated", "2029-06-06");
+    const onward = await add(writer, "2029-06-04", "Onward");
+    await allInSight(writer, "add");
+    at("2029-06-19T13:00:00Z"); // Two weeks on, and nobody sent it.
+    await runMemo();
+    await allInSight(writer, "sweep");
+    await add(writer, "2029-06-04", "Into a past week");
+    await allInSight(writer, "add to a past week");
+    await sendBack(back.id);
+    await allInSight(writer, "send back");
+    // Fixed or approved, it joins this week even if it is held there.
+    const fixed = await change(writer, back.id, "Back", "2029-06-18");
+    expect(fixed).toMatchObject({ weekOf: "2029-06-18", held: "past" });
+    await allInSight(writer, "edit");
+    const principal = as(DEMO.principal);
+    expect(
+      await principal.memo.review({ id: plain.id, decision: { kind: "approve" } }),
+    ).toMatchObject({ weekOf: "2029-06-18" });
+    expect(await change(DEMO.principal, dated.id, "Dated")).toMatchObject({
+      weekOf: "2029-06-18",
+    });
+    await principal.memo.review({ id: onward.id, decision: { kind: "nextWeek" } });
+    await allInSight(writer, "approve, remove date, move on");
+
+    // Sending on: a week that has gone out, before any sweep sees what is fixed after it.
+    await set({ auto: true });
+    at("2029-07-02T13:00:00Z");
+    const late = await add(writer, "2029-07-02", "Sent back late");
+    await sendBack(late.id);
+    await fridays("2029-07-06");
+    await allInSight(writer, "sweep after sending");
+    at("2029-07-06T22:00:00Z");
+    const answered = await change(writer, late.id, "Sent back late", "2029-07-07");
+    expect(answered).toMatchObject({ weekOf: "2029-07-09", held: "past" });
+    await allInSight(writer, "edit after sending");
+  });
+
+  it("tells the writer of a sent-back item at once, sending by hand or not", async () => {
+    const writer = await coach();
+    await (await outbox()).delete(index.schoolSchema.memoItem);
+    at("2029-07-16T13:00:00Z");
+    await set({ auto: false });
+    const week = "2029-07-16";
+    const part = await add(writer, week, "Last week's");
+    await addAbout(writer, week, "Only old", "2029-07-17");
+    at("2029-07-24T13:00:00Z");
+    await sendBack(part.id);
+    expect(await toldToChange(writer, week)).toBe(1);
+    await runMemo();
+    // Once, and nothing for one that just passed its date.
+    expect(await toldToChange(writer, week)).toBe(1);
+    await set({ auto: true });
   });
 
   it("an upgraded school starts with sending by itself off; a school added later has it on", async () => {

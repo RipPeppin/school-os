@@ -531,6 +531,7 @@ test("weekly memo: an item that needs a change tops this week's page for its wri
   const joined = "Added to the memo for the week of Monday, December 14.";
   await expect(toast(page, joined).first()).toBeVisible();
   await expect(item(bake)).toHaveCount(0);
+  await expect(item(coins)).toBeFocused();
   await page.getByRole("button", { name: "Next week", exact: true }).click();
   await expect(page.getByRole("listitem").filter({ hasText: bake })).toContainText(
     "Waiting for review",
@@ -543,6 +544,7 @@ test("weekly memo: an item that needs a change tops this week's page for its wri
   await expect(item(coins).getByRole("button", { name: "Approve" })).toHaveCount(0);
   await item(coins).getByRole("button", { name: "Remove the date" }).click();
   await expect(item(coins)).toHaveCount(0);
+  await expect(page.locator("main :focus")).toHaveCount(1);
   await page.getByRole("button", { name: "Next week", exact: true }).click();
   // Sent back, it needs a change again, until its writer answers.
   await page
@@ -563,6 +565,38 @@ test("weekly memo: an item that needs a change tops this week's page for its wri
   await fixing.getByRole("button", { name: "Save" }).click();
   await expect(toast(page, "Saved.").first()).toBeVisible();
   await expect(item(bake)).toHaveCount(0);
+
+  // Checker: approves it from the keyboard, and focus stays in the list.
+  await viewAs(page, principal);
+  await go(page, "/memo?week=2026-12-14");
+  const waiting = page.getByRole("listitem").filter({ hasText: bake });
+  await waiting.getByRole("button", { name: "Approve" }).press("Enter");
+  await expect(toast(page, "Approved.")).toBeVisible();
+  await expect(page.locator("main :focus")).toHaveCount(1);
+
+  // A week without school has no send time to wait for.
+  await call("calendar/saveSchoolEvent", {
+    title: "Journey: spring break",
+    kind: "holiday",
+    startsAt: "2027-04-05T00:00:00",
+    endsAt: "2027-04-09T23:59:00",
+    allDay: true,
+    audience: { scope: "school" },
+  });
+  await call("memo/add", {
+    weekOf: "2027-04-05",
+    heading: "Journey: break reading",
+    body: "Enjoy.",
+    audience: { scope: "school", to: "both" },
+  });
+  await go(page, "/memo?week=2027-04-05");
+  await expect(
+    page.getByText("No school this week, so the memo won’t go out by itself."),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Send it now" }).click();
+  const sending = page.getByRole("dialog", { name: "Send the memo now?" });
+  await expect(sending.getByRole("button", { name: "Cancel" })).toBeVisible();
+  await expect(sending.getByRole("button", { name: /Wait until/ })).toHaveCount(0);
 });
 
 /** The top section of the memo page: what somebody has to change. */

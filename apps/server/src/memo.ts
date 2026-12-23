@@ -23,6 +23,7 @@ import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
 import { eatersOf } from "./lunch.ts";
 import {
   addByAt,
+  changeNotice,
   dateTrouble,
   lockMemo,
   mondayOf,
@@ -177,19 +178,21 @@ async function heldOf(db: SchoolDb, rows: Row[]) {
   );
 }
 
+/** `weekOf`, or this week when it has passed: nothing unsent is put where nobody looks. */
+const notPast = (weekOf: string, at: string) => {
+  const thisWeek = mondayOf(at.slice(0, 10));
+  return weekOf < thisWeek ? thisWeek : weekOf;
+};
+
 /**
- * The week an item is in once it is approved or changed: a closed week passes it to the next open
- * one, unless someone still has to change it.
+ * The week an unsent item is in once it is approved or changed: its own, or the next open one when
+ * that has closed or passed unsent. Held there, it shows under "Needs a change".
  */
-async function settle(db: SchoolDb, row: Row, needed: boolean) {
+async function settle(db: SchoolDb, row: Row) {
   const { memoSettings } = await schoolRow(db);
   const at = await stamp(db);
-  const thisWeek = mondayOf(at.slice(0, 10));
-  const from = needed && row.weekOf < thisWeek ? thisWeek : row.weekOf;
-  const weekOf = await openWeek(db, from, memoSettings, at);
-  if (weekOf === row.weekOf) return {};
-  const moved = { ...row, weekOf };
-  return needsChange(moved, await heldOf(db, [moved])) ? {} : { weekOf, movedFrom: null };
+  const weekOf = await openWeek(db, notPast(row.weekOf, at), memoSettings, at);
+  return weekOf === row.weekOf ? {} : { weekOf, movedFrom: null };
 }
 
 const one = async (context: SignedIn, row: Row | undefined) =>
@@ -224,7 +227,7 @@ export const memo = {
     const weekOf = mondayOf(input.weekOf ?? context.today);
     const m = t.memoItem;
     // And the author's own parts that left this week's memo unsent, so they see where those went;
-    // on this week's page, also every item that needs a change, whatever its week.
+    // on this week's page, also every item that needs a change, and any a past week left unsent.
     const current = weekOf === mondayOf(context.today);
     const where = and(
       or(
@@ -240,7 +243,9 @@ export const memo = {
       (r) =>
         r.weekOf === weekOf ||
         (r.movedFrom === weekOf && r.authorId === viewer.id) ||
-        needsChange(r, held),
+        needsChange(r, held) ||
+        // Only this week's query reaches back: sent by hand, or older than sending, nothing moves it.
+        (current && r.weekOf < weekOf && r.status !== "published"),
     );
     const contributor = mayContribute(viewer);
     const grades = contributor
@@ -280,7 +285,7 @@ export const memo = {
         .values({
           id: `memo-${crypto.randomUUID()}`,
           schoolId: context.schoolId,
-          weekOf: await weekFor(mondayOf(input.weekOf)),
+          weekOf: await weekFor(notPast(mondayOf(input.weekOf), now)),
           authorId: viewer.id,
           heading: input.heading,
           body: input.body,
@@ -326,13 +331,9 @@ export const memo = {
         ...(!reviewer && { status: "submitted" as const, note: null }),
         ...(row.status === "published" && { editedAt: await stamp(tx) }),
       };
-      const next = { ...row, ...change };
       const [changed] = await tx
         .update(t.memoItem)
-        .set({
-          ...change,
-          ...(next.status !== "published" && (await settle(tx, next, needed))),
-        })
+        .set({ ...change, ...(row.status !== "published" && (await settle(tx, row))) })
         .where(eq(t.memoItem.id, row.id))
         .returning();
       return changed;
@@ -348,27 +349,28 @@ export const memo = {
       await lockMemo(tx);
       // Read under the lock: a memo going out may just have moved it.
       const row = await reviewable({ ...context, db: tx }, input.id);
+      // One that is out stays as it went.
+      if (row.status === "published") throw new ORPCError("FORBIDDEN");
       const change = await (async () => {
-        if (decision.kind === "sendBack")
-          return { status: "returned" as const, note: decision.note, writerTold: false };
-        if (decision.kind === "approve") {
-          const approved = { ...row, status: "approved" as const };
-          const needed = needsChange(row, await heldOf(tx, [row]));
-          // A held item is checked, and stays held.
-          return { status: approved.status, note: null, ...(await settle(tx, approved, needed)) };
+        if (decision.kind === "sendBack") {
+          // Said now, whatever the school's settings; the sweep doesn't say it twice.
+          await context.storeNotices?.(tx, [changeNotice(row)]);
+          return { status: "returned" as const, note: decision.note, writerTold: true };
         }
-        const weekOf = await openWeek(tx, addDays(row.weekOf, 7), memoSettings, at);
+        // A held item is checked, and stays held.
+        if (decision.kind === "approve")
+          return { status: "approved" as const, note: null, ...(await settle(tx, row)) };
+        const next = notPast(addDays(row.weekOf, 7), at);
+        const weekOf = await openWeek(tx, next, memoSettings, at);
         return { weekOf, movedFrom: null };
       })();
       const [changed] = await tx
         .update(t.memoItem)
         .set(change)
-        // One that is out stays as it went.
-        .where(and(eq(t.memoItem.id, row.id), ne(t.memoItem.status, "published")))
+        .where(eq(t.memoItem.id, row.id))
         .returning();
       return changed;
     });
-    if (!updated) throw new ORPCError("FORBIDDEN");
     return one(context, updated);
   }),
   publish: os.memo.publish.handler(async ({ context, input }) => {

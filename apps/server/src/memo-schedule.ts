@@ -406,6 +406,20 @@ async function step(
 export const needsChange = (row: Pick<Row, "id" | "status">, held: Map<string, unknown>) =>
   row.status === "returned" || (row.status !== "published" && held.has(row.id));
 
+/** Tells an item's writer that it needs a change. */
+export const changeNotice = (row: Pick<Row, "weekOf" | "heading" | "authorId">): NewNotice => ({
+  title: `A memo item needs a change, week of ${row.weekOf}`,
+  body: `“${row.heading}” can’t go out as it is. Open the memo to fix it.`,
+  translations: {
+    ar: {
+      title: `بند في المذكرة يحتاج إلى تعديل، أسبوع ${row.weekOf}`,
+      body: `لا يمكن إرسال «${row.heading}» كما هو. افتح المذكرة لتعديله.`,
+    },
+  },
+  path: "/memo",
+  people: [row.authorId],
+});
+
 /**
  * One notice to the writer when an item starts to need a change. `writerTold` only stops a second
  * one; nothing else reads it. Items from before sending started stay quiet.
@@ -439,18 +453,7 @@ async function tellWriters(tx: SchoolDb, s: Settings, at: string): Promise<NewNo
         fresh.map((r) => r.id),
       ),
     );
-  return fresh.map((r) => ({
-    title: `A memo item needs a change, week of ${r.weekOf}`,
-    body: `“${r.heading}” can’t go out as it is. Open the memo to fix it.`,
-    translations: {
-      ar: {
-        title: `بند في المذكرة يحتاج إلى تعديل، أسبوع ${r.weekOf}`,
-        body: `لا يمكن إرسال «${r.heading}» كما هو. افتح المذكرة لتعديله.`,
-      },
-    },
-    path: "/memo",
-    people: [r.authorId],
-  }));
+  return fresh.map(changeNotice);
 }
 
 /** The server's sweep (main.ts) calls this for each school; safe to run as often as you like. */

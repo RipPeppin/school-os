@@ -83,6 +83,8 @@ export const memo = {
     eventGone:
       "Its linked event was deleted. It won’t be sent until you pick another or remove the event.",
   },
+  weekPassed:
+    "Its week has passed and it didn’t go out. It joins a coming memo once it is edited, approved or moved.",
   removeDate: "Remove the date",
   removeEvent: "Remove the event",
   send: {

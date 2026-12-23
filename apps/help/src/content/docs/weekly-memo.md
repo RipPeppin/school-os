@@ -37,7 +37,9 @@ Some items do not move and do not go out until someone changes them:
 - an item whose date or event is over before it can go out
 - an item whose linked event was deleted
 
-They show under **Needs a change** at the top of this week’s memo, whatever their week, to the writer and to the people who check. The writer also gets one notice. Tap **Edit**, or **Remove the date** or **Remove the event**. Approving does not send an item with an old date or a deleted event, even where the school checks no items. Once fixed, the item joins the next memo that has not gone out. If you wrote it, it is checked again.
+They show under **Needs a change** at the top of this week’s memo, whatever their week, to the writer and to the people who check. The writer also gets one notice. Tap **Edit**, or **Remove the date** or **Remove the event**. Approving does not send an item with an old date or a deleted event, even where the school checks no items. Once fixed or approved, the item joins the next memo that has not gone out. If you wrote it and changed it, it is checked again.
+
+An item whose week passed without it going out, for example where someone sends the memo by hand, also shows there until it is edited, approved or moved.
 
 ## Check the memo
 

@@ -108,9 +108,10 @@ export function MemoPage({ initialWeek }: { initialWeek?: string | undefined }) 
   // An author also gets their parts that missed this week; those aren't part of this memo.
   const published = data.items.filter((i) => i.status === "published" && i.weekOf === data.weekOf);
   const mine = data.items.filter((i) => i.authorId === me.person.id && i.status !== "published");
-  // What someone has to change, whatever its week: it comes first.
-  const needing = data.items.filter(needsChange);
-  const others = mine.filter((i) => !needsChange(i));
+  // What waits for someone to act, whatever its week: it comes first.
+  const stuck = (i: MemoItem) => needsChange(i) || passed(i, data.weekOf);
+  const needing = data.items.filter(stuck);
+  const others = mine.filter((i) => !stuck(i));
   const edit = (item: MemoItem) => setEditing(item);
   const title = t("memo.title", { date: longDate(data.weekOf) });
 
@@ -200,6 +201,34 @@ const goesUnchecked = (item: MemoItem, checked: boolean) =>
 const needsChange = (item: MemoItem) =>
   item.status !== "published" && (item.status === "returned" || Boolean(item.held));
 
+/** Unsent in a week already past; only this week's page is given such an item. */
+const passed = (item: MemoItem, weekOf: string) =>
+  item.status !== "published" && item.weekOf < weekOf;
+
+/**
+ * Where focus goes when an item's buttons take it out of its list: the item after or before it, or
+ * a heading from its section on, never back to the top. Call before the list changes.
+ */
+function keepFocus(button: Element) {
+  const item = button.closest("li");
+  const own = item?.closest("section")?.querySelector("h2");
+  const headings = [...document.querySelectorAll("main h2")];
+  const targets = [
+    item?.nextElementSibling,
+    item?.previousElementSibling,
+    ...(own ? headings.slice(headings.indexOf(own)) : []),
+    document.querySelector("main h1"),
+  ];
+  return () =>
+    // After the list has re-rendered.
+    requestAnimationFrame(() => {
+      const next = targets.find((e) => e instanceof HTMLElement && e.isConnected);
+      if (!(next instanceof HTMLElement)) return;
+      next.tabIndex = -1;
+      next.focus();
+    });
+}
+
 /** What waits for the reviewer, in the order they work through it. */
 function ReviewQueue({ week, onEdit }: { week: Week & { items: MemoItem[] }; onEdit: Edit }) {
   const { t } = useTranslation();
@@ -281,7 +310,12 @@ function Schedule({
       )}
       {open === "preview" && <PreviewDialog week={week} onClose={() => setOpen(null)} />}
       {open === "send" && (
-        <SendDialog week={week} sendsAt={sendsAt} onClose={() => setOpen(null)} />
+        // A week without school is never sent by itself, so there is no day to wait for.
+        <SendDialog
+          week={week}
+          sendsAt={noSchool ? undefined : sendsAt}
+          onClose={() => setOpen(null)}
+        />
       )}
     </div>
   );
@@ -423,33 +457,39 @@ function ItemList({ items, week, onEdit }: { items: MemoItem[]; week: Week; onEd
   const place = usePlaceLabel();
   const target = useSourceTarget();
   const [returning, setReturning] = useState<MemoItem | null>(null);
-  const decide = (item: MemoItem, kind: "approve" | "nextWeek") =>
-    review.mutate(
-      { id: item.id, decision: { kind } },
-      {
-        onSuccess: (saved) =>
-          toast.add({
-            title:
-              kind === "approve" && saved.weekOf !== item.weekOf
-                ? t("memo.addedLater", { date: longDate(saved.weekOf) })
-                : t(`memo.${kind}Done`),
-          }),
+  // Awaited rather than passed to `mutate`: the list may be gone by the time it saves.
+  const decide = (item: MemoItem, kind: "approve" | "nextWeek", button: Element) => {
+    const focus = keepFocus(button);
+    void review.mutateAsync({ id: item.id, decision: { kind } }).then(
+      (saved) => {
+        toast.add({
+          title:
+            kind === "approve" && saved.weekOf !== item.weekOf
+              ? t("memo.addedLater", { date: longDate(saved.weekOf) })
+              : t(`memo.${kind}Done`),
+        });
+        focus();
       },
+      () => undefined, // `review.isError` says so.
     );
+  };
   /** Lets a held item go by taking away what holds it, and says where it went. */
-  const removeDate = ({ id, heading, body, audience: to, button }: MemoItem) =>
-    save.mutate(
-      { id, heading, body, audience: to, ...(button && { button: button.place }) },
-      {
-        onSuccess: (saved) =>
-          toast.add({
-            title:
-              saved.weekOf === week.weekOf
-                ? t("memo.saved")
-                : t("memo.addedLater", { date: longDate(saved.weekOf) }),
-          }),
+  const removeDate = ({ id, heading, body, audience: to, button }: MemoItem, pressed: Element) => {
+    const focus = keepFocus(pressed);
+    const input = { id, heading, body, audience: to, ...(button && { button: button.place }) };
+    void save.mutateAsync(input).then(
+      (saved) => {
+        toast.add({
+          title:
+            saved.weekOf === week.weekOf
+              ? t("memo.saved")
+              : t("memo.addedLater", { date: longDate(saved.weekOf) }),
+        });
+        focus();
       },
+      () => undefined, // `save.isError` says so.
     );
+  };
   const badge = {
     submitted: "secondary",
     returned: "warning",
@@ -500,6 +540,9 @@ function ItemList({ items, week, onEdit }: { items: MemoItem[]; week: Week; onEd
                 )}
               </p>
             )}
+            {passed(item, week.weekOf) && !needsChange(item) && (
+              <p className="text-sm">{t("memo.weekPassed")}</p>
+            )}
             {item.movedFrom && (
               <p className="text-sm">
                 {t("memo.moved", {
@@ -518,7 +561,7 @@ function ItemList({ items, week, onEdit }: { items: MemoItem[]; week: Week; onEd
                 <Button
                   size="sm"
                   disabled={review.isPending}
-                  onClick={() => decide(item, "approve")}
+                  onClick={(e) => decide(item, "approve", e.currentTarget)}
                 >
                   {t("memo.approve")}
                 </Button>
@@ -537,7 +580,7 @@ function ItemList({ items, week, onEdit }: { items: MemoItem[]; week: Week; onEd
                   size="sm"
                   variant="outline"
                   disabled={save.isPending}
-                  onClick={() => removeDate(item)}
+                  onClick={(e) => removeDate(item, e.currentTarget)}
                 >
                   {t(item.when?.kind === "event" ? "memo.removeEvent" : "memo.removeDate")}
                 </Button>
@@ -552,7 +595,7 @@ function ItemList({ items, week, onEdit }: { items: MemoItem[]; week: Week; onEd
                   size="sm"
                   variant="ghost"
                   disabled={review.isPending}
-                  onClick={() => decide(item, "nextWeek")}
+                  onClick={(e) => decide(item, "nextWeek", e.currentTarget)}
                 >
                   {t("memo.moveNext")}
                 </Button>
