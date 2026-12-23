@@ -32,6 +32,22 @@
   body {
     @apply bg-background font-sans text-foreground antialiased;
   }
+  /* Large text (issue 894): nothing may ask for more width than the screen has. A field's or a
+     fieldset's own width and a grid's `auto` column both do, unless told they may shrink. */
+  :where(input, select, textarea) {
+    max-width: 100%;
+  }
+  fieldset,
+  form {
+    min-width: 0;
+  }
+  /* A name or title someone typed: one long word breaks rather than widen the page. */
+  bdi {
+    overflow-wrap: break-word;
+  }
+  :where(.grid) > * {
+    min-width: 0;
+  }
   /* Set by the theme switch so every surface changes at once. */
   .no-transitions,
   .no-transitions * {

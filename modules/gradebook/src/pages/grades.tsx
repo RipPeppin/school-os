@@ -97,12 +97,12 @@ function ClassDetails({
                   to="/grades"
                   search={{ student: studentId, class: g.section.id }}
                   aria-current={active ? "true" : undefined}
-                  className="flex items-center gap-3 rounded-xl border bg-card p-3 outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring aria-[current]:border-primary aria-[current]:ring-1 aria-[current]:ring-primary"
+                  className="flex flex-wrap items-center gap-3 rounded-xl border bg-card p-3 outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring aria-[current]:border-primary aria-[current]:ring-1 aria-[current]:ring-primary"
                 >
                   <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-secondary font-semibold text-secondary-foreground">
                     {g.letter ?? "–"}
                   </span>
-                  <span className="flex min-w-0 flex-1 flex-col">
+                  <span className="flex min-w-24 flex-1 flex-col">
                     <span className="truncate font-medium">{g.section.courseName}</span>
                     <span className="text-sm text-muted-foreground">
                       {g.percent === null ? t("classes.grades.noneYet") : percent(g.percent)}

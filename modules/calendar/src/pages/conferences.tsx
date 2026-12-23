@@ -344,7 +344,10 @@ function TeacherSection({ slots }: { slots: ConferenceSlot[] }) {
                 <h3 className="mb-2 font-medium">{list[0] && fmt.day(list[0])}</h3>
                 <ul className="divide-y rounded-xl border bg-card">
                   {list.map((s) => (
-                    <li key={s.id} className="flex items-center justify-between gap-3 px-4 py-2">
+                    <li
+                      key={s.id}
+                      className="flex flex-wrap items-center justify-between gap-3 px-4 py-2"
+                    >
                       <span>
                         <span className="tabular-nums">{fmt.time(s)}</span>{" "}
                         <span className={s.booking ? "" : "text-muted-foreground"}>

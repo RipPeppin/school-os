@@ -175,7 +175,7 @@ export function DataTableColumnHeader<
       {(sorted) => (
         <Button
           className={cn(
-            "-ms-2 h-7 gap-1 px-2 font-medium text-muted-foreground hover:text-foreground data-[sorted]:text-foreground",
+            "-ms-2 h-7 max-w-none flex-nowrap gap-1 whitespace-nowrap px-2 font-medium text-muted-foreground hover:text-foreground data-[sorted]:text-foreground",
             className,
           )}
           data-sorted={sorted || undefined}

@@ -103,7 +103,7 @@ export function CategoriesField({
         {value.map((d) => (
           <li key={d.key} className="flex flex-col gap-2">
             <div className="flex flex-wrap items-end gap-2">
-              <Field className="min-w-40 flex-1">
+              <Field className="min-w-[min(10rem,100%)] flex-1">
                 <FieldLabel htmlFor={`${id}-name-${d.key}`}>
                   {t("classes.gradebook.categories.name")}
                 </FieldLabel>

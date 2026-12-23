@@ -240,7 +240,7 @@ function AddEndpoint() {
                 setEvents((s) => (e.target.checked ? [...s, ev] : s.filter((x) => x !== ev)))
               }
             />
-            <span>
+            <span className="min-w-0">
               {t(`webhooks.event.${ev}`)}
               <span className="block text-muted-foreground">{t(`webhooks.eventHelp.${ev}`)}</span>
             </span>
@@ -254,7 +254,7 @@ function AddEndpoint() {
           checked={allowPrivate}
           onChange={(e) => setAllowPrivate(e.target.checked)}
         />
-        <span>
+        <span className="min-w-0">
           {t("webhooks.allowPrivate")}
           <span className="block text-muted-foreground">{t("webhooks.allowPrivateHelp")}</span>
         </span>

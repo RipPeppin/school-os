@@ -58,7 +58,7 @@ export function PageHeader({
         {description && <p className="max-w-prose text-muted-foreground">{description}</p>}
       </div>
       {actions && (
-        <div data-page-actions className="flex flex-wrap gap-2">
+        <div data-page-actions className="flex min-w-0 flex-wrap gap-2">
           {actions}
         </div>
       )}
@@ -98,7 +98,7 @@ export function PageSection({
           {description && <p className="text-sm text-muted-foreground">{description}</p>}
         </div>
         {actions && (
-          <div data-page-actions={mainAction || undefined} className="flex flex-wrap gap-2">
+          <div data-page-actions={mainAction || undefined} className="flex min-w-0 flex-wrap gap-2">
             {actions}
           </div>
         )}

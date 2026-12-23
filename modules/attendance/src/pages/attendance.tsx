@@ -130,7 +130,7 @@ function Register({ of }: { of: RegisterOf }) {
             {entries.map(({ student, status, ownChild }) => (
               <li
                 key={student.id}
-                className="flex flex-wrap items-center justify-between gap-3 p-3"
+                className="@container flex flex-wrap items-center justify-between gap-3 p-3"
               >
                 <div>
                   <span className="font-medium" id={`name-${student.id}`}>
@@ -164,7 +164,7 @@ function Register({ of }: { of: RegisterOf }) {
                     variant="outline"
                     size="sm"
                     // Four labelled marks don't fit a phone row, so they sit two by two there.
-                    className="grid w-full grid-cols-2 *:justify-start sm:flex sm:w-auto"
+                    className="grid w-full grid-cols-2 *:justify-start @max-[15em]:grid-cols-1 sm:flex sm:w-auto"
                   >
                     {statuses.map((s) => (
                       <ToggleGroupItem key={s} value={s}>

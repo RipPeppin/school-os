@@ -36,8 +36,8 @@ export function GlancePage({ sectionId }: { sectionId: string }) {
         ) : (
           <ul className="flex flex-col divide-y rounded-xl border bg-card">
             {data.struggling.map(({ student, percent: p, missing }) => (
-              <li key={student.id} className="flex items-center gap-3 p-3">
-                <span className="min-w-0 flex-1 truncate font-medium">{personName(student)}</span>
+              <li key={student.id} className="flex flex-wrap items-center gap-3 p-3">
+                <span className="flex-1 font-medium">{personName(student)}</span>
                 <span className="text-muted-foreground tabular-nums">
                   {p === null ? t("classes.grades.noneYet") : percent(p)}
                 </span>
@@ -63,9 +63,9 @@ export function GlancePage({ sectionId }: { sectionId: string }) {
       >
         <ul className="flex flex-col divide-y rounded-xl border bg-card">
           {data.hardest.map(({ lineItem, averagePercent }) => (
-            <li key={lineItem.id} className="flex items-center gap-3 p-3">
+            <li key={lineItem.id} className="flex flex-wrap items-center gap-3 p-3">
               <WorkKindIcon kind={lineItem.kind} />
-              <span className="flex min-w-0 flex-1 flex-col">
+              <span className="flex min-w-24 flex-1 flex-col">
                 <span className="truncate font-medium" dir="auto">
                   {lineItem.title}
                 </span>
@@ -86,9 +86,9 @@ export function GlancePage({ sectionId }: { sectionId: string }) {
         ) : (
           <ul className="flex flex-col divide-y rounded-xl border bg-card">
             {data.missingByItem.slice(0, 5).map(({ lineItem, missing }) => (
-              <li key={lineItem.id} className="flex items-center gap-3 p-3">
+              <li key={lineItem.id} className="flex flex-wrap items-center gap-3 p-3">
                 <WorkKindIcon kind={lineItem.kind} />
-                <span className="flex min-w-0 flex-1 flex-col">
+                <span className="flex min-w-24 flex-1 flex-col">
                   <span className="truncate font-medium" dir="auto">
                     {lineItem.title}
                   </span>

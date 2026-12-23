@@ -157,7 +157,7 @@ export function AttachmentsField({
           <PaperclipIcon data-icon="inline-start" />
           {busy ? labels.uploading : labels.addFile}
         </Button>
-        <div className="flex min-w-0 flex-1 items-center gap-2">
+        <div className="flex flex-1 flex-wrap items-center gap-2">
           <label htmlFor={linkId} className="sr-only">
             {labels.link}
           </label>
@@ -175,7 +175,7 @@ export function AttachmentsField({
                 addLink();
               }
             }}
-            className="min-w-0 flex-1"
+            className="min-w-24 flex-1"
           />
           <Button type="button" variant="outline" size="sm" onClick={addLink}>
             <LinkIcon data-icon="inline-start" />

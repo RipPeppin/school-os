@@ -311,6 +311,56 @@ for (const [label, screen] of Object.entries(screens)) {
   }
 }
 
+// Phones with large text (issue 894): at 200% on the narrowest phone, no page is wider than the screen.
+// Not yet here: the office's Home, whose "needs a mark" row is still too wide.
+const c = "/classes/section-49";
+const largeText: Record<string, string[]> = {
+  [teacher]: [
+    "/",
+    "/inbox",
+    "conversation",
+    "/classes",
+    c,
+    `${c}/announcements`,
+    `${c}/syllabus`,
+    `${c}/units`,
+    `${c}/units/coverage`,
+    `${c}/assignments`,
+    `${c}/assignments/section-49-item-10`,
+    `${c}/assignments/section-49-item-10/rubric`,
+    `${c}/assignments/section-49-quiz-1/questions`,
+    `${c}/discussions`,
+    `${c}/grades`,
+    `${c}/attendance`,
+    `${c}/people`,
+    "/calendar",
+  ],
+  [principal]: ["/", "/calendar"],
+  "staff-office": ["/inbox", "/calendar"],
+  [parent]: ["/", "/inbox", "/calendar", "/grades", "/classes/section-55/student/student-demo-10"],
+  "student-demo-10": ["/", "/classes", "/calendar", "/grades", "/discussions"],
+};
+for (const [viewer, paths] of Object.entries(largeText)) {
+  for (const language of languages) {
+    test(`large text fits a small phone for ${viewer} (${language})`, async ({ page }) => {
+      test.slow();
+      await page.setViewportSize({ width: 320, height: 640 });
+      await page.addInitScript(() => (document.documentElement.style.fontSize = "200%"));
+      const tooWide: string[] = [];
+      let path = "/";
+      for (const next of paths) {
+        path = next === "conversation" ? await firstHref(page, viewer, "/inbox", "?c=") : next;
+        await open(page, viewer, path, language);
+        const extra = await page.evaluate(
+          () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        );
+        if (extra > 0) tooWide.push(`${path}: ${extra}px`);
+      }
+      expect(tooWide).toEqual([]);
+    });
+  }
+}
+
 for (const language of languages) {
   test(`Staff Hub keyboard and dialog accessibility (${language})`, async ({ page }) => {
     const ar = language === "ar";
