@@ -26,6 +26,9 @@ test("the About page leads to the Support page, which doesn't link to itself in 
   await page.getByRole("main").getByRole("link", { name: "Support the project" }).click();
   await expect(page).toHaveURL("/support/");
   const main = page.getByRole("main");
-  await expect(main.getByRole("link", { name: "Read the pilot post" })).toBeVisible();
+  await expect(main.getByRole("link", { name: "Open Discussions" })).toHaveAttribute(
+    "href",
+    "https://github.com/Today20092/school-os/discussions",
+  );
   await expect(main.getByRole("link", { name: "Support the project" })).toHaveCount(0);
 });
