@@ -192,6 +192,7 @@ test("after a reload during a send, the principal is warned before sending again
   as,
 }) => {
   const title = "Journey: smoke in the kitchen";
+  const second = "Journey: everyone is outside";
   const principal = await as("staff-principal");
   const warning = principal.getByText(
     /^We can't tell whether the alert you started on .+ went out\. It may still be going out\./,
@@ -216,25 +217,42 @@ test("after a reload during a send, the principal is warned before sending again
   await expect(warning).toBeVisible();
   await expect(principal.getByText(/^The alert is still being sent\./)).toHaveCount(0);
   // A warning, not a lock: in an emergency they can still go on.
-  await principal.getByRole("textbox", { name: "Message" }).fill(`${title}. Stay outside.`);
+  await principal.getByRole("textbox", { name: "Message" }).fill(`${second}. Wait for news.`);
   await principal.getByRole("button", { name: "Review and send" }).click();
   await expect(warning).toBeVisible();
-  await expect(principal.getByRole("button", { name: /^Send to \d+ phones$/ })).toBeEnabled();
   expect(slow.sent()).toBe(1);
+  const slowToo = await slowAnswer(principal);
+  await principal.getByRole("button", { name: /^Send to \d+ phones$/ }).click();
+  await expect(principal.getByText(/^The alert is still being sent\./)).toBeVisible();
+  await expect.poll(slowToo.sent).toBe(1);
+  await principal.reload();
+  slowToo.arrive();
 
-  // Home shows it went out, so they hide the warning, with the keyboard, and it stays hidden.
+  // Home shows both went out, so they hide the warnings one at a time, with the keyboard.
   await open(principal, "/");
-  await expect(
-    principal.getByRole("region", { name: "Announcements" }).getByRole("button", { name: title }),
-  ).toBeVisible();
+  for (const name of [title, second])
+    await expect(
+      principal.getByRole("region", { name: "Announcements" }).getByRole("button", { name }),
+    ).toBeVisible();
   await open(principal, "/alerts");
-  await principal.getByRole("button", { name: "I've checked, hide this" }).focus();
+  const hide = principal.getByRole("button", { name: "I've checked, hide this" });
+  const next = principal.getByText(/^Another alert still needs checking\. We can't tell/);
+  await expect(next).toHaveCount(0);
+  await hide.focus();
   await principal.keyboard.press("Enter");
-  await expect(warning).toHaveCount(0);
+  await expect(next).toBeVisible();
+  // Enter again does nothing until they move back to the button.
+  await principal.keyboard.press("Enter");
+  await expect(next).toBeVisible();
+  await principal.keyboard.press("Tab");
+  await expect(hide).toBeFocused();
+  await principal.keyboard.press("Enter");
+  await expect(hide).toHaveCount(0);
   await open(principal, "/alerts");
   await expect(warning).toHaveCount(0);
 
   await open(principal, "/");
+  await deleteNotice(principal, second);
   await deleteNotice(principal, title);
 });
 

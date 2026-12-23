@@ -54,6 +54,7 @@ export const alerts = {
   unsure:
     "We can't tell whether the alert you started on {{date}} at {{time}} went out. It may still be going out. Check before you send it again: wait a minute, look for the message on Home, and ask a parent whether the text came.",
   checked: "I've checked, hide this",
+  another: "Another alert still needs checking.",
   tryNotSent: "This try wasn't sent, but an earlier one may have gone out.",
   testNotSent: "The test wasn't sent.",
   testUnsure: "We lost the answer, so we can't tell whether the test went out. Check your phone.",

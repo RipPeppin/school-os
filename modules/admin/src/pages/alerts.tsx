@@ -54,7 +54,10 @@ export function EmergencyAlertsPage(search: { template?: AlertTemplate | undefin
   if (own && send.isError && !surelyNotSent(send.error)) unanswered.push(own);
   const latest = unanswered.toSorted().at(-1);
   const startedAt = latest && alertStartedAt(me.school.id, latest);
+  // One was hidden and the next is shown: said in words, as both may have started in the same minute.
+  const [another, setAnother] = useState(false);
   const body = useRef<HTMLDivElement>(null);
+  const warningBox = useRef<HTMLDivElement>(null);
   // isPending lags a render, so a double-click would text every family twice; this flag doesn't.
   const sending = useRef(false);
   // The browser asks before a reload or a closed tab loses the answer; other screens stay open to visit.
@@ -128,8 +131,10 @@ export function EmergencyAlertsPage(search: { template?: AlertTemplate | undefin
   // Not a failed test's error, which its toast told.
   const refused = send.isError && !send.variables.test && surelyNotSent(send.error);
   const warning = startedAt && (
-    <div className="flex flex-col items-start gap-3">
-      <ErrorText>
+    <div ref={warningBox} tabIndex={-1} className="flex flex-col items-start gap-3 outline-none">
+      {/* A new element for each alert, so screen readers announce the next one. */}
+      <ErrorText key={latest}>
+        {another && `${t("alerts.another")} `}
         {refused && `${t("alerts.tryNotSent")} `}
         {t("alerts.unsure", { date: shortDate(startedAt), time: time(startedAt) })}
       </ErrorText>
@@ -137,10 +142,14 @@ export function EmergencyAlertsPage(search: { template?: AlertTemplate | undefin
       {(waiting || beingSent !== "alert") && (
         <Button
           variant="outline"
-          onClick={() => {
-            forgetAlerts(me.person.id, unanswered);
-            if (own && unanswered.includes(own)) send.reset();
-            body.current?.focus(); // The button goes, so keyboard focus needs a place.
+          onClick={(event) => {
+            if (event.detail > 1) return; // A double-click would hide the next one unread.
+            const more = unanswered.length > 1;
+            forgetAlerts(me.person.id, [latest]);
+            if (latest === own) send.reset();
+            setAnother(more);
+            // Off the button, so a held Enter key doesn't hide the next one; it goes with the last.
+            (more ? warningBox : body).current?.focus();
           }}
         >
           {t("alerts.checked")}

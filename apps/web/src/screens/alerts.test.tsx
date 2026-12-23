@@ -276,6 +276,7 @@ describeServer("sending an emergency alert", () => {
 
   const unsure = "We can't tell whether the alert you started on";
   const sending = "The alert is still being sent.";
+  const another = "Another alert still needs checking.";
   /** Resolves or rejects when the test says, standing in for the server's answer. */
   function slowSend(school = fakeSchool(DEMO.principal)) {
     let calls = 0;
@@ -394,7 +395,7 @@ describeServer("sending an emergency alert", () => {
     expect(queryText(unsure)).toBe(false);
   });
 
-  it("shows the latest of several, dismisses them all, and never trips over a damaged one", async () => {
+  it("after a reload, shows several one at a time, the latest first, and never trips over a damaged one", async () => {
     const { client } = fakeSchool(DEMO.principal);
     const { school } = await client.core.me();
     const key = `school-os:draft:staff-principal:alert-started:${school.id}`;
@@ -405,9 +406,51 @@ describeServer("sending an emergency alert", () => {
       localStorage.setItem(`${key}:2026-12-${day}T15:30:00.000Z:a`, `2026-12-${day}T15:30:00.000Z`);
     await act(async () => window.dispatchEvent(new Event("storage")));
     await findText(/We can't tell whether the alert you started on Tue, Dec 8 at /);
+    expect(queryText(another)).toBe(false);
+    await click(await findButton("I've checked, hide this"));
+    await findText(
+      /^Another alert still needs checking\. We can't tell .+ started on Mon, Dec 7 at /,
+    );
+    expect(queryText("Tue, Dec 8")).toBe(false);
+    expect(localStorage.length).toBe(2);
     await click(await findButton("I've checked, hide this"));
     expect(queryText(unsure)).toBe(false);
     expect(localStorage.length).toBe(1); // Only the damaged one.
+  });
+
+  it("hides only the alert it names on the page that sent it, and keeps keyboard focus near the next", async () => {
+    const school = fakeSchool(DEMO.principal);
+    const { id } = (await school.client.core.me()).school;
+    const button = await review(school.client);
+    school.network.lost = "alerts/send";
+    await click(button);
+    await findText(unsure);
+    const earlier = "2020-12-08T15:30:00.000Z";
+    localStorage.setItem(
+      `school-os:draft:staff-principal:alert-started:${id}:${earlier}:a`,
+      earlier,
+    );
+    await act(async () => window.dispatchEvent(new Event("storage")));
+    const hide = await findButton("I've checked, hide this");
+    expect(queryText("Tue, Dec 8")).toBe(false);
+    hide.focus();
+    await click(hide);
+    const next = await findText(
+      /^Another alert still needs checking\. .+ started on Tue, Dec 8 at /,
+    );
+    expect(next.closest("[role=alert]")).not.toBeNull();
+    expect(document.activeElement?.contains(next)).toBe(true);
+    expect(document.activeElement?.contains(button)).toBe(false);
+    // The second click of a double-click hides nothing.
+    const checked = await findButton("I've checked, hide this");
+    await act(async () =>
+      checked.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 2 })),
+    );
+    expect(queryText("Tue, Dec 8")).toBe(true);
+    await click(checked);
+    expect(queryText(unsure)).toBe(false);
+    expect(localStorage.length).toBe(0);
+    expect(document.activeElement?.contains(button)).toBe(true);
   });
 
   /** Alert A from one tab, its reply held, then a second tab at its review step. */
