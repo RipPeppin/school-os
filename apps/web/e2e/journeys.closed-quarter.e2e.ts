@@ -188,58 +188,126 @@ test("a teacher changes a weight: the open quarter moves and the closed one stay
   expect(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
-test("an essay marked missing comes in after its quarter closed: the teacher finds it, and its points stick @staffing", async ({
-  as,
-}) => {
+type As = (personId: string, options?: { refused?: 500 }) => Promise<Page>;
+
+/** A class of its own with two students in Grade 7, Layth the last, and essay quizzes by the principal. */
+async function essayClass(as: As) {
   const f = family();
   const office = await as("staff-office");
   const principal = await as("staff-principal");
   const { fileId, sectionId, teacherId } = await importClassWithTeacher(office, principal);
+  const child = (n: number, name: string) =>
+    `${f.id(n)},${name},7,Rima,${f.name},${f.email("rima")},${f.phone}`;
   await importAll(
     office,
     "Students and families",
-    csv(STUDENTS, `${f.id(1)},Layth,${f.name},7,Rima,${f.name},${f.email("rima")},${f.phone}`),
-    1,
+    csv(STUDENTS, child(1, `Layth,${f.name}`), child(2, `Amal,A${f.name}`)),
+    2,
   );
-  await importAll(office, "Class lists", csv(CLASS_LIST, `${fileId},${f.id(1)}`));
+  await importAll(
+    office,
+    "Class lists",
+    csv(CLASS_LIST, `${fileId},${f.id(1)}`, `${fileId},${f.id(2)}`),
+  );
   const teacher = await as(teacherId);
   const recipients: {
     section: { id: string };
-    students: { student: { id: string }; guardians: { id: string }[] }[];
+    students: { student: { id: string; givenName: string }; guardians: { id: string }[] }[];
   }[] = await (await teacher.request.get("/api/me/recipients")).json();
-  const layth = recipients.find((c) => c.section.id === sectionId)?.students[0];
+  const layth = recipients
+    .find((c) => c.section.id === sectionId)
+    ?.students.find((s) => s.student.givenName === "Layth");
   const studentId = layth?.student.id ?? "no student";
   const student = await as(studentId);
   const parent = await as(layth?.guardians[0]?.id ?? "no parent");
 
-  // An essay quiz due in Quarter 1, by the principal, who may still add to it.
-  const call = async (path: string, method: string, data: object) => {
-    const answer = await principal.request.fetch(`/api${path}`, { method, data });
+  const call = async (page: Page, path: string, method: string, data?: object) => {
+    const answer = await page.request.fetch(`/api${path}`, { method, ...(data && { data }) });
     expect(answer.status(), path).toBe(200);
     return answer.json();
   };
-  const { categories }: { categories: { id: string }[] } = await (
-    await principal.request.get(`/api/sections/${sectionId}/assignments`)
-  ).json();
-  const title = `Essay ${f.name}`;
-  const { lineItem }: { lineItem: { id: string } } = await call("/assignments", "POST", {
+  const { categories }: { categories: { id: string }[] } = await call(
+    principal,
+    `/sections/${sectionId}/assignments`,
+    "GET",
+  );
+  /** An essay quiz by the principal, who may still add to a closed quarter. */
+  const essay = async (title: string, dueAt: string) => {
+    const { lineItem }: { lineItem: { id: string } } = await call(
+      principal,
+      "/assignments",
+      "POST",
+      {
+        sectionId,
+        categoryId: categories[0]?.id,
+        title,
+        kind: "quiz",
+        description: "",
+        dueAt,
+        pointsPossible: 10,
+        submission: "quiz",
+        attachments: [],
+      },
+    );
+    await call(principal, `/assignments/${lineItem.id}/quiz`, "PUT", {
+      questions: [{ kind: "essay", id: "q1", prompt: "Why do leaves fall?", points: 10 }],
+      attempts: 1,
+      accommodations: [],
+    });
+    await call(principal, `/assignments/${lineItem.id}/posted`, "PUT", { posted: true });
+    return lineItem.id;
+  };
+  const mark = (id: string, result: { score: number | null; status?: string }) =>
+    call(principal, `/line-items/${id}/results/${studentId}`, "PUT", result);
+  /** Layth's result as the grading page gets it. */
+  const resultOf = async (id: string) => {
+    const queue: {
+      entries: { student: { id: string }; result: Record<string, unknown> | null }[];
+    } = await call(principal, `/assignments/${id}/queue`, "GET");
+    return queue.entries.find((e) => e.student.id === studentId)?.result;
+  };
+  /** The grading page on Layth, the last student. */
+  const grade = async (page: Page, id: string) => {
+    await open(page, `/classes/${sectionId}/assignments/${id}`);
+    await page.getByRole("button", { name: `${f.name}, Layth` }).click();
+    const form = page.getByRole("form", { name: `Layth ${f.name}` });
+    const markAs = form.getByRole("combobox", { name: "Mark as" });
+    return {
+      form,
+      markAs,
+      pick: async (label: string) => {
+        await markAs.click();
+        await page.getByRole("option", { name: label, exact: true }).click();
+        await expect(markAs).toHaveText(label);
+      },
+      score: form.getByRole("spinbutton", { name: "Score" }),
+      saveNext: form.getByRole("button", { name: "Save and next" }),
+      saved: page.getByText(`Saved for Layth ${f.name}`),
+    };
+  };
+  return {
+    f,
     sectionId,
-    categoryId: categories[0]?.id,
-    title,
-    kind: "quiz",
-    description: "",
-    dueAt: "2026-10-20T15:00:00",
-    pointsPossible: 10,
-    submission: "quiz",
-    attachments: [],
-  });
-  const work = `/assignments/${lineItem.id}`;
-  await call(`${work}/quiz`, "PUT", {
-    questions: [{ kind: "essay", id: "q1", prompt: "Why do leaves fall?", points: 10 }],
-    attempts: 1,
-    accommodations: [],
-  });
-  await call(`${work}/posted`, "PUT", { posted: true });
+    principal,
+    teacher,
+    student,
+    studentId,
+    parent,
+    call,
+    essay,
+    mark,
+    resultOf,
+    grade,
+  };
+}
+
+test("an essay marked missing comes in after its quarter closed: the teacher finds it, and its points stick @staffing", async ({
+  as,
+}) => {
+  const { f, sectionId, principal, teacher, student, studentId, parent, essay, grade } =
+    await essayClass(as);
+  const title = `Essay ${f.name}`;
+  const work = await essay(title, "2026-10-20T15:00:00");
 
   /** The closed quarter as the family gets it: no family screen shows a past quarter. */
   const familyGets = async () => {
@@ -255,21 +323,12 @@ test("an essay marked missing comes in after its quarter closed: the teacher fin
   };
   const todo = student.getByRole("main").getByRole("link", { name: title });
 
-  const grading = `/classes/${sectionId}/assignments/${lineItem.id}`;
-  await open(principal, grading);
-  const form = principal.getByRole("form", { name: `Layth ${f.name}` });
-  const markAs = form.getByRole("combobox", { name: "Mark as" });
-  const pick = async (mark: string) => {
-    await markAs.click();
-    await principal.getByRole("option", { name: mark, exact: true }).click();
-  };
-  const saveNext = form.getByRole("button", { name: "Save and next" });
-  const saved = principal.getByText(`Saved for Layth ${f.name}`);
+  const { form, markAs, pick, saveNext, saved } = await grade(principal, work);
   await pick("Missing");
   await saveNext.click();
   await expect(saved).toBeVisible();
   expect(await familyGets()).toEqual([1, 0]);
-  await turnedIn(teacher, "0 of 1");
+  await turnedIn(teacher, "0 of 2");
 
   await open(student, "/");
   await todo.click();
@@ -282,18 +341,18 @@ test("an essay marked missing comes in after its quarter closed: the teacher fin
 
   // Nothing moves for the family, and the class's teacher sees that it came in and waits for a score.
   expect(await familyGets()).toEqual([1, 0]);
-  await turnedIn(teacher, "1 of 1");
+  await turnedIn(teacher, "1 of 2");
   await open(teacher, "/");
   await expect(teacher.getByText("1 piece of work to grade")).toBeVisible();
   await open(teacher, `/classes/${sectionId}/grades`);
   await teacher.getByRole("combobox", { name: "Grading period" }).click();
   await teacher.getByRole("option", { name: "Quarter 1" }).click();
-  await expect(teacher.getByRole("textbox", { name: title })).toHaveAccessibleDescription(
-    /Turned in, waiting for a grade/,
-  );
+  await expect(
+    teacher.getByRole("row").filter({ hasText: "Layth" }).getByRole("textbox", { name: title }),
+  ).toHaveAccessibleDescription(/Turned in, waiting for a grade/);
 
   // Points for the essay, then "Save and next" at once with nothing else touched: the points stay the grade.
-  await open(principal, grading);
+  await grade(principal, work);
   await expect(markAs).toHaveText("From the score");
   const points = form.getByRole("spinbutton", { name: "Points" });
   await points.fill("7");
@@ -301,8 +360,10 @@ test("an essay marked missing comes in after its quarter closed: the teacher fin
   await saveNext.click();
   await expect(saved).toBeVisible();
   await expect(form.getByRole("spinbutton", { name: "Score" })).toHaveValue("7");
+  // The mark follows what the points made of it: it came in after its due date.
+  await expect(markAs).toHaveText("Late");
   expect(await familyGets()).toEqual([0, 70]);
-  await turnedIn(teacher, "1 of 1");
+  await turnedIn(teacher, "1 of 2");
   await open(teacher, "/");
   await expect(teacher.getByText(/pieces? of work to grade/)).toHaveCount(0);
   await open(student, "/");
@@ -314,4 +375,143 @@ test("an essay marked missing comes in after its quarter closed: the teacher fin
   await form.getByRole("button", { name: "Save points" }).click();
   await expect(form.getByText("Saved. The attempt's score is 8.")).toBeVisible();
   await expect(markAs).toHaveText("Excused");
+});
+
+test("the grading page keeps what the teacher put in, when a save or its refresh fails or is slow @staffing", async ({
+  as,
+}) => {
+  const { f, essay, mark, resultOf, grade } = await essayClass(as);
+  const work = await essay(`Essay ${f.name}`, "2026-12-05T15:00:00");
+  await mark(work, { score: 9 });
+  const page = await as("staff-principal", { refused: 500 });
+  const { form, markAs, pick, score, saveNext, saved } = await grade(page, work);
+  const holds = async (points: string, label: string) => {
+    await expect(score).toHaveValue(points);
+    await expect(markAs).toHaveText(label);
+  };
+  await holds("9", "From the score");
+  await score.fill("8");
+  await pick("Late");
+
+  // The save fails. (One the server can't answer waits on the device instead.)
+  await page.route(
+    "**/rpc/assignments/grade",
+    (route) =>
+      route.fulfill({
+        status: 403,
+        json: { json: { defined: false, code: "FORBIDDEN", status: 403, message: "Refused." } },
+      }),
+    { times: 1 },
+  );
+  await saveNext.click();
+  await expect(form.getByText(/^Couldn't save/)).toBeVisible();
+  await holds("8", "Late");
+
+  // The save works and the refresh after it fails.
+  const queue = "**/rpc/assignments/queue*";
+  await page.route(queue, (route) => route.fulfill({ status: 500 }));
+  const refresh = page.waitForResponse(queue);
+  await saveNext.click();
+  await refresh;
+  await expect(saved).toBeVisible();
+  await holds("8", "Late");
+  await saveNext.click();
+  await expect(saved).toBeVisible();
+  expect(await resultOf(work)).toMatchObject({ score: 8, status: "late" });
+  await page.unroute(queue);
+
+  // The teacher goes on while a slow save is under way.
+  let answer = () => {};
+  const slow = new Promise<void>((done) => (answer = done));
+  await page.route("**/rpc/assignments/grade", async (route) => {
+    await slow;
+    await route.continue();
+  });
+  await score.fill("9");
+  await pick("Excused");
+  await saveNext.click();
+  await expect(saved).toHaveCount(0);
+  await score.fill("8");
+  await pick("Late");
+  answer();
+  await expect(saved).toBeVisible();
+  await holds("8", "Late");
+  expect(await resultOf(work)).toMatchObject({ score: 9, status: "excused" });
+  await saveNext.click();
+  await expect.poll(async () => (await resultOf(work))?.["status"]).toBe("late");
+  await expect(saved).toBeVisible();
+
+  // Someone else's change arrives while the teacher types.
+  await mark(work, { score: 5 });
+  await score.fill("7");
+  await pick("Missing");
+  const refetch = page.waitForResponse(queue);
+  await page.getByRole("button", { name: "Hold scores" }).click();
+  await refetch;
+  await expect(page.getByRole("button", { name: `${f.name}, Layth` })).toContainText("5");
+  await holds("7", "Missing");
+
+  // Another student has their own, and coming back starts from what is saved.
+  await page.getByRole("button", { name: "Previous student" }).click();
+  const other = page.getByRole("form", { name: `Amal A${f.name}` });
+  await expect(other.getByRole("spinbutton", { name: "Score" })).toHaveValue("");
+  await expect(other.getByRole("combobox", { name: "Mark as" })).toHaveText("From the score");
+  await page.getByRole("button", { name: "Next student" }).click();
+  await holds("5", "From the score");
+});
+
+test("saving only a comment changes no score or mark, before and after the quarter closes @staffing", async ({
+  as,
+}) => {
+  const { principal, sectionId, student, studentId, parent, call, essay, mark, resultOf, grade } =
+    await essayClass(as);
+  const states = ["2026-12-05", "2026-10-20"].flatMap((due) => [
+    { due, status: "submitted", score: null },
+    ...["missing", "late", "excused", "graded"].flatMap((status) =>
+      [null, 0].map((score) => ({ due, status, score })),
+    ),
+  ]);
+  const works = [];
+  for (const { due, status, score } of states) {
+    const id = await essay(`${status} ${score} ${due}`, `${due}T15:00:00`);
+    if (status !== "submitted") await mark(id, { score, status });
+    // Handed in after its mark, which a typed zero and a closed quarter keep.
+    await call(student, `/assignments/${id}/quiz/start`, "POST", {});
+    await call(student, `/assignments/${id}/quiz/attempts`, "POST", {
+      answers: [{ kind: "essay", text: "To save water." }],
+    });
+    works.push({ id, status, score, before: await resultOf(id) });
+  }
+  const kept = works.filter((w) => w.status === "missing" && w.before?.["status"] === "missing");
+  expect(kept.map((w) => [w.before?.["score"], w.before?.["handedInSince"]])).toEqual([
+    [0, true],
+    [null, true],
+    [0, true],
+  ]);
+  const missing = async () => {
+    const counts = [];
+    for (const quarter of ["q1", "q2"]) {
+      const grades: { section: { id: string }; missingCount: number }[] = await call(
+        parent,
+        `/students/${studentId}/grades?gradingPeriodId=${quarter}`,
+        "GET",
+      );
+      counts.push(grades.find((g) => g.section.id === sectionId)?.missingCount);
+    }
+    return counts;
+  };
+  expect(await missing()).toEqual([2, 1]);
+
+  for (const { id, before, status, score } of works) {
+    const { form, saveNext, saved } = await grade(principal, id);
+    await form.getByRole("textbox", { name: "Comment" }).fill("Thank you.");
+    await saveNext.click();
+    await expect(saved).toBeVisible();
+    expect(await resultOf(id), `${status} ${score}`).toEqual({ ...before, comment: "Thank you." });
+  }
+  expect(await missing()).toEqual([2, 1]);
+
+  // The open quarter's page doesn't say that it closed.
+  await open(parent, `/classes/${sectionId}/student/${studentId}`);
+  await expect(parent.getByText("Turned in. It still counts as missing.")).toBeVisible();
 });

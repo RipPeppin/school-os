@@ -380,7 +380,7 @@ export const quizzes = {
       const [wasIn, isIn] = [before?.submittedAt ?? null, after?.submittedAt ?? null];
       const timeChanged = isIn !== null && wasIn !== isIn;
       return {
-        result: attemptView(done, true, true),
+        result: { ...attemptView(done, true, true), result: after ?? null },
         audit:
           after !== undefined &&
           (statusChanged || timeChanged || (before?.score ?? null) !== after.score)

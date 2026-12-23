@@ -50,8 +50,9 @@ export function QuizTaken({
 
 /**
  * Essay answers in the grading view (issue 199): the teacher gives each one points, and the
- * attempt's score counts once every essay has them. `onScore` gets the best attempt's new score,
- * unless the teacher typed their own score in the gradebook, which marking leaves alone (issue 307).
+ * attempt's score counts once every essay has them. `onScore` gets the best attempt's new score and
+ * `onStatus` what the result says with it, unless the teacher typed their own score in the gradebook
+ * or excused the work, which marking leaves alone (issue 307).
  */
 export function QuizMarking({
   assignmentId,
@@ -59,6 +60,7 @@ export function QuizMarking({
   readOnly,
   closed,
   onScore,
+  onStatus,
 }: {
   assignmentId: string;
   studentId: string;
@@ -67,6 +69,7 @@ export function QuizMarking({
   /** Its grading period, once closed, and the score in the grade: a quiz handed in after that isn't in it (issue 893). */
   closed: { period: string; endsOn: string; score: number | null } | undefined;
   onScore: (score: number) => void;
+  onStatus: (status: Result["status"]) => void;
 }) {
   const { t } = useTranslation();
   const quiz = useQuiz(assignmentId);
@@ -94,8 +97,6 @@ export function QuizMarking({
       </p>
     );
   if (attempts.every((a) => essaysOf(a).length === 0)) return late || null;
-  const best = (n: number, score: number | null) =>
-    Math.max(...attempts.map((a, k) => (k === n ? score : a.score) ?? 0));
 
   return (
     <section className="flex flex-col gap-3" aria-label={t("quizzes.markEssays")}>
@@ -116,12 +117,10 @@ export function QuizMarking({
           numbered={attempts.length > 1}
           essays={essaysOf(a)}
           readOnly={readOnly}
-          // Asks again first: the teacher may have typed a score since this page loaded.
-          onMarked={(score) => {
-            if (score === null) return;
-            void taken.refetch().then((fresh) => {
-              if (fresh.data?.typedScore === null) onScore(best(n, score));
-            });
+          onMarked={({ score, result }) => {
+            if (!result) return;
+            if (score !== null && result.score !== null) onScore(result.score);
+            onStatus(result.status);
           }}
         />
       ))}
@@ -147,7 +146,7 @@ function AttemptEssays({
   /** `q` is the question as the quiz has it now; undefined once the teacher deleted it. */
   essays: { questionId: string; i: number; q: QuizQuestion | undefined }[];
   readOnly: boolean;
-  onMarked: (score: number | null) => void;
+  onMarked: (marked: { score: number | null; result: Result | null }) => void;
 }) {
   const { t } = useTranslation();
   const mark = useMarkQuiz();
@@ -167,7 +166,7 @@ function AttemptEssays({
     if (parsed.length === 0) return;
     mark.mutate(
       { assignmentId, studentId: PersonId.parse(studentId), attempt: n, points: parsed },
-      { onSuccess: (marked) => onMarked(marked.score) },
+      { onSuccess: onMarked },
     );
   };
   // Enter saves these marks rather than the grade form around them.

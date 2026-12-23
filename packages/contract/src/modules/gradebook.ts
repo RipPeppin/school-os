@@ -123,7 +123,7 @@ export const Result = SchoolScoped.extend({
   submittedAt: IsoDateTime.nullable(),
   gradedAt: IsoDateTime.nullable(),
   comment: z.string().optional(),
-  /** Only on missing work: it was handed in after it was marked, once its grading period had closed. Read `workStatus`. */
+  /** Only on missing work: it was handed in after it was marked and still counts as missing. Read `workStatus`. */
   handedInSince: z.literal(true).optional(),
   /** Set when an import brought this score in (#22): where from, and the score it brought, kept after a teacher changes it. */
   imported: z.object({ source: z.enum(["csv", "classroom"]), score: z.number() }).optional(),

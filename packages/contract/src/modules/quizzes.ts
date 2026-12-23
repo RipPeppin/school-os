@@ -12,6 +12,7 @@ import {
   QuizStats,
 } from "../quizzes.ts";
 import { PersonId } from "../schemas.ts";
+import { Result } from "./gradebook.ts";
 
 export const quizzesProcedures = {
   get: api
@@ -133,7 +134,8 @@ export const quizzesProcedures = {
           .max(100),
       }),
     )
-    .output(QuizAttempt),
+    /** `result` is the student's result with it; null when marking left it alone (a typed score, excused). */
+    .output(QuizAttempt.extend({ result: Result.nullable() })),
   stats: api
     .route({
       method: "GET",

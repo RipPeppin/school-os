@@ -60,6 +60,8 @@ import { AssignmentForm, type OpenedWork } from "./assignment-form.tsx";
 import { CopyAssignment } from "./copy-assignment.tsx";
 
 const marks = ["late", "missing", "excused"] as const;
+const markOf = (status: unknown): (typeof marks)[number] | "auto" =>
+  marks.find((m) => m === status) ?? "auto";
 const isGraded = (e: QueueEntry) =>
   e.result?.status === "graded" || e.result?.status === "excused" || e.result?.score != null;
 
@@ -411,16 +413,17 @@ function GradeForm({
   const scoreInput = useRef<HTMLInputElement>(null);
   const { student, submission, result } = entry;
   const marking = useMarkingQuiz();
-  // Only what the teacher typed or picked and hasn't saved: the rest follows the result, which marking a quiz changes.
-  const [typed, setScore] = useState<string>();
-  const score = typed ?? (result?.score == null ? "" : String(result.score));
+  const [score, setScore] = useState(result?.score == null ? "" : String(result.score));
   const [comment, setComment, forgetComment] = useDraft(
     `grade-comment:${assignmentId}:${student.id}`,
     result?.comment,
   );
-  const [picked, setMark] = useState<(typeof marks)[number] | "auto">();
   // Missing work that came in since is waiting for its score, so that score decides.
-  const mark = picked ?? marks.find((m) => result && m === workStatus(result)) ?? "auto";
+  const [mark, setMark] = useState(() =>
+    markOf(result && result.score === null ? workStatus(result) : result?.status),
+  );
+  // The mark the teacher picked and hasn't saved: marking the quiz leaves that one.
+  const picked = useRef<typeof mark>(undefined);
   const name = personName(student);
 
   // Focus the score so a teacher can type, press Ctrl+Enter, and type the next one.
@@ -450,12 +453,8 @@ function GradeForm({
       {
         // No toast: it sat over "Save and next" (found by pnpm check:speed). An inline status
         // confirms instead, also when re-grading or saving the last student (no count change).
-        onSuccess: (saved) => {
-          // One saved for later has no result to follow yet.
-          if (saved) {
-            setScore(undefined);
-            setMark(undefined);
-          }
+        onSuccess: () => {
+          if (picked.current === mark) picked.current = undefined;
           forgetComment();
           onSaved(name);
           onNext?.();
@@ -517,6 +516,7 @@ function GradeForm({
           readOnly={readOnly}
           closed={closed && { ...closed, score: result?.score ?? null }}
           onScore={(points) => setScore(String(points))}
+          onStatus={(status) => !picked.current && setMark(markOf(status))}
         />
       )}
       {!readOnly && mode !== "quiz" && (
@@ -557,7 +557,7 @@ function GradeForm({
                   ...marks.map((m) => ({ value: m, label: t(`work.status.${m}`) })),
                 ]}
                 value={mark}
-                onValueChange={(v) => setMark(marks.find((m) => m === v) ?? "auto")}
+                onValueChange={(v) => setMark((picked.current = markOf(v)))}
               >
                 <SelectTrigger id={ids.mark} className="w-full">
                   <SelectValue />
