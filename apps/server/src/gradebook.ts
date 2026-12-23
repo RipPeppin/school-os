@@ -4,7 +4,9 @@
 import { randomUUID } from "node:crypto";
 import { ORPCError } from "@orpc/server";
 import {
+  type Category,
   classGlance,
+  type ClassRules,
   countedScore,
   dueAtFor,
   gradeChange,
@@ -29,7 +31,7 @@ import {
   type StandardCategories,
   weightedPercent,
 } from "@school-os/contract";
-import { and, asc, eq, inArray, lt, sql } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, lt, sql } from "drizzle-orm";
 import { type SignedIn, authed, can, mustExist, sectionIdsOf } from "./access.ts";
 import * as audit from "./audit.ts";
 import { addDays, school, schoolNow, todayIn } from "./clock.ts";
@@ -102,7 +104,7 @@ const listVersion = (list: StandardCategories) =>
   JSON.stringify(list.map((c) => [c.name, c.weight]));
 
 /** A class's late and missing rules and its categories, as the Grading rules editor saves them. */
-async function rulesOf(db: SchoolDb, sectionId: SectionId) {
+async function rulesOf(db: SchoolDb, sectionId: SectionId): Promise<ClassRules> {
   const [categories, [row]] = await Promise.all([
     db
       .select({
@@ -118,6 +120,53 @@ async function rulesOf(db: SchoolDb, sectionId: SectionId) {
   ]);
   const { latePercentPerDay, missingPercent } = row ?? noRules;
   return { latePercentPerDay, missingPercent, categories };
+}
+
+/**
+ * A class's rules, locked until the transaction ends: one change at a time. The periods' dates are
+ * locked first, as setup does, so a period can't open again while a change keeps its rules.
+ */
+export async function lockedRules(tx: SchoolDb, sectionId: SectionId) {
+  await tx.select({ id: t.gradingPeriod.id }).from(t.gradingPeriod).for("share");
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`rules:${sectionId}`}))`);
+  return rulesOf(tx, sectionId);
+}
+
+/**
+ * Every change to a class's rules calls this first, with `lockedRules`: each closed grading period with
+ * work in the class keeps the rules it had, unless it already keeps older ones (issue 897). Without work
+ * it has no grade to protect, and a class set up mid-year can still bring in its earlier work.
+ */
+export async function keepClosedRules(
+  tx: SchoolDb,
+  schoolId: string,
+  sectionId: SectionId,
+  rules: ClassRules,
+) {
+  const closed = await tx
+    .selectDistinct({ gradingPeriodId: t.gradingPeriod.id })
+    .from(t.gradingPeriod)
+    .innerJoin(t.lineItem, eq(t.lineItem.gradingPeriodId, t.gradingPeriod.id))
+    .where(
+      and(
+        eq(t.lineItem.sectionId, sectionId),
+        lt(t.gradingPeriod.endsOn, todayIn((await school(tx)).timeZone)),
+      ),
+    );
+  if (closed.length)
+    await tx
+      .insert(t.closedGradingRules)
+      .values(closed.map((c) => ({ ...c, schoolId, sectionId, rules })))
+      .onConflictDoNothing();
+}
+
+/** After the periods' dates change: one that is open again counts by the class's current rules, for good. */
+export async function dropReopenedRules(tx: SchoolDb) {
+  const open = tx
+    .select({ id: t.gradingPeriod.id })
+    .from(t.gradingPeriod)
+    .where(gte(t.gradingPeriod.endsOn, todayIn((await school(tx)).timeZone)));
+  await tx.delete(t.closedGradingRules).where(inArray(t.closedGradingRules.gradingPeriodId, open));
 }
 
 /** Every category, line item and result, for an import to compare a file with (ADR 0005: through this module). */
@@ -548,13 +597,26 @@ async function saveLineItemIn(
   const periods = await db.select().from(t.gradingPeriod).orderBy(asc(t.gradingPeriod.startsOn));
   const period = periodOn(periods, due);
   if (!period) throw new ORPCError("INTERNAL_SERVER_ERROR", { message: "No grading periods." });
+  const today = todayIn((await school(db)).timeZone);
+  if (period.endsOn < today) {
+    // A category added after the period closed has no share of its grade, so the score would not count.
+    const c = t.closedGradingRules;
+    const [kept] = await db
+      .select({ rules: c.rules })
+      .from(c)
+      .where(and(eq(c.sectionId, input.sectionId), eq(c.gradingPeriodId, period.id)));
+    if (kept && !kept.rules.categories.some((k) => k.id === category.id))
+      throw new ORPCError("BAD_REQUEST", {
+        message: "This grading period closed before the class had this category.",
+        data: { reason: "categoryNotInPeriod" },
+      });
+  }
   const { id, ...fields } = input;
   const values = { ...fields, gradingPeriodId: period.id };
   if (id) {
     const existing = await lineItemFor(db, id);
     if (existing.sectionId !== input.sectionId) throw new ORPCError("NOT_FOUND");
     if (version !== undefined) await refuseStale(db, t.lineItem, lineItemForm, id, input, version);
-    const today = todayIn((await school(db)).timeZone);
     const next = { gradingPeriodId: period.id, pointsPossible: input.pointsPossible };
     if (lockedByClosedPeriod(periods, today, existing, next))
       throw new ORPCError("FORBIDDEN", { message: "This grade's grading period is closed." });
@@ -608,14 +670,22 @@ async function scaleAndPeriod(db: SchoolDb, gradingPeriodId?: string) {
   ]);
   if (gradingPeriodId && !periods.some((p) => p.id === gradingPeriodId))
     throw new ORPCError("NOT_FOUND", { message: "No such grading period." });
+  const today = todayIn(timeZone);
+  const period = gradingPeriodId
+    ? periods.find((p) => p.id === gradingPeriodId)
+    : periodOn(periods, today);
   return {
     scale: scoreScale,
-    periodId: gradingPeriodId ?? periodOn(periods, todayIn(timeZone))?.id ?? "",
+    periodId: period?.id ?? "",
+    closed: period !== undefined && period.endsOn < today,
   };
 }
 
+/** A grading period, and whether it has ended: a closed one may keep older rules (issue 897). */
+type Period = { periodId: string; closed: boolean };
+
 const classBook = shared(
-  async (db: SchoolDb, sectionIds: SectionId[], periodId: string, shownOn?: string) => {
+  async (db: SchoolDb, sectionIds: SectionId[], { periodId, closed }: Period, shownOn?: string) => {
     const [[categories, rules], items] = await both(
       db,
       both(
@@ -639,7 +709,15 @@ const classBook = shared(
         ),
     );
     items.sort((a, b) => a.dueAt.localeCompare(b.dueAt) || a.id.localeCompare(b.id));
-    return [categories, rules, items] as const;
+    // Read last: a change that commits in between is then seen with the rules it kept.
+    const c = t.closedGradingRules;
+    const kept = closed
+      ? await db
+          .select()
+          .from(c)
+          .where(and(inArray(c.sectionId, sectionIds), eq(c.gradingPeriodId, periodId)))
+      : [];
+    return [categories, rules, items, kept] as const;
   },
 );
 
@@ -661,18 +739,34 @@ const bookDueDates = batched(async (db: SchoolDb, ids: PersonId[], itemIds: stri
   byId(await dueDateRows(db, itemIds, ids), (d) => d.studentId),
 );
 
+/** The category as a closed period counts it, by the rules it keeps: one added since has no weight. */
+const asKept = (category: Category, kept: ClassRules): Category => {
+  const { weight, dropLowest } = kept.categories.find((k) => k.id === category.id) ?? {
+    weight: 0,
+    dropLowest: 0,
+  };
+  return { ...category, weight, dropLowest };
+};
+
 /**
+ * Every average and counted score starts here, so a closed period counts by the rules it keeps.
  * Categories, late and missing rules, one grading period's work (due first, as the fake school orders it) and its results.
  * For a student or parent, `shownOn` leaves out work scheduled after that day (issue 198).
  */
 async function bookOf(
   db: SchoolDb,
   sectionIds: SectionId[],
-  periodId: string,
+  { periodId, closed }: Period,
   studentId?: PersonId,
   shownOn?: string,
 ) {
-  const [categories, rules, items] = await classBook(db, sectionIds, periodId, shownOn);
+  const [categories, rules, items, keptRows] = await classBook(
+    db,
+    sectionIds,
+    { periodId, closed },
+    shownOn,
+  );
+  const kept = new Map(keptRows.map((k) => [k.sectionId, k.rules]));
   const itemIds = items.map((i) => i.id);
   const [found, dueDates] = items.length
     ? await Promise.all([
@@ -703,13 +797,17 @@ async function bookOf(
       a.studentId.localeCompare(b.studentId),
   );
   return {
-    categories,
+    categories: categories.map((c) => {
+      const old = kept.get(c.sectionId);
+      return old ? asKept(c, old) : c;
+    }),
     rules: new Map<string, GradingRules>(
-      rules.map((r) => [
+      [...rules, ...keptRows.map((k) => ({ ...k.rules, sectionId: k.sectionId }))].map((r) => [
         r.sectionId,
         { latePercentPerDay: r.latePercentPerDay, missingPercent: r.missingPercent },
       ]),
     ),
+    kept,
     lineItems: items.map((row) => toLineItem(row)),
     results: results.map(toResult),
     dueDates,
@@ -750,6 +848,24 @@ async function finalGradesOf(
     : await finalRows(db, sectionIds, periodId);
   const percents = new Map(rows.map((r) => [`${r.sectionId}:${r.studentId}`, r.percent]));
   return (section: string, student: string) => percents.get(`${section}:${student}`);
+}
+
+/** The rules a closed period keeps, if they count otherwise than today's; a renamed category by its name now. */
+function keptSince(kept: ClassRules, now: ClassRules): ClassRules | null {
+  const counted = (r: ClassRules) =>
+    JSON.stringify([
+      r.latePercentPerDay,
+      r.missingPercent,
+      r.categories
+        .toSorted((a, b) => a.id.localeCompare(b.id))
+        .map((c) => [c.id, c.weight, c.dropLowest]),
+    ]);
+  if (counted(kept) === counted(now)) return null;
+  const names = new Map(now.categories.map((c) => [c.id, c.name]));
+  return {
+    ...kept,
+    categories: kept.categories.map((c) => ({ ...c, name: names.get(c.id) ?? c.name })),
+  };
 }
 
 type Book = Awaited<ReturnType<typeof bookOf>>;
@@ -795,14 +911,14 @@ export async function studentGradesFor(
   const { db } = context;
   const view = await can.studentWork(context, input.studentId);
   if (!view.sectionIds.length) return [];
-  const [sections, { scale, periodId }] = await Promise.all([
+  const [sections, { scale, ...period }] = await Promise.all([
     sectionsWhere(db, view.sectionIds),
     scaleAndPeriod(db, input.gradingPeriodId),
   ]);
   const sectionIds = sections.map((s) => s.id);
   const [book, finals] = await Promise.all([
-    bookOf(db, sectionIds, periodId, input.studentId, view.seesHeld ? undefined : context.today),
-    finalGradesOf(db, sectionIds, periodId, input.studentId),
+    bookOf(db, sectionIds, period, input.studentId, view.seesHeld ? undefined : context.today),
+    finalGradesOf(db, sectionIds, period.periodId, input.studentId),
   ]);
   const teacherIds = [...new Set(sections.flatMap((s) => s.teacherIds))];
   const teachers = await peopleById(db, teacherIds);
@@ -842,14 +958,14 @@ export const gradebook = {
     const view = await can.studentWork(context, studentId);
     // A class the student isn't in and a class that doesn't exist answer the same.
     if (!view.sectionIds.includes(sectionId)) throw new ORPCError("NOT_FOUND");
-    const [section, { scale, periodId }, classesNow] = await Promise.all([
+    const [section, { scale, ...period }, classesNow] = await Promise.all([
       sectionOf(db, sectionId),
       scaleAndPeriod(db),
       sectionIdsOf(db, studentId, "student", context.today),
     ]);
     const [book, finals, people] = await Promise.all([
-      bookOf(db, [sectionId], periodId, studentId, view.seesHeld ? undefined : context.today),
-      finalGradesOf(db, [sectionId], periodId, studentId),
+      bookOf(db, [sectionId], period, studentId, view.seesHeld ? undefined : context.today),
+      finalGradesOf(db, [sectionId], period.periodId, studentId),
       peopleById(db, [studentId, ...section.teacherIds]),
     ]);
     const { categories, rules, lineItems, results, dueDates } = forSection(book, sectionId);
@@ -939,12 +1055,13 @@ export const gradebook = {
   section: os.gradebook.section.handler(async ({ context, input }) => {
     const { db } = context;
     const section = await readableSection(context, input.sectionId);
-    const { periodId } = await scaleAndPeriod(db, input.gradingPeriodId);
+    const period = await scaleAndPeriod(db, input.gradingPeriodId);
     const [book, students, finals] = await Promise.all([
-      bookOf(db, [section.id], periodId),
+      bookOf(db, [section.id], period),
       studentsOf(db, section.studentIds),
-      finalGradesOf(db, [section.id], periodId),
+      finalGradesOf(db, [section.id], period.periodId),
     ]);
+    const kept = book.kept.get(section.id);
     const { categories, rules, lineItems, results, dueDates } = forSection(book, section.id);
     const averages = Object.fromEntries(
       students.map((s) => [
@@ -968,6 +1085,7 @@ export const gradebook = {
       section,
       categories,
       rules,
+      keptRules: kept ? keptSince(kept, await rulesOf(db, section.id)) : null,
       lineItems,
       students,
       results,
@@ -1006,8 +1124,7 @@ export const gradebook = {
     await sectionOf(db, sectionId);
     const mayChangeCategories = await can.mayChangeCategories(context, sectionId);
     return audit.change(db, async (tx) => {
-      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`rules:${sectionId}`}))`);
-      const before = await rulesOf(tx, sectionId);
+      const before = await lockedRules(tx, sectionId);
       // A new category is sent without an ID and its reply can be lost, so it takes the one in its place.
       const contents = (r: GradingRules, list: typeof categories) => [
         r.latePercentPerDay,
@@ -1036,6 +1153,16 @@ export const gradebook = {
         throw new ORPCError("FORBIDDEN", {
           message: "The school keeps grade categories from teachers.",
         });
+      const settings = (r: GradingRules, list: typeof next): GradingSettings => ({
+        latePercentPerDay: r.latePercentPerDay,
+        missingPercent: r.missingPercent,
+        dropLowest: Object.fromEntries(list.map((c) => [c.id, c.dropLowest])),
+        categories: shares(list),
+      });
+      const was = settings(before, before.categories);
+      const after = settings(rules, next);
+      const changed = JSON.stringify(was) !== JSON.stringify(after);
+      if (changed) await keepClosedRules(tx, schoolId, sectionId, before);
       const removed = [...left.keys()];
       if (removed.length) {
         // Waits for work being saved in them (saveLineItemIn), and makes new work wait for this.
@@ -1068,27 +1195,18 @@ export const gradebook = {
         .insert(t.gradingRules)
         .values({ schoolId, sectionId, ...rules })
         .onConflictDoUpdate({ target: t.gradingRules.sectionId, set: rules });
-      const settings = (r: GradingRules, list: typeof next): GradingSettings => ({
-        latePercentPerDay: r.latePercentPerDay,
-        missingPercent: r.missingPercent,
-        dropLowest: Object.fromEntries(list.map((c) => [c.id, c.dropLowest])),
-        categories: shares(list),
-      });
-      const was = settings(before, before.categories);
-      const after = settings(rules, next);
       return {
         result: undefined,
-        audit:
-          JSON.stringify(was) === JSON.stringify(after)
-            ? null
-            : {
-                schoolId,
-                actorId: context.viewer.id,
-                action: "gradingRules.changed",
-                subjectId: sectionId,
-                before: was,
-                after,
-              },
+        audit: !changed
+          ? null
+          : {
+              schoolId,
+              actorId: context.viewer.id,
+              action: "gradingRules.changed",
+              subjectId: sectionId,
+              before: was,
+              after,
+            },
       };
     });
   }),
@@ -1182,10 +1300,10 @@ export const gradebook = {
     const view = await can.studentWork(context, input.studentId);
     const { sectionIds } = view;
     if (!sectionIds.length) return [];
-    const { periodId } = await scaleAndPeriod(db);
+    const period = await scaleAndPeriod(db);
     const [book, finals] = await Promise.all([
-      bookOf(db, sectionIds, periodId, input.studentId, view.seesHeld ? undefined : context.today),
-      finalGradesOf(db, sectionIds, periodId, input.studentId),
+      bookOf(db, sectionIds, period, input.studentId, view.seesHeld ? undefined : context.today),
+      finalGradesOf(db, sectionIds, period.periodId, input.studentId),
     ]);
     return sectionIds.map((sectionId) => {
       const sectionBook = forSection(book, sectionId);
@@ -1202,10 +1320,10 @@ export const gradebook = {
   glance: os.gradebook.glance.handler(async ({ context, input }) => {
     const { db } = context;
     const section = await readableSection(context, input.sectionId);
-    const { scale, periodId } = await scaleAndPeriod(db);
+    const { scale, ...period } = await scaleAndPeriod(db);
     const [book, finals] = await Promise.all([
-      bookOf(db, [section.id], periodId),
-      finalGradesOf(db, [section.id], periodId),
+      bookOf(db, [section.id], period),
+      finalGradesOf(db, [section.id], period.periodId),
     ]);
     const students = await studentsOf(db, section.studentIds);
     const glance = classGlance(forSection(book, section.id), students, scale, (id) =>

@@ -82,7 +82,7 @@ export const discussionsProcedures = {
       summary:
         "Start a discussion in a class the teacher teaches. A graded one adds an assignment, handed in by replying",
     })
-    .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
+    .errors({ FORBIDDEN: {}, NOT_FOUND: {}, BAD_REQUEST: apiErrors.BAD_REQUEST })
     .input(
       z.object({
         sectionId: SectionId,

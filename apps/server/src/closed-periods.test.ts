@@ -1,0 +1,532 @@
+// Needs PostgreSQL (docs/development.md). A closed grading period keeps the grading rules it had when
+// it closed (issue 897). The fake school's Quarter 1 ends on 2026-10-23; Quarter 2 starts on the 26th.
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { type ApiClient, changedVersion, errorKind, type SectionId } from "@school-os/contract";
+import { DEMO } from "@school-os/fake-data";
+import { and, eq, sql } from "drizzle-orm";
+import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
+import { FAKE_SCHOOL_NOW, serverAs, suiteDatabases } from "./test-databases.ts";
+import { describePostgres } from "./testing.ts";
+
+describePostgres("closed grading periods on PostgreSQL", () => {
+  let app: typeof import("./app.ts").app;
+  let index: typeof import("./db/index.ts");
+  let clock: typeof import("./clock.ts");
+  let setupSchool: typeof import("./setup.ts").setupSchool;
+  let t: typeof import("./db/index.ts").schoolSchema;
+  let db: import("./db/index.ts").SchoolDb;
+  let schoolId: string;
+  const dbs = suiteDatabases("closed");
+
+  beforeAll(async () => {
+    process.env["CONTROL_DATABASE_URL"] = dbs.url("control");
+    clock = await import("./clock.ts");
+    clock.setNow(FAKE_SCHOOL_NOW);
+    index = await import("./db/index.ts");
+    t = index.schoolSchema;
+    ({ app } = await import("./app.ts"));
+    ({ setupSchool } = await import("./setup.ts"));
+    const { seed } = await import("./db/seed.ts");
+    await seed({ hostname: "localhost", databaseUrl: dbs.url("a") });
+    db = index.schoolDb(dbs.url("a"));
+    schoolId = (await db.select().from(t.school))[0]!.id;
+  }, 120_000);
+
+  afterAll(async () => {
+    await index.closeAll();
+    await dbs.drop();
+  }, 60_000);
+
+  beforeEach(() => clock.setNow(FAKE_SCHOOL_NOW));
+
+  const as = serverAs(() => app);
+  const teacher = as(DEMO.teacher);
+  const principal = as(DEMO.principal);
+  const student = as(DEMO.student612);
+  const parent = as(DEMO.parent);
+  const studentId = DEMO.student612;
+  const kind = (call: Promise<unknown>) => call.then(() => "ok", errorKind);
+  const [Q1_DUE, Q2_DUE] = ["2026-10-20T15:00:00", "2026-12-08T15:00:00"];
+
+  let made = 0;
+  /** A class of the Math teacher's with one student and the school's categories: 30, 30 and 40%. */
+  async function newClass() {
+    const [row] = await db.select().from(t.person).where(eq(t.person.id, DEMO.teacher));
+    const name = `Closed ${++made}`;
+    await principal.imports.commitRecords({
+      kind: "sections",
+      csv: [
+        "section_id,course_name,subject,grade_level,room,days,starts_at,ends_at,teacher_email",
+        `CLOSED-${made},${name},Math,7,3,Tue Thu,13:00,13:50,${row!.email}`,
+      ].join("\n"),
+    });
+    const [section] = await db.select().from(t.section).where(eq(t.section.courseName, name));
+    await db.insert(t.sectionMember).values({
+      sectionId: section!.id,
+      personId: studentId,
+      kind: "student",
+      startsOn: "2026-08-12",
+    });
+    return section!.id;
+  }
+  const rules = (sectionId: SectionId) => teacher.gradebook.gradingRules({ sectionId });
+  const newWork = async (sectionId: SectionId, categoryId: string, dueAt: string) =>
+    (
+      await teacher.assignments.save({
+        sectionId,
+        categoryId,
+        title: "Fractions",
+        kind: "homework",
+        description: "",
+        dueAt,
+        pointsPossible: 10,
+        submission: "paper",
+        attachments: [],
+      })
+    ).lineItem;
+  async function scored(
+    sectionId: SectionId,
+    categoryId: string,
+    dueAt: string,
+    score: number | null,
+    submittedAt: string | null = null,
+  ) {
+    const item = await newWork(sectionId, categoryId, dueAt);
+    await teacher.assignments.setPosted({ assignmentId: item.id, posted: true });
+    await teacher.gradebook.setResult({
+      lineItemId: item.id,
+      studentId,
+      score,
+      ...(score === null && { status: "missing" as const }),
+    });
+    if (submittedAt)
+      await db.update(t.result).set({ submittedAt }).where(eq(t.result.lineItemId, item.id));
+    return item;
+  }
+  /** Homework 10/10 and one missing, a test 5/10 handed in two days late: (0.5 x 30 + 0.5 x 40) / 70 = 50%. */
+  async function fill(sectionId: SectionId, dueAt: string) {
+    const [homework, , tests] = (await rules(sectionId)).categories;
+    await scored(sectionId, homework!.id, dueAt, 10);
+    await scored(sectionId, homework!.id, dueAt, null);
+    const day = Number(dueAt.slice(8, 10)) + 2;
+    const late = `${dueAt.slice(0, 8)}${String(day).padStart(2, "0")}${dueAt.slice(10)}`;
+    await scored(sectionId, tests!.id, dueAt, 5, late);
+  }
+  /**
+   * Homework 60% with its lowest dropped, Tests 20%, late work 10% off a day, missing work 50%. The same
+   * work is then 10/10 and (5 - 2)/10: (1 x 60 + 0.3 x 20) / 80 = 82.5%.
+   */
+  async function changeRules(sectionId: SectionId, c: ApiClient = teacher) {
+    const { version, categories } = await rules(sectionId);
+    const [homework, quizzes, tests] = categories;
+    await c.gradebook.setGradingRules({
+      sectionId,
+      version,
+      latePercentPerDay: 10,
+      missingPercent: 50,
+      categories: [
+        { ...homework!, weight: 0.6, dropLowest: 1 },
+        { ...quizzes!, weight: 0.2 },
+        { ...tests!, weight: 0.2 },
+      ],
+    });
+  }
+  const reweigh = async (sectionId: SectionId, weights: number[]) => {
+    const opened = await rules(sectionId);
+    await teacher.gradebook.setGradingRules({
+      ...opened,
+      sectionId,
+      categories: opened.categories.map((c, i) => ({ ...c, weight: weights[i]! })),
+    });
+  };
+  const book = (sectionId: SectionId, gradingPeriodId: string) =>
+    teacher.gradebook.section({ sectionId, gradingPeriodId });
+  const average = async (sectionId: SectionId, gradingPeriodId: string) =>
+    (await book(sectionId, gradingPeriodId)).averages[studentId];
+  const kept = (sectionId: SectionId) =>
+    db.select().from(t.closedGradingRules).where(eq(t.closedGradingRules.sectionId, sectionId));
+
+  it("a change moves the open quarter only, for the teacher, the student and the parent", async () => {
+    const id = await newClass();
+    await fill(id, Q1_DUE);
+    await fill(id, Q2_DUE);
+    const opened = await rules(id);
+    expect([await average(id, "q1"), await average(id, "q2")]).toEqual([50, 50]);
+    expect((await book(id, "q1")).keptRules).toBeNull();
+    await changeRules(id);
+    expect([await average(id, "q1"), await average(id, "q2")]).toEqual([50, 82.5]);
+    for (const c of [student, parent])
+      for (const [gradingPeriodId, percent] of [
+        ["q1", 50],
+        ["q2", 82.5],
+      ] as const) {
+        const grades = await c.gradebook.studentGrades({ studentId, gradingPeriodId });
+        expect(grades.find((g) => g.section.id === id)?.percent).toBe(percent);
+      }
+    // The closed quarter says which rules it used, and its scores count by them in the grid and the CSV.
+    const q1 = await book(id, "q1");
+    expect(q1.rules).toEqual({ latePercentPerDay: 0, missingPercent: 0 });
+    expect(q1.categories.map((c) => [c.weight, c.dropLowest])).toEqual([
+      [0.3, 0],
+      [0.3, 0],
+      [0.4, 0],
+    ]);
+    expect(q1.keptRules).toEqual({
+      latePercentPerDay: 0,
+      missingPercent: 0,
+      categories: opened.categories.map(({ id: cid, name, weight, dropLowest }) => ({
+        id: cid,
+        name,
+        weight,
+        dropLowest,
+      })),
+    });
+    const q2 = await book(id, "q2");
+    expect(q2.keptRules).toBeNull();
+    expect(q2.rules).toEqual({ latePercentPerDay: 10, missingPercent: 50 });
+    // The audit record has the change, as before.
+    const audited = await db
+      .select()
+      .from(t.auditEntry)
+      .where(and(eq(t.auditEntry.action, "gradingRules.changed"), eq(t.auditEntry.subjectId, id)));
+    expect(audited).toHaveLength(1);
+    expect(audited[0]!.details).toMatchObject({
+      before: {
+        missingPercent: 0,
+        categories: [{ weight: 0.3 }, { weight: 0.3 }, { weight: 0.4 }],
+      },
+      after: {
+        missingPercent: 50,
+        categories: [{ weight: 0.6 }, { weight: 0.2 }, { weight: 0.2 }],
+      },
+    });
+    // Back to the same rules: nothing left to say about the closed quarter.
+    await teacher.gradebook.setGradingRules({
+      ...opened,
+      sectionId: id,
+      version: (await rules(id)).version,
+    });
+    expect((await book(id, "q1")).keptRules).toBeNull();
+    // A second change never replaces what was kept.
+    await reweigh(id, [0.1, 0.1, 0.8]);
+    expect(await average(id, "q1")).toBe(50);
+  });
+
+  it("between quarters, every screen that shows the closed one stays as it was", async () => {
+    const id = await newClass();
+    clock.setNow("2026-10-20T16:00:00Z");
+    await fill(id, "2026-10-16T15:00:00");
+    // The Saturday after Quarter 1: the screens still show it, and it is closed.
+    clock.setNow("2026-10-24T16:00:00Z");
+    const screens = async () => ({
+      book: (await teacher.gradebook.section({ sectionId: id })).averages,
+      glance: await teacher.gradebook.glance({ sectionId: id }),
+      home: await student.home.student(),
+      families: await Promise.all(
+        [student, parent].map(async (c) => ({
+          grades: await c.gradebook.studentGrades({ studentId }),
+          page: await c.gradebook.classPage({ studentId, sectionId: id }),
+          trend: await c.gradebook.trend({ studentId }),
+        })),
+      ),
+    });
+    const before = await screens();
+    expect(before.book[studentId]).toBe(50);
+    expect(before.glance.struggling.map((s) => s.percent)).toEqual([50]);
+    expect(before.families.map((f) => f.page.percent)).toEqual([50, 50]);
+    await changeRules(id);
+    expect(await screens()).toEqual(before);
+  });
+
+  it("a quarter closes when its last day ends in the school's time zone", async () => {
+    const id = await newClass();
+    await fill(id, Q1_DUE);
+    // 23:59 on October 23 in New York, already the 24th in UTC.
+    clock.setNow("2026-10-24T03:59:00Z");
+    await changeRules(id);
+    expect(await average(id, "q1")).toBe(82.5);
+    expect(await kept(id)).toEqual([]);
+    clock.setNow("2026-10-24T04:01:00Z");
+    // Homework 1 and Tests 0.3 at 20 and 80: 44%.
+    await reweigh(id, [0.2, 0, 0.8]);
+    expect(await average(id, "q1")).toBe(82.5);
+    expect((await kept(id)).map((k) => k.gradingPeriodId)).toEqual(["q1"]);
+  });
+
+  it("late work and typed final grades in a closed quarter count as they did", async () => {
+    const id = await newClass();
+    await fill(id, Q1_DUE);
+    const [homework, quizzes] = (await rules(id)).categories;
+    await changeRules(id);
+    // Quizzes 0/10 at the kept 30%: (15 + 0 + 20) / 100.
+    const quiz = await scored(id, quizzes!.id, Q1_DUE, 0);
+    expect(await average(id, "q1")).toBe(35);
+    await teacher.gradebook.setResult({ lineItemId: quiz.id, studentId, score: 10 });
+    expect(await average(id, "q1")).toBe(65);
+    const final = { sectionId: id, studentId, gradingPeriodId: "q1" };
+    await teacher.gradebook.setFinalGrade({ ...final, percent: 91 });
+    await reweigh(id, [0.8, 0.1, 0.1]);
+    const [grade] = (
+      await parent.gradebook.studentGrades({ studentId, gradingPeriodId: "q1" })
+    ).filter((g) => g.section.id === id);
+    expect(grade?.percent).toBe(91);
+    await teacher.gradebook.setFinalGrade({ ...final, percent: null });
+    expect(await average(id, "q1")).toBe(65);
+    // A category with work in the closed quarter still can't go.
+    const { categories, ...opened } = await rules(id);
+    expect(
+      await kind(
+        teacher.gradebook.setGradingRules({
+          ...opened,
+          sectionId: id,
+          categories: categories.filter((c) => c.id !== homework!.id),
+        }),
+      ),
+    ).toBe("categoryInUse");
+  });
+
+  it("a category added later weighs nothing in the closed quarter, and takes no work there", async () => {
+    const id = await newClass();
+    await fill(id, Q1_DUE);
+    const opened = await rules(id);
+    await teacher.gradebook.setGradingRules({
+      ...opened,
+      sectionId: id,
+      categories: [...opened.categories, { name: "Projects", weight: 0.5, dropLowest: 0 }],
+    });
+    const projects = (await rules(id)).categories.at(-1)!;
+    expect((await book(id, "q1")).categories.at(-1)).toMatchObject({ name: "Projects", weight: 0 });
+    expect(await kind(newWork(id, projects.id, Q1_DUE))).toBe("categoryNotInPeriod");
+    // Nor by an import, a graded discussion, or a move of work from the open quarter.
+    await db.insert(t.importRef).values({
+      schoolId,
+      kind: "person",
+      source: "csv",
+      sourceId: "CLOSED-S",
+      recordId: studentId,
+    });
+    expect(
+      await kind(
+        principal.imports.commitRecords({
+          kind: "grades",
+          csv: [
+            "section_id,student_id,assignment_id,assignment_title,category,points_possible,due_date,score,comment",
+            `CLOSED-${made},CLOSED-S,p1,Poster,Projects,10,2026-10-20,9,`,
+          ].join("\n"),
+        }),
+      ),
+    ).toBe("categoryNotInPeriod");
+    expect(
+      await kind(
+        teacher.discussions.create({
+          sectionId: id,
+          title: "Which poster?",
+          prompt: { type: "doc", content: [{ type: "paragraph" }] },
+          minWords: 0,
+          postFirst: false,
+          graded: { categoryId: projects.id, pointsPossible: 10, dueAt: Q1_DUE },
+        }),
+      ),
+    ).toBe("categoryNotInPeriod");
+    const item = await newWork(id, projects.id, Q2_DUE);
+    const move = (dueAt: string, categoryId: string) =>
+      kind(
+        teacher.assignments.save({
+          id: item.id,
+          sectionId: id,
+          categoryId,
+          title: item.title,
+          kind: item.kind,
+          description: "",
+          dueAt,
+          pointsPossible: 10,
+          submission: "paper",
+          attachments: [],
+        }),
+      );
+    expect(await move(Q1_DUE, projects.id)).toBe("categoryNotInPeriod");
+    expect(await average(id, "q1")).toBe(50);
+    expect(await move(Q1_DUE, opened.categories[1]!.id)).toBe("ok");
+  });
+
+  it("a class with no work in a closed quarter can change its rules, then bring that work in", async () => {
+    const id = await newClass();
+    const opened = await rules(id);
+    await teacher.gradebook.setGradingRules({
+      ...opened,
+      sectionId: id,
+      categories: [{ name: "Projects", weight: 1, dropLowest: 0 }],
+    });
+    expect(await kept(id)).toEqual([]);
+    const [projects] = (await rules(id)).categories;
+    await scored(id, projects!.id, Q1_DUE, 9);
+    expect(await average(id, "q1")).toBe(90);
+  });
+
+  it("two people change the rules at once: one is told, and the closed quarter keeps the first rules", async () => {
+    const id = await newClass();
+    await fill(id, Q1_DUE);
+    const opened = await rules(id);
+    const save = (c: ApiClient, latePercentPerDay: number) =>
+      c.gradebook.setGradingRules({ ...opened, sectionId: id, latePercentPerDay }).then(
+        () => "ok",
+        (e: unknown) => (changedVersion(e) ? "changed" : "failed"),
+      );
+    const both = await Promise.all([save(teacher, 5), save(principal, 7)]);
+    expect(both.toSorted()).toEqual(["changed", "ok"]);
+    expect((await kept(id)).map((k) => k.rules.latePercentPerDay)).toEqual([0]);
+    expect(await average(id, "q1")).toBe(50);
+  });
+
+  it("the setup file keeps a closed quarter's rules too, and opening one again drops them for good", async () => {
+    const id = await newClass();
+    await fill(id, Q1_DUE);
+    await fill(id, Q2_DUE);
+    const [[row], [person]] = await Promise.all([
+      db.select().from(t.section).where(eq(t.section.id, id)),
+      db.select().from(t.person).where(eq(t.person.id, DEMO.teacher)),
+    ]);
+    const time = (m: number) =>
+      `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+    const sections = (homework: number, tests: number) => [
+      {
+        id,
+        courseName: row!.courseName,
+        subject: row!.subject,
+        gradeLevel: row!.gradeLevel,
+        room: row!.room,
+        startsAt: time(row!.startsAt),
+        endsAt: time(row!.endsAt),
+        days: row!.days,
+        teachers: [person!.email],
+        categories: [
+          { name: "Homework", weight: homework },
+          { name: "Tests", weight: tests },
+        ],
+      },
+    ];
+    const q1 = (endsOn: string) => [
+      { id: "q1", name: "Quarter 1", startsOn: "2026-08-12", endsOn },
+    ];
+    // The same weights change nothing, so nothing is kept.
+    await setupSchool(db, schoolId, {
+      sections: sections(30, 40).map((s) => ({ ...s, categories: [] })),
+    });
+    expect(await kept(id)).toEqual([]);
+    // Homework 0.5 and Tests 0.5 average 50 whatever they weigh, so score the test 9/10 first.
+    const items = (await book(id, "q1")).lineItems;
+    const testOf = async (period: string) => {
+      const { lineItems, categories } = await book(id, period);
+      const tests = categories.find((c) => c.name === "Tests")!.id;
+      return lineItems.find((li) => li.categoryId === tests)!.id;
+    };
+    expect(items).toHaveLength(3);
+    for (const period of ["q1", "q2"])
+      await teacher.gradebook.setResult({ lineItemId: await testOf(period), studentId, score: 9 });
+    // (15 + 36) / 70 before; (45 + 9) / 100 after 90 and 10.
+    expect([await average(id, "q1"), await average(id, "q2")]).toEqual([72.9, 72.9]);
+    await setupSchool(db, schoolId, { sections: sections(90, 10) });
+    expect([await average(id, "q1"), await average(id, "q2")]).toEqual([72.9, 54]);
+    // A date moved but still past keeps them.
+    await setupSchool(db, schoolId, { gradingPeriods: q1("2026-10-24") });
+    expect(await average(id, "q1")).toBe(72.9);
+    try {
+      // Open again: today's rules, before and after it closes once more.
+      await setupSchool(db, schoolId, { gradingPeriods: q1("2026-12-09") });
+      expect(await kept(id)).toEqual([]);
+      expect(await average(id, "q1")).toBe(54);
+      clock.setNow("2026-12-10T15:00:00Z");
+      expect(await average(id, "q1")).toBe(54);
+      // It keeps the rules it had at its second close: (5 + 81) / 100 would be 10 and 90.
+      await setupSchool(db, schoolId, { sections: sections(10, 90) });
+      expect([await average(id, "q1"), await average(id, "q2")]).toEqual([54, 86]);
+    } finally {
+      await setupSchool(db, schoolId, { gradingPeriods: q1("2026-10-23") });
+    }
+  });
+
+  it("the full export and a restored backup carry the kept rules", async () => {
+    const id = await newClass();
+    await fill(id, Q1_DUE);
+    await changeRules(id);
+    const stored = await kept(id);
+    expect(stored).toHaveLength(1);
+    const files = await principal.exports.full();
+    expect(JSON.parse(files["closed_grading_rules.json"]!)).toContainEqual(stored[0]);
+    const admin = await import("./admin.ts");
+    const dir = await mkdtemp(join(tmpdir(), "school-os-closed-"));
+    try {
+      const backup = await admin.backup({ school: schoolId, dir });
+      await db.delete(t.closedGradingRules);
+      expect(await average(id, "q1")).toBe(82.5);
+      await admin.restore({ file: backup.schools[0]!.file, yes: true });
+      expect(await kept(id)).toEqual(stored);
+      expect(await average(id, "q1")).toBe(50);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  }, 60_000);
+
+  it("the upgrade of a filled school moves no average", async () => {
+    // Last: it takes this school back to before the migration.
+    const id = await newClass();
+    await fill(id, Q1_DUE);
+    // Before this version, a change moved closed quarters too: this class already shows 82.5.
+    await changeRules(id);
+    await db.execute(sql`drop table closed_grading_rules`);
+    const file = new URL("../drizzle/school/0072_closed_grading_rules.sql", import.meta.url);
+    const averages = async () => {
+      const all = [];
+      for (const { id: sectionId } of await db.select({ id: t.section.id }).from(t.section))
+        for (const gradingPeriodId of ["q1", "q2"])
+          all.push((await principal.gradebook.section({ sectionId, gradingPeriodId })).averages);
+      return all;
+    };
+    // What the version before showed: every quarter by the class's current rules.
+    const { weightedPercent } = await import("@school-os/contract");
+    const { gradebookRecords } = await import("./gradebook.ts");
+    const records = await gradebookRecords(db);
+    const dueDates = await db.select().from(t.dueDate);
+    const allRules = await db.select().from(t.gradingRules);
+    const old = [];
+    for (const { id: sectionId } of await db.select({ id: t.section.id }).from(t.section))
+      for (const gradingPeriodId of ["q1", "q2"]) {
+        const items = records.lineItems.filter(
+          (li) => li.sectionId === sectionId && li.gradingPeriodId === gradingPeriodId,
+        );
+        const own = new Set(items.map((li) => li.id));
+        const { students } = await principal.gradebook
+          .section({ sectionId, gradingPeriodId: "q2" })
+          .catch(() => ({ students: [] }));
+        old.push(
+          Object.fromEntries(
+            students.map((s) => [
+              s.id,
+              weightedPercent(
+                records.categories.filter((c) => c.sectionId === sectionId),
+                items,
+                records.results.filter((r) => r.studentId === s.id && own.has(r.lineItemId)),
+                allRules.find((r) => r.sectionId === sectionId) ?? {
+                  latePercentPerDay: 0,
+                  missingPercent: 0,
+                },
+                dueDates,
+              ),
+            ]),
+          ),
+        );
+      }
+    for (const statement of (await readFile(file, "utf8")).split("--> statement-breakpoint"))
+      await db.execute(sql.raw(statement));
+    expect(await db.select().from(t.closedGradingRules)).toEqual([]);
+    const now = await averages();
+    expect(now.length).toBeGreaterThan(100);
+    expect(now).toEqual(old);
+    expect(await average(id, "q1")).toBe(82.5);
+    // From here on, the closed quarter keeps what it showed at the upgrade.
+    await reweigh(id, [0, 0, 1]);
+    expect(await average(id, "q1")).toBe(82.5);
+  }, 60_000);
+});

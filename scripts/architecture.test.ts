@@ -130,6 +130,9 @@ const HARD_DELETE_ALLOWED = new Set([
   "finalGrade",
   // Only one with no work in it (issue 861); its gradingRules.changed audit entry keeps its name and weight.
   "category",
+  // Only for a period whose dates open it again (issue 897): it counts by the class's current rules, and
+  // the gradingRules.changed audit entry keeps the ones it had.
+  "closedGradingRules",
   "conferenceSlot",
   "staffLinkPin",
   // An address of a file kept elsewhere, not a school record; removing it is redone by adding it again.

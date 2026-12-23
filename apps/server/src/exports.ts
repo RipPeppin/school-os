@@ -35,6 +35,7 @@ const exported = [
   t.feedback,
   t.category,
   t.gradingRules,
+  t.closedGradingRules,
   t.lineItem,
   t.result,
   t.finalGrade,
