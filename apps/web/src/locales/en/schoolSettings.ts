@@ -13,6 +13,25 @@ export const schoolSettings = {
     confidentialHelp:
       'Lunch lists and other printouts with names say "Confidential: contains student information" at the top, and in Chrome and Edge at the foot of each page.',
   },
+  memo: {
+    title: "Weekly memo",
+    auto: "Goes out by itself",
+    autoHelp:
+      "At the day and time you set, with only the checked items. When this is off, someone who checks the memo sends it.",
+    goesOut: "Goes out",
+    passed: "This week’s time has passed. Its items go in the memo for the week of {{date}}.",
+    goesOutHelp: "On the school’s clock.",
+    addBy: "Last time to add an item",
+    addByHelp: "An item added after this goes in the next memo.",
+    day: "Day",
+    time: "Time",
+    skipNoSchool: "Skip a week with no school",
+    skipNoSchoolHelp:
+      "When the calendar has a holiday on every school day of a week, no memo goes out and its items wait for the next one.",
+    check: "Items are checked first",
+    checkHelp:
+      "An item goes out only after someone who checks the memo approves it. When this is off, items go out as written.",
+  },
   alerts: {
     title: "Emergency alerts",
     staff: "Show emergency alerts to staff",
