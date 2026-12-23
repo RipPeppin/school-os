@@ -20,16 +20,18 @@ import { GradebookGrid } from "../gradebook-grid.tsx";
 import { useMe, useSectionGradebook } from "../hooks.ts";
 import { gradesCsv } from "../csv.ts";
 import { GradingRulesDialog } from "../grading-rules.tsx";
+import { percentOf } from "../categories-field.tsx";
 
 /** The class's gradebook tab: every student's score on every piece of work that is due, by quarter. */
 export function GradebookPage({ sectionId }: { sectionId: string }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const me = useMe();
   const periods = me.school.gradingPeriods;
   const [periodId, setPeriodId] = useState(() => periodOn(periods, me.today)?.id ?? "");
   const book = useSectionGradebook(sectionId, periodId);
   const pickerId = useId();
   const period = periods.find((p) => p.id === periodId);
+  const kept = book.data?.keptRules;
 
   /** One row per student, ready to copy into School Pro. */
   const download = () => {
@@ -87,6 +89,27 @@ export function GradebookPage({ sectionId }: { sectionId: string }) {
         </div>
       }
     >
+      {kept && period && (
+        <p className="text-sm text-muted-foreground">
+          {t("classes.gradebook.keptRules", {
+            period: period.name,
+            categories: new Intl.ListFormat(i18n.language).format(
+              kept.categories.map((c) =>
+                t(
+                  `classes.gradebook.categories.${c.dropLowest ? "nameWeightDrop" : "nameAndWeight"}`,
+                  {
+                    name: c.name,
+                    weight: percentOf(c.weight),
+                    drop: c.dropLowest,
+                  },
+                ),
+              ),
+            ),
+            late: kept.latePercentPerDay,
+            missing: kept.missingPercent,
+          })}
+        </p>
+      )}
       {book.data ? (
         // A new period starts every cell from that period's scores.
         <GradebookGrid

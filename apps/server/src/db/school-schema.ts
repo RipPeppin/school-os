@@ -3,6 +3,7 @@
 // After an edit, run `pnpm --filter @school-os/server db:generate` to write the migration.
 import {
   type Ability,
+  type ClassRules,
   type HubChannelSettings,
   type HubFile,
   type HubPolicy,
@@ -670,6 +671,26 @@ export const gradingRules = pgTable(
       sql`${t.latePercentPerDay} between 0 and 100 and ${t.missingPercent} between 0 and 100`,
     ),
   ],
+);
+
+/**
+ * The rules a class had when a grading period closed, kept from the first change after that (issue 897).
+ * A closed period without a row counts by the class's current rules, which haven't changed since.
+ */
+export const closedGradingRules = pgTable(
+  "closed_grading_rules",
+  {
+    schoolId: schoolId(),
+    sectionId: text("section_id")
+      .$type<SectionId>()
+      .notNull()
+      .references(() => section.id),
+    gradingPeriodId: text("grading_period_id")
+      .notNull()
+      .references(() => gradingPeriod.id),
+    rules: jsonb().$type<ClassRules>().notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.sectionId, t.gradingPeriodId] })],
 );
 
 /** A piece of graded work. Assignments add their attachments, how work is handed in, and posting. */

@@ -6419,6 +6419,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           },
         ],
         "dueDates": [],
+        "keptRules": null,
         "lineItems": [
           {
             "assignedAt": "2026-10-28T08:00:00",
@@ -7238,6 +7239,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           },
         ],
         "dueDates": [],
+        "keptRules": null,
         "lineItems": [],
         "overrides": {},
         "results": [],
@@ -15471,6 +15473,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           },
         ],
         "dueDates": [],
+        "keptRules": null,
         "lineItems": [
           {
             "assignedAt": "2026-10-28T08:00:00",
@@ -16496,6 +16499,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           },
         ],
         "dueDates": [],
+        "keptRules": null,
         "lineItems": [],
         "overrides": {},
         "results": [],
@@ -32366,6 +32370,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           },
         ],
         "dueDates": [],
+        "keptRules": null,
         "lineItems": [
           {
             "assignedAt": "2026-10-28T08:00:00",
@@ -33391,6 +33396,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           },
         ],
         "dueDates": [],
+        "keptRules": null,
         "lineItems": [],
         "overrides": {},
         "results": [],
@@ -42716,6 +42722,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           },
         ],
         "dueDates": [],
+        "keptRules": null,
         "lineItems": [
           {
             "assignedAt": "2026-10-27T08:00:00",
@@ -43620,6 +43627,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           },
         ],
         "dueDates": [],
+        "keptRules": null,
         "lineItems": [],
         "overrides": {},
         "results": [],
@@ -53923,6 +53931,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           },
         ],
         "dueDates": [],
+        "keptRules": null,
         "lineItems": [
           {
             "assignedAt": "2026-10-28T08:00:00",
@@ -54953,6 +54962,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           },
         ],
         "dueDates": [],
+        "keptRules": null,
         "lineItems": [],
         "overrides": {},
         "results": [],

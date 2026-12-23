@@ -36,12 +36,14 @@ import {
   percentOf,
   weightsChanged,
 } from "./categories-field.tsx";
-import { useGradingRules, useLoadTheirs, useSetGradingRules } from "./hooks.ts";
+import { useGradingRules, useLoadTheirs, useMe, useSetGradingRules } from "./hooks.ts";
 
 /** A class's categories (issue 861) and its late, missing and drop-lowest rules (issue 204). */
 export function GradingRulesDialog({ sectionId }: { sectionId: string }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [open, setOpen] = useState(false);
+  const { school, today } = useMe();
+  const closed = school.gradingPeriods.filter((p) => p.endsOn < today).map((p) => p.name);
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger render={<Button variant="outline" size="sm" />}>
@@ -51,7 +53,13 @@ export function GradingRulesDialog({ sectionId }: { sectionId: string }) {
       <DialogContent className="sm:max-w-xl">
         <DialogHeader>
           <DialogTitle>{t("classes.gradebook.rules.title")}</DialogTitle>
-          <DialogDescription>{t("classes.gradebook.rules.description")}</DialogDescription>
+          <DialogDescription>
+            {closed.length
+              ? t("classes.gradebook.rules.descriptionClosed", {
+                  periods: new Intl.ListFormat(i18n.language).format(closed),
+                })
+              : t("classes.gradebook.rules.description")}
+          </DialogDescription>
         </DialogHeader>
         <RulesEditor sectionId={sectionId} onSaved={() => setOpen(false)} />
       </DialogContent>
@@ -97,6 +105,10 @@ function RulesForm({
   const [missing, setMissing] = useState(String(start.missingPercent));
   const [categories, setCategories] = useState(() => draftCategories(start.categories));
   const save = useSetGradingRules();
+  const { school, today } = useMe();
+  // After the year's last day every average stays.
+  const averagesMove =
+    weightsChanged(categories) && school.gradingPeriods.some((p) => p.endsOn >= today);
   const changed = changedVersion(save.error);
 
   const send = (over: string) => {
@@ -210,7 +222,7 @@ function RulesForm({
       </FieldGroup>
       {/* Always there, so a screen reader hears it when a weight changes. */}
       <output className="block text-sm font-medium">
-        {weightsChanged(categories) && t("classes.gradebook.rules.averagesChange")}
+        {averagesMove && t("classes.gradebook.rules.averagesChange")}
       </output>
       {save.isError && (
         <SaveProblem

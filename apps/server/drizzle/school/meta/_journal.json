@@ -505,6 +505,13 @@
       "when": 1797986719079,
       "tag": "0071_grade_categories",
       "breakpoints": true
+    },
+    {
+      "idx": 72,
+      "version": "7",
+      "when": 1797997972704,
+      "tag": "0072_closed_grading_rules",
+      "breakpoints": true
     }
   ]
 }
