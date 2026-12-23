@@ -322,6 +322,10 @@ describePostgres("forbidden calls on PostgreSQL", () => {
       }),
     "memo.review": (c) => c.memo.review({ id: "memo-none", decision: { kind: "approve" } }),
     "memo.publish": (c) => c.memo.publish({ weekOf: "2026-12-07" }),
+    "memo.sendPlan": (c) => c.memo.sendPlan({ weekOf: "2026-12-07" }),
+    "memo.preview": (c) => c.memo.preview({ weekOf: "2026-12-07", reader: "staff" }),
+    "memo.settings": (c) => c.memo.settings(),
+    "memo.setSettings": (c) => c.memo.setSettings({ auto: false }),
     "calendar.events": (c) => c.calendar.events({ from: "2026-12-01", to: "2026-12-02" }),
     "calendar.sections": (c) => c.calendar.sections(),
     "calendar.otherSections": (c) => c.calendar.otherSections(),
@@ -1705,6 +1709,10 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "memo.review": (f) =>
       as(DEMO.teacher).memo.review({ id: f.memoItem, decision: { kind: "approve" } }),
     "memo.publish": () => as(DEMO.teacher).memo.publish({ weekOf: "2026-12-07" }),
+    "memo.sendPlan": () => as(DEMO.teacher).memo.sendPlan({ weekOf: "2026-12-07" }),
+    "memo.preview": () => as(DEMO.teacher).memo.preview({ weekOf: "2026-12-07", reader: "parent" }),
+    "memo.settings": () => as(DEMO.office).memo.settings(),
+    "memo.setSettings": () => as(DEMO.office).memo.setSettings({ auto: false }),
     "calendar.events": "self-scoped",
     "calendar.sections": "self-scoped",
     "calendar.otherSections": () => as(DEMO.parent).calendar.otherSections(),
@@ -2077,7 +2085,11 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "memo.add": "not-logged",
     "memo.edit": "not-logged",
     "memo.review": "not-logged",
-    "memo.publish": "not-logged",
+    "memo.publish": "memo.sent",
+    "memo.sendPlan": "read",
+    "memo.preview": "read",
+    "memo.settings": "read",
+    "memo.setSettings": "memoSettings.changed",
     "calendar.events": "read",
     "calendar.sections": "read",
     "calendar.otherSections": "read",
@@ -2844,7 +2856,24 @@ describePostgres("forbidden calls on PostgreSQL", () => {
       target: { kind: "person", id: DEMO.office },
     });
     const spareCover = await fresh(DEMO.office).core.grantCover(cover(covered.id, today));
+    const spareWeek = "2027-03-01";
+    await fresh(DEMO.principal).memo.add({
+      weekOf: spareWeek,
+      heading: "Audit check",
+      body: "x",
+      audience: { scope: "staff" },
+    });
     const writers: Record<string, Writer> = {
+      "memo.publish": {
+        actor: DEMO.principal,
+        call: (c) => c.memo.publish({ weekOf: spareWeek }),
+        subject: schoolA,
+      },
+      "memo.setSettings": {
+        actor: DEMO.principal,
+        call: (c) => c.memo.setSettings({ time: "15:00" }),
+        subject: schoolA,
+      },
       "core.changeName": {
         actor: DEMO.principal,
         call: (c) => c.core.changeName({ kind: "approve", id: nickname }),

@@ -16,6 +16,7 @@ import {
 import { tellHost } from "./feedback.ts";
 import { deliverDue } from "./staff-hub/scheduled.ts";
 import { indexAttachments } from "./attachment-text.ts";
+import { runMemo } from "./memo-schedule.ts";
 import { createStorage } from "./storage.ts";
 import { startJobs, type Jobs } from "./jobs.ts";
 import { purgeOldSurveys } from "./surveys.ts";
@@ -141,6 +142,13 @@ async function deliverStaffMessages() {
       await deliverDue(await schoolById(id));
     } catch (error) {
       log.error("scheduled message delivery failed", { schoolId: id, error: errorKind(error) });
+    }
+    try {
+      // The weekly memo goes out on the minute it is due, so it shares this short sweep.
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      await runMemo(await schoolById(id), notifications);
+    } catch (error) {
+      log.error("weekly memo sweep failed", { schoolId: id, error: errorKind(error) });
     }
   }
 }

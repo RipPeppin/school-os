@@ -742,13 +742,16 @@ describePostgres("communication on PostgreSQL", () => {
     ).toBe("FORBIDDEN");
 
     // Publishing sends the approved items; each reader sees only theirs, without a review note.
-    expect(await principal.memo.publish({ weekOf: week })).toEqual({ published: 1 });
+    expect(await principal.memo.publish({ weekOf: week })).toEqual({ published: 1, moved: 0 });
     for (const id of [DEMO.parent, DEMO.student612]) expect(await titles(id)).toEqual(["Uniforms"]);
     expect(await titles(DEMO.studentK5)).toEqual([]);
     expect(await inbox(DEMO.parent)).toContain(`Memo, week of ${week}`);
     expect(await inbox(DEMO.teacher)).not.toContain(`Memo, week of ${week}`);
     await principal.memo.review({ id: rota.id, decision: approve });
-    expect(await principal.memo.publish({ weekOf: "2026-12-14" })).toEqual({ published: 1 });
+    expect(await principal.memo.publish({ weekOf: "2026-12-14" })).toEqual({
+      published: 1,
+      moved: 0,
+    });
     expect(await titles(DEMO.teacher, "2026-12-14")).toEqual(["Exam rota, rooms 4 and 5"]);
     expect(await titles(DEMO.parent, "2026-12-14")).toEqual([]);
     expect(

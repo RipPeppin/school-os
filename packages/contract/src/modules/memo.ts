@@ -64,7 +64,53 @@ export const MemoItem = SchoolScoped.extend({
   note: z.string().optional(),
   /** Set when a reviewer changed it after it was published, so readers see "Updated". */
   editedAt: IsoDateTime.optional(),
+  /** The week it missed for not being checked in time; only its author and reviewers get it. */
+  movedFrom: IsoDate.optional(),
 });
+
+/** A weekday, 1 Monday to 7 Sunday, and a time on the school's clock. */
+const Weekday = z.number().int().min(1).max(7);
+const ClockTime = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
+
+/** How the school's memo goes out (issue 858); the school changes these in School settings. */
+export const MemoSettings = z.object({
+  /** Goes out by itself; off, someone sends it. */
+  auto: z.boolean(),
+  day: Weekday,
+  time: ClockTime,
+  /** The last time to add a part: that day and time on or before the memo goes out. */
+  addByDay: Weekday,
+  addByTime: ClockTime,
+  /** A part goes out only once someone checked it. */
+  check: z.boolean(),
+  /** No memo goes out by itself in a week whose school days are all holidays. */
+  skipNoSchool: z.boolean(),
+});
+export const DEFAULT_MEMO_SETTINGS: z.infer<typeof MemoSettings> = {
+  auto: true,
+  day: 5,
+  time: "16:00",
+  addByDay: 4,
+  addByTime: "15:00",
+  check: true,
+  skipNoSchool: true,
+};
+
+/** Where one week's memo stands, for those who write or check it. */
+export const MemoSchedule = z.object({
+  checked: z.boolean(),
+  state: z.enum(["waiting", "sent", "nothing", "skipped", "missed"]),
+  /** When it went out, or was found not to. */
+  at: IsoDateTime.optional(),
+  /** When it goes out by itself, and the last time to add a part; only while that is on. */
+  sendsAt: IsoDateTime.optional(),
+  addBy: IsoDateTime.optional(),
+  /** Every school day that week is a holiday, so it won't go out by itself. */
+  noSchool: z.boolean(),
+});
+
+/** Whom a reviewer previews the memo as. */
+export const MemoPreviewReader = z.enum(["parent", "student", "staff"]);
 
 export type MemoReaders = z.infer<typeof MemoReaders>;
 export type MemoAudience = z.infer<typeof MemoAudience>;
@@ -72,6 +118,9 @@ export type MemoPlace = z.infer<typeof MemoPlace>;
 export type MemoWhen = z.infer<typeof MemoWhen>;
 export type MemoStatus = z.infer<typeof MemoStatus>;
 export type MemoItem = z.infer<typeof MemoItem>;
+export type MemoSettings = z.infer<typeof MemoSettings>;
+export type MemoSchedule = z.infer<typeof MemoSchedule>;
+export type MemoPreviewReader = z.infer<typeof MemoPreviewReader>;
 
 const ItemInput = z.object({
   heading: z.string().trim().min(1).max(120),
@@ -98,6 +147,7 @@ export const memoProcedures = {
         mayReview: z.boolean(),
         /** The grades the school teaches, for a contributor's audience choice; empty for others. */
         gradeLevels: z.array(z.number().int()),
+        schedule: MemoSchedule.optional(),
       }),
     ),
   add: api
@@ -129,13 +179,65 @@ export const memoProcedures = {
       }),
     )
     .output(MemoItem),
+  /** "Send it now": the checked parts go out, the rest move to next week. Once a week. */
   publish: api
     .route({
       method: "POST",
       path: "/memo/publish",
-      summary: "Publish a week's approved memo items and tell the people they reach",
+      summary: "Send a week's memo now and tell the people it reaches. Needs reviewMemo",
+    })
+    .errors({ FORBIDDEN: {}, CONFLICT: {} })
+    .input(z.object({ weekOf: z.iso.date() }))
+    .output(z.object({ published: z.number().int(), moved: z.number().int() })),
+  /** What sending a week's memo now would do, to ask before doing it. */
+  sendPlan: api
+    .route({
+      method: "GET",
+      path: "/memo/send-plan",
+      summary: "Count the parts and people a week's memo would go to. Needs reviewMemo",
     })
     .errors({ FORBIDDEN: {} })
     .input(z.object({ weekOf: z.iso.date() }))
-    .output(z.object({ published: z.number().int() })),
+    .output(
+      z.object({
+        parts: z.number().int(),
+        unchecked: z.number().int(),
+        parents: z.number().int(),
+        students: z.number().int(),
+        staff: z.number().int(),
+      }),
+    ),
+  preview: api
+    .route({
+      method: "GET",
+      path: "/memo/preview",
+      summary:
+        "A week's checked parts as a parent or student of a grade, or a staff member, would get them. Needs reviewMemo",
+    })
+    .errors({ FORBIDDEN: {} })
+    .input(
+      z.object({
+        weekOf: z.iso.date(),
+        reader: MemoPreviewReader,
+        gradeLevel: z.coerce.number().int().optional(),
+      }),
+    )
+    .output(z.object({ items: z.array(MemoItem) })),
+  settings: api
+    .route({
+      method: "GET",
+      path: "/memo/settings",
+      summary: "How the school's memo goes out. Needs changeSchoolSettings",
+    })
+    .errors({ FORBIDDEN: {} })
+    .output(MemoSettings),
+  setSettings: api
+    .route({
+      method: "PATCH",
+      path: "/memo/settings",
+      summary: "Change how the school's memo goes out. Needs changeSchoolSettings",
+    })
+    .errors({ FORBIDDEN: {} })
+    .input(MemoSettings.partial())
+    .output(MemoSettings),
 };

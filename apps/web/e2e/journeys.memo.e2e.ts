@@ -241,8 +241,14 @@ test("weekly memo: a contributor adds parts, the principal sends one back, appro
   await expect(page.locator("[data-print-report]")).not.toContainText(forFamilies);
   await expect(page.locator("[data-print-report]")).not.toContainText(forStaff);
   await page.emulateMedia({ media: "screen" });
-  await page.getByRole("button", { name: "Publish 6 items" }).click();
-  await expect(toast(page, "6 items published.")).toBeVisible();
+  // Sending asks first and says who gets it; afterwards there is nothing left to send.
+  await page.getByRole("button", { name: "Send it now" }).click();
+  const sending = page.getByRole("dialog", { name: "Send the memo now?" });
+  await expect(sending).toContainText(/6 items will go to \d+ parents/);
+  await sending.getByRole("button", { name: "Send it now" }).click();
+  await expect(toast(page, "The memo is out.")).toBeVisible();
+  await expect(page.getByText(/^Sent /)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Send it now" })).toHaveCount(0);
 
   // A parent with children in grades 2 and 7: their parts, and neither staff's nor students'.
   await viewAs(page, parent);
@@ -330,6 +336,79 @@ test("weekly memo: a contributor adds parts, the principal sends one back, appro
   await expect(memoPaper).not.toContainText("Confidential");
   await expect(page.getByRole("main")).toBeHidden();
   await page.emulateMedia({ media: "screen" });
+});
+
+test("weekly memo: the office sets the time, previews it as a parent, sends it now, and a parent reads it", async ({
+  page,
+}) => {
+  const heading = "Journey: picture day";
+  const forStaff = "Journey: duty rota";
+  await start(page, "staff-principal");
+
+  // The school's time: Thursday at 2:30 pm in place of Friday at 4:00.
+  await go(page, "/school-settings");
+  const goesOut = page.getByRole("group", { name: "Goes out" });
+  await choose(page, goesOut, "Day", "Thursday");
+  await expect(toast(page, "Saved").first()).toBeVisible();
+  const time = goesOut.getByLabel("Time");
+  await time.fill("14:30");
+  await time.blur();
+  await expect(toast(page, "Saved")).toHaveCount(2);
+  await expect(time).toHaveValue("14:30");
+  const addBy = page.getByRole("group", { name: "Last time to add an item" });
+  await choose(page, addBy, "Day", "Wednesday");
+
+  // A week of its own, so the other journey's memo stays as it is.
+  const week = "/memo?week=2027-02-01";
+  await go(page, week);
+  const main = page.getByRole("main");
+  await expect(main.getByText("Goes out Thursday, February 4 at 2:30 PM")).toBeVisible();
+  await expect(main.getByText(/add until Wednesday, February 3/)).toBeVisible();
+  await page.getByRole("button", { name: "Add item" }).click();
+  const adding = page.getByRole("dialog", { name: "Add an item" });
+  await adding.getByLabel("Heading").fill(heading);
+  await adding.getByLabel("Text").fill("Wear the school shirt.");
+  await choose(page, adding, "Who reads it", "Parents only");
+  await adding.getByRole("button", { name: "Save" }).click();
+  await expect(adding).toHaveCount(0);
+  const post = await page.request.post("/rpc/memo/add", {
+    headers: { origin: new URL(page.url()).origin },
+    data: {
+      json: {
+        weekOf: "2027-02-01",
+        heading: forStaff,
+        body: "Rooms.",
+        audience: { scope: "staff" },
+      },
+    },
+  });
+  expect(post.status(), await post.text()).toBe(200);
+
+  // What people will get, as a grade 7 parent and then as a staff member.
+  await page.getByRole("button", { name: "What people will get" }).click();
+  const preview = page.getByRole("dialog", { name: "What people will get" });
+  await choose(page, preview, "See it as", "A Grade 7 parent");
+  await expect(preview.getByText(heading)).toBeVisible();
+  await expect(preview.getByText(forStaff)).toHaveCount(0);
+  await choose(page, preview, "See it as", "A staff member");
+  await expect(preview.getByText(forStaff)).toBeVisible();
+  await expect(preview.getByText(heading)).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(preview).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Send it now" }).click();
+  const sending = page.getByRole("dialog", { name: "Send the memo now?" });
+  await expect(sending).toContainText(/2 items will go to \d+ parents/);
+  await expect(sending.getByRole("button", { name: /Wait until Thursday/ })).toBeVisible();
+  await sending.getByRole("button", { name: "Send it now" }).click();
+  await expect(toast(page, "The memo is out.")).toBeVisible();
+  await expect(main.getByText(/^Sent /)).toBeVisible();
+
+  await viewAs(page, parent);
+  await go(page, week);
+  await expect(main.getByText(heading)).toBeVisible();
+  await expect(main.getByText(forStaff)).toHaveCount(0);
+  await expect(main.getByRole("button", { name: "Send it now" })).toHaveCount(0);
 });
 
 /** Swaps the browser's print dialog for a marker, so a test can click Print and read the paper. */

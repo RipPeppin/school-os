@@ -1,9 +1,12 @@
-import { holds, PrintSettings } from "@school-os/contract";
+import { errorKind, holds, MemoSettings, PrintSettings } from "@school-os/contract";
 import { useId } from "react";
 import { useTranslation } from "react-i18next";
 import { Checkbox } from "@school-os/ui/components/checkbox";
-import { Field, FieldLabel } from "@school-os/ui/components/field";
+import { Field, FieldDescription, FieldLabel } from "@school-os/ui/components/field";
+import { Input } from "@school-os/ui/components/input";
+import { ListSkeleton } from "@school-os/ui/components/list-skeleton";
 import { Page, PageHeader, PageSection } from "@school-os/ui/components/page";
+import { QueryError } from "@school-os/ui/components/query-error";
 import {
   Select,
   SelectContent,
@@ -12,9 +15,16 @@ import {
   SelectValue,
 } from "@school-os/ui/components/select";
 import { toast } from "@school-os/ui/components/toast";
-import { useMe, useSetPrintSettings, useSetStaffAlerts } from "../hooks.ts";
+import { weekdayName } from "@school-os/ui/lib/format";
+import {
+  useMe,
+  useMemoSettings,
+  useSetMemoSettings,
+  useSetPrintSettings,
+  useSetStaffAlerts,
+} from "../hooks.ts";
 
-/** The school's own settings (issue 672): its printouts, and who sees emergency alerts. Each change saves at once. */
+/** The school's own settings (issue 672): its printouts, emergency alerts and weekly memo. Each change saves at once. */
 export function SchoolSettingsPage() {
   const { t } = useTranslation();
   const me = useMe();
@@ -30,6 +40,7 @@ export function SchoolSettingsPage() {
       <PageHeader title={t("schoolSettings.title")} description={t("schoolSettings.description")} />
       <PrintSection settings={me.school.print} />
       <AlertSection staffAlerts={me.school.staffAlerts} />
+      <MemoSection />
     </Page>
   );
 }
@@ -106,6 +117,133 @@ function AlertSection({ staffAlerts }: { staffAlerts: boolean }) {
         }
       />
     </PageSection>
+  );
+}
+
+/** When the weekly memo goes out, and whether its parts are checked first (issue 858). */
+function MemoSection() {
+  const { t } = useTranslation();
+  const settings = useMemoSettings();
+  const save = useSetMemoSettings();
+  const change = (next: Partial<MemoSettings>) =>
+    save.mutate(next, {
+      onSuccess: () => toast.success(t("schoolSettings.saved")),
+      onError: () => toast.error(t("schoolSettings.failed")),
+    });
+  const check = (key: "auto" | "check" | "skipNoSchool", on: boolean) => (
+    <CheckSetting
+      label={t(`schoolSettings.memo.${key}`)}
+      help={t(`schoolSettings.memo.${key}Help`)}
+      checked={on}
+      disabled={save.isPending}
+      onChange={(next) => change({ [key]: next })}
+    />
+  );
+  const s = settings.data;
+  return (
+    <PageSection title={t("schoolSettings.memo.title")}>
+      {settings.isError ? (
+        <QueryError kind={errorKind(settings.error)} onRetry={settings.refetch} />
+      ) : !s ? (
+        <ListSkeleton />
+      ) : (
+        <div className="flex flex-col gap-6">
+          {check("auto", s.auto)}
+          {s.auto && (
+            <>
+              <DayAndTime
+                label={t("schoolSettings.memo.goesOut")}
+                help={t("schoolSettings.memo.goesOutHelp")}
+                day={s.day}
+                time={s.time}
+                disabled={save.isPending}
+                onDay={(day) => change({ day })}
+                onTime={(time) => change({ time })}
+              />
+              <DayAndTime
+                label={t("schoolSettings.memo.addBy")}
+                help={t("schoolSettings.memo.addByHelp")}
+                day={s.addByDay}
+                time={s.addByTime}
+                disabled={save.isPending}
+                onDay={(addByDay) => change({ addByDay })}
+                onTime={(addByTime) => change({ addByTime })}
+              />
+              {check("skipNoSchool", s.skipNoSchool)}
+            </>
+          )}
+          {check("check", s.check)}
+        </div>
+      )}
+    </PageSection>
+  );
+}
+
+/** A weekday and a time on the school's clock. The time saves when you leave its field. */
+function DayAndTime({
+  label,
+  help,
+  day,
+  time,
+  disabled,
+  onDay,
+  onTime,
+}: {
+  label: string;
+  help: string;
+  day: number;
+  time: string;
+  disabled: boolean;
+  onDay: (day: number) => void;
+  onTime: (time: string) => void;
+}) {
+  const { t } = useTranslation();
+  const id = useId();
+  const days = [1, 2, 3, 4, 5, 6, 7].map((d) => ({ value: String(d), label: weekdayName(d) }));
+  const commit = (field: HTMLInputElement) => {
+    const next = MemoSettings.shape.time.safeParse(field.value);
+    if (!next.success) field.value = time;
+    else if (next.data !== time) onTime(next.data);
+  };
+  return (
+    <fieldset className="flex flex-col gap-2">
+      <legend className="mb-2 text-sm font-medium">{label}</legend>
+      <div className="flex flex-wrap gap-3">
+        <Field className="w-44">
+          <FieldLabel htmlFor={`${id}-day`}>{t("schoolSettings.memo.day")}</FieldLabel>
+          <Select
+            items={days}
+            value={String(day)}
+            disabled={disabled}
+            onValueChange={(v) => v && onDay(Number(v))}
+          >
+            <SelectTrigger id={`${id}-day`} className="w-full" aria-describedby={`${id}-help`}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {days.map((d) => (
+                <SelectItem key={d.value} value={d.value}>
+                  {d.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </Field>
+        <Field className="w-36">
+          <FieldLabel htmlFor={`${id}-time`}>{t("schoolSettings.memo.time")}</FieldLabel>
+          <Input
+            id={`${id}-time`}
+            type="time"
+            defaultValue={time}
+            aria-describedby={`${id}-help`}
+            onBlur={(e) => commit(e.currentTarget)}
+            // Enter saves and leaves the focus where it is.
+            onKeyDown={(e) => e.key === "Enter" && commit(e.currentTarget)}
+          />
+        </Field>
+      </div>
+      <FieldDescription id={`${id}-help`}>{help}</FieldDescription>
+    </fieldset>
   );
 }
 

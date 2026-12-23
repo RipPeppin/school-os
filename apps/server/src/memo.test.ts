@@ -1,0 +1,421 @@
+// Needs PostgreSQL: set CONTROL_DATABASE_URL (CI does). Issue 858: the weekly memo goes out by itself
+// at the school's time, once, with only the checked parts. Each test uses weeks of its own.
+import { ORPCError } from "@orpc/client";
+import { DEFAULT_MEMO_SETTINGS, type MemoAudience, type MemoSettings } from "@school-os/contract";
+import { DEMO } from "@school-os/fake-data";
+import { eq, inArray, like, sql } from "drizzle-orm";
+import { readFile } from "node:fs/promises";
+import { afterAll, beforeAll, expect, it } from "vitest";
+import { describePostgres } from "./testing.ts";
+import { FAKE_SCHOOL_NOW, serverAs, suiteDatabases } from "./test-databases.ts";
+
+describePostgres("the weekly memo's schedule on PostgreSQL", () => {
+  let app: typeof import("./app.ts").app;
+  let index: typeof import("./db/index.ts");
+  let clock: typeof import("./clock.ts");
+  let runMemo: () => Promise<void>;
+  const dbs = suiteDatabases("memo");
+  const HOST = "localhost";
+
+  beforeAll(async () => {
+    process.env["CONTROL_DATABASE_URL"] = dbs.url("control");
+    clock = await import("./clock.ts");
+    clock.setNow(FAKE_SCHOOL_NOW);
+    index = await import("./db/index.ts");
+    const appModule = await import("./app.ts");
+    app = appModule.app;
+    const { createNotifications } = await import("./notifications.ts");
+    const notifications = createNotifications({
+      schoolFor: index.schoolById,
+      enqueue: async () => {},
+      email: async () => {},
+      signInLink: async () => "link",
+    });
+    appModule.setNotifications(notifications);
+    const { seed } = await import("./db/seed.ts");
+    await seed({ hostname: HOST, databaseUrl: dbs.url("school") });
+    const memoSchedule = await import("./memo-schedule.ts");
+    runMemo = async () => {
+      const school = await index.schoolForHost(HOST);
+      await memoSchedule.runMemo(school!, notifications);
+    };
+  }, 120_000);
+
+  afterAll(async () => {
+    await index.closeAll();
+    await dbs.drop();
+  }, 60_000);
+
+  const as = serverAs(() => app, HOST);
+  const code = (p: Promise<unknown>) =>
+    p.then(
+      () => "ok",
+      (e: unknown) => (e instanceof ORPCError ? e.code : String(e)),
+    );
+  const at = (instant: string) => clock.setNow(instant);
+  /** Notice titles this person has about the week. */
+  const told = async (id: string, weekOf: string) =>
+    (await as(id).core.inbox()).map((n) => n.title).filter((title) => title.includes(weekOf));
+  const titles = async (id: string, weekOf: string) =>
+    (await as(id).memo.week({ weekOf })).items.map((i) => i.heading).toSorted();
+  const add = (
+    who: string,
+    weekOf: string,
+    heading: string,
+    audience: MemoAudience = { scope: "school", to: "both" },
+  ) => as(who).memo.add({ weekOf, heading, body: "Text.", audience });
+  const set = (change: Partial<MemoSettings>) => as(DEMO.principal).memo.setSettings(change);
+  const outbox = async () => {
+    const school = await index.schoolForHost(HOST);
+    return school!.db;
+  };
+
+  /** A contributor who checks nothing: the homeroom teacher, given the role once. */
+  let contributor: Promise<string> | undefined;
+  const coach = () =>
+    (contributor ??= (async () => {
+      const principal = as(DEMO.principal);
+      const role = await principal.core.saveRole({
+        name: "Memo contributor",
+        abilities: ["contributeToMemo"],
+        confirmed: true,
+      });
+      await principal.core.giveRole({
+        roleId: role.id,
+        personId: DEMO.homeroomTeacher,
+        scope: { kind: "school" },
+      });
+      return DEMO.homeroomTeacher;
+    })());
+
+  it("a new school sends by itself on Friday at 4:00 pm; only settings managers change it, on the record", async () => {
+    at("2026-09-28T12:00:00Z");
+    expect(await as(DEMO.principal).memo.settings()).toEqual(DEFAULT_MEMO_SETTINGS);
+    for (const id of [DEMO.teacher, DEMO.office, DEMO.parent]) {
+      expect(await code(as(id).memo.settings())).toBe("FORBIDDEN");
+      expect(await code(as(id).memo.setSettings({ auto: false }))).toBe("FORBIDDEN");
+    }
+    await set({ time: "15:00" });
+    await set({ time: "15:00" });
+    await set({ time: "16:00" });
+    const { auditEntry } = index.schoolSchema;
+    const entries = await (
+      await outbox()
+    )
+      .select()
+      .from(auditEntry)
+      .where(eq(auditEntry.action, "memoSettings.changed"));
+    // Saving the same value again changes nothing and logs nothing.
+    expect(entries).toHaveLength(2);
+  });
+
+  it("sends only checked parts, once, and moves the rest where their writers see them", async () => {
+    const writer = await coach();
+    at("2026-10-05T12:00:00Z");
+    const week = "2026-10-05";
+    await add(DEMO.principal, week, "Checked");
+    await add(writer, week, "Unchecked");
+    // A minute before Friday 4:00 pm in New York: nothing yet.
+    at("2026-10-09T19:59:00Z");
+    await runMemo();
+    expect(await titles(DEMO.parent, week)).toEqual([]);
+
+    // Three sweeps at once, and one after a restart: one memo, one notice each.
+    at("2026-10-09T20:00:00Z");
+    await Promise.all([runMemo(), runMemo(), runMemo()]);
+    await runMemo();
+    expect(await titles(DEMO.parent, week)).toEqual(["Checked"]);
+    expect(await told(DEMO.parent, week)).toEqual([`Memo, week of ${week}`]);
+
+    expect(await titles(DEMO.parent, "2026-10-12")).toEqual([]);
+    const mine = await as(writer).memo.week({ weekOf: week });
+    expect(mine.items.find((i) => i.heading === "Unchecked")).toMatchObject({
+      weekOf: "2026-10-12",
+      movedFrom: week,
+      status: "submitted",
+    });
+    expect(mine.schedule).toMatchObject({ state: "sent", at: "2026-10-09T16:00:00" });
+    // The week is closed: a new part, even a reviewer's, goes to the next memo.
+    expect(await add(DEMO.principal, week, "Afterwards")).toMatchObject({ weekOf: "2026-10-12" });
+    const { auditEntry } = index.schoolSchema;
+    const sent = await (
+      await outbox()
+    )
+      .select()
+      .from(auditEntry)
+      .where(eq(auditEntry.action, "memo.sent"));
+    expect(sent).toMatchObject([{ actorId: "system", details: { weekOf: week, parts: 1 } }]);
+  });
+
+  it("reminds the checkers once, the day before, only when parts wait", async () => {
+    const writer = await coach();
+    at("2026-11-02T13:00:00Z");
+    const week = "2026-11-02";
+    await add(DEMO.principal, week, "Checked already");
+    /** This week's reminders in the inbox. */
+    const reminders = async (id: string) =>
+      (await as(id).core.inbox()).filter(
+        (n) => n.title.startsWith("Memo items") && n.body.includes("2026-11-06"),
+      );
+    at("2026-11-05T21:30:00Z"); // Thursday 4:30 pm, standard time.
+    await runMemo();
+    expect(await told(DEMO.principal, week)).toEqual([]);
+    // A part a reviewer's colleague left waiting, added before Thursday's cut-off.
+    at("2026-11-05T15:00:00Z");
+    await add(writer, week, "Waiting");
+    at("2026-11-05T21:30:00Z");
+    await runMemo();
+    await runMemo();
+    expect(await reminders(DEMO.principal)).toMatchObject([{ title: "Memo items to check: 1" }]);
+    expect(await reminders(writer)).toEqual([]);
+  });
+
+  it("sends nothing when nothing is checked, and tells the checkers", async () => {
+    const writer = await coach();
+    at("2026-11-23T13:00:00Z");
+    const week = "2026-11-23";
+    await add(writer, week, "Never checked");
+    at("2026-11-27T21:00:00Z");
+    await runMemo();
+    expect(await told(DEMO.principal, week)).toEqual([`No memo went out, week of ${week}`]);
+    expect(await told(DEMO.parent, week)).toEqual([]);
+    expect((await as(writer).memo.week({ weekOf: week })).items[0]).toMatchObject({
+      weekOf: "2026-11-30",
+      movedFrom: week,
+    });
+  });
+
+  it("skips a week whose school days are all holidays, keeping its parts for the next", async () => {
+    at("2026-12-28T13:00:00Z");
+    const week = "2026-12-28";
+    await as(DEMO.principal).calendar.saveSchoolEvent({
+      title: "Break",
+      kind: "holiday",
+      startsAt: "2026-12-28T00:00:00",
+      endsAt: "2027-01-01T23:59:00",
+      allDay: true,
+      audience: { scope: "school" },
+    });
+    await add(DEMO.principal, week, "Waits out the break");
+    expect((await as(DEMO.principal).memo.week({ weekOf: week })).schedule?.noSchool).toBe(true);
+    at("2027-01-01T21:00:00Z");
+    await runMemo();
+    expect(await told(DEMO.parent, week)).toEqual([]);
+    const next = await as(DEMO.principal).memo.week({ weekOf: "2027-01-04" });
+    expect(next.items.map((i) => [i.heading, i.status])).toContainEqual([
+      "Waits out the break",
+      "approved",
+    ]);
+  });
+
+  it("sends up to a day late, and after that only says it didn't", async () => {
+    at("2027-01-18T13:00:00Z");
+    await add(DEMO.principal, "2027-01-18", "A day late");
+    at("2027-01-23T20:00:00Z"); // Saturday 3:00 pm, 23 hours late.
+    await runMemo();
+    expect(await titles(DEMO.parent, "2027-01-18")).toEqual(["A day late"]);
+
+    at("2027-02-08T13:00:00Z");
+    await add(DEMO.principal, "2027-02-08", "Too late");
+    at("2027-02-13T22:00:00Z"); // 25 hours late.
+    await runMemo();
+    await runMemo();
+    expect(await titles(DEMO.parent, "2027-02-08")).toEqual([]);
+    expect(await told(DEMO.principal, "2027-02-08")).toEqual([
+      "The memo didn't go out, week of 2027-02-08",
+    ]);
+    // It can still be sent by hand.
+    expect(await as(DEMO.principal).memo.publish({ weekOf: "2027-02-08" })).toMatchObject({
+      published: 1,
+    });
+  });
+
+  it("keeps the school's clock time across daylight saving, and sends once", async () => {
+    // Sunday 2:30 am doesn't exist on 14 March 2027: it goes out as soon as the clocks have moved.
+    at("2027-03-08T13:00:00Z");
+    await set({ day: 7, time: "02:30" });
+    await add(DEMO.principal, "2027-03-08", "Spring");
+    at("2027-03-14T06:59:00Z"); // 1:59 am EST
+    await runMemo();
+    expect(await titles(DEMO.parent, "2027-03-08")).toEqual([]);
+    at("2027-03-14T07:00:00Z"); // 3:00 am EDT
+    await runMemo();
+    expect(await titles(DEMO.parent, "2027-03-08")).toEqual(["Spring"]);
+
+    // 1:30 am happens twice on 7 November 2027.
+    at("2027-11-01T13:00:00Z");
+    await set({ time: "01:30" });
+    await add(DEMO.principal, "2027-11-01", "Autumn");
+    at("2027-11-07T05:30:00Z");
+    await runMemo();
+    await add(DEMO.principal, "2027-11-08", "Not yet");
+    at("2027-11-07T06:30:00Z");
+    await runMemo();
+    expect(await told(DEMO.parent, "2027-11-01")).toEqual(["Memo, week of 2027-11-01"]);
+    await set({ day: 5, time: "16:00" });
+  });
+
+  it("never fires for a time already past when sending by itself is turned on or moved", async () => {
+    at("2027-04-05T12:00:00Z");
+    await set({ auto: false });
+    await add(DEMO.principal, "2027-04-05", "By hand");
+    at("2027-04-09T21:00:00Z"); // Friday 5:00 pm
+    await runMemo();
+    expect(await titles(DEMO.parent, "2027-04-05")).toEqual([]);
+    await set({ auto: true });
+    await runMemo();
+    expect(await titles(DEMO.parent, "2027-04-05")).toEqual([]);
+    expect((await as(DEMO.principal).memo.week({ weekOf: "2027-04-05" })).schedule).toMatchObject({
+      state: "waiting",
+    });
+    expect(
+      (await as(DEMO.principal).memo.week({ weekOf: "2027-04-05" })).schedule,
+    ).not.toHaveProperty("sendsAt");
+  });
+
+  it("after the last time to add, a contributor's part waits for the next memo", async () => {
+    const writer = await coach();
+    at("2027-05-06T18:59:00Z"); // Thursday 2:59 pm
+    expect(await add(writer, "2027-05-03", "In time")).toMatchObject({ weekOf: "2027-05-03" });
+    at("2027-05-06T19:00:00Z");
+    expect(await add(writer, "2027-05-03", "Too late")).toMatchObject({ weekOf: "2027-05-10" });
+    expect(await add(DEMO.principal, "2027-05-03", "The office")).toMatchObject({
+      weekOf: "2027-05-03",
+    });
+  });
+
+  it("reads a last time to add that falls after sending as the sending time, or the week before", async () => {
+    const { addByAt } = await import("./memo-schedule.ts");
+    const s = { ...DEFAULT_MEMO_SETTINGS, day: 4, time: "14:30" };
+    expect(addByAt("2027-06-07", { ...s, addByDay: 4 })).toBe("2027-06-10T14:30:00");
+    expect(addByAt("2027-06-07", { ...s, addByDay: 3 })).toBe("2027-06-09T15:00:00");
+    expect(addByAt("2027-06-07", { ...s, addByDay: 5 })).toBe("2027-06-04T15:00:00");
+  });
+
+  it("sends now once: it says who gets it, and the schedule doesn't send again", async () => {
+    const writer = await coach();
+    at("2027-06-07T12:00:00Z");
+    const week = "2027-06-07";
+    const principal = as(DEMO.principal);
+    await add(DEMO.principal, week, "Now");
+    await add(writer, week, "Later");
+    for (const id of [writer, DEMO.teacher, DEMO.parent]) {
+      expect(await code(as(id).memo.sendPlan({ weekOf: week }))).toBe("FORBIDDEN");
+      expect(await code(as(id).memo.publish({ weekOf: week }))).toBe("FORBIDDEN");
+    }
+    const plan = await principal.memo.sendPlan({ weekOf: week });
+    expect(plan).toMatchObject({ parts: 1, unchecked: 1, staff: 0 });
+    expect(plan.parents).toBeGreaterThan(0);
+    expect(await principal.memo.publish({ weekOf: week })).toEqual({ published: 1, moved: 1 });
+    // The plan counted the people the notices went to.
+    const { notice } = index.schoolSchema;
+    const rows = await (
+      await outbox()
+    )
+      .select()
+      .from(notice)
+      .where(like(notice.title, `Memo, week of ${week}`));
+    expect(rows).toHaveLength(plan.parents + plan.students);
+    expect(new Set(rows.map((r) => r.recipientId)).size).toBe(rows.length);
+
+    expect(await code(principal.memo.publish({ weekOf: week }))).toBe("CONFLICT");
+    at("2027-06-11T20:00:00Z");
+    await runMemo();
+    expect(await told(DEMO.parent, week)).toHaveLength(1);
+    expect((await principal.memo.week({ weekOf: week })).schedule?.state).toBe("sent");
+  });
+
+  it("previews what each reader would get, by the real audience rules, to checkers only", async () => {
+    const writer = await coach();
+    at("2027-09-06T12:00:00Z");
+    const week = "2027-09-06";
+    const principal = as(DEMO.principal);
+    const grade = (await as(DEMO.parent).core.me()).students.find(
+      (s) => s.id === DEMO.student612,
+    )!.gradeLevel!;
+    await add(DEMO.principal, week, "everyone");
+    await add(DEMO.principal, week, "grade parents", {
+      scope: "grade",
+      gradeLevel: grade,
+      to: "parents",
+    });
+    await add(DEMO.principal, week, "grade students", {
+      scope: "grade",
+      gradeLevel: grade,
+      to: "students",
+    });
+    await add(DEMO.principal, week, "other grade", { scope: "grade", gradeLevel: 1, to: "both" });
+    await add(DEMO.principal, week, "staff", { scope: "staff" });
+    await principal.memo.add({
+      weekOf: week,
+      heading: "lunch",
+      body: "Text.",
+      audience: { scope: "school", to: "both" },
+      button: "lunch",
+    });
+    await add(writer, week, "unchecked");
+
+    const preview = async (reader: "parent" | "student" | "staff") =>
+      (await principal.memo.preview({ weekOf: week, reader, gradeLevel: grade })).items;
+    const headings = async (reader: "parent" | "student" | "staff") =>
+      (await preview(reader)).map((i) => i.heading).toSorted();
+    expect(await headings("parent")).toEqual(["everyone", "grade parents", "lunch"]);
+    expect(await headings("student")).toEqual(["everyone", "grade students", "lunch"]);
+    expect(await headings("staff")).toEqual(["everyone", "lunch", "staff"]);
+    const button = async (reader: "parent" | "student") =>
+      (await preview(reader)).find((i) => i.heading === "lunch")?.button;
+    expect(await button("parent")).toEqual({ place: "lunch", usable: true });
+    expect(await button("student")).toBeUndefined();
+    for (const id of [writer, DEMO.teacher, DEMO.parent])
+      expect(await code(as(id).memo.preview({ weekOf: week, reader: "parent" }))).toBe("FORBIDDEN");
+
+    // The student's own memo, once sent, is what their preview showed.
+    await principal.memo.publish({ weekOf: week });
+    expect(await titles(DEMO.student612, week)).toEqual(["everyone", "grade students", "lunch"]);
+  });
+
+  it("where the school checks no parts, they go out as written", async () => {
+    const writer = await coach();
+    at("2027-10-04T12:00:00Z");
+    await set({ check: false });
+    const week = "2027-10-04";
+    const part = await add(writer, week, "As written");
+    expect(part.status).toBe("approved");
+    const edited = await as(writer).memo.edit({
+      id: part.id,
+      heading: "As changed",
+      body: "Text.",
+      audience: { scope: "school", to: "both" },
+    });
+    expect(edited.status).toBe("approved");
+    at("2027-10-08T20:00:00Z");
+    await runMemo();
+    expect(await titles(DEMO.parent, week)).toEqual(["As changed"]);
+    await set({ check: true });
+  });
+
+  it("an upgraded school starts with sending by itself off; a school added later has it on", async () => {
+    const file = new URL("../drizzle/school/0071_memo_schedule.sql", import.meta.url);
+    const statements = (await readFile(file, "utf8")).split("--> statement-breakpoint");
+    const db = await outbox();
+    const rollback = new Error("rollback");
+    const read: unknown[] = [];
+    const attempt = db.transaction(async (tx) => {
+      await tx.execute(sql`drop table memo_week`);
+      await tx.execute(sql`alter table memo_item drop column moved_from`);
+      await tx.execute(sql`alter table school drop column memo_settings`);
+      for (const statement of statements) await tx.execute(sql.raw(statement));
+      const { school } = index.schoolSchema;
+      const [upgraded] = await tx.select().from(school);
+      await tx.insert(school).values({ ...upgraded!, id: "later", memoSettings: undefined });
+      const [added] = await tx
+        .select()
+        .from(school)
+        .where(inArray(school.id, ["later"]));
+      read.push(upgraded?.memoSettings, added?.memoSettings);
+      throw rollback;
+    });
+    await expect(attempt).rejects.toBe(rollback);
+    expect(read).toEqual([{ ...DEFAULT_MEMO_SETTINGS, auto: false }, DEFAULT_MEMO_SETTINGS]);
+  });
+});

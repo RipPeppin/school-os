@@ -23,16 +23,33 @@ You can add items only if the principal gave you a role that allows it.
 1. Tap **Add item**.
 2. Write a short heading and the text. Choose who the item is for. For the whole school or one grade, also choose **Parents and students**, **Parents only** or **Students only**.
    If it happens on a day, choose **A day**, or **A calendar event** to show that event's own day and time. If people have something to do, choose a button. If the form says some readers can’t see the event, they get the item without its date.
-3. Tap **Send for review**.
+3. Tap **Send for review**. Where the school checks no items, tap **Save**.
 
-Your item shows under **Your items** with its state. If the principal sends it back, read the note, tap **Edit**, make the change and send it again.
+Your item shows under **Your items** with its state. If it is sent back to you, read the note, tap **Edit**, make the change and send it again.
 
-## Review and publish
+The top of the page says when the memo goes out and until when you can add to it. An item you add later goes in the next memo. If nobody checks your item in time, it moves to next week's memo, and it says so under **Your items**.
 
-The principal, or a person with a role that allows it, reviews every item.
+## Check the memo
+
+The principal, or a person with a role that allows it, checks the items.
 
 1. Under **Waiting for review**, read each item.
 2. Tap **Approve**, **Edit**, **Send back** (write what should change), or **Move to next week**.
-3. Under **Ready to publish**, tap **Publish**. Each person gets a notice that the memo is out, and sees only their items.
+3. Tap **What people will get** to see the memo as a parent or student of a grade, or a staff member, would get it.
+
+The memo goes out by itself at the school's time, with only the checked items. You get a reminder the day before if items are waiting. If nothing is checked, nothing is sent, and you get a notice.
+
+To send it earlier, tap **Send it now**. It says who gets it before anything goes. The memo does not go out a second time that week.
 
 You can still edit an item after it goes out. Readers see it marked **Updated**.
+
+## Choose when it goes out
+
+The principal, or a person who may change school settings, opens **School settings** and finds **Weekly memo**. There you choose:
+
+- whether it goes out by itself, and on which day and time
+- the last time to add an item
+- whether items are checked first
+- whether a week with no school is skipped
+
+A new school sends on Friday at 4:00 pm. A school that already used the memo starts with sending by itself turned off.
