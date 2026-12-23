@@ -178,11 +178,16 @@ function Discussion({
     // The last row, not its number: a reply shown before the server confirms it shares the number.
   }, [focus, last, newer, cursor]);
 
-  // The error's line shortens the pane, which would hide the newest reply.
-  useLayoutEffect(() => {
+  // A longer draft, an error line or a phone's keyboard shortens the pane, which would hide the newest reply.
+  useEffect(() => {
     const el = pane.current;
-    if (el && loadError && tail.current) el.scrollTop = el.scrollHeight;
-  }, [loadError]);
+    if (!el || typeof ResizeObserver !== "function") return undefined;
+    const observer = new ResizeObserver(() => {
+      if (tail.current) el.scrollTop = el.scrollHeight;
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
 
   // A page fetch is not a read receipt. Advance only to the last row actually visible
   // in a foreground tab, including when the person stops partway through an older page.
@@ -339,6 +344,8 @@ function Discussion({
                 // Off-screen messages skip layout and paint until they scroll near. Paint containment clips
                 // focus rings at the edge: widen the clip, or skip the saving where that is unsupported.
                 "min-w-0 [contain-intrinsic-size:auto_72px] [content-visibility:auto] [overflow-clip-margin:4px] not-supports-[overflow-clip-margin:4px]:[content-visibility:visible]",
+                // The newest are always measured, so the end of the conversation is where it really is.
+                i >= messages.length - 30 && "[content-visibility:visible]",
                 messageId === m.id && "rounded-lg ring-2 ring-ring",
               )}
             >

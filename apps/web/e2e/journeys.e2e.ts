@@ -1714,7 +1714,10 @@ test.describe("Staff Hub", () => {
         .poll(() => page.evaluate(() => document.documentElement.scrollHeight))
         .toBe(height);
       await expect(reply).toBeInViewport({ ratio: 1 });
-      await expect(button(page, "Send")).toBeInViewport({ ratio: 1 });
+      // With nothing written, a narrow screen has the microphone where Send comes.
+      await expect(button(page, width < 768 ? "Record a voice message" : "Send")).toBeInViewport({
+        ratio: 1,
+      });
     }
     await button(page, "Dismiss").click();
     await expect(recovered).toHaveCount(0);

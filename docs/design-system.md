@@ -88,7 +88,7 @@ Messages and Staff Hub keep the list beside the open conversation on a computer.
 
 Everything pressable is at least 44px tall on a phone.
 
-**Phone menu**: on a phone, the menu is a bar at the bottom of the screen, where a thumb reaches, with an icon and a word for each place. It has five places at most, and the last one is More, which opens a page with the rest. Computers keep the side menu. The bar goes away while a full-screen dialog is open and while the keyboard is up. Tabs inside a page (Today, Work, Grades) stay under the page title, because they change that page and don't take people somewhere else. Two bars at the bottom would look like one menu. The button left at the top holds only the school, the colour theme and the account.
+**Phone menu**: on a phone, the menu is a bar at the bottom of the screen, where a thumb reaches, with an icon and a word for each place. It has five places at most, and the last one is More, which opens a page with the rest. Computers keep the side menu. The bar goes away while a full-screen dialog is open and while the keyboard is up. An open Staff Hub conversation also takes its place and the top bar's, until Back. Tabs inside a page (Today, Work, Grades) stay under the page title, because they change that page and don't take people somewhere else. Two bars at the bottom would look like one menu. The button left at the top holds only the school, the colour theme and the account.
 
 ### Things that inform
 

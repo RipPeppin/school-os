@@ -222,6 +222,15 @@ export function Failure({ error, retry }: { error: unknown; retry?: () => unknow
   );
 }
 
+/**
+ * On a phone everything pressable inside is at least 44px. Something that must look smaller, such as a name
+ * or a reaction, is marked `data-small` and takes `smallTouch`, which widens where a finger can press.
+ */
+export const touchSizes =
+  "max-md:[&_:is(button,summary,select,[role=combobox],[role=menuitem],[role=option],[data-slot=input-group],input:not([type=checkbox],[type=radio],[type=range],[type=file])):not([role=checkbox],[role=switch],[data-small])]:min-h-11 max-md:[&_button:not([role=checkbox],[role=switch],[data-small])]:min-w-11 max-md:[&_summary]:content-center";
+export const smallTouch =
+  "relative max-md:after:absolute max-md:after:inset-x-0 max-md:after:-inset-y-3";
+
 export function Modal({
   title,
   description,
@@ -247,10 +256,11 @@ export function Modal({
           // These forms have no responsive fields. Chromium 146 can skip the
           // Save button and help text inside a size container in a modal.
           "[&_[data-slot=field-group]]:[container-type:normal]",
+          touchSizes,
         )}
         showCloseButton={false}
       >
-        <DialogHeader className="pe-8 text-start">
+        <DialogHeader className="pe-10 text-start">
           <DialogTitle className="wrap-anywhere">{title}</DialogTitle>
           {description && <DialogDescription>{description}</DialogDescription>}
         </DialogHeader>
@@ -299,7 +309,7 @@ export function Choice<T extends string>({
         <SelectTrigger id={id} aria-label={label} className={compact ? "max-w-full" : "w-full"}>
           <SelectValue />
         </SelectTrigger>
-        <SelectContent>
+        <SelectContent className={touchSizes}>
           <SelectGroup>
             {options.map((o) => (
               <SelectItem key={o.value} value={o.value}>
@@ -326,7 +336,7 @@ export function Check({
 }) {
   const id = useId();
   return (
-    <Field orientation="horizontal">
+    <Field orientation="horizontal" className="max-md:min-h-11">
       <Checkbox
         id={id}
         aria-label={label}
@@ -334,7 +344,9 @@ export function Check({
         disabled={disabled}
         onCheckedChange={set}
       />
-      <FieldLabel htmlFor={id}>{label}</FieldLabel>
+      <FieldLabel htmlFor={id} className="max-md:min-h-11">
+        {label}
+      </FieldLabel>
     </Field>
   );
 }
