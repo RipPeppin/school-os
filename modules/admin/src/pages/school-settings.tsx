@@ -134,7 +134,7 @@ function MemoSection() {
       onSuccess: () => toast.success(t("schoolSettings.saved")),
       onError: () => toast.error(t("schoolSettings.failed")),
     });
-  const check = (key: "auto" | "check" | "skipNoSchool", on: boolean) => (
+  const check = (key: "auto" | "check" | "allStaff" | "skipNoSchool", on: boolean) => (
     <CheckSetting
       label={t(`schoolSettings.memo.${key}`)}
       help={t(`schoolSettings.memo.${key}Help`)}
@@ -182,6 +182,7 @@ function MemoSection() {
             </>
           )}
           {check("check", s.check)}
+          {check("allStaff", s.allStaff)}
         </div>
       )}
     </PageSection>

@@ -679,7 +679,10 @@ describePostgres("communication on PostgreSQL", () => {
       audience,
     });
 
-    // Only staff the school names contribute.
+    // Only this test's items, not the fake school's.
+    await index.schoolDb(dbUrl("school")).delete(index.schoolSchema.memoItem);
+    // A school that names who contributes (issue 857): nobody else does.
+    await principal.memo.setSettings({ allStaff: false });
     for (const id of [DEMO.teacher, DEMO.parent, DEMO.student612])
       expect(await code(as(id).memo.add(item("x", { scope: "school", to: "both" })))).toBe(
         "FORBIDDEN",

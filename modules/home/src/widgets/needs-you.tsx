@@ -14,7 +14,7 @@ const SHOWN = 5;
 export type NeedRow = {
   id: string;
   /** Stable, so a person can turn a kind of row off (issue 438). */
-  kind: "attendance" | "family" | "staffHub" | "grading";
+  kind: "attendance" | "family" | "staffHub" | "grading" | "memo";
   icon: LucideIcon;
   /** Only for a status, such as a register not taken. */
   tone?: "warning" | undefined;
@@ -26,7 +26,7 @@ export type NeedRow = {
 
 /**
  * The one list of what waits on this person, for every Home. It says nothing waits only when it was
- * given rows: without them it shows `error`, or a skeleton.
+ * given rows and no error: without rows it shows `error`, or a skeleton.
  */
 export function NeedsYou({ rows, error }: { rows: NeedRow[] | undefined; error: ReactNode }) {
   const { t } = useTranslation();
@@ -40,10 +40,11 @@ export function NeedsYou({ rows, error }: { rows: NeedRow[] | undefined; error: 
         </span>
       }
     >
+      {error}
       {!rows ? (
-        error || <ListSkeleton rows={3} />
+        !error && <ListSkeleton rows={3} />
       ) : rows.length === 0 ? (
-        <p className="text-sm text-muted-foreground">{t("home.needs.none")}</p>
+        !error && <p className="text-sm text-muted-foreground">{t("home.needs.none")}</p>
       ) : (
         <div className="flex flex-col items-start gap-2">
           <ul className="@container flex w-full flex-col divide-y overflow-hidden rounded-xl border bg-card">

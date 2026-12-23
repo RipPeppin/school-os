@@ -1,5 +1,6 @@
 // The only file in this module that talks to the API (ADR 0002).
 // shortcut: home reads every area's procedures from here; move each area's hooks to its module when that module is ported.
+import { errorKind } from "@school-os/contract";
 import { useSyncExternalStore } from "react";
 import {
   onlineManager,
@@ -244,9 +245,9 @@ export function usePinLink() {
 }
 
 /** One week's memo as the signed-in person may see it (issue 481). */
-export function useMemoWeek(weekOf: string | undefined) {
+export function useMemoWeek(weekOf: string | undefined, enabled = true) {
   const api = useApi();
-  return useQuery(api.memo.week.queryOptions({ input: { weekOf } }));
+  return useQuery({ ...api.memo.week.queryOptions({ input: { weekOf } }), enabled });
 }
 
 function useRefreshMemo() {
@@ -255,19 +256,51 @@ function useRefreshMemo() {
   return () => queryClient.invalidateQueries({ queryKey: api.memo.key() });
 }
 
+/** A lost connection or a failed server: the save may or may not have landed. */
+export const unsureSave = (kind: string) => ["network", "server", "unknown"].includes(kind);
+
+/**
+ * A refusal means something changed: it is fetched before the save counts as failed, so the pop-up
+ * says what happened at once.
+ */
+function useSaveRefresh() {
+  const refresh = useRefreshMemo();
+  return {
+    onSuccess: refresh,
+    onError: (error: unknown) => (unsureSave(errorKind(error)) ? undefined : refresh()),
+  };
+}
+
 export function useAddMemoItem() {
   const api = useApi();
-  return useMutation(api.memo.add.mutationOptions({ onSuccess: useRefreshMemo() }));
+  return useMutation(api.memo.add.mutationOptions(useSaveRefresh()));
 }
 
 export function useEditMemoItem() {
   const api = useApi();
-  return useMutation(api.memo.edit.mutationOptions({ onSuccess: useRefreshMemo() }));
+  return useMutation(api.memo.edit.mutationOptions(useSaveRefresh()));
 }
 
 export function useReviewMemoItem() {
   const api = useApi();
   return useMutation(api.memo.review.mutationOptions({ onSuccess: useRefreshMemo() }));
+}
+
+export function useRemoveMemoItem() {
+  const api = useApi();
+  return useMutation(api.memo.remove.mutationOptions({ onSuccess: useRefreshMemo() }));
+}
+
+/** Refreshed after a refusal too: somebody else changed the item, or its memo went out. */
+export function useUndoMemoItem() {
+  const api = useApi();
+  return useMutation(api.memo.undo.mutationOptions({ onSettled: useRefreshMemo() }));
+}
+
+/** What waits for the signed-in person in the memo (issue 857). */
+export function useMemoNeeds() {
+  const api = useApi();
+  return useQuery(api.memo.needs.queryOptions());
 }
 
 export function usePublishMemo() {

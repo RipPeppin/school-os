@@ -1,5 +1,5 @@
 {
-  "id": "d5dc23d6-aac7-4309-9173-1bac04525908",
+  "id": "975b761e-e9a2-4aee-8050-23a708e5b54e",
   "prevId": "50497bfb-8e1b-48dd-a012-ca6af70d29ad",
   "version": "7",
   "dialect": "postgresql",
@@ -5362,6 +5362,18 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
+        },
+        "removed_at": {
+          "name": "removed_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "undo": {
+          "name": "undo",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -7179,7 +7191,7 @@
           "type": "jsonb",
           "primaryKey": false,
           "notNull": true,
-          "default": "'{\"auto\":true,\"day\":5,\"time\":\"16:00\",\"addByDay\":4,\"addByTime\":\"15:00\",\"check\":true,\"skipNoSchool\":true}'::jsonb"
+          "default": "'{\"auto\":true,\"day\":5,\"time\":\"16:00\",\"addByDay\":4,\"addByTime\":\"15:00\",\"check\":true,\"allStaff\":true,\"skipNoSchool\":true}'::jsonb"
         },
         "grade_categories": {
           "name": "grade_categories",
@@ -7194,13 +7206,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": true
-        },
-        "closed_grades": {
-          "name": "closed_grades",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{\"rules\":\"keep\",\"scores\":\"chosen\"}'::jsonb"
         }
       },
       "indexes": {},

@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 
-const query = "(max-width: 767px)";
+// Tailwind's `md`, in rem like the CSS: the phone's text size moves both together.
+const query = "(width < 48rem)";
 
 function subscribe(onChange: () => void) {
   const mql = window.matchMedia(query);
@@ -8,7 +9,7 @@ function subscribe(onChange: () => void) {
   return () => mql.removeEventListener("change", onChange);
 }
 
-/** True below the md breakpoint (768px), where the sidebar becomes a sheet. */
+/** True below the md breakpoint, where the sidebar becomes a sheet. */
 export function useIsMobile() {
   return useSyncExternalStore(
     subscribe,
