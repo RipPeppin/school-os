@@ -1,6 +1,6 @@
 # Features
 
-This file lists every feature school-os plans to have. It groups them into the core, which every school gets, and modules, which a school turns on. [The roadmap](roadmap.md) is built from this list.
+This file lists what works in the alpha and what is planned. It groups features into the core and modules. Switching whole modules on or off per school is planned ([#836](https://github.com/Today20092/school-os/issues/836)). [The roadmap](roadmap.md) is built from this list.
 
 **The stages are proposals.** The pilot decision ([#4](https://github.com/Today20092/school-os/issues/4)) decides them. Other open decisions on the map ([#1](https://github.com/Today20092/school-os/issues/1)) can move a feature too.
 
@@ -50,7 +50,7 @@ These are the problems at the pilot school, the first school to use school-os. O
 - **Roles:** P = parent, K5 = student K–5, 612 = student 6–12, T = teacher, A = admin or office, H = host (the person who runs the server).
 - **Found in:** Canvas, School Pro, Classroom (Google Classroom), or new (none of the three has it).
 - **Stage (proposed):** alpha, pilot, beta, 1.0 or later. The stages are defined in [releasing.md](releasing.md). A module's stage is the stage of its first feature. Some of its features come later.
-- **Status:** Working means you can use it today in the app on the fake school, or with the admin command line for host features. Planned means it is not built yet. A pull request that makes a feature work changes its status here. The product website's Features page is built from this file, so it shows the change on the next build.
+- **Status:** Working means available in the alpha. Some tools need a configured school server, an outside account or the admin command line. The [public demo](development.md#the-public-demo) uses a made-up school and has limits. Planned means not available yet. Update the status here when a feature starts working. The website builds its full feature list from these tables.
 
 ## Core
 
@@ -60,23 +60,23 @@ The core is what every school gets and no school turns off. Every module depends
 
 | Feature | What it does | Roles | Found in | Stage | Status |
 |---|---|---|---|---|---|
-| Many schools on one install | Every record carries a school ID, so one server can host many schools and keep their data apart. | H | new | alpha | Working |
+| Many schools on one install | Each school has its own PostgreSQL database, even when several schools share a server. A separate database keeps the list of schools. | H | new | alpha | Working |
 | Module switches per school | An admin turns each module on or off for the school. | A, H | new | alpha | Planned |
 | Show only what a person can use | A module a person cannot use never shows in their menu. | all | new | alpha | Working |
 | Admin command line | Install, upgrade, back up, restore and roll back from one command line, with output an agent can read. | H | new | alpha | Working |
 | Backup before every upgrade | Each upgrade takes a backup first, so the school can go back. | H | new | pilot | Working |
 | Fake data for development | Builds a fake school with fake people, so no real data is needed to build or test. | H | new | alpha | Working |
-| Feedback button | A button on every screen sends a note and the page it came from. It goes away when beta ends. | all | new | pilot | Working |
+| Feedback button | People using a school server can send a note with the page it came from. The principal can read the feedback. The public demo hides this button. | all | new | pilot | Working |
 | Theming per school | Each school sets its name, logo and colours. The product itself stays neutral. | A, H | new | pilot | Planned |
 | Installable web app | Families and staff add the site to their phone's home screen. Push alerts come later. | P, 612, T, A | Canvas, School Pro, Classroom (all three have store apps) | pilot | Working |
-| Translation-ready from day one | Launches in English, but every piece of text comes from translation files and every layout works right to left, so Arabic and other languages need no rework later. | all | new | pilot | Working |
+| Translation-ready from day one | The app keeps English and Arabic text in translation files and supports right-to-left layouts. | all | new | pilot | Working |
 | Mixed Arabic and English text | Text that mixes Arabic and English shows in the right direction anywhere it appears. | all | new | pilot | Planned |
 | Accessible screens | Every screen meets WCAG 2.2 AA, so it works with a keyboard and a screen reader. | all | Canvas (has a checker) | pilot | Planned |
-| Full data export | An admin downloads all of the school's data as files, so the school can leave at any time. | A, H | School Pro | pilot | Working |
+| School data export | The principal can download files of school records including classes, grades and attendance. Including private family messages requires a recorded reason. The download excludes uploaded files, sign-in keys and individual survey answers. | A | School Pro | pilot | Working |
 | Health alerts | The host gets an alert when backups, email, push or sign-in fail. | H | new | pilot | Planned |
 | System health screen | One screen shows the last backup, failed jobs, email and push delivery, and disk space. | H | new | beta | Planned |
 | Upgrade test with restore | Each release is tested by restoring a backup of the previous version and upgrading it. | H | new | beta | Planned |
-| Help site | A separate docs website with how-to guides for each role. It also serves as the knowledge the in-app helper uses. | all | Canvas | beta | Planned |
+| Help site | Parents, students, teachers and office staff can follow step-by-step guides on the [Help site](https://school-os-help.ayoub-abedrabbo.workers.dev/). | all | Canvas | beta | Working |
 | Help from each screen | Each screen links to its "how do I…" help. | all | Canvas | beta | Working |
 | Command palette and shortcuts | Ctrl or Command+K opens a palette that goes to any menu screen and finds students and classes the person may see, in English and Arabic. `?` shows the shortcut sheet; g then a letter goes to a screen, and a setting turns single-key shortcuts off. | all | new | pilot | Working |
 | Contributor docs and runbooks | Guides for outside contributors and step-by-step runbooks for running a server, so the project does not depend on one person. The licence is AGPL-3.0; contribution sign-off and name protection are still open ([#12](https://github.com/Today20092/school-os/issues/12)). | H | new | beta | Planned |
@@ -86,7 +86,7 @@ The core is what every school gets and no school turns off. Every module depends
 | School agent policy | Agent access is off until the school turns it on. The admin approves each agent app (for example education accounts whose vendor does not train on school data), chooses which roles may connect (teachers and admins first; parents and students only once the privacy rules cover them), which modules and data an agent may reach, and whether it may change anything or only read. Health, behaviour and billing data stay closed to agents unless the admin opens that module. | A | new | 1.0 | Planned |
 | In-app helper | A helper in the app does tasks on request, such as "rename all these students" or "import my class from Classroom". Teachers can also connect their own AI tools. | T, A | new | 1.0 | Planned |
 | Agent safety rules | An agent acts only with the signed-in person's permissions, narrowed by the school agent policy. Bulk changes show a preview and need confirmation. Every agent change is in the audit log and can be undone. | all | new | 1.0 | Planned |
-| Import students, families, classes and grades | Brings in students, families, classes, rosters and grades from School Pro, Google Classroom and other systems: CSV files at least, and the Classroom API where it helps. The pilot cannot start without it. What School Pro can export is still open ([#17](https://github.com/Today20092/school-os/issues/17)). Children who share a parent email or phone join one family; anything uncertain goes to the office to confirm before the import finishes, and nothing merges silently. | A, H | new | pilot | Working |
+| Import students, families, classes and grades | The office imports students, families, staff, classes and class lists from CSV files. Staff check the changes and resolve uncertain family matches before saving. The principal can also import grades. | A | new | pilot | Working |
 
 ### Sign-in and accounts
 
@@ -130,7 +130,7 @@ The core is what every school gets and no school turns off. Every module depends
 | In-app inbox | Every notice lands in the person's inbox, which is the record. | all | Canvas | pilot | Planned |
 | Email copy | Each notice can also go by email. | P, T, A | Canvas, School Pro, Classroom | pilot | Working |
 | Push alerts | Each notice can also go as a push alert to the installed web app (Web Push; iPhone needs iOS 16.4 or later and the app on the home screen). | P, 612, T, A | Canvas, School Pro | pilot | Planned |
-| Emergency text alerts | Closures, lockdowns and storm days reach every parent by SMS, including parents without the app. Emergencies only. Families also see the alert at the top of Home, and so does every staff member unless the school turns that off in School settings; staff get no text (#734). These alerts tell families and staff what is happening; they never contact emergency services, so a school needs its own panic button or 911 tool for that. | P, A | Canvas, School Pro | pilot | Working |
+| Emergency text alerts | With a text provider connected, the school can send an emergency SMS to family phone numbers and check the delivery report. Families also see the alert on Home. Staff see it there unless the school turns that off. This does not contact emergency services. | P, A | Canvas, School Pro | pilot | Working |
 | Live on screen | A new message or notice appears on an open page at once, through the sync engine or a server push. Every notice is a row in the database. | all | Canvas | pilot | Planned |
 | Notification settings | Each person chooses, per kind of notice, to get it now, in a daily summary or not at all. | all | Canvas | beta | Planned |
 
@@ -158,7 +158,7 @@ These rules come from the pilot school's private repo, `05-research/2026-11-30-f
 | Logged host access | Each time the host opens school data, the log records it. | H | new | pilot | Planned |
 | File uploads | Stores uploaded files on the server's disk or in S3-compatible storage. | 612, T, A | Canvas, School Pro | pilot | Working |
 | Calendar feed | Each person gets a private link that shows their dates in Google Calendar or any calendar app. | all | Canvas | beta | Working |
-| OneRoster export | Exports rosters and grades in the OneRoster 1.2 format that other school tools read. | A, H | new | beta | Working |
+| OneRoster export | The principal downloads class lists as OneRoster 1.2 files for learning tools. The files exclude scores, birth dates and health notes. | A | new | beta | Working |
 | Public API | Other programs read and change data through an API, with keys that limit what each can do. | H | Canvas | 1.0 | Planned |
 | Webhooks | school-os tells other programs when something happens, for example a new enrolment. | H | Canvas | 1.0 | Working |
 | Scheduled roster file drop | Sends the OneRoster export to Clever, ClassLink or another tool by SFTP every night, so rostered apps stay up to date. | H | new | beta | Planned |
@@ -196,13 +196,13 @@ Modules are listed in the order the [roadmap](roadmap.md) proposes to build them
 | `state-reports` | `attendance`, `report-cards` | 1.0 |
 | `lesson-planning` | `courses` | pilot |
 | `quizzes` | `courses`, `gradebook` | 1.0 |
-| `reports` | core | 1.0 |
+| `reports` | core | pilot |
 | `discussions` | `courses` | later |
 | `microsoft-365` | core | later |
 | `sms-whatsapp` | core | later |
-| Staff Hub | core | planned |
+| `staff-hub` | core | alpha |
 | `zulip` (optional connector) | core | later |
-| `projects` | `calendar` | beta or later (not decided) |
+| `projects` | `calendar` | beta |
 | `staff-records` | core | beta |
 | `volunteers`, `library`, `cafeteria` | core | later |
 
@@ -241,9 +241,9 @@ Modules are listed in the order the [roadmap](roadmap.md) proposes to build them
 | Grading scale | The school sets its letter grades and their cut-offs. | A | Canvas, School Pro, Classroom (paid) | pilot | Planned |
 | Grades by quarter | Grades add up separately for each grading period. A closed one keeps the grading rules it had when its class's rules change later. | T, A | Canvas, School Pro, Classroom (paid) | pilot | Working |
 | Missing, late and excused | The teacher marks work missing, late or excused. | T | Canvas, Classroom | pilot | Working |
-| Post when ready | The teacher holds grades until they choose to show them. | T | Canvas | pilot | Working |
+| Post when ready | Families can see saved scores on a posted assignment. To keep scores private, choose “Hold scores” on the assignment before entering them, then “Post scores” when ready. | T | Canvas | pilot | Working |
 | Live grades for families | Parents and students in grades 6–12 see grades as soon as they are posted. | P, 612 | Canvas, School Pro | pilot | Working |
-| Grade export | The teacher downloads grades as a spreadsheet file. | T, A | Classroom | pilot | Working |
+| Grade export | A teacher can download class scores as a CSV file from the gradebook. This is separate from the OneRoster class lists. | T, A | Classroom | pilot | Working |
 | Final grade override | The teacher sets a final grade that differs from the calculated one. | T | Canvas | beta | Working |
 | School-wide grades | The admin sees grades across all classes. | A | School Pro | beta | Planned |
 | Late and missing rules | The gradebook takes off points for late work and gives a set score for missing work. | T | Canvas | 1.0 | Working |
@@ -264,7 +264,7 @@ Modules are listed in the order the [roadmap](roadmap.md) proposes to build them
 | Daily attendance | The homeroom teacher marks each student present, absent or late. | T | School Pro | pilot | Planned |
 | Class attendance | Each teacher marks attendance for their own class. | T | School Pro | pilot | Working |
 | Attendance codes | The school sets its own codes, for example excused or tardy. | A | School Pro | pilot | Planned |
-| Alert to parents | Parents get an alert when their child is marked absent or late. | P | School Pro | pilot | Working |
+| Alert to parents | Parents get a notice when their child is marked absent or late. If the office messages them about an absence, they can reply with the reason. | P | new | pilot | Working |
 | Today's absences | The office sees which absences have no reason yet. | A | new | pilot | Working |
 | Attendance history | Parents and students see the attendance record. | P, 612 | School Pro | pilot | Planned |
 | Report an absence | A parent reports an absence ahead of time, and the office sees it. | P, A | new | beta | Planned |
@@ -294,7 +294,7 @@ No unrestricted peer messaging. See the [communications plan](communications/REA
 | Read tracking | The sender sees who has read a notice. | T, A | Classroom (paid) | beta | Planned |
 | Staff announcements | Notices only staff see: all staff or one of the school's staff groups (#492). Teachers see them on Home; the sender sees who has read one and reminds only the rest (#470). Who may post to all staff or to a staff group is a permission the school grants. | T, A | new | beta | Working |
 | Announcements to a group | Staff send a notice to one group's families or its staff. | T, A | new | pilot | Working |
-| Weekly memo | One memo a week made of items, each for its own audience (all families, a grade's families, all staff or a staff group); every reader sees only their items and can print them. Staff the school names add items; a reviewer approves, edits, sends back with a note or moves each to next week, then publishes, and each reader gets a notice (#481). Dated items, reminders and scheduled publishing come later. | all | new | beta | Working |
+| Weekly memo | Staff submit items for families, a grade, all staff or a staff group. A reviewer can edit an item, send it back, move it to next week or approve it. Each reader gets a notice and sees only the published items meant for them. | all | new | beta | Working |
 
 ### calendar
 
@@ -370,7 +370,7 @@ Arabic and right-to-left writing. The core already shows mixed text correctly.
 |---|---|---|---|---|---|
 | Directory sync | Creates and closes staff and student accounts from Google Workspace. | A, H | new | beta | Planned |
 | Drive copy for each student | The teacher picks a Google Doc, and each student gets their own copy to hand in. | T, 612 | Classroom, Canvas | beta | Planned |
-| Classroom import | Copies classes, rosters, assignments and grades out of Google Classroom once, through the Classroom API (part of the core import above). | T, A | new | pilot | Working |
+| Classroom import | With Google Classroom connected, a teacher can copy work and grades into a class they teach. The import matches students by school email and leaves Classroom unchanged. | T | new | pilot | Working |
 | Google Calendar push | Puts due dates and events straight into each person's Google Calendar. | all | new | later | Planned |
 | Google Classroom sync | Keeps assignments and grades in step with Google Classroom, for teachers who keep using it. | T | School Pro | later | Planned |
 
@@ -465,6 +465,10 @@ Florida and scholarship reports. What each report must contain is in the roles n
 
 | Feature | What it does | Roles | Found in | Stage | Status |
 |---|---|---|---|---|---|
+| Print the weekly memo | Each reader can print the published items meant for them. | all | new | pilot | Working |
+| Print lunch lists | Staff who manage lunch can print the hand-out list for the week. | A | new | pilot | Working |
+| Print survey results | Once a survey closes, the organiser can print counts and percentages. Names and written answers stay off the printout. | A | new | pilot | Working |
+| Print settings | Choose Letter or A4 paper and whether to mark printouts containing student details as confidential. | A | new | pilot | Working |
 | Dashboard | Shows enrolment, attendance and grade numbers for the school. | A | School Pro | 1.0 | Planned |
 | Custom reports | The admin builds a report from chosen fields. | A | School Pro | later | Planned |
 | Class analytics | Shows trends for a class over the year, for example missing work over time. The everyday view is "Class at a glance" in the gradebook. | T | Canvas (paid), Classroom (paid) | later | Planned |
@@ -488,9 +492,18 @@ Florida and scholarship reports. What each report must contain is in the roles n
 | Ordinary text messages | Sends everyday notices by SMS. Emergency texts are in the core (Notifications). | P, A | Canvas, School Pro | later | Planned |
 | WhatsApp messages | Sends notices through WhatsApp templates. | P, A | new | later | Planned |
 
+### staff-hub
+
+| Feature | What it does | Roles | Found in | Stage | Status |
+|---|---|---|---|---|---|
+| Staff conversations | Write to a colleague or start a topic in a team channel. Staff can check who can read a conversation. Parents and students have no access to Staff Hub. | T, A | new | alpha | Working |
+| Needs you | Find mentions, direct messages and replies to topics you started. Reply or mark a message as needing no reply. | T, A | new | alpha | Working |
+| Staff polls | Ask colleagues to vote in a conversation. For an anonymous poll, totals appear only after voting closes and enough people vote. | T, A | new | alpha | Working |
+| Record a decision | Resolve a topic with the messages behind the decision. Staff can reopen it and check earlier decisions. | T, A | new | alpha | Working |
+
 ### zulip
 
-Staff Hub is the planned built-in workspace. These optional connector ideas are for schools already using Zulip (#28).
+Staff Hub is built into school-os. The optional connector below is planned for schools already using Zulip (#28).
 
 | Feature | What it does | Roles | Found in | Stage | Status |
 |---|---|---|---|---|---|
@@ -500,7 +513,7 @@ Staff Hub is the planned built-in workspace. These optional connector ideas are 
 
 ### projects
 
-A board for staff work, such as events, trips, accreditation and fundraising. The user likes the idea; it is not decided yet.
+A board for staff work, such as events, trips, accreditation and fundraising.
 
 | Feature | What it does | Roles | Found in | Stage | Status |
 |---|---|---|---|---|---|

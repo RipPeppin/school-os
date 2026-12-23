@@ -198,7 +198,7 @@ Defaults from ADR 0007. A school can shorten any period and lengthen it within l
 | Accounts of people who left | Disabled at once; personal data deleted after 1 year, except permanent-record fields |
 | Surveys, who was asked, and the answers | 2 years after the survey's last day; the server's five-minute sweep deletes them (issue 517) |
 | Saved answers to resent changes (`idempotent_request`: who sent which change, and the reply; never a read's, a survey answer's, a new webhook's or a feed link's) | 30 days; the server deletes older ones whenever a change comes in |
-| Admin command runs with `--idempotency-key` (`admin_run` in the control database: the command, a hash of each option value keyed with the server's secret, and the result, which names no person) | 30 days; the command line deletes older ones whenever a key is claimed. Read commands (`doctor`, `feedback`, `incidents`) keep nothing |
+| Admin command runs with `--idempotency-key` (`admin_run` in the control database: the command, a hash of each option value keyed with the server's secret, and the result, which names no person) | 30 days; the command line deletes older ones whenever a key is claimed. Read commands (`doctor`, `backup-status`, `feedback`, `incidents`) keep nothing |
 | Unexpected errors (`incident`: code, time, route with IDs masked, error name, stack frames; never a person, an error message or a query value) | 90 days; the server deletes older ones whenever a new one is saved |
 | Feedback notes (who sent it, the note, the page without its query, and the error code, version, language and screen size) | 90 days; the server deletes older ones whenever a new one is saved |
 | Uploaded import files (CSV) | At most 30 days after the import (owner, 2026-12-10); a school can shorten it. Today the server keeps none: it reads the CSV from the request and keeps only the imported records, where each came from (`import_ref`: source and source ID), and the audit entry (who, when, source, file name, counts) |
@@ -208,7 +208,7 @@ The public website is separate from any school's data. A founding school applica
 How deletion works:
 
 - Principals get a notice 30 days before a purge, with an "Export first" button.
-- Deletion has two steps: hidden at once, purged 30 days later. Backups age out on their own cycle (proposed: 35 days).
+- Deletion has two steps: hidden at once, purged 30 days later. Backups age out on their own cycle: `BACKUP_KEEP_DAYS` (14) on the server, and about twice that in [the off-server copy](deploy.md#backups-off-the-server).
 - Nothing is purged during a legal hold or while an access request is open.
 - When a parent asks for deletion, everything goes except permanent-record fields and required logs, and the parent is told what was kept and why.
 
@@ -232,6 +232,7 @@ Every outside service that receives family data is listed on the school's parent
 | --- | --- | --- |
 | SMS: Twilio, when the host sets its keys | Guardian mobile numbers and the alert text | Emergency alerts (#23, #124) |
 | Email: the host's SMTP server (`SMTP_URL`) | Names, email addresses, notice text, one-time sign-in links | Notices, sign-in links, messages, announcements (#124) |
+| Backup storage: the S3-compatible company the host chooses, when set up | Every record and uploaded file, encrypted before it leaves the server; the company has no password for it | [Backups off the server](deploy.md#backups-off-the-server) (#879) |
 | Web Push: the browser maker's push service (Google, Apple, Mozilla) for each device a person installs the app on | The notice title and text, and the device's push address | Notices (#124) |
 | Rostering tools via Clever or ClassLink (#35) | Names, usernames, class lists, roles; email and parents only if switched on | OneRoster export |
 | Calendar apps (Google, Apple, Outlook) | Event titles and times, due-date titles with a child's first name | Calendar feed (#36) |
@@ -257,7 +258,7 @@ Draft runbook. The named contacts are open questions for the owner.
 ## Open questions
 
 - Photo consent: three states, unknown counts as School only? And the wording parents see.
-- Backups ageing out after 35 days?
+- Backups ageing out after 14 days on the server and about 28 days off it?
 - Who is named in the breach runbook?
 - Not checked yet: whether a nonprofit private school counts as a "commercial entity" under Florida breach law; whether a self-hosting school is a COPPA operator; HIPAA for nurse notes; billing retention.
 - Who arranges the attorney review before the pilot?
