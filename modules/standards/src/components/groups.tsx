@@ -72,6 +72,8 @@ export function ShowMore({
       standards[at < 0 ? count - 1 : at + 1] ?? (found.hasNextPage ? undefined : standards.at(-1));
     if (!first) return;
     asked.current = undefined;
+    // Someone who went on to type, such as a search, keeps their place.
+    if (document.activeElement instanceof HTMLInputElement) return;
     document.getElementById(`${id}-${first.id}`)?.focus();
   }, [id, standards, found.hasNextPage]);
   return (

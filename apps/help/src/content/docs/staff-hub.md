@@ -19,7 +19,7 @@ For a family, use [Messages](/messages/). Families and students cannot open Staf
 ## Reply to the right person
 
 1. Open the message from **Needs you**, or open its channel. Check the channel and topic above the message.
-2. Select **Reply**. To quote one sentence, select the sentence and then **Quote**.
+2. Write in the box at the bottom. To quote a message, point at it and select **Quote**. On a phone, swipe it, or open its **…** menu and select **Quote selection**.
 3. Type **@** and select a name to notify that person. Check the names beside **Notify**.
 4. Select **Send**. On a computer, **Enter** also sends and **Shift + Enter** adds a line; you can change this under **Send with Enter** under **Staff Hub settings**. The same choice applies to [Messages](/messages/). On a phone or tablet, **Enter** adds a line.
 
@@ -35,7 +35,7 @@ If the participant list changes, check the new list before you send again.
 
 ## Who can see a staff message?
 
-Channel membership can change with school assignments. Open **Conversation details** and expand **Participants** to check the current list.
+Channel membership can change with school assignments. Select the faces at the top of a conversation to see everyone who can read it, with its files, links and pins.
 
 The school keeps a record. An authorised reviewer must give a reason to open a [reported message](/staff-hub-report/).
 

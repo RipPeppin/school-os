@@ -247,7 +247,7 @@ export function Media({
               <a
                 href={url}
                 download={f.name}
-                className="inline-flex min-h-10 max-w-full items-center gap-2 rounded-lg border px-3 py-2 text-sm font-medium underline underline-offset-4 hover:bg-muted"
+                className="inline-flex min-h-10 max-w-full items-center gap-2 rounded-lg border px-3 py-2 text-sm font-medium underline underline-offset-4 hover:bg-foreground/5"
               >
                 <FileDownIcon aria-hidden className="size-4 shrink-0" />
                 <bdi className="truncate">{f.name}</bdi>

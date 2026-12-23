@@ -223,10 +223,13 @@ describeServer("Save while the standards load", () => {
 
 // Last: the sets it imports stay in this file's school.
 describeServer("more standards than one page", () => {
-  /** A set of the school's own for the class's subject, turned on. */
+  /** A set of the school's own for the class's subject, turned on, and the other tests' sets off. */
   async function withSet(count: number, title = `Long ${count}`, more: string[] = []) {
     const school = fakeSchool(DEMO.principal);
     const { standards } = school.client;
+    for (const other of await standards.sets())
+      if (other.active && other.id !== "standards-math")
+        await standards.setActive({ setId: other.id, active: false });
     const rows = Array.from({ length: count }, (_, i) => `,Z.${i},Standard ${i},Math,10,`);
     rows.unshift(...more);
     const source = {
@@ -266,6 +269,162 @@ describeServer("more standards than one page", () => {
     await findText("Z.39");
     await waitFor(() => focused().startsWith("Z.25"), "focus on the first new standard");
     expect(focused()).toContain("Standard 25");
+  });
+
+  /** The list to tick from, on 60 standards sorted first; `reimport` saves the set with other rows meanwhile. */
+  async function openPicker(title: string) {
+    const school = await withSet(60, title);
+    const { standards } = school.client;
+    await renderApp(`/classes/${sectionId}/units`, school);
+    await click(await findButton("New unit"));
+    await click(await findButton("Add standards"));
+    await findText("Z.24");
+    const asPrincipal = async <T,>(work: () => Promise<T>) => {
+      school.viewAs(DEMO.principal);
+      const done = await work();
+      // Signs the teacher in again now, so the list's next call is the one it makes.
+      school.viewAs(DEMO.teacher);
+      await school.client.core.me();
+      return done;
+    };
+    const setId = await asPrincipal(
+      async () => (await standards.sets()).find((x) => x.title === title)!.id,
+    );
+    const reimport = (change: (rows: string[]) => string[]) =>
+      asPrincipal(async () => {
+        const now = (await standards.list({ setId })).map(
+          (x) => `${x.sourceId},${x.code},${x.text},Math,10,`,
+        );
+        const file = ["id,code,text,subject,grade,parent_code", ...change(now)].join("\n");
+        const source = { kind: "csv" as const, title, file };
+        const preview = await standards.preview({ source, setId });
+        if (preview.kind !== "ready") throw new Error("not ready");
+        await standards.import({ source, setId, fingerprint: preview.fingerprint });
+      });
+    return { school, reimport };
+  }
+  /** The codes in the list to tick from, without the chosen ones under it. */
+  const listed = () =>
+    [
+      ...document.querySelectorAll(
+        'ul:not([aria-labelledby$="-chosen"]) > li > label bdi:first-child',
+      ),
+    ].map((el) => el.textContent);
+  const z = (from: number, to: number) =>
+    Array.from({ length: to - from }, (_, i) => `Z.${from + i}`);
+  const sample = [lines.code, congruence.code, triangles.code];
+  const forClass = (count: number) => `${count} standards for this class's subject and grade.`;
+  /** Holds every answer after the first `free` calls until `arrive`. */
+  function holdAfter(school: ReturnType<typeof fakeSchool>, free: number) {
+    let calls = 0;
+    let arrive = () => {};
+    const slow = new Promise<void>((resolve) => (arrive = resolve));
+    Object.defineProperty(school.network, "held", {
+      configurable: true,
+      get: () => (++calls > free ? slow : undefined),
+    });
+    return { arrive: () => act(async () => arrive()), waiting: () => calls > free };
+  }
+  const added = ",N.1,New one,Math,10,";
+
+  it.each([
+    {
+      what: "one more at the start",
+      title: "0 more",
+      change: (rows: string[]) => [added, ...rows],
+      now: ["N.1", ...z(0, 60)],
+    },
+    {
+      what: "one more at the start and one fewer at the end",
+      title: "0 same total",
+      change: (rows: string[]) => [added, ...rows.slice(0, -1)],
+      now: ["N.1", ...z(0, 59)],
+    },
+    {
+      what: "one fewer at the start and one more at the end",
+      title: "0 skipped",
+      change: (rows: string[]) => [...rows.slice(1), added],
+      now: [...z(1, 60), "N.1"],
+    },
+  ])(
+    "lists each standard to tick once, with the right total, after $what (issue 849)",
+    async ({ title, change, now }) => {
+      const { reimport } = await openPicker(title);
+      await click(boxOf("Z.0")!);
+      await reimport(change);
+      const all = [...now, ...sample];
+      await click(await findButton("Show more"));
+      await waitFor(() => listed().length > 25, "the next page");
+      expect(listed()).toEqual(all.slice(0, 50));
+      expect(queryText(forClass(all.length))).toBe(true);
+      await waitFor(() => focused().startsWith("Z.25"), "focus after the last one shown before");
+      await click(await findButton("Show more"));
+      await waitFor(() => listed().length > 50, "the last page");
+      expect(listed()).toEqual(all);
+      // Ticked before the change; in one case it is retired now.
+      const chosen = document.querySelector('ul[aria-labelledby$="-chosen"]')!;
+      expect(chosen.textContent).toContain("Standard 0");
+      expect(chosen.querySelector('[aria-checked="true"]')).not.toBeNull();
+    },
+  );
+
+  it("keeps the list to tick from whole when loading it again fails, until pressing again", async () => {
+    const { school, reimport } = await openPicker("0 fails");
+    await reimport((rows) => [added, ...rows]);
+    const again = holdAfter(school, 1);
+    await click(await findButton("Show more"));
+    await waitFor(again.waiting, "the list to load again");
+    expect(listed()).toEqual(z(0, 25));
+    expect(queryText(forClass(63))).toBe(true);
+    school.network.refuse = "standards/choices";
+    await again.arrive();
+    await findText("You don't have permission to do that.");
+    expect(listed()).toEqual(z(0, 25));
+    expect(queryText(forClass(63))).toBe(true);
+    school.network.refuse = undefined;
+    await click(await findButton("Show more"));
+    await waitFor(() => listed().length > 25, "the next page");
+    expect(listed()).toEqual(["N.1", ...z(0, 49)]);
+    expect(queryText("You don't have permission to do that.")).toBe(false);
+  });
+
+  it.each([
+    { load: "the next page loads", title: "0 next", free: 0 },
+    { load: "the list loads again", title: "0 again", free: 1 },
+  ])(
+    "keeps two searches apart when the set changed and the search changes while $load (issue 849)",
+    async ({ title, free }) => {
+      const { school, reimport } = await openPicker(title);
+      const search = await findField("Search all standards by code or words");
+      await reimport((rows) => [added, ...rows]);
+      const load = holdAfter(school, free);
+      await click(await findButton("Show more"));
+      await waitFor(load.waiting, "the load to start");
+      await act(async () => search.focus());
+      await type(search, "new one");
+      await waitFor(() => listed().length === 0, "the old search's rows to go");
+      await load.arrive();
+      await findText("1 standard found.");
+      expect(listed()).toEqual(["N.1"]);
+      await type(search, "");
+      await waitFor(() => listed().length > 25, "the class's list");
+      await waitFor(() => listed()[0] === "N.1", "the class's list as it is now");
+      expect(listed()).toEqual(["N.1", ...z(0, 49)]);
+      expect(queryText(forClass(64))).toBe(true);
+      expect(document.activeElement).toBe(search);
+    },
+  );
+
+  it("leaves the focus in the search box when someone types during a load", async () => {
+    const { school } = await openPicker("0 focus");
+    const search = await findField("Search all standards by code or words");
+    const next = holdAfter(school, 0);
+    await click(await findButton("Show more"));
+    await waitFor(next.waiting, "the next page to load");
+    await act(async () => search.focus());
+    await next.arrive();
+    await waitFor(() => listed().length === 50, "the next page");
+    expect(document.activeElement).toBe(search);
   });
 
   /** The class's coverage page on 120 standards, sorted first, after one for grade 5. */

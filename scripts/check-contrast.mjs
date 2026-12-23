@@ -97,6 +97,10 @@ function pairs(vars) {
       for (const surface of ["--background", "--card"]) out.push([name, surface, 4.5]);
   for (const surface of ["--background", "--card", "--paper"])
     if (vars["--primary"] && vars[surface]) out.push(["--primary", surface, 4.5]);
+  // school-os: chat bubbles hold links and small gray text.
+  for (const surface of ["--own-message", "--muted"])
+    for (const text of ["--primary", "--muted-foreground"])
+      if (vars[text] && vars[surface]) out.push([text, surface, 4.5]);
   return out;
 }
 
