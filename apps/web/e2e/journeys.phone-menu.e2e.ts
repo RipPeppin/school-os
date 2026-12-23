@@ -256,26 +256,40 @@ test("on a phone a page's main button sits above the menu, and grading keeps the
 });
 
 for (const language of ["en", "ar"] as const) {
-  test(`at 320px every word on the bar is whole and the top bar fits, in ${language}`, async ({
+  test(`every place stays on screen at any text size, whole words and the top bar fit, in ${language}`, async ({
     as,
   }) => {
-    test.setTimeout(90_000);
+    test.setTimeout(180_000);
     for (const { person } of roles) {
       const page = await as(person, { phone: true, language });
       await page.setViewportSize({ width: 320, height: 640 });
       await open(page, "/");
-      // Each role's current place in turn is bold, so wider: look on every place the bar has.
       const links = page.locator("[data-phone-bar] a");
+      /** Words cut short, and places over an edge of the screen. */
+      // The device's screen, not innerWidth: that grows with a page that is too wide, and takes
+      // the menu off the screen with it.
+      const problems = () =>
+        links.evaluateAll((all, screen) => {
+          return all.flatMap((a) => {
+            const word = a.querySelectorAll(":scope > span")[1];
+            const box = a.getBoundingClientRect();
+            return [
+              ...(word && word.scrollWidth > word.clientWidth ? [`cut: ${word.textContent}`] : []),
+              ...(box.left < 0 ||
+              box.right > (screen?.width ?? 0) + 0.5 ||
+              box.bottom > (screen?.height ?? 0) + 0.5
+                ? [
+                    `off screen: ${word?.textContent ?? ""} to ${Math.round(box.right)}x${Math.round(box.bottom)}`,
+                  ]
+                : []),
+            ];
+          });
+        }, page.viewportSize());
+      // Each role's current place in turn is bold, so wider: look on every place the bar has.
       for (let i = 0; i < (await links.count()); i++) {
         await links.nth(i).click();
         await expect(links.nth(i)).toHaveAttribute("aria-current", "page");
-        const cut = await links.evaluateAll((all) =>
-          all
-            .map((a) => a.querySelectorAll(":scope > span")[1])
-            .filter((word) => word && word.scrollWidth > word.clientWidth)
-            .map((word) => word?.textContent),
-        );
-        expect(cut, person).toEqual([]);
+        expect(await problems(), person).toEqual([]);
       }
       const spill = await page
         .locator("header")
@@ -287,6 +301,18 @@ for (const language of ["en", "ar"] as const) {
               .filter((box) => box.width && (box.left < 0 || box.right > innerWidth)).length,
         );
       expect(spill, person).toBe(0);
+      // Back on Home, whose lists are the widest thing at large text.
+      await open(page, "/");
+      for (const width of [320, 375])
+        for (const text of [100, 150, 200]) {
+          await page.setViewportSize({ width, height: 640 });
+          await page.evaluate((size) => {
+            document.documentElement.style.fontSize = `${String(size)}%`;
+          }, text);
+          // The phone rescales a moment after the page grows.
+          await page.waitForTimeout(400);
+          expect(await problems(), `${person} at ${String(width)}px, ${String(text)}%`).toEqual([]);
+        }
     }
   });
 
@@ -306,3 +332,39 @@ for (const language of ["en", "ar"] as const) {
     }
   });
 }
+
+const words = {
+  en: { send: "Send", notSent: "Couldn't send. Your reply is still here; try again." },
+  ar: { send: "إرسال", notSent: "تعذّر الإرسال. ردك ما زال هنا؛ حاول مرة أخرى." },
+};
+
+for (const language of ["en", "ar"] as const)
+  for (const person of ["staff-math", "guardian-demo-1"]) {
+    test(`on a phone a failed reply says so above the reply box, for ${person} in ${language}`, async ({
+      as,
+    }) => {
+      const page = await as(person, { phone: true, language, refused: 400 });
+      await page.route("**/rpc/messaging/send", (route) => route.fulfill({ status: 400 }));
+      const main = page.getByRole("main");
+      for (const width of [320, 375]) {
+        await page.setViewportSize({ width, height: 700 });
+        await open(page, "/inbox");
+        await main.locator('a[href*="/inbox?"]:not([href*="compose"])').first().click();
+        const box = main.getByRole("textbox").last();
+        const send = main.getByRole("button", { name: words[language].send, exact: true });
+        // Several lines, so the box is as tall as it gets.
+        await box.fill("One\nTwo\nThree\nFour\nFive\nSix");
+        await send.click();
+        const toasted = page.getByText(words[language].notSent).first();
+        await expect(toasted).toBeVisible();
+        await expect(box).toHaveValue(/Six/);
+        const gap = async () => {
+          const toast = await page.locator('[data-slot="toast-content"]').first().boundingBox();
+          const reply = await main.locator("form").last().boundingBox();
+          return (reply?.y ?? 0) - (toast?.y ?? 0) - (toast?.height ?? 0);
+        };
+        await expect.poll(gap).toBeGreaterThanOrEqual(0);
+        await box.fill("");
+      }
+    });
+  }

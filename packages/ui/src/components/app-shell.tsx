@@ -206,12 +206,18 @@ function PhoneBar({
     const el = ref.current;
     if (!el) return undefined;
     let timer: ReturnType<typeof setTimeout>;
-    const press = () => {
+    const down = new Set<number>();
+    const press = (e: PointerEvent) => {
+      // A new first finger means no other is down, so a lift that was never reported can't stick.
+      if (e.isPrimary) down.clear();
+      down.add(e.pointerId);
       clearTimeout(timer);
       if (!el.offsetHeight) el.dataset["held"] = "";
     };
     // A touch tap moves focus and clicks just after the finger lifts.
-    const release = () => {
+    const release = (e: PointerEvent) => {
+      down.delete(e.pointerId);
+      if (down.size) return;
       timer = setTimeout(() => delete el.dataset["held"], 200);
     };
     addEventListener("pointerdown", press, true);
@@ -248,7 +254,8 @@ function PhoneBar({
                 <span
                   key="icon"
                   className={cn(
-                    "relative flex h-7 w-12 max-w-full items-center justify-center rounded-full",
+                    // Grows with the screen, not the text: large text would push places off the edge.
+                    "relative flex h-7 w-[min(3rem,14vw)] items-center justify-center rounded-full",
                     item.isActive && "bg-primary/15 ring-1 ring-primary",
                   )}
                 >
