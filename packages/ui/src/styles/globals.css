@@ -129,6 +129,15 @@
     display: none;
   }
   /*
+   * A short window has no room for both the menu and Staff Hub's reply box. It goes for the whole
+   * conversation, not on focus, so nothing moves under a press; the back arrow leads to the list.
+   */
+  @media (height < 30rem) {
+    body:has([data-staff-hub] textarea) [data-phone-bar] {
+      display: none;
+    }
+  }
+  /*
    * While typing on a touch keyboard the screen needs the room. Never with a mouse: the menu
    * returning between press and release would move Send from under the pointer and lose the click.
    * A touch tap sends both together, at release.
