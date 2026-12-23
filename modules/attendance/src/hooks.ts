@@ -1,7 +1,12 @@
 // The only file in this module that talks to the API (ADR 0002).
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AttendanceStatus, type Person, type PersonId } from "@school-os/contract";
-import { useApi, usePendingChanges, type ApiCache } from "@school-os/contract/react";
+import {
+  useApi,
+  useChangesKept,
+  usePendingChanges,
+  type ApiCache,
+} from "@school-os/contract/react";
 import { z } from "zod";
 
 /** A class's register, or a group's (issue 511). */
@@ -19,6 +24,12 @@ export function useRegister(of: RegisterOf) {
       status: AttendanceStatus | null;
       ownChild?: true | undefined;
       officeMarks?: true | undefined;
+      /**
+       * Shown from a save here, not known to be the server's: a default gives way to someone else's
+       * mark, and a queued save may be refused. "saving" while that save and its reload run;
+       * "unchecked" once another save went out before any reload worked. A reload clears it.
+       */
+      unconfirmed?: "saving" | "unchecked" | undefined;
     }[];
     name?: string;
     meets?: boolean;
@@ -36,23 +47,27 @@ export function preloadAttendance({ api, queryClient }: ApiCache, sectionId: str
   );
 }
 
+const isUnconfirmed = (row: object) => "unconfirmed" in row && row.unconfirmed !== undefined;
+
 type Marks = Record<string, AttendanceStatus>;
 /**
  * Shows the register as taken the moment it is saved; `onSaving` runs in the same update, so the
  * screen never shows the old marks in between. A refused save puts the register back and hands its
- * chosen marks to `onError`, so the screen can keep them. `queued`: saved on this device only, to be sent
- * when the connection returns (ADR 0003).
+ * chosen marks to `onError`, so the screen can keep them. `onSuccess` says how it ended: "queued" is
+ * stored on this device, to be sent when the connection returns (ADR 0003), "notKept" is only in this
+ * page, and "unchecked" is saved, but the reload failed, so nobody knows what became of the defaults.
  */
 export function useTakeAttendance(
   of: RegisterOf,
   options: {
     onSaving: () => void;
-    onSuccess: (queued: boolean) => void;
+    onSuccess: (outcome: "saved" | "unchecked" | "queued" | "notKept") => void;
     onError: (marks: Marks) => void;
   },
 ) {
   const api = useApi();
   const queryClient = useQueryClient();
+  const kept = useChangesKept();
   const queryKey =
     "groupId" in of
       ? api.attendance.groupToday.queryKey({ input: of })
@@ -66,13 +81,21 @@ export function useTakeAttendance(
         : api.attendance.take.call({ ...of, date, entries }),
     onMutate: async ({ date, entries }) => {
       await queryClient.cancelQueries({ queryKey });
-      const before = queryClient.getQueryData(queryKey);
-      const marks: Marks = Object.fromEntries(entries.map((e) => [e.studentId, e.status]));
+      const cached = queryClient.getQueryData(queryKey);
+      const before = cached && {
+        ...cached,
+        entries: cached.entries.map((e) =>
+          isUnconfirmed(e) ? { ...e, unconfirmed: "unchecked" as const } : e,
+        ),
+      };
       if (before?.date === date)
         queryClient.setQueryData(queryKey, {
           ...before,
           taken: true,
-          entries: before.entries.map((e) => ({ ...e, status: marks[e.student.id] ?? e.status })),
+          entries: before.entries.map((e) => {
+            const mark = entries.find((x) => x.studentId === e.student.id);
+            return mark ? { ...e, status: mark.status, unconfirmed: "saving" as const } : e;
+          }),
         });
       options.onSaving();
       // A default isn't kept as a choice, or saving again would replace someone else's mark.
@@ -85,9 +108,29 @@ export function useTakeAttendance(
       if (context) queryClient.setQueryData(context.queryKey, context.before);
       options.onError(context?.chosen ?? {});
     },
-    onSuccess: async (result) => {
-      if (result) await queryClient.invalidateQueries({ queryKey: api.attendance.key() });
-      options.onSuccess(!result);
+    onSuccess: async (result, { date, entries }) => {
+      if (!result) {
+        options.onSuccess(kept() ? "queued" : "notKept");
+        return;
+      }
+      // The server always takes a chosen mark; only a default may have given way.
+      const chosen = new Set(entries.flatMap((e) => (e.byDefault ? [] : [e.studentId])));
+      queryClient.setQueryData(queryKey, (now) =>
+        now?.date === date
+          ? {
+              ...now,
+              entries: now.entries.map((e) =>
+                chosen.has(e.student.id) ? { ...e, unconfirmed: undefined } : e,
+              ),
+            }
+          : now,
+      );
+      await queryClient.invalidateQueries({ queryKey: api.attendance.key() });
+      // A register no longer on screen reloads when it is opened again.
+      const query = queryClient.getQueryCache().find({ queryKey });
+      const unchecked =
+        query?.isActive() && queryClient.getQueryData(queryKey)?.entries.some(isUnconfirmed);
+      options.onSuccess(unchecked ? "unchecked" : "saved");
     },
   });
 }

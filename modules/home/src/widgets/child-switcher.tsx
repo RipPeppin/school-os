@@ -11,7 +11,7 @@ export function ChildSwitcher({
   value,
   onChange,
 }: {
-  students: Person[];
+  students: (Person & { left?: true | undefined })[];
   value?: string | undefined;
   onChange: (id: string) => void;
 }) {
@@ -34,7 +34,9 @@ export function ChildSwitcher({
             <span className="font-medium" dir="auto">
               {firstName(s)}
             </span>
-            <span className="text-xs text-muted-foreground">{gradeName(s.gradeLevel ?? 0)}</span>
+            <span className="text-xs text-muted-foreground">
+              {s.left ? t("home.left.badge") : gradeName(s.gradeLevel ?? 0)}
+            </span>
           </span>
         </ToggleGroupItem>
       ))}

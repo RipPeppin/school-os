@@ -48,6 +48,11 @@ export const units = {
   confirmDelete: "Delete for good",
   cancel: "Cancel",
   save: "Save unit",
+  leftChild:
+    "{{name}} has left the school, so units are closed. Past grades and work are still here.",
+  leftSelf:
+    "You have left the school, so units are closed. Your past grades and work are still here.",
+  seeGrades: "See grades",
   syllabus: {
     title: "Syllabus",
     howTo:

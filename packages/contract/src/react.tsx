@@ -35,6 +35,8 @@ export type PendingChanges = {
   subscribe: (onChange: () => void) => () => void;
   /** The same array until it changes. */
   get: () => readonly { key?: string; path: string; input: unknown }[];
+  /** False when the device couldn't store one of them, so closing the page loses it. */
+  kept?: () => boolean;
   cancel?: (key: string) => void;
   retry?: () => void;
   retained?: (path: string) =>
@@ -103,6 +105,12 @@ export function usePendingChanges(path: string): readonly unknown[] {
   const { pending } = useApiContext();
   const changes = useSyncExternalStore(pending.subscribe, pending.get, pending.get);
   return changes.flatMap((c) => (c.path === path ? [c.input] : []));
+}
+
+/** For module data hooks only: whether every unsent change is stored on this device, asked when called. */
+export function useChangesKept(): () => boolean {
+  const { pending } = useApiContext();
+  return () => pending.kept?.() ?? true;
 }
 
 /**

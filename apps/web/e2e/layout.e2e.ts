@@ -494,6 +494,8 @@ for (const size of [100, 200]) {
     await page.setViewportSize({ width: 320, height: 640 });
     await open(page, principal, "/staff-hub", "en");
     await page.addStyleTag({ content: `html { font-size: ${size}% }` });
+    // The list's last row must come clear of the button docked over the page (issue 937).
+    await page.getByRole("button", { name: "See all conversations" }).click({ trial: true });
     await page.getByRole("button", { name: "Browse channels" }).click();
     const name = page.getByRole("dialog").locator("button .truncate").first();
     await expect(name).toBeVisible();
@@ -561,8 +563,10 @@ for (const language of languages) {
       page.getByRole("textbox", { name: ar ? "الرسالة" : "Message", exact: true }),
     ).toBeVisible();
     await check(start);
+    // On a phone these tools are under "+", and delivery is there as "Schedule send".
+    if (ar) await action("المزيد من خيارات الإرسال").press("Enter");
     for (const label of ar ? ["التسليم", "إنشاء استطلاع"] : ["Delivery", "Create a poll"]) {
-      const trigger = action(label);
+      const trigger = action(label === "التسليم" ? "جدولة الإرسال" : label);
       await trigger.press("Enter");
       await check(label);
       if (label === (ar ? "إنشاء استطلاع" : "Create a poll")) {

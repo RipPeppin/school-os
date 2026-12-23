@@ -32,6 +32,7 @@ import {
   Loading,
   Modal,
   People,
+  touchSizes,
   useHub,
 } from "./parts.tsx";
 import { MessageMenu } from "./message.tsx";
@@ -321,7 +322,10 @@ function TopicDialog({
         {/* Not the search box: a phone would raise its keyboard over the panel. */}
         <SheetContent
           initialFocus="content"
-          className="gap-0 overflow-y-auto overscroll-contain data-[side=right]:w-full"
+          className={cn(
+            "gap-0 overflow-y-auto overscroll-contain data-[side=right]:w-full",
+            touchSizes,
+          )}
         >
           <SheetHeader className="pe-12">
             <SheetTitle className="wrap-anywhere">{title(h)}</SheetTitle>
