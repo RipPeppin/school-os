@@ -358,7 +358,9 @@ export function PersonLine({ person }: { person: HubPerson }) {
     <>
       <Face id={person.id} />
       <span className="min-w-0 flex-1 text-start">
-        <bdi className="block truncate font-medium">{name(person.id)}</bdi>
+        <span className="flex font-medium">
+          <bdi className="truncate">{name(person.id)}</bdi>
+        </span>
         <span className="block truncate text-xs text-muted-foreground">
           {[
             person.title,

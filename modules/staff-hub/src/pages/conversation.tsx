@@ -254,8 +254,9 @@ function Discussion({
           <ArrowLeftIcon aria-hidden className="rtl:rotate-180" />
         </Button>
         <div className="min-w-0 flex-1 pe-1">
-          <h2 className="truncate font-semibold" title={title(h)}>
-            <bdi>{title(h)}</bdi>
+          {/* The title keeps its own direction, so a long one loses its end and never its start. */}
+          <h2 className="flex font-semibold" title={title(h)}>
+            <bdi className="truncate">{title(h)}</bdi>
           </h2>
           <p className="truncate text-xs text-muted-foreground">
             {c ? <bdi>{channelName(c.id)}</bdi> : t("privateChat")}
