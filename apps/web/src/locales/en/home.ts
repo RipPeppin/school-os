@@ -72,7 +72,7 @@ export const home = {
     otherAway_one: "{{count}} student is marked absent or excused today.",
     otherAway_other: "{{count}} students are marked absent or excused today.",
     needsMark: "Still needs a mark",
-    needsMarkDetail: "Their teacher is their parent, so the office marks them.",
+    needsMarkDetail: "Their parent teaches the class or runs the group, so the office marks them.",
     mark: "Mark",
     explained: "Reason given",
     call: "Call {{name}}",

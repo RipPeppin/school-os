@@ -1918,7 +1918,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "groups.saveKinds": () =>
       as(DEMO.office).groups.saveKinds({ kinds: [{ id: "x", name: "x", private: true }] }),
     // Attendance in groups (issue 511): the school by managers, a group by its owner too, and the
-    // register by the group's own staff only.
+    // register by the group's own staff, or the office for a child only their parent could mark.
     "groups.allowAttendance": () => as(DEMO.office).groups.allowAttendance({ allowed: true }),
     "groups.setAttendance": () =>
       as(DEMO.teacher).groups.setAttendance({ id: "group-reading", on: false }),
@@ -2213,7 +2213,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "groups.allowAttendance": "groupAttendance.allowed",
     "groups.setAttendance": "group.saved",
     "attendance.groupToday": "read",
-    "attendance.takeGroup": "not-logged", // As a class's first marks; the switches are logged.
+    "attendance.takeGroup": "attendance.changed", // The office's marks (issue 815); its own staff's are a class's first marks.
     "alerts.audience": "read",
     "alerts.send": "not-logged", // The alert itself is the record, with its report.
     "alerts.latest": "read",

@@ -137,6 +137,8 @@ export const groupsProcedures = {
         kinds: z.array(GroupKind),
         /** May groups take attendance (issue 511)? Off until the school turns it on. */
         attendance: z.boolean(),
+        /** For whoever keeps the register: groups with a student only they may mark (issue 815). */
+        officeMarks: z.array(z.string()),
         /** Everyone the groups name; for someone who manages groups, every student and staff member to pick from. */
         people: z.array(GroupPerson),
       }),

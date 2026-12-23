@@ -91,7 +91,7 @@ export const attendanceProcedures = {
       method: "GET",
       path: "/groups/{groupId}/attendance/today",
       summary:
-        "Today's register in a group that takes attendance (issue 511), for the staff who run it",
+        "Today's register in a group that takes attendance (issue 511), for the staff who run it; the office gets only the students nobody who runs it may mark (issue 815)",
     })
     .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
     .input(z.object({ groupId: z.string() }))
@@ -100,6 +100,12 @@ export const attendanceProcedures = {
         name: z.string(),
         /** False when today isn't one of the group's meeting days; it can't be taken then. */
         meets: z.boolean(),
+        entries: z.array(
+          Register.shape.entries.element.extend({
+            /** Everyone who runs the group is this student's parent, so the office marks them (issue 815). */
+            officeMarks: z.literal(true).optional(),
+          }),
+        ),
       }),
     ),
   takeGroup: api
@@ -108,7 +114,7 @@ export const attendanceProcedures = {
       path: "/groups/{groupId}/attendance/today",
       summary: "Save a group's marks for one of its meeting days (issue 511)",
       description:
-        "Like take: date is the day the screen showed, within TAKE_WINDOW_DAYS. Kept apart from the daily register, and no notice goes to families.",
+        "Like take: date is the day the screen showed, within TAKE_WINDOW_DAYS. Kept apart from the daily register, and no notice goes to families. The office may mark only the students groupToday gives it; those marks are audited.",
     })
     .errors({ FORBIDDEN: {}, NOT_FOUND: {}, BAD_REQUEST: apiErrors.BAD_REQUEST })
     .input(z.object({ groupId: z.string(), entries: Marks, date: z.iso.date() }))
@@ -130,9 +136,20 @@ export const attendanceProcedures = {
         registers: z.object({ expected: z.number().int(), missing: z.number().int() }),
         /**
          * Students with no mark in a class register that is otherwise in, because its teacher or
-         * substitute is their parent. The office marks them (issue 804).
+         * substitute is their parent (issue 804), or in a group that meets today, because everyone who
+         * runs it is their parent (issue 815). The office marks them.
          */
-        needsMark: z.array(z.object({ student: Person, sectionId: SectionId })),
+        needsMark: z.array(
+          z.discriminatedUnion("kind", [
+            z.object({ kind: z.literal("class"), student: Person, sectionId: SectionId }),
+            z.object({
+              kind: z.literal("group"),
+              student: Person,
+              groupId: z.string(),
+              name: z.string(),
+            }),
+          ]),
+        ),
         /** Students marked absent or excused today, in any register, who aren't in `absences`. */
         otherAway: z.number().int(),
       }),

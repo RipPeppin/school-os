@@ -26,7 +26,7 @@ export function AttendancePage({ sectionId }: { sectionId: string }) {
   return <Register of={{ sectionId }} />;
 }
 
-/** A group's register (issue 511), for the staff who run it, on its meeting days. */
+/** A group's register (issue 511), for the staff who run it, or the office for a student only it may mark (issue 815). */
 export function GroupAttendancePage({ groupId }: { groupId: string }) {
   return <Register of={{ groupId }} />;
 }
@@ -126,8 +126,11 @@ function Register({ of }: { of: RegisterOf }) {
           }}
           className="flex flex-col gap-4"
         >
+          {mine.some((e) => e.officeMarks) && (
+            <p className="text-sm text-muted-foreground">{t("classes.attendance.officePart")}</p>
+          )}
           <ul className="flex flex-col divide-y rounded-xl border bg-card">
-            {entries.map(({ student, status, ownChild }) => (
+            {entries.map(({ student, status, ownChild, officeMarks }) => (
               <li
                 key={student.id}
                 className="flex flex-wrap items-center justify-between gap-3 p-3"
@@ -146,9 +149,14 @@ function Register({ of }: { of: RegisterOf }) {
                     )}
                 </div>
                 {ownChild ? (
-                  <span className="text-sm text-muted-foreground">
+                  <span className="flex flex-col text-sm text-muted-foreground">
+                    {status && (
+                      <span className="font-medium text-foreground">
+                        {t(`classes.attendance.status.${status}`)}
+                      </span>
+                    )}
                     {t(
-                      "groupId" in of
+                      "groupId" in of && !officeMarks
                         ? "classes.attendance.groupStaffMark"
                         : "classes.attendance.officeMarks",
                     )}

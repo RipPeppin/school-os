@@ -257,7 +257,7 @@ function Absences() {
   );
 }
 
-/** Children whose teacher is their parent: the office marks them in that class (issue 804). */
+/** Children only the office may mark: their parent teaches the class (issue 804) or runs the group (815). */
 function NeedsMark({
   students,
 }: {
@@ -271,25 +271,43 @@ function NeedsMark({
       <h3 className="font-medium">{t("home.office.needsMark")}</h3>
       <p className="text-sm text-muted-foreground">{t("home.office.needsMarkDetail")}</p>
       <ul className="flex flex-col divide-y rounded-xl border bg-card">
-        {students.map(({ student, sectionId }) => {
-          const course = sections.data?.find((s) => s.id === sectionId)?.courseName;
+        {students.map((row) => {
+          const { student } = row;
+          const link = {
+            className: buttonVariants({ variant: "outline", size: "sm" }),
+            children: (
+              <>
+                {t("home.office.mark")}
+                <span className="sr-only">: {personName(student)}</span>
+              </>
+            ),
+          };
           return (
             <li
-              key={`${sectionId}:${student.id}`}
+              key={`${row.kind === "class" ? row.sectionId : row.groupId}:${student.id}`}
               className="flex flex-wrap items-center gap-3 p-3"
             >
               <span className="flex min-w-0 flex-1 flex-col">
                 <span className="truncate font-medium">{personName(student)}</span>
-                <span className="truncate text-sm text-muted-foreground">{course}</span>
+                <bdi className="truncate text-sm text-muted-foreground">
+                  {row.kind === "group"
+                    ? row.name
+                    : sections.data?.find((s) => s.id === row.sectionId)?.courseName}
+                </bdi>
               </span>
-              <Link
-                to="/classes/$sectionId/attendance"
-                params={{ sectionId }}
-                className={buttonVariants({ variant: "outline", size: "sm" })}
-              >
-                {t("home.office.mark")}
-                <span className="sr-only">: {personName(student)}</span>
-              </Link>
+              {row.kind === "group" ? (
+                <Link
+                  to="/groups/$groupId/attendance"
+                  params={{ groupId: row.groupId }}
+                  {...link}
+                />
+              ) : (
+                <Link
+                  to="/classes/$sectionId/attendance"
+                  params={{ sectionId: row.sectionId }}
+                  {...link}
+                />
+              )}
             </li>
           );
         })}
@@ -323,7 +341,8 @@ function RegisterStatus({
     return null;
   } else if (otherAway > 0) {
     status = { icon: "warning", text: t("home.office.otherAway", { count: otherAway }) };
-  } else if (fresh && needsMark.length === 0) {
+  } else if (fresh && !needsMark.some((n) => n.kind === "class")) {
+    // A group's register is apart from the daily one, so it doesn't hold this back.
     status = { icon: "done", text: t("home.office.everyoneHere") };
   } else {
     // Offline or failed: the notice or the error above already says so.
