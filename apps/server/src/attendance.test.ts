@@ -3,7 +3,7 @@
 import { PersonId, starterAccess } from "@school-os/contract";
 import { ORPCError } from "@orpc/client";
 import { DEMO } from "@school-os/fake-data";
-import { and, eq, inArray, isNull } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { describePostgres } from "./testing.ts";
 import { FAKE_SCHOOL_NOW, serverAs, suiteDatabases } from "./test-databases.ts";
@@ -792,6 +792,31 @@ describePostgres("attendance on PostgreSQL", () => {
       } finally {
         await schoolDb.update(person).set({ disabled: false }).where(eq(person.id, teacher));
       }
+    });
+
+    it("refuses the office when a second person is added while it saves", async () => {
+      const { studentGroup, attendanceMark } = index.schoolSchema;
+      // Added in an edit that hasn't committed when the save starts, and commits while the save waits.
+      const save = await schoolDb.transaction(async (tx) => {
+        await tx
+          .update(studentGroup)
+          .set({ staffIds: [teacher] })
+          .where(eq(studentGroup.id, group.id));
+        const answer = take(DEMO.office, [kids[0]!]);
+        for (let tries = 0; ; tries++) {
+          const { rows } = await tx.execute(
+            sql`select 1 from pg_locks where not granted and pg_backend_pid() = any(pg_blocking_pids(pid))`,
+          );
+          if (rows.length > 0) break;
+          if (tries > 200) throw new Error("The save didn't wait for the edit.");
+          await new Promise((r) => setTimeout(r, 25));
+        }
+        return { answer };
+      });
+      expect(await save.answer).toBe("FORBIDDEN");
+      expect(
+        await schoolDb.select().from(attendanceMark).where(eq(attendanceMark.groupId, group.id)),
+      ).toEqual([]);
     });
 
     it("covers brothers and sisters, and a group both parents run", async () => {

@@ -105,11 +105,13 @@ async function checkMarks(
 /**
  * A group's register, for the staff who run it (issue 511), or for the office with only the students
  * nobody who runs it may mark (`office`, issue 815). Not found unless the school lets groups take
- * attendance and this group does; anyone else is refused either way.
+ * attendance and this group does; anyone else is refused either way. `lock`: in a transaction, an
+ * edit of the group waits until it ends, or this waits for the edit and reads what it saved.
  */
-async function groupRegister(context: SignedIn, groupId: string) {
+async function groupRegister(context: SignedIn, groupId: string, lock = false) {
   const { db, schoolId } = context;
-  const [row] = await db.select().from(t.studentGroup).where(eq(t.studentGroup.id, groupId));
+  const read = db.select().from(t.studentGroup).where(eq(t.studentGroup.id, groupId));
+  const [row] = await (lock ? read.for("update") : read);
   if (!row) throw new ORPCError("NOT_FOUND");
   const group = toGroup(row);
   const left = (await leftToOffice(db, [group])).get(group.id) ?? [];
@@ -602,24 +604,22 @@ export const attendance = {
   }),
 
   /** Safe to resend, as take is: a mark replaces itself, and the log keeps only a change. */
-  takeGroup: os.attendance.takeGroup.handler(async ({ context, input }) => {
-    const { db, schoolId, viewer } = context;
-    const { group, office } = await groupRegister(context, input.groupId);
-    const day = input.date;
-    await checkMarks(db, context.today, day, input.entries);
-    if (!meetsOn(group.schedule, day))
-      throw new ORPCError("BAD_REQUEST", { message: "The group doesn't meet that day." });
-    if (input.entries.some((e) => !group.studentIds.includes(e.studentId)))
-      throw new ORPCError("FORBIDDEN");
-    await Promise.all(input.entries.map((e) => can.markStudent(context, e.studentId)));
-    if (input.entries.length === 0) return { saved: 0 };
-    await db.transaction(async (tx) => {
-      // Saves of one register take turns, as a class's do, so the log's `before` is never stale.
-      await tx
-        .select({ id: t.studentGroup.id })
-        .from(t.studentGroup)
-        .where(eq(t.studentGroup.id, group.id))
-        .for("update");
+  takeGroup: os.attendance.takeGroup.handler(({ context, input }) =>
+    context.db.transaction(async (tx) => {
+      const { schoolId, viewer } = context;
+      const inTx = { ...context, db: tx };
+      // First, as a group edit does: everything below is checked against the group as it stays until
+      // the marks are in. Saves of one register take turns too, so the log's `before` is never stale.
+      const { group, office } = await groupRegister(inTx, input.groupId, true);
+      const day = input.date;
+      await checkMarks(tx, context.today, day, input.entries);
+      if (!meetsOn(group.schedule, day))
+        throw new ORPCError("BAD_REQUEST", { message: "The group doesn't meet that day." });
+      if (input.entries.some((e) => !group.studentIds.includes(e.studentId)))
+        throw new ORPCError("FORBIDDEN");
+      await Promise.all(input.entries.map((e) => can.markStudent(inTx, e.studentId)));
+      const saved = { saved: input.entries.length };
+      if (input.entries.length === 0) return saved;
       const before = office
         ? await tx
             .select()
@@ -640,7 +640,7 @@ export const attendance = {
           })),
         )
         .onConflictDoUpdate({ target: m.id, set: { status: excluded(m.status) } });
-      if (!office) return;
+      if (!office) return saved;
       // Someone from outside the group marked its student, so the log says who (issue 815).
       const changes = input.entries.flatMap((e) => {
         const old = before.find((x) => x.studentId === e.studentId)?.status ?? null;
@@ -660,7 +660,7 @@ export const attendance = {
             after: c.status,
           })),
         );
-    });
-    return { saved: input.entries.length };
-  }),
+      return saved;
+    }),
+  ),
 };
