@@ -136,9 +136,13 @@ function storedList<T>(storage: Storage, key: string, schema: z.ZodType<T>) {
   /** In memory `change` runs on both copies, so it must give the same result each time. */
   const update = (change: (list: readonly T[]) => readonly T[]) => {
     const next = change(get());
-    const toStore = change(stored());
+    const before = stored();
+    const toStore = change(before);
     try {
-      if (toStore.length) storage.setItem(key, JSON.stringify(toStore));
+      const text = JSON.stringify(toStore);
+      if (text === JSON.stringify(before)) {
+        // Nothing to write.
+      } else if (toStore.length) storage.setItem(key, text);
       else storage.removeItem(key);
       if (memory) memory = next;
     } catch {
@@ -205,7 +209,29 @@ export function createOfflineQueue(options: {
     ]);
   };
 
+  /**
+   * Takes corrected marks out of what waits here, each list oldest first: marks corrected by a later
+   * save, or by `newer`, which isn't in the queue yet. A refused save can be sent again, so it loses
+   * them too.
+   */
+  const dropCorrected = (...newer: QueuedChange[]) => {
+    queue.update((list) =>
+      list.map((c, i) => [...list.slice(i + 1), ...newer].reduce(withoutCorrected, c)),
+    );
+    refusals.update((list) =>
+      list.map((r, i) => ({
+        ...r,
+        change: [...list.slice(i + 1).map((l) => l.change), ...queue.get(), ...newer].reduce(
+          withoutCorrected,
+          r.change,
+        ),
+      })),
+    );
+  };
+
   const sendAll = async () => {
+    // An older version of the app may have stored an absence and its correction side by side.
+    dropCorrected();
     // Saved changes stay queued until one refresh after the whole flush, so screens never show the
     // server's value without them, and 30 queued scores mean one refresh, not 30 (issue 528).
     const saved = new Set<string>();
@@ -270,12 +296,8 @@ export function createOfflineQueue(options: {
       const change: QueuedChange = { key: newRequestId(), path, input, personId: owner };
       const waiting = mine().length > 0;
       // The corrected mark goes first, by itself: full storage may have no room for the correction.
-      queue.update((list) => list.map((c) => withoutCorrected(c, change)));
+      dropCorrected(change);
       queue.update((list) => [...list, change]);
-      // A refused save can be sent again, which must not bring back a mark corrected since.
-      refusals.update((list) =>
-        list.map((r) => ({ ...r, change: withoutCorrected(r.change, change) })),
-      );
       notify();
       // Keep order: a change made behind unsent ones waits its turn.
       if (waiting) return void flush();

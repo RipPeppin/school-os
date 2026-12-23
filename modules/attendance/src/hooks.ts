@@ -24,8 +24,12 @@ export function useRegister(of: RegisterOf) {
       status: AttendanceStatus | null;
       ownChild?: true | undefined;
       officeMarks?: true | undefined;
-      /** Saved as a default and not reloaded since: the server may have kept someone else's mark. */
-      byDefault?: true | undefined;
+      /**
+       * Shown from a save here, not known to be the server's: a default gives way to someone else's
+       * mark, and a queued save may be refused. "saving" while that save and its reload run;
+       * "unchecked" once another save went out before any reload worked. A reload clears it.
+       */
+      unconfirmed?: "saving" | "unchecked" | undefined;
     }[];
     name?: string;
     meets?: boolean;
@@ -42,6 +46,8 @@ export function preloadAttendance({ api, queryClient }: ApiCache, sectionId: str
     api.attendance.sectionToday.queryOptions({ input: { sectionId } }),
   );
 }
+
+const isUnconfirmed = (row: object) => "unconfirmed" in row && row.unconfirmed !== undefined;
 
 type Marks = Record<string, AttendanceStatus>;
 /**
@@ -75,14 +81,20 @@ export function useTakeAttendance(
         : api.attendance.take.call({ ...of, date, entries }),
     onMutate: async ({ date, entries }) => {
       await queryClient.cancelQueries({ queryKey });
-      const before = queryClient.getQueryData(queryKey);
+      const cached = queryClient.getQueryData(queryKey);
+      const before = cached && {
+        ...cached,
+        entries: cached.entries.map((e) =>
+          isUnconfirmed(e) ? { ...e, unconfirmed: "unchecked" as const } : e,
+        ),
+      };
       if (before?.date === date)
         queryClient.setQueryData(queryKey, {
           ...before,
           taken: true,
           entries: before.entries.map((e) => {
             const mark = entries.find((x) => x.studentId === e.student.id);
-            return mark ? { ...e, status: mark.status, byDefault: mark.byDefault } : e;
+            return mark ? { ...e, status: mark.status, unconfirmed: "saving" as const } : e;
           }),
         });
       options.onSaving();
@@ -96,15 +108,28 @@ export function useTakeAttendance(
       if (context) queryClient.setQueryData(context.queryKey, context.before);
       options.onError(context?.chosen ?? {});
     },
-    onSuccess: async (result) => {
+    onSuccess: async (result, { date, entries }) => {
       if (!result) {
         options.onSuccess(kept() ? "queued" : "notKept");
         return;
       }
+      // The server always takes a chosen mark; only a default may have given way.
+      const chosen = new Set(entries.flatMap((e) => (e.byDefault ? [] : [e.studentId])));
+      queryClient.setQueryData(queryKey, (now) =>
+        now?.date === date
+          ? {
+              ...now,
+              entries: now.entries.map((e) =>
+                chosen.has(e.student.id) ? { ...e, unconfirmed: undefined } : e,
+              ),
+            }
+          : now,
+      );
       await queryClient.invalidateQueries({ queryKey: api.attendance.key() });
-      const now = queryClient.getQueryState(queryKey);
+      // A register no longer on screen reloads when it is opened again.
+      const query = queryClient.getQueryCache().find({ queryKey });
       const unchecked =
-        now?.status === "error" && now.data?.entries.some((e) => "byDefault" in e && e.byDefault);
+        query?.isActive() && queryClient.getQueryData(queryKey)?.entries.some(isUnconfirmed);
       options.onSuccess(unchecked ? "unchecked" : "saved");
     },
   });

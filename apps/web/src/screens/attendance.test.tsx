@@ -313,6 +313,114 @@ describeServer("a register two people have open", () => {
     expect((await read()).entries.map((e) => e.status)).toEqual(["present", "tardy", "excused"]);
   });
 
+  /** The first student is Absent on the server; the screen saved a default for all, and can't reload. */
+  async function cannotReload() {
+    // Another register of the same students.
+    const other = (await groupRegister("runner")).path;
+    const { school, path, read, take } = await groupRegister("runner");
+    school.queue.setOwner(DEMO.teacher);
+    const { date, entries } = await read();
+    const names = entries.map(nameOf);
+    const { router } = await renderApp(path, school);
+    await findGroup(names[0]!);
+    await take(date, [{ studentId: entries[0]!.student.id, status: "absent" }]);
+    school.network.refuse = "attendance/groupToday";
+    await click(await findButton("Save: everyone present"));
+    await findButton("Try again");
+    /** The mark each row shows; none for a row nobody could check. */
+    const shown = async () => {
+      const rows = await Promise.all(names.map((n) => findGroup(n)));
+      return rows.map((r) => r.querySelector('[aria-pressed="true"]')?.textContent ?? "none");
+    };
+    expect(await shown()).toEqual(["none", "none", "none"]);
+    return { school, router, path, other, names, shown };
+  }
+
+  it("keeps marks nobody could check blank while a second save sends, waits and arrives", async () => {
+    const { school, router, path, other, names, shown } = await cannotReload();
+    let answer = () => {};
+    school.network.held = new Promise((resolve) => (answer = resolve));
+    await click(await findButton("Late", await findGroup(names[1]!)));
+    await click(await findButton("Save chosen marks"));
+    expect(await shown()).toEqual(["none", "Late", "none"]);
+    await findButton("Try again");
+    school.network.offline = true;
+    school.network.held = undefined;
+    answer();
+    await findText("Saved on this device");
+    expect(await shown()).toEqual(["none", "Late", "none"]);
+    await findButton("Try again");
+
+    // To another register of these students, which has none of this, and back.
+    Object.assign(school.network, { offline: false, refuse: undefined });
+    await act(() => router.navigate({ to: other }));
+    await findButton("Save: everyone present");
+    expect(await shown()).toEqual(["Present", "Present", "Present"]);
+    expect(queryText("Try again")).toBe(false);
+    Object.assign(school.network, { offline: true, refuse: "attendance/groupToday" });
+    await act(() => router.navigate({ to: path }));
+    expect(await shown()).toEqual(["none", "Late", "none"]);
+    await findButton("Try again");
+
+    // Sent, but still no reload: the queue has let go of Late, so nothing here vouches for it.
+    school.network.offline = false;
+    await act(() => school.queue.flush());
+    expect(school.queue.pending()).toEqual([]);
+    expect(await shown()).toEqual(["none", "none", "none"]);
+
+    school.network.refuse = undefined;
+    await click(await findButton("Try again"));
+    await waitFor(() => !queryText("Try again"), "the register to reload");
+    expect(await shown()).toEqual(["Absent", "Late", "Present"]);
+  });
+
+  it("keeps marks nobody could check blank when a second save is refused", async () => {
+    const { school, names, shown } = await cannotReload();
+    await click(await findButton("Late", await findGroup(names[1]!)));
+    school.network.refuse = "attendance/takeGroup";
+    await click(await findButton("Save chosen marks"));
+    await findText("Attendance wasn't saved");
+    // Late is the teacher's own unsaved choice again.
+    expect(await shown()).toEqual(["none", "Late", "none"]);
+    await click(await findButton("Try again"));
+    await waitFor(() => !queryText("Try again"), "the register to reload");
+    expect(await shown()).toEqual(["Absent", "Late", "Present"]);
+  });
+
+  it("starts the next day's register afresh after a day nobody could check", async () => {
+    const { school, shown } = await cannotReload();
+    const { setNow } = await import("../../../server/src/clock.ts");
+    const { FAKE_SCHOOL_NOW } = await import("../../../server/src/test-databases.ts");
+    setNow(new Date(new Date(FAKE_SCHOOL_NOW).getTime() + 24 * 60 * 60 * 1000));
+    try {
+      school.network.refuse = undefined;
+      await click(await findButton("Try again"));
+      await findText("December 10");
+      expect(await shown()).toEqual(["Present", "Present", "Present"]);
+      await findButton("Save: everyone present");
+      expect(queryText("Try again")).toBe(false);
+    } finally {
+      setNow(FAKE_SCHOOL_NOW);
+    }
+  });
+
+  it("shows what was sent, not blanks, while the first reload is on its way", async () => {
+    const { school, path, read } = await groupRegister("runner");
+    const { entries } = await read();
+    await renderApp(path, school);
+    const row = await findGroup(nameOf(entries[0]!));
+    const blanks: boolean[] = [];
+    const seen = new MutationObserver(() =>
+      blanks.push(!row.querySelector('[aria-pressed="true"]') || queryText("Try again")),
+    );
+    seen.observe(document.body, { subtree: true, childList: true, attributes: true });
+    await click(await findButton("Save: everyone present"));
+    await findText("Attendance saved");
+    seen.disconnect();
+    expect(blanks.length).toBeGreaterThan(0);
+    expect(blanks).not.toContain(true);
+  });
+
   it("saves a present chosen after a default the server skipped, with no reload in between", async () => {
     const { school, path, read, take } = await groupRegister("runner");
     const { date, entries } = await read();

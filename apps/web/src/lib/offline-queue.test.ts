@@ -262,6 +262,41 @@ describe("offline queue", () => {
       await expect(refused.call("attendance.take", save({ a: "absent" }))).rejects.toThrow("422");
     });
 
+    it("isn't sent from a queue that an older version stored with both saves", async () => {
+      const storage = memory();
+      const byDefault = { studentId: "c", status: "present", byDefault: true };
+      const first = save({ a: "absent", b: "absent" });
+      const stored = (key: string, input: object, path = "attendance.take") => ({
+        key,
+        path,
+        personId: "teacher-1",
+        input,
+      });
+      storage.setItem(
+        QUEUE_KEY,
+        JSON.stringify([
+          stored("1", { ...first, entries: [...first.entries, byDefault] }),
+          stored("2", { text: "hello" }, "messaging.send"),
+          stored("3", save({ a: "present" })),
+        ]),
+      );
+      storage.setItem(
+        REFUSED_KEY,
+        JSON.stringify([
+          { change: stored("0", save({ a: "absent", d: "absent" })), kind: "server" },
+        ]),
+      );
+      const sent: [string, unknown][] = [];
+      const queue = owned({ storage, send: async (c) => void sent.push([c.key, c.input]) });
+      await queue.flush();
+      expect(sent).toEqual([
+        ["1", { ...first, entries: [{ studentId: "b", status: "absent" }, byDefault] }],
+        ["2", { text: "hello" }],
+        ["3", save({ a: "present" })],
+      ]);
+      expect(queue.refused()[0]?.change.input).toEqual(save({ d: "absent" }));
+    });
+
     it("leaves storage even when that is too full for the correction", async () => {
       const storage = memory();
       let room = Infinity;
