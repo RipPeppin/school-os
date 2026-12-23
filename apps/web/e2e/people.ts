@@ -4,6 +4,8 @@ import { signIn } from "./sign-in.ts";
 type Options = {
   /** Narrow touch screen, for the Arabic phone steps. */
   phone?: boolean;
+  /** A touch screen of desktop shape, used with a mouse (an iPad in Split View). */
+  touch?: boolean;
   language?: "en" | "ar";
   /** Another refusal or failure this person meets on purpose, besides 403. */
   refused?: 400 | 404 | 500;
@@ -18,9 +20,12 @@ export const test = base.extend<{ as: (personId: string, options?: Options) => P
   as: async ({ browser }, provide) => {
     const devices: BrowserContext[] = [];
     const problems: string[] = [];
-    await provide(async (personId, { phone = false, language = "en", refused = 403 } = {}) => {
+    await provide(async (personId, options = {}) => {
+      const { phone = false, touch = false, language = "en", refused = 403 } = options;
       const device = await browser.newContext(
-        phone ? { viewport: { width: 375, height: 700 }, isMobile: true, hasTouch: true } : {},
+        phone
+          ? { viewport: { width: 375, height: 700 }, isMobile: true, hasTouch: true }
+          : { hasTouch: touch },
       );
       devices.push(device);
       const page = await device.newPage();

@@ -124,12 +124,12 @@ test("on a phone the current place leads to its first page, and typing hides the
 });
 
 /** Presses `button`, stays down a while as a person can, and lets go. */
-async function hold(page: Page, button: Locator, touch: boolean) {
+async function hold(page: Page, button: Locator, finger: boolean) {
   await expect(button).toBeEnabled();
   const box = await button.boundingBox();
   const x = (box?.x ?? 0) + (box?.width ?? 0) / 2;
   const y = (box?.y ?? 0) + (box?.height ?? 0) / 2;
-  if (touch) {
+  if (finger) {
     const session = await page.context().newCDPSession(page);
     await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
     await page.waitForTimeout(250);
@@ -137,18 +137,23 @@ async function hold(page: Page, button: Locator, touch: boolean) {
   } else {
     await page.mouse.move(x, y);
     await page.mouse.down();
-    await page.waitForTimeout(250);
+    await page.waitForTimeout(1200);
     await page.mouse.up();
   }
 }
 
-for (const touch of [false, true]) {
-  const how = touch ? "a finger" : "a mouse";
+const hands = [
+  { how: "a mouse", device: {}, finger: false },
+  { how: "a mouse on a touch screen", device: { touch: true }, finger: false },
+  { how: "a finger", device: { phone: true }, finger: true },
+];
+
+for (const { how, device, finger } of hands) {
   test(`on a narrow screen Send works with ${how} held down, in Messages and Staff Hub`, async ({
     as,
   }) => {
-    const page = await as("staff-math", { phone: touch });
-    if (!touch) await page.setViewportSize({ width: 640, height: 500 });
+    const page = await as("staff-math", device);
+    if (!finger) await page.setViewportSize({ width: 640, height: 500 });
     const main = page.getByRole("main");
     const send = main.getByRole("button", { name: "Send", exact: true });
 
@@ -158,7 +163,7 @@ for (const touch of [false, true]) {
     const written = `Held with ${how}: see you Monday.`;
     await answer.fill(written);
     await answer.focus();
-    await hold(page, send, touch);
+    await hold(page, send, finger);
     await expect(answer).toHaveValue("");
     await expect(main.getByText(written).first()).toBeVisible();
 
@@ -167,7 +172,7 @@ for (const touch of [false, true]) {
     const hub = `Held with ${how}: I can take Thursday.`;
     await reply.fill(hub);
     await reply.focus();
-    await hold(page, send, touch);
+    await hold(page, send, finger);
     await expect(reply).toHaveText("");
     await expect(main.getByText(hub).first()).toBeVisible();
   });
@@ -213,6 +218,15 @@ test("on a phone a page's main button sits above the menu, and grading keeps the
     `${String((await bar(page).boundingBox())?.height)}px`,
   );
 
+  // An open conversation hides the list's button, which then leaves no room for itself either.
+  await open(page, "/inbox");
+  await main.locator('a[href*="/inbox?"]:not([href*="compose"])').first().click();
+  await expect(main.getByRole("textbox").last()).toBeVisible();
+  await expect(page.locator("main")).toHaveCSS(
+    "padding-bottom",
+    `${String((await bar(page).boundingBox())?.height)}px`,
+  );
+
   // In a short window the button stays in the page, where it doesn't take the room.
   await page.setViewportSize({ width: 640, height: 375 });
   await open(page, `${section}/assignments`);
@@ -240,3 +254,55 @@ test("on a phone a page's main button sits above the menu, and grading keeps the
     "fixed",
   );
 });
+
+for (const language of ["en", "ar"] as const) {
+  test(`at 320px every word on the bar is whole and the top bar fits, in ${language}`, async ({
+    as,
+  }) => {
+    test.setTimeout(90_000);
+    for (const { person } of roles) {
+      const page = await as(person, { phone: true, language });
+      await page.setViewportSize({ width: 320, height: 640 });
+      await open(page, "/");
+      // Each role's current place in turn is bold, so wider: look on every place the bar has.
+      const links = page.locator("[data-phone-bar] a");
+      for (let i = 0; i < (await links.count()); i++) {
+        await links.nth(i).click();
+        await expect(links.nth(i)).toHaveAttribute("aria-current", "page");
+        const cut = await links.evaluateAll((all) =>
+          all
+            .map((a) => a.querySelectorAll(":scope > span")[1])
+            .filter((word) => word && word.scrollWidth > word.clientWidth)
+            .map((word) => word?.textContent),
+        );
+        expect(cut, person).toEqual([]);
+      }
+      const spill = await page
+        .locator("header")
+        .first()
+        .evaluate(
+          (header) =>
+            [...header.querySelectorAll("button")]
+              .map((b) => b.getBoundingClientRect())
+              .filter((box) => box.width && (box.left < 0 || box.right > innerWidth)).length,
+        );
+      expect(spill, person).toBe(0);
+    }
+  });
+
+  test(`on a phone a class opens with its current tab in view, in ${language}`, async ({ as }) => {
+    const page = await as("staff-math", { phone: true, language });
+    await page.setViewportSize({ width: 320, height: 640 });
+    await open(page, "/classes");
+    const href = await page.locator('main a[href*="/classes/"]').first().getAttribute("href");
+    const section = href?.split("?")[0]?.split("/").slice(0, 3).join("/") ?? "";
+    for (const tab of ["discussions", "assignments"]) {
+      await open(page, `${section}/${tab}`);
+      // Not quite 1: the underline overlaps the row's border by a pixel, which the row clips.
+      await expect(page.locator('main li[data-tab] a[data-status="active"]')).toBeInViewport({
+        ratio: 0.95,
+      });
+      expect(await page.evaluate(() => [scrollX, scrollY])).toEqual([0, 0]);
+    }
+  });
+}

@@ -141,7 +141,7 @@ export function AppShell({
           <SidebarRail />
         </Sidebar>
         <SidebarInset className="min-w-0">
-          <header className="sticky top-0 z-10 flex h-14 shrink-0 items-center gap-2 border-b bg-background px-4">
+          <header className="sticky top-0 z-10 flex h-14 shrink-0 items-center gap-2 border-b bg-background px-4 max-sm:gap-1">
             <SidebarTrigger
               className="-ms-1 max-md:size-11"
               label={mobile ? accountLabel : menuLabel}
@@ -151,7 +151,7 @@ export function AppShell({
             <div className="min-w-0 flex-1">{header}</div>
             {/* Scrolls in itself at large text sizes: a wider page would push the phone menu off screen. */}
             {headerActions && (
-              <div className="relative -m-1 flex min-w-0 items-center gap-2 overflow-x-auto p-1">
+              <div className="relative -m-1 flex min-w-0 items-center gap-2 overflow-x-auto p-1 max-sm:gap-1">
                 {headerActions}
               </div>
             )}
@@ -200,6 +200,30 @@ function PhoneBar({
       root.style.removeProperty("--phone-bar");
     };
   }, []);
+  // A menu that is away when a press begins stays away until the press and its click are over. Coming
+  // back in between would move what is under the pointer, such as Send, and lose the click.
+  React.useEffect(() => {
+    const el = ref.current;
+    if (!el) return undefined;
+    let timer: ReturnType<typeof setTimeout>;
+    const press = () => {
+      clearTimeout(timer);
+      if (!el.offsetHeight) el.dataset["held"] = "";
+    };
+    // A touch tap moves focus and clicks just after the finger lifts.
+    const release = () => {
+      timer = setTimeout(() => delete el.dataset["held"], 200);
+    };
+    addEventListener("pointerdown", press, true);
+    addEventListener("pointerup", release, true);
+    addEventListener("pointercancel", release, true);
+    return () => {
+      clearTimeout(timer);
+      removeEventListener("pointerdown", press, true);
+      removeEventListener("pointerup", release, true);
+      removeEventListener("pointercancel", release, true);
+    };
+  }, []);
   return (
     <nav
       ref={ref}
@@ -211,7 +235,8 @@ function PhoneBar({
         {items.map((item) => {
           const link = renderLink(item);
           return (
-            <li key={item.href} className="flex min-w-0 flex-1">
+            // Equal shares, except that a long word gets the width it needs.
+            <li key={item.href} className="flex flex-1">
               {React.cloneElement(
                 link as React.ReactElement<React.ComponentProps<"a">>,
                 {
