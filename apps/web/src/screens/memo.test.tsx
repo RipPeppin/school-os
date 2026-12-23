@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom-server
 // What the memo page says about an item whose week passed without it going out (issue 858).
+import { PersonId } from "@school-os/contract";
 import { act } from "react";
 import { expect, it } from "vitest";
 import {
@@ -261,7 +262,9 @@ describeServer("a memo item on the checker's page", () => {
   });
 
   it("tells a writer who may no longer add that their item waits for a check", async () => {
-    const school = fakeSchool(DEMO.teacher);
+    // Not the teacher above, who was given a role to add with.
+    const writer = PersonId.parse("staff-homeroom-2");
+    const school = fakeSchool(writer);
     await school.client.memo.add({
       weekOf: "2026-12-07",
       heading: "Waits unchecked",
@@ -270,7 +273,7 @@ describeServer("a memo item on the checker's page", () => {
     });
     school.viewAs(DEMO.principal);
     await school.client.memo.setSettings({ check: false, allStaff: false });
-    school.viewAs(DEMO.teacher);
+    school.viewAs(writer);
     await renderApp("/memo", school);
     expect((await card("Waits unchecked")).textContent).toContain(
       "It is waiting for someone to check it.",
