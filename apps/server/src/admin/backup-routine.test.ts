@@ -241,7 +241,10 @@ describePostgres("backup routine on PostgreSQL", { timeout: 60_000 }, () => {
     } finally {
       config.FILE_STORAGE_DIR = live;
     }
-    await go(now + DAY + 2 * HOUR);
+    // The host fixes it and backs up by hand: the next run is healthy.
+    await admin.backup({ school: a, dir });
+    await go(now + HOUR);
+    await go(now + 2 * DAY + 2 * HOUR);
     expect(await readdir(dir)).not.toContain(old);
   });
 

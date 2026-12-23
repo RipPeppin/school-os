@@ -307,6 +307,7 @@ storage setup || fail "make the bucket"
 report=$(routine backup-run) || fail "copy the backups off the server (got: $report)"
 [[ $report == *'"testedFrom":"the off-server copy"'* ]] || fail "a restore is tested from the off-server copy (got: $report)"
 routine backup-status >/dev/null || fail "backup-status after a good run"
+MSYS_NO_PATHCONV=1 "${compose[@]}" exec -T backup test -d /backups/.restic-tmp || fail "restic's temporary files go in the backups volume, not the small /tmp"
 [[ -z $("${compose[@]}" exec -T db psql -U postgres -Atc "select datname from pg_database where datname like 'scratch%'") ]] \
   || fail "the restore test left its scratch database"
 ! docker exec "$SMOKE_OFFSITE" grep -rlE 'Haddad|smoke.s file' /data /versions || fail "the off-server copy is readable without the password"

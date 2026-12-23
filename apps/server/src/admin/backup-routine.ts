@@ -160,7 +160,7 @@ type Deps = {
 export async function backupRun({
   dir,
   now = Date.now,
-  offsite = configuredOffsite(),
+  offsite = configuredOffsite(dir),
   email = configuredEmail,
   hostEmail = config.HOST_EMAIL,
 }: Deps) {
@@ -188,7 +188,11 @@ export async function backupRun({
     const before = await newestIn(dir);
     let backedUp = true;
     for (const id of ids) {
-      if (now() - (before.get(id)?.takenAt ?? 0) < DAY) continue;
+      if (now() - (before.get(id)?.takenAt ?? 0) < DAY) {
+        // Backed up by hand after a failure, perhaps.
+        problems.delete(`backup of ${id}`);
+        continue;
+      }
       // One school's failure doesn't cost the others their backup.
       const ok = await check(`backup of ${id}`, async () => {
         await backup({ school: id, dir });
@@ -388,7 +392,7 @@ export async function restoreOffsite(opts: {
   offsite?: Offsite | undefined;
   databaseUrl?: (schoolId: string) => string;
 }) {
-  const { offsite = configuredOffsite(), snapshot = "latest" } = opts;
+  const { offsite = configuredOffsite(opts.dir), snapshot = "latest" } = opts;
   if (!opts.yes)
     throw new AdminError(
       "confirmation_required",
