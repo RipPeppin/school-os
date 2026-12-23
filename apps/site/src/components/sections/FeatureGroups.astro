@@ -34,10 +34,13 @@ const { id, title, lead, groups } = Astro.props;
               <p class="mt-1.5 text-sm text-muted-foreground">
                 {working} of {group.features.length} working
               </p>
+              <a href="#feature-list" class="inline-flex min-h-11 items-center text-sm underline underline-offset-4">
+                Back to feature list
+              </a>
             </div>
             <ul class="max-w-3xl divide-y border-y">
-              {group.features.map((feature) => (
-                <li class="flex gap-3 py-4">
+              {group.features.toSorted((a, b) => Number(b.working) - Number(a.working)).map((feature) => (
+                <li id={feature.id} class="flex scroll-mt-6 gap-3 py-4">
                   {feature.working ? (
                     <CircleCheck className="mt-0.5 size-5 shrink-0 text-primary" aria-hidden="true" />
                   ) : (
