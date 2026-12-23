@@ -796,11 +796,19 @@ async function bookOf(
       (order.get(a.lineItemId) ?? 0) - (order.get(b.lineItemId) ?? 0) ||
       a.studentId.localeCompare(b.studentId),
   );
+  // A closed period adds its categories in the order it keeps, then any added since: on a rounding boundary
+  // the order decides the last digit.
+  const place = (c: Category) => {
+    const ids = kept.get(c.sectionId)?.categories.map((k) => k.id) ?? [];
+    return ids.includes(c.id) ? ids.indexOf(c.id) : ids.length;
+  };
   return {
-    categories: categories.map((c) => {
-      const old = kept.get(c.sectionId);
-      return old ? asKept(c, old) : c;
-    }),
+    categories: categories
+      .toSorted((a, b) => place(a) - place(b))
+      .map((c) => {
+        const old = kept.get(c.sectionId);
+        return old ? asKept(c, old) : c;
+      }),
     rules: new Map<string, GradingRules>(
       [...rules, ...keptRows.map((k) => ({ ...k.rules, sectionId: k.sectionId }))].map((r) => [
         r.sectionId,
@@ -850,7 +858,7 @@ async function finalGradesOf(
   return (section: string, student: string) => percents.get(`${section}:${student}`);
 }
 
-/** The rules a closed period keeps, if they count otherwise than today's; a renamed category by its name now. */
+/** The rules a closed period keeps, if they count otherwise than today's, with the names of that time. */
 function keptSince(kept: ClassRules, now: ClassRules): ClassRules | null {
   const counted = (r: ClassRules) =>
     JSON.stringify([
@@ -860,12 +868,7 @@ function keptSince(kept: ClassRules, now: ClassRules): ClassRules | null {
         .toSorted((a, b) => a.id.localeCompare(b.id))
         .map((c) => [c.id, c.weight, c.dropLowest]),
     ]);
-  if (counted(kept) === counted(now)) return null;
-  const names = new Map(now.categories.map((c) => [c.id, c.name]));
-  return {
-    ...kept,
-    categories: kept.categories.map((c) => ({ ...c, name: names.get(c.id) ?? c.name })),
-  };
+  return counted(kept) === counted(now) ? null : kept;
 }
 
 type Book = Awaited<ReturnType<typeof bookOf>>;

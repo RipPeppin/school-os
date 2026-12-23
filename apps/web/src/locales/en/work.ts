@@ -109,5 +109,7 @@ export const work = {
     "The copy keeps the due date and starts with scores held. Its curriculum standards are copied. Students' own due dates aren't.",
   copied: "Copied to {{course}}",
   notCopied: "Couldn't copy. Try again.",
+  notCopiedClosed:
+    "This work is due in a closed quarter, and its category in that class was added later. Choose another class, or create the work there with a later due date.",
   cancel: "Cancel",
 };

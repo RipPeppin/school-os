@@ -469,6 +469,45 @@ describePostgres("closed grading periods on PostgreSQL", () => {
     }
   }, 60_000);
 
+  it("reordering the categories moves no closed grade, not even one on a rounding boundary", async () => {
+    const id = await newClass();
+    const [homework, quizzes, tests] = (await rules(id)).categories;
+    // 1 x 30 + 0.625 x 30 + 0.25 x 40 is exactly 58.75%, so the order of adding decides the last digit.
+    await scored(id, homework!.id, Q1_DUE, 10);
+    await scored(id, quizzes!.id, Q1_DUE, 6.25);
+    await scored(id, tests!.id, Q1_DUE, 2.5);
+    expect(await average(id, "q1")).toBe(58.8);
+    const opened = await rules(id);
+    await teacher.gradebook.setGradingRules({
+      ...opened,
+      sectionId: id,
+      categories: opened.categories.toReversed(),
+    });
+    expect(await average(id, "q1")).toBe(58.8);
+    const grades = await student.gradebook.studentGrades({ studentId, gradingPeriodId: "q1" });
+    expect(grades.find((g) => g.section.id === id)?.percent).toBe(58.8);
+  });
+
+  it("a renamed category stands under the name it had, so no name is listed twice", async () => {
+    const id = await newClass();
+    await fill(id, Q1_DUE);
+    const opened = await rules(id);
+    const [homework, , tests] = opened.categories;
+    await teacher.gradebook.setGradingRules({
+      ...opened,
+      sectionId: id,
+      categories: [
+        { ...homework!, weight: 0.5 },
+        { ...tests!, name: "Quizzes", weight: 0.5 },
+      ],
+    });
+    expect((await book(id, "q1")).keptRules?.categories.map((c) => [c.name, c.weight])).toEqual([
+      ["Homework", 0.3],
+      ["Quizzes", 0.3],
+      ["Tests", 0.4],
+    ]);
+  });
+
   it("the upgrade of a filled school moves no average", async () => {
     // Last: it takes this school back to before the migration.
     const id = await newClass();
