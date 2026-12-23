@@ -84,9 +84,11 @@ export function Demo({ host }: { host: Host }) {
   const person = ROLES.find((r) => r.id === viewer);
   return (
     <div className="flex h-dvh flex-col bg-background text-foreground">
-      <header className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b bg-muted px-3 py-1.5 text-sm">
+      <header className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b bg-muted px-3 py-1.5 text-sm large-text:gap-x-1 large-text:px-2">
         <p className="min-w-0 basis-full sm:flex-1 sm:basis-auto">
-          <strong className="font-semibold">{t.demo}</strong> · {t.day} · {t.nothingSent}
+          {/* Large text keeps what says this isn't a real school; the app shows the day itself. */}
+          <strong className="font-semibold">{t.demo}</strong>
+          <span className="large-text:hidden"> · {t.day}</span> · {t.nothingSent}
           {t.draft && ` · ${t.draft}`}
         </p>
         <Select
@@ -102,7 +104,11 @@ export function Demo({ host }: { host: Host }) {
             else setAddress(next);
           }}
         >
-          <SelectTrigger size="sm" aria-label={t.viewAs} className="bg-background">
+          <SelectTrigger
+            size="sm"
+            aria-label={t.viewAs}
+            className="bg-background large-text:min-w-0 large-text:flex-1 large-text:gap-1 large-text:px-2"
+          >
             <SelectValue placeholder={t.someoneElse} />
           </SelectTrigger>
           <SelectContent>
@@ -117,10 +123,10 @@ export function Demo({ host }: { host: Host }) {
           <DialogTrigger
             // Nothing can be deleted safely while the school is still opening.
             disabled={stage.kind === "loading"}
-            render={<Button variant="ghost" size="sm" />}
+            render={<Button variant="ghost" size="sm" className="large-text:px-1" />}
           >
             <RotateCcwIcon aria-hidden />
-            {t.startOver}
+            <span className="large-text:sr-only">{t.startOver}</span>
           </DialogTrigger>
           <DialogContent showCloseButton={false}>
             <DialogHeader>
@@ -137,10 +143,14 @@ export function Demo({ host }: { host: Host }) {
           href={`${SITE}/#contact`}
           target="_blank"
           rel="noreferrer"
-          className={buttonVariants({ variant: "ghost", size: "sm" })}
+          className={buttonVariants({
+            variant: "ghost",
+            size: "sm",
+            className: "large-text:px-1",
+          })}
         >
           <MessageCircleIcon aria-hidden />
-          {t.contact}
+          <span className="large-text:sr-only">{t.contact}</span>
         </a>
         <output className="basis-full empty:hidden">
           {uploadRefused && (
