@@ -119,14 +119,14 @@ export const RichText = memo(function RichText({
             <pre
               key={i}
               dir="ltr"
-              className="max-w-full overflow-auto rounded-md bg-muted p-3 text-sm"
+              className="max-w-full overflow-auto rounded-md bg-foreground/5 p-3 text-sm"
             >
               <code>{highlight(token.text)}</code>
             </pre>
           );
         case "codespan":
           return (
-            <code key={i} dir="auto" className="rounded-sm bg-muted px-1 text-sm">
+            <code key={i} dir="auto" className="rounded-sm bg-foreground/5 px-1 text-sm">
               {highlight(token.text)}
             </code>
           );
@@ -169,7 +169,7 @@ export const RichText = memo(function RichText({
               key={i}
               className={
                 card
-                  ? "my-1 block rounded-lg border px-3 py-2 font-medium text-primary hover:bg-muted"
+                  ? "my-1 block rounded-lg border px-3 py-2 font-medium text-primary hover:bg-foreground/5"
                   : linkClass
               }
               target={external ? "_blank" : undefined}
