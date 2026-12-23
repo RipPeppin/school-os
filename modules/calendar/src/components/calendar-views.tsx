@@ -332,7 +332,7 @@ export function EventList({
               type="button"
               onClick={() => onSelect(item.event)}
               className={cn(
-                "flex w-full items-center gap-3 border-s-4 p-3 text-start hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset",
+                "flex w-full items-center gap-3 border-s-4 p-3 text-start large-text:flex-wrap hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset",
                 calOf(item.event).border,
               )}
             >
@@ -340,11 +340,11 @@ export function EventList({
                 {timeLabel(item.event)}
               </span>
               <KindTile event={item.event} />
-              <span className="flex min-w-0 flex-1 flex-col">
+              <span className="flex min-w-0 flex-1 flex-col large-text:basis-full large-text:break-words">
                 <span dir="auto" className="font-medium">
                   {item.event.title}
                 </span>
-                <span className="truncate text-sm text-muted-foreground">
+                <span className="truncate text-sm text-muted-foreground large-text:whitespace-normal">
                   <bdi>{calOf(item.event).label}</bdi>
                 </span>
               </span>

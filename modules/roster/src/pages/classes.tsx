@@ -139,7 +139,7 @@ function ClassRow({
   return (
     <li
       className={cn(
-        "group/row relative flex flex-wrap items-center gap-3 p-3 transition-colors hover:bg-muted/50 sm:gap-4 sm:px-4",
+        "group/row relative flex items-center gap-3 p-3 transition-colors hover:bg-muted/50 sm:gap-4 sm:px-4 large-text:flex-wrap",
         marker === "now" && "bg-muted/40",
       )}
     >
@@ -157,7 +157,7 @@ function ClassRow({
           className: cn("size-4.5", tint[colour].text),
         })}
       </span>
-      <div className="flex min-w-24 flex-1 flex-col">
+      <div className="flex min-w-0 flex-1 flex-col large-text:min-w-24">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           {!grades ? (
             <Link to="/classes/$sectionId" params={params} className={nameLink}>
@@ -182,7 +182,7 @@ function ClassRow({
             </Badge>
           )}
         </div>
-        <span className="text-sm text-muted-foreground">
+        <span className="truncate text-sm text-muted-foreground large-text:whitespace-normal">
           {gradeName(s.gradeLevel)} · {s.room} ·{" "}
           {t("classes.students", { count: s.studentIds.length })}
         </span>
@@ -199,7 +199,7 @@ function ClassRow({
           taken && (
             <span className="me-1 hidden items-center gap-1 text-xs text-muted-foreground md:flex">
               <statusIcon.done aria-hidden="true" className="size-3.5 text-muted-foreground" />
-              {t("classes.attendanceTaken")}
+              <span className="max-lg:sr-only">{t("classes.attendanceTaken")}</span>
             </span>
           )
         )}

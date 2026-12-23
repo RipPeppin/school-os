@@ -6,6 +6,8 @@
 @import "./typeset.css";
 
 @custom-variant dark (&:where(.dark, .dark *)); /* design-system-allow: defines the dark variant itself */
+/* Set on <html> by lib/large-text.ts. Anything only large text needs goes here. */
+@custom-variant large-text (&:where([data-large-text] *));
 @source "../../../../apps";
 @source "../../../../modules";
 @source "..";
@@ -31,27 +33,6 @@
   }
   body {
     @apply bg-background font-sans text-foreground antialiased;
-  }
-  /* Large text (issue 894): nothing may ask for more width than the screen has. A field's or a
-     fieldset's own width and a grid's `auto` column both do, unless told they may shrink. */
-  :where(input, select, textarea) {
-    max-width: 100%;
-  }
-  fieldset,
-  form {
-    min-width: 0;
-  }
-  /* A name or title someone typed: one long word breaks rather than widen the page. */
-  bdi {
-    overflow-wrap: break-word;
-  }
-  /* A screen-reader label is absolute, so where its text would have been it can poke past the
-     screen and widen the page, even from inside a clipped line. */
-  :where(.sr-only) {
-    inset-inline-start: 0;
-  }
-  :where(.grid) > * {
-    min-width: 0;
   }
   /* Set by the theme switch so every surface changes at once. */
   .no-transitions,
@@ -116,43 +97,65 @@
 }
 
 /*
- * Large text on a phone (issue 894): side padding is in rem, so it doubles with the text and left a
- * field a third of the screen. `--gutter` stays 1rem at normal size and shrinks to 8px at 200%.
+ * Large text (issue 894). Everything here is under `[data-large-text]` (lib/large-text.ts), so a page
+ * at normal size is untouched.
  */
 @layer utilities {
+  /* Nothing may ask for more width than the screen has. A field's or a fieldset's own width and a
+     grid's `auto` column both do, unless told they may shrink. */
+  [data-large-text] {
+    :where(input, select, textarea) {
+      max-width: 100%;
+    }
+    :where(fieldset, form, .grid > *) {
+      min-width: 0;
+    }
+    /* A name or title someone typed: one long word breaks rather than widen the page. */
+    :where(bdi) {
+      overflow-wrap: break-word;
+    }
+    /* A screen-reader label is absolute, so where its text would have been it can poke past the
+       screen and widen the page, even from inside a clipped line. */
+    :where(.sr-only) {
+      inset-inline-start: 0;
+    }
+    :where(h1, h2, h3) {
+    }
+  }
+  /* Side padding is in rem, so it doubles with the text and left a field a third of the screen.
+     `--gutter` shrinks from 1rem to 8px as the text reaches 200%. */
   @media (width < 40rem) {
-    :root {
+    [data-large-text] {
       --gutter: clamp(8px, 32px - 1rem, 1rem);
-    }
-    main > .max-w-6xl,
-    [data-slot="page"],
-    :where(.border).p-4 {
-      padding-inline: var(--gutter);
-    }
-    :where(.border).p-3 {
-      padding-inline: min(0.75rem, var(--gutter));
-    }
-    [data-slot="card"] {
-      --card-spacing: var(--gutter);
-    }
-    :where(input, textarea).px-2\.5 {
-      padding-inline: min(0.625rem, var(--gutter));
-    }
-    /* A date and time that don't fit side by side go on two lines, not out of sight. */
-    input[type="datetime-local"] {
-      height: auto;
-      padding-block: clamp(0px, 1rem - 16px, 0.25rem);
-      min-height: 2rem;
-    }
-    input[type="datetime-local"]::-webkit-datetime-edit,
-    input[type="datetime-local"]::-webkit-datetime-edit-fields-wrapper {
-      display: flex;
-      flex-wrap: wrap;
-    }
-    /* At large text only (the added 100em goes away), so the line breaks between the date and the
-       time, not inside the time. */
-    input[type="datetime-local"]::-webkit-datetime-edit {
-      max-width: calc(6.4em + max(0px, 17px - 1rem) * 1000);
+      main > .max-w-6xl,
+      [data-slot="page"],
+      :where(.border).p-4 {
+        padding-inline: var(--gutter);
+      }
+      :where(.border).p-3 {
+        padding-inline: min(0.75rem, var(--gutter));
+      }
+      [data-slot="card"] {
+        --card-spacing: var(--gutter);
+      }
+      :where(input, textarea).px-2\.5 {
+        padding-inline: min(0.625rem, var(--gutter));
+      }
+      /* A date and time that don't fit side by side go on two lines, not out of sight. The width
+         cap makes the break fall between the date and the time. */
+      input[type="datetime-local"] {
+        height: auto;
+        min-height: 2rem;
+        padding-block: 0.25rem;
+      }
+      input[type="datetime-local"]::-webkit-datetime-edit,
+      input[type="datetime-local"]::-webkit-datetime-edit-fields-wrapper {
+        display: flex;
+        flex-wrap: wrap;
+      }
+      input[type="datetime-local"]::-webkit-datetime-edit {
+        max-width: 6.4em;
+      }
     }
   }
 }

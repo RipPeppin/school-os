@@ -45,10 +45,10 @@ export function K5Home() {
               return (
                 <li
                   key={item.lineItem.id}
-                  className="flex items-center gap-4 rounded-2xl border bg-card p-5"
+                  className="flex items-center gap-4 rounded-2xl border bg-card p-5 large-text:flex-wrap large-text:gap-2 large-text:p-3"
                 >
                   <IconTile icon={Icon} size="lg" tone={workKindEmphasis[item.lineItem.kind]} />
-                  <span className="flex min-w-0 flex-col">
+                  <span className="flex min-w-0 flex-col large-text:min-w-[min(10rem,100%)] large-text:break-words">
                     <span className="text-lg font-semibold">{item.lineItem.title}</span>
                     <span className="text-muted-foreground">
                       {t(`work.kind.${item.lineItem.kind}`)} ·{" "}

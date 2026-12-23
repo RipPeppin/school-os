@@ -340,6 +340,7 @@ const largeText: Record<string, string[]> = {
   "staff-office": ["/", "/inbox", "/calendar"],
   [parent]: ["/", "/inbox", "/calendar", "/grades", "/classes/section-55/student/student-demo-10"],
   "student-demo-10": ["/", "/classes", "/calendar", "/grades", "/discussions"],
+  "student-demo-k5": ["/"],
 };
 for (const [viewer, paths] of Object.entries(largeText)) {
   for (const language of languages) {
@@ -353,6 +354,7 @@ for (const [viewer, paths] of Object.entries(largeText)) {
         await open(page, viewer, path, language);
         await page.addStyleTag({ content: "html { font-size: 200% }" });
         await expect(page.locator("html")).toHaveCSS("font-size", "32px");
+        await expect(page.locator("html")).toHaveAttribute("data-large-text", "");
         const extra = await page.evaluate(
           () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
         );
@@ -377,7 +379,13 @@ for (const [viewer, paths] of Object.entries(largeText)) {
               );
             }),
             // A conversation's subject and a list row's title: never squeezed to a few letters.
+            // The same for a calendar list's titles and a unit's heading.
             ...narrow("#thread-title, main li a .truncate, main li a .line-clamp-2", () => 100),
+            ...narrow("main li button span[dir=auto], main section h3[dir=auto]", () => 100),
+            // A young student's work card: the title goes under its icon, not beside it.
+            ...narrow("main li.rounded-2xl > span.flex-col", () => 100),
+            // A row that wraps: its title column takes a line before it is squeezed to nothing.
+            ...narrow("main li.flex-wrap > .flex-1.flex-col", () => 100),
           ];
         });
         tooWide.push(...squeezed.map((found) => `${path}: ${found}`));
@@ -385,6 +393,28 @@ for (const [viewer, paths] of Object.entries(largeText)) {
       expect(tooWide).toEqual([]);
     });
   }
+}
+
+// A button that cuts a long name short must still do so, at normal size and at large text.
+for (const size of [100, 200]) {
+  test(`a long name is cut short inside its button at ${size}% text`, async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await open(page, principal, "/staff-hub", "en");
+    await page.addStyleTag({ content: `html { font-size: ${size}% }` });
+    await page.getByRole("button", { name: "Browse channels" }).click();
+    const name = page.getByRole("dialog").locator("button .truncate").first();
+    await expect(name).toBeVisible();
+    await name.evaluate((el) => (el.textContent = "A very long channel name ".repeat(8)));
+    const [spills, cut] = await name.evaluate((el) => {
+      const button = el.closest("button");
+      const box = button?.parentElement;
+      return [
+        !!button && !!box && button.getBoundingClientRect().width > box.clientWidth + 1,
+        el.scrollWidth > el.clientWidth,
+      ];
+    });
+    expect({ spills, cut }).toEqual({ spills: false, cut: true });
+  });
 }
 
 for (const language of languages) {
