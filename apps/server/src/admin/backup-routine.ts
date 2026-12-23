@@ -12,7 +12,7 @@ import { dropDatabase, ensureDatabase } from "../db/migrate.ts";
 import { errorKind } from "../log.ts";
 import { configuredEmail, type EmailSender } from "../notifications.ts";
 import { createStorage } from "../storage.ts";
-import { backup, readBackup, readBackupHead, rebuild, restore } from "./backup.ts";
+import { backup, EXPORT_ENDING, readBackup, readBackupHead, rebuild, restore } from "./backup.ts";
 import {
   AdminError,
   BACKUP_LOCK,
@@ -291,8 +291,12 @@ async function prune(dir: string, now: number) {
   for (const { name, takenAt } of await backupsIn(dir))
     if (now - takenAt > config.BACKUP_KEEP_DAYS * DAY) await rm(join(dir, name));
   for (const name of await readdir(dir)) {
-    if (!name.endsWith(".partial")) continue;
-    if (now - (await stat(join(dir, name))).mtimeMs > DAY) await rm(join(dir, name));
+    const days = name.endsWith(".partial")
+      ? 1
+      : name.endsWith(EXPORT_ENDING)
+        ? config.BACKUP_KEEP_DAYS
+        : Infinity;
+    if (now - (await stat(join(dir, name))).mtimeMs > days * DAY) await rm(join(dir, name));
   }
 }
 
@@ -442,5 +446,9 @@ export async function restoreOffsite(opts: {
   } finally {
     await rm(from, { recursive: true, force: true });
   }
-  return { message: `Brought back ${back.map((s) => s.id).join(", ")}.`, schools: back };
+  const lines = back.map(
+    ({ id, missingFiles: { length } }) =>
+      `Brought back ${id}.${length ? ` ${length} stored file(s) were not in the copy.` : ""}`,
+  );
+  return { message: lines.join("\n"), schools: back };
 }

@@ -62,9 +62,14 @@ export async function readBackup(file: string): Promise<BackupFile> {
   let parsed: unknown;
   try {
     text = await readFile(file, "utf8");
-    parsed = JSON.parse(text);
   } catch (error) {
     throw bad(errorText(error));
+  }
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    // The parser's own message quotes the file, which holds people's names.
+    throw bad("it is not valid JSON (damaged or cut short).");
   }
   const result = BackupFile.safeParse(parsed);
   if (!result.success) throw bad(z.prettifyError(result.error));
@@ -118,6 +123,8 @@ async function publicTables(db: Pick<SchoolDb, "execute">) {
   return rows.map((r) => r.name);
 }
 
+export const EXPORT_ENDING = ".export.json";
+
 export async function backup(opts: {
   school?: string | undefined;
   dir: string;
@@ -125,6 +132,8 @@ export async function backup(opts: {
 }) {
   await mkdir(opts.dir, { recursive: true });
   const storage = createStorage();
+  // An export leaves out sign-ins, so the backup routine must never take one for a backup.
+  const ending = opts.reason === "export" ? EXPORT_ENDING : ".json";
   const schools = [];
   for (const id of await schoolIds(opts.school)) {
     const { db, control } = await connect(id);
@@ -147,7 +156,7 @@ export async function backup(opts: {
       files,
       new Set([...kept, ...files]),
     );
-    const file = resolve(join(opts.dir, `${id}-${takenAt.replaceAll(":", "-")}.json`));
+    const file = resolve(join(opts.dir, `${id}-${takenAt.replaceAll(":", "-")}${ending}`));
     await writeAtomically(file, async (write) => {
       await db.transaction(
         async (tx) => {

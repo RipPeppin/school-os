@@ -208,6 +208,18 @@ describePostgres("backup routine on PostgreSQL", { timeout: 60_000 }, () => {
     await expect(go(now + DAY, cut)).rejects.toMatchObject(
       unhealthy(/not a usable school-os backup/),
     );
+    const edited: Offsite = {
+      ...lossy,
+      async fetch(snapshot, to) {
+        await store.fetch(snapshot, to);
+        for (const name of await readdir(to)) {
+          if (!name.endsWith(".json")) continue;
+          const text = await readFile(join(to, name), "utf8");
+          await writeFile(join(to, name), text.replace('"Amal"', '#Amal"'));
+        }
+      },
+    };
+    await expect(go(now + 2 * DAY, edited)).rejects.toMatchObject(unhealthy(/not valid JSON/));
     expect(mails.map((m) => m.text).join()).not.toContain("Amal");
   });
 
@@ -231,6 +243,16 @@ describePostgres("backup routine on PostgreSQL", { timeout: 60_000 }, () => {
     }
     await go(now + DAY + 2 * HOUR);
     expect(await readdir(dir)).not.toContain(old);
+  });
+
+  it("never takes a school's export for a backup", async () => {
+    await tested(Date.now(), "the off-server copy");
+    await admin.main(["export", "--school", a, "--dir", dir, "--json"], () => {});
+    const store = folder(join(root, "store-6"));
+    await go(Date.now(), store);
+    const copied = (await readdir(store.snapshots[0]!)).filter((n) => n.startsWith(`${a}-`));
+    expect(copied).toHaveLength(1);
+    expect(copied[0]).not.toContain("export");
   });
 
   it("notices a restore test that was killed, and tries it again a day later", async () => {
@@ -258,6 +280,7 @@ describePostgres("backup routine on PostgreSQL", { timeout: 60_000 }, () => {
     });
     const back = await admin.restoreOffsite({ ...from, school: a, yes: true });
     expect(back.schools).toEqual([{ id: a, missingFiles: [] }]);
+    expect(back.message).toBe(`Brought back ${a}.`);
     const { db, control } = await admin.connect(a);
     expect(control.hostname).toBe(`${a}.test`);
     expect(await db.select().from(index.schoolSchema.school)).toMatchObject([

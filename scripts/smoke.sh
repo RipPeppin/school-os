@@ -245,10 +245,12 @@ upload() {
     grep -o '"key":"[^"]*"' | cut -d'"' -f4
 }
 opens() { [[ $(curl -sk -b "$2" "$1/files/$3") == "$4" ]]; }
+families=0
 add_family() {
+  families=$((families + 1))
   curl -sk -b "$2" -X POST -H 'content-type: application/json' "$1/api/imports" -d "{\"decisions\":{},\"csv\":\"$(
     )student_given_name,student_family_name,grade_level,guardian_given_name,guardian_family_name,guardian_email,guardian_phone\\n$(
-    )$3,Aziz,4,Mona,Aziz,$3@smoke.test,8135550143\"}" | grep -q '"studentsAdded":1' || fail "import $3"
+    )$3,Aziz,4,Mona$3,Aziz,$3@smoke.test,81355501$((43 + families))\"}" | grep -q '"studentsAdded":1' || fail "import $3"
 }
 backup_file() { grep -o "/backups/$1-[^\"]*\.json" <<<"$2" | head -1; }
 

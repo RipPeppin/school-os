@@ -72,7 +72,9 @@ const resticOffsite: Offsite = {
       cwd: dir,
       stdin: files.map((file) => `${file}\0`).join(""),
     });
-    await run(["forget", "--group-by", "", "--keep-within", `${keepDays}d`, "--prune"]);
+    // No unused data stays: by default restic keeps some, and it may hold records a school deleted.
+    const old = ["--keep-within", `${keepDays}d`, "--prune", "--max-unused", "0"];
+    await run(["forget", "--group-by", "", ...old]);
   },
   async fetch(snapshot, to) {
     // Reads only, so a lock left by the lost server must not hold it up.
