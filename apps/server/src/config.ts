@@ -42,6 +42,14 @@ const Env = z.object({
   AWS_ACCESS_KEY_ID: text,
   AWS_SECRET_ACCESS_KEY: text,
   FILE_STORAGE_DIR: text,
+  BACKUP_KEEP_DAYS: text.pipe(z.coerce.number<string | undefined>().int().positive().default(14)),
+  // The encrypted off-server copy (#879): restic's own names for the place and the password.
+  RESTIC_REPOSITORY: text,
+  RESTIC_PASSWORD: text,
+  BACKUP_ACCESS_KEY_ID: text,
+  BACKUP_SECRET_ACCESS_KEY: text,
+  // An outside monitor that raises the alarm when this address stops being called.
+  BACKUP_PING_URL: text,
   // The built web app to serve (the Docker image sets it); unset in development, where Vite serves it.
   WEB_ROOT: text,
   SEED_HOSTNAME: text,
@@ -112,6 +120,12 @@ export function productionProblems(c: Config): string[] {
   together(["VAPID_PUBLIC_KEY", "VAPID_PRIVATE_KEY"], "VAPID_SUBJECT");
   together(["TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_FROM"]);
   together(["AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY"]);
+  together(["RESTIC_REPOSITORY", "RESTIC_PASSWORD"]);
+  together(["BACKUP_ACCESS_KEY_ID", "BACKUP_SECRET_ACCESS_KEY"]);
+  if (c.RESTIC_PASSWORD && weakSecret(c.RESTIC_PASSWORD))
+    problems.push("RESTIC_PASSWORD looks like a placeholder: use `openssl rand -hex 32`.");
+  if (c.BACKUP_PING_URL && !urlWith(c.BACKUP_PING_URL, ["https:"]))
+    problems.push("BACKUP_PING_URL must be an https:// URL.");
   if (c.GOOGLE_CLASSROOM_IMPORT === "on" && !(c.GOOGLE_CLIENT_ID && c.GOOGLE_CLIENT_SECRET))
     problems.push("Set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET with GOOGLE_CLASSROOM_IMPORT.");
   if (c.S3_ENDPOINT && !c.S3_BUCKET) problems.push("Set S3_BUCKET with S3_ENDPOINT.");
