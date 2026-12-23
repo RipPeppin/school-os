@@ -432,9 +432,21 @@ test("the phone's own text size turns large text on", async ({ page }) => {
   await expect(page.locator("html")).toHaveAttribute("data-large-text", "");
 });
 
+test.describe("on a phone", () => {
+  test.use({ hasTouch: true, isMobile: true });
+
+  test("text set smaller than usual stays at 16px", async ({ page }) => {
+    await page.setViewportSize({ width: 411, height: 789 });
+    const phone = await page.context().newCDPSession(page);
+    await phone.send("Emulation.setEmulatedOSTextScale", { scale: 0.82 });
+    await open(page, parent, "/", "en");
+    await expect(page.locator("html")).toHaveCSS("font-size", "16px");
+  });
+});
+
 // A long error toast, at large text, stays on screen with its Close button.
 test("large text keeps a long toast on the screen", async ({ page }) => {
-  await page.setViewportSize({ width: 411, height: 789 });
+  await page.setViewportSize({ width: 320, height: 640 });
   await open(page, teacher, "/", "en");
   await page.addStyleTag({ content: "html { font-size: 200% }" });
   await expect(page.locator("html")).toHaveAttribute("data-large-text", "");

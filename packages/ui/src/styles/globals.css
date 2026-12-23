@@ -97,6 +97,17 @@
 }
 
 /*
+ * A phone set to smaller text than usual keeps 16px: smaller would put badge counts under 10px and
+ * links and checkboxes under 24px. Larger text still follows the phone (index.html's `text-scale`),
+ * because `rem` here is the size the phone asks for.
+ */
+@media (pointer: coarse) {
+  html {
+    font-size: max(1rem, 16px);
+  }
+}
+
+/*
  * Large text (issue 894). Everything here is under `[data-large-text]` (lib/large-text.ts), so a page
  * at normal size is untouched.
  */

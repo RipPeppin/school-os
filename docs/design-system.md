@@ -201,7 +201,9 @@ Follow the shadcn rules: `gap-*` not `space-*`, full Card composition, `FieldGro
 
 Use it for a change that only large text needs, such as a title on its own line, a wrapping button or a stacked form. At normal size the layout stays as it was, so write the normal classes first and add `large-text:` ones. In a row that wraps, give the text column a minimum width (`large-text:min-w-24`), or it can shrink to nothing.
 
-It follows the browser's default font size and, on Android Chrome 146 or later, the text size set on the phone, through `<meta name="text-scale" content="scale">` in [`index.html`](../apps/web/index.html). Chrome on the emulator stopped at 200% (a 32px root) however much larger the phone was set, and a phone set smaller than usual now gets smaller text too. Never set a font size in px or `%` on `html`: it would override the phone's setting. Changing the setting while the app is open made Chrome reload the page.
+It follows the browser's default font size and, on Android Chrome 146 or later, the text size set on the phone, through `<meta name="text-scale" content="scale">` in [`index.html`](../apps/web/index.html). Chrome on the emulator stopped at 200% (a 32px root) however much larger the phone was set, A phone set smaller than usual stays at 16px: `globals.css` floors the root font size on touch screens, and that `max(1rem, 16px)` is the only px size to put on `html`, since a plain px or `%` there would override the phone's setting. Android Chrome reloads the page when the setting changes, with or without the tag.
+
+On Windows the tag changes what Windows' "Text size" setting does in Chrome (and probably Edge): instead of scaling the whole page, it scales only sizes in rem.
 
 The limits: page zoom goes further (300%) and the media queries handle that, not `large-text:`. It does not follow Firefox's "zoom text only". iOS Safari ignores the tag; that and Android were not tried on a real phone.
 

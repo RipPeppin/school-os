@@ -64,8 +64,7 @@ function ToastContent({ className, ...props }: React.ComponentProps<"div">) {
       data-slot="toast-content"
       className={cn(
         "flex h-full items-center gap-3 overflow-hidden p-4 transition-opacity duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] group-not-data-front/toast:opacity-0 group-data-expanded/toast:opacity-100",
-        // Large text: the message gets a row of its own, or a long one runs off the screen.
-        "large-text:flex-wrap large-text:justify-between",
+        "group-data-long/toast:large-text:flex-wrap",
         className,
       )}
       {...props}
@@ -114,7 +113,7 @@ function ToastClose({
       aria-label={t("toast.close")}
       render={render}
       className={cn(
-        "relative shrink-0 text-muted-foreground after:absolute after:-inset-2 after:content-[''] hover:text-foreground",
+        "relative shrink-0 text-muted-foreground group-data-long/toast:large-text:ms-auto after:absolute after:-inset-2 after:content-[''] hover:text-foreground",
         className,
       )}
       {...props}
@@ -252,6 +251,10 @@ function putAway(event: React.MouseEvent<HTMLElement>, id: string) {
   if (coversControl(event.clientX, event.clientY)) toast.dismiss(id);
 }
 
+/** Too long to sit between the icon and Close once the text is large. */
+const isLong = (...parts: unknown[]) =>
+  parts.filter((part) => typeof part === "string").join("").length > 40;
+
 function Toaster({
   children,
   ...props
@@ -264,13 +267,18 @@ function Toaster({
       <ToastRegion ref={hoverOnPurpose} {...props}>
         {(toastItem) => (
           <Toast
+            data-long={isLong(toastItem.title, toastItem.description) ? "" : undefined}
             // Neither an error nor anything to press but Close.
             data-only-tells={toastItem.action || toastItem.type === "error" ? undefined : ""}
             onClick={(event) => putAway(event, toastItem.id)}
           >
             <ToastContent>
               <ToastIcon type={toastItem.type} />
-              <div className="flex min-w-0 flex-1 flex-col gap-1 large-text:order-last large-text:basis-full">
+              <div
+                // Large text: a long message gets a row of its own, and scrolls if it must, so
+                // Close stays on the screen. A short toast keeps its one row.
+                className="flex min-w-0 flex-1 flex-col gap-1 group-data-long/toast:large-text:order-last group-data-long/toast:large-text:max-h-[calc(100dvh-10rem)] group-data-long/toast:large-text:basis-full group-data-long/toast:large-text:overflow-y-auto"
+              >
                 <ToastTitle />
                 <ToastDescription />
               </div>
