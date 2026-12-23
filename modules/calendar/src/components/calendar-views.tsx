@@ -148,7 +148,7 @@ export function MonthView({
                 aria-label={`${fmt.day.format(d)}, ${t("calendar.events", { count: list.length })}`}
                 aria-current={isToday ? "date" : undefined}
                 className={cn(
-                  "grid size-7 max-w-full place-items-center self-end rounded-full text-sm tabular-nums hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none sm:self-start",
+                  "grid size-7 place-items-center large-text:max-w-full self-end rounded-full text-sm tabular-nums hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none sm:self-start",
                   outside && "text-muted-foreground",
                   isToday && "bg-primary font-semibold text-primary-foreground hover:bg-primary/90",
                 )}
@@ -226,7 +226,7 @@ export function WeekView({
               <span
                 aria-current={isToday ? "date" : undefined}
                 className={cn(
-                  "inline-grid size-7 max-w-full place-items-center rounded-full tabular-nums",
+                  "inline-grid size-7 place-items-center large-text:max-w-full rounded-full tabular-nums",
                   isToday && "bg-primary text-primary-foreground",
                 )}
               >

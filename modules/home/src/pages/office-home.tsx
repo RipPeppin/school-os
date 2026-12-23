@@ -82,7 +82,7 @@ export function OfficeHome() {
       {open && (
         <div className="flex flex-wrap items-center gap-3 rounded-xl border border-destructive bg-card p-4">
           <statusIcon.destructive className="size-5 shrink-0 text-destructive" aria-hidden />
-          <p dir="auto" className="min-w-0 flex-1">
+          <p dir="auto" className="min-w-0 flex-1 large-text:min-w-24">
             {t("alerts.stillOpen", { message: latest.message })}
           </p>
           <Link

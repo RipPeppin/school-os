@@ -238,7 +238,7 @@ export function AddEventDialog({
               />
               {noTitle && <ErrorText>{t("calendar.newEvent.needTitle")}</ErrorText>}
             </Field>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-2 gap-3 large-text:grid-cols-1">
               <Field>
                 <FieldLabel htmlFor="event-date">{t("calendar.newEvent.date")}</FieldLabel>
                 <Input

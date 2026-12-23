@@ -395,6 +395,30 @@ for (const [viewer, paths] of Object.entries(largeText)) {
   }
 }
 
+// A wider phone, where a row's number and tag still fit beside the name and can squeeze it away.
+test("large text keeps the names of students falling behind", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 640 });
+  await open(page, teacher, c, "en");
+  await page.addStyleTag({ content: "html { font-size: 200% }" });
+  await expect(page.locator("html")).toHaveAttribute("data-large-text", "");
+  const names = page.locator("main li > span.truncate.flex-1");
+  await expect(names.first()).toBeVisible();
+  const seen = await names.evaluateAll((all) => all.map((el) => el.clientWidth));
+  expect(seen.filter((width) => width < 100)).toEqual([]);
+});
+
+test("large text keeps the date and time readable in the add event form", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await open(page, teacher, "/calendar", "en");
+  await page.addStyleTag({ content: "html { font-size: 200% }" });
+  await expect(page.locator("html")).toHaveAttribute("data-large-text", "");
+  await page.getByRole("button", { name: "Add event" }).click();
+  const fields = page.getByRole("dialog").locator("input[type=date], input[type=time]");
+  await expect(fields).toHaveCount(2);
+  const seen = await fields.evaluateAll((all) => all.map((el) => el.clientWidth));
+  expect(seen.filter((width) => width < 220)).toEqual([]);
+});
+
 // A button that cuts a long name short must still do so, at normal size and at large text.
 for (const size of [100, 200]) {
   test(`a long name is cut short inside its button at ${size}% text`, async ({ page }) => {

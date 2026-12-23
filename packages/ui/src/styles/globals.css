@@ -119,8 +119,6 @@
     :where(.sr-only) {
       inset-inline-start: 0;
     }
-    :where(h1, h2, h3) {
-    }
   }
   /* Side padding is in rem, so it doubles with the text and left a field a third of the screen.
      `--gutter` shrinks from 1rem to 8px as the text reaches 200%. */
@@ -137,6 +135,19 @@
       }
       [data-slot="card"] {
         --card-spacing: var(--gutter);
+      }
+      /* A pop-up's margins and padding, and its footer that bleeds to its edges. */
+      [data-slot="dialog-content"]:not(.p-0) {
+        max-width: calc(100% - 2 * var(--gutter));
+        padding-inline: var(--gutter);
+      }
+      /* The title stops short of the close button. */
+      [data-slot="dialog-header"] > :first-child {
+        padding-inline-end: 1.75rem;
+      }
+      [data-slot="dialog-content"]:not(.p-0) [data-slot="dialog-footer"] {
+        margin-inline: calc(-1 * var(--gutter));
+        padding-inline: var(--gutter);
       }
       :where(input, textarea).px-2\.5 {
         padding-inline: min(0.625rem, var(--gutter));

@@ -195,6 +195,14 @@ Add a shadcn component from the repo root: `pnpm ui:add <name>`. It lands in `pa
 
 Follow the shadcn rules: `gap-*` not `space-*`, full Card composition, `FieldGroup` + `Field` for forms, `Empty` for empty states, `Skeleton` for loading, icons in buttons with `data-icon`, `render` (UI SDK) for custom triggers.
 
+## Large text
+
+`large-text:` styles apply only while `<html>` has `data-large-text`: the text is larger than 16px and the window is narrower than 40rem. [`large-text.ts`](../packages/ui/src/lib/large-text.ts) sets it, because a media or container query never sees the root font size.
+
+Use it for a change that only large text needs, such as a title on its own line, a wrapping button or a stacked form. At normal size the layout stays as it was, so write the normal classes first and add `large-text:` ones. In a row that wraps, give the text column a minimum width (`large-text:min-w-24`), or it can shrink to nothing.
+
+The limit: it follows the browser's default font size. It does not follow page zoom (the media queries handle that) or Firefox's "zoom text only". From documentation, not tested on a device, it also does not follow the text size set in Android or iOS.
+
 ## Keyboard shortcuts
 
 Register every shortcut with `useShortcut` from `@school-os/ui/lib/shortcuts` (UI SDK's shortcuts, [research](research/2026-12-15-keyboard-shortcuts-and-command-palette.md)). It matches letters by physical key, so Ctrl+B works on an Arabic layout. It pauses page shortcuts while a dialog is open, and `shortcuts.list()` lists them for a help sheet. A test refuses a `keydown` listener on `window` or `document`. Keys inside one focused widget, such as grid cells or the editor, use that widget's own `onKeyDown`.

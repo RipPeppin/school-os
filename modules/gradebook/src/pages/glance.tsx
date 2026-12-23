@@ -37,7 +37,7 @@ export function GlancePage({ sectionId }: { sectionId: string }) {
           <ul className="flex flex-col divide-y rounded-xl border bg-card">
             {data.struggling.map(({ student, percent: p, missing }) => (
               <li key={student.id} className="flex items-center gap-3 p-3 large-text:flex-wrap">
-                <span className="min-w-0 flex-1 truncate font-medium large-text:whitespace-normal">
+                <span className="min-w-0 flex-1 truncate font-medium large-text:min-w-24 large-text:whitespace-normal">
                   {personName(student)}
                 </span>
                 <span className="text-muted-foreground tabular-nums">
