@@ -14,7 +14,8 @@ const teacher = "Sara";
 const principal = "Khadija";
 const office = "Dina";
 
-test.describe.configure({ timeout: 180_000 });
+// One after the other: the second changes when the school's memo goes out.
+test.describe.configure({ mode: "serial", timeout: 180_000 });
 
 /** Loads the app once as `viewer`; later switches go through the account menu. */
 async function start(page: Page, viewer: string) {
@@ -381,6 +382,17 @@ test("weekly memo: the office sets the time, previews it as a parent, sends it n
   await expect(time).toHaveValue("14:30");
   const addBy = page.getByRole("group", { name: "Last time to add an item" });
   await choose(page, addBy, "Day", "Wednesday");
+  // The saved value itself, read back from the server, before moving on.
+  await expect(addBy.getByRole("combobox", { name: "Day" })).toContainText("Wednesday");
+  await expect(toast(page, "Saved")).not.toHaveCount(0);
+
+  // A day already past this week says where this week's items go.
+  const passed = "This week’s time has passed. Its items go in the memo of Tuesday, December 15.";
+  await choose(page, goesOut, "Day", "Tuesday");
+  await expect(page.getByText(passed)).toBeVisible();
+  await choose(page, goesOut, "Day", "Thursday");
+  await expect(goesOut.getByRole("combobox", { name: "Day" })).toContainText("Thursday");
+  await expect(page.getByText(passed)).toHaveCount(0);
 
   // A week of its own, so the other journey's memo stays as it is.
   const week = "/memo?week=2027-02-01";

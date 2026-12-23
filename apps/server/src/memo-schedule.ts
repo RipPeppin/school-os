@@ -4,7 +4,18 @@
 // Times are compared as wall-clock text, so a skipped or repeated daylight-saving hour never sends
 // early or twice.
 import { holds, PersonId, type MemoSettings } from "@school-os/contract";
-import { and, arrayOverlaps, eq, gte, inArray, isNull, lte, ne, sql, type SQL } from "drizzle-orm";
+import {
+  and,
+  arrayOverlaps,
+  eq,
+  gte,
+  inArray,
+  isNull,
+  lte,
+  ne,
+  notInArray,
+  sql,
+} from "drizzle-orm";
 import { withAccess } from "./access.ts";
 import { recipients } from "./announcements.ts";
 import { record } from "./audit.ts";
@@ -107,13 +118,61 @@ export async function openWeek(
 }
 
 /**
- * The items that go out: checked ones, or every one not sent back when nobody checks them, except
- * one held because its date had passed by the time it moved, which waits for a checker.
+ * Why an item's own date or linked event keeps it from a memo going out `at`: the event was deleted,
+ * or the day or event is over by then. Without `at`, only deleted events.
  */
-export const goesOut = (s: MemoSettings) =>
-  s.check
-    ? sql`${t.memoItem.status} = 'approved'`
-    : sql`(${t.memoItem.status} = 'approved' or (${t.memoItem.status} = 'submitted' and ${t.memoItem.movedWhy} is distinct from 'past'))`;
+export async function dateTrouble(db: SchoolDb, rows: Pick<Row, "id" | "when">[], at?: string) {
+  const eventIds = rows.flatMap(({ when }) => (when?.kind === "event" ? [when.eventId] : []));
+  const events = new Map(
+    eventIds.length
+      ? (await db.select().from(t.calendarEvent).where(inArray(t.calendarEvent.id, eventIds))).map(
+          (e) => [e.id, e],
+        )
+      : [],
+  );
+  const trouble = new Map<string, "eventGone" | "past">();
+  for (const { id, when } of rows) {
+    if (!when) continue;
+    const event = when.kind === "event" ? events.get(when.eventId) : undefined;
+    if (when.kind === "event" && !event) trouble.set(id, "eventGone");
+    else if (at) {
+      // A day, or an all-day event, lasts the whole day; a timed event is over at its end.
+      const over =
+        when.kind === "day"
+          ? when.day < at.slice(0, 10)
+          : event &&
+            (event.allDay ? event.endsAt.slice(0, 10) < at.slice(0, 10) : event.endsAt < at);
+      if (over) trouble.set(id, "past");
+    }
+  }
+  return trouble;
+}
+
+/**
+ * The items of a week that go out: checked ones, or every one not sent back when nobody checks them.
+ * Never one whose linked event was deleted, or one waiting for a checker since its date passed.
+ */
+export async function readyIn(db: SchoolDb, weekOf: string, s: MemoSettings) {
+  const where = and(
+    eq(t.memoItem.weekOf, weekOf),
+    s.check
+      ? eq(t.memoItem.status, "approved")
+      : sql`(${t.memoItem.status} = 'approved' or (${t.memoItem.status} = 'submitted' and coalesce(${t.memoItem.movedWhy}, '') not in ('past', 'eventGone')))`,
+  );
+  const rows = await db.select().from(t.memoItem).where(where);
+  return and(where, notInArray(t.memoItem.id, [...(await dateTrouble(db, rows)).keys()]));
+}
+
+/**
+ * A week's unsent items that move when it closes. One waiting for a person to change it (sent back,
+ * date over, event deleted) moves once, then stays until someone does.
+ */
+export const movable = (weekOf: string) =>
+  and(
+    eq(t.memoItem.weekOf, weekOf),
+    ne(t.memoItem.status, "published"),
+    sql`coalesce(${t.memoItem.movedWhy}, '') not in ('sentBack', 'past', 'eventGone')`,
+  );
 
 /** Who a set of parts reaches; students' guardians are resolved when the notices are stored. */
 export async function reachOfParts(db: SchoolDb, rows: Row[], today: string) {
@@ -169,51 +228,31 @@ async function claim(db: SchoolDb, weekOf: string, outcome: "sent" | "missed", a
 
 type Why = NonNullable<Row["movedWhy"]>;
 
-/** Of these items, those whose day or linked event is over before the memo going out `at`. */
-async function datePassed(tx: SchoolDb, where: SQL | undefined, at: string) {
-  const dated = (
-    await tx.select({ id: t.memoItem.id, when: t.memoItem.when }).from(t.memoItem).where(where)
-  ).flatMap(({ id, when }) => (when ? [{ id, when }] : []));
-  const events = dated.flatMap(({ when }) => (when.kind === "event" ? [when.eventId] : []));
-  const ends = new Map(
-    events.length
-      ? (
-          await tx
-            .select({ id: t.calendarEvent.id, endsAt: t.calendarEvent.endsAt })
-            .from(t.calendarEvent)
-            .where(inArray(t.calendarEvent.id, events))
-        ).map((e) => [e.id, e.endsAt])
-      : [],
-  );
-  return dated
-    .filter(({ when }) => {
-      const day = when.kind === "day" ? when.day : ends.get(when.eventId)?.slice(0, 10);
-      return day !== undefined && day < at.slice(0, 10);
-    })
-    .map(({ id }) => id);
-}
-
 /**
- * Moves everything a week still holds unsent to the next open week, keeping each item's status and
- * saying why; one sent back says that. Returns how many moved, and how many of those the writers
- * aren't already busy with.
+ * Moves a week's movable items to the next open week, saying why. Returns how many moved, and how
+ * many of those the writers aren't already busy with.
  */
 async function moveOn(tx: SchoolDb, weekOf: string, why: Why, settings: Settings, at: string) {
-  const unsent = and(eq(t.memoItem.weekOf, weekOf), ne(t.memoItem.status, "published"));
-  if (!(await tx.$count(t.memoItem, unsent))) return { moved: 0, waiting: 0 };
+  const items = await tx.select().from(t.memoItem).where(movable(weekOf));
+  if (!items.length) return { moved: 0, waiting: 0 };
   const to = await openWeek(tx, addDays(weekOf, 7), settings, at);
-  const past = inArray(t.memoItem.id, await datePassed(tx, unsent, sendsAt(to, settings)));
+  const trouble = await dateTrouble(tx, items, sendsAt(to, settings));
+  const having = (kind: "eventGone" | "past") =>
+    inArray(
+      t.memoItem.id,
+      [...trouble].flatMap(([id, found]) => (found === kind ? [id] : [])),
+    );
   const returned = sql`${t.memoItem.status} = 'returned'`;
   const rows = await tx
     .update(t.memoItem)
     .set({
       weekOf: to,
       movedFrom: weekOf,
-      // One whose date has passed goes back to be checked, however it stood.
-      status: sql`case when ${past} and not ${returned} then 'submitted' else ${t.memoItem.status} end`,
-      movedWhy: sql`case when ${returned} then 'sentBack' when ${past} then 'past' else ${why} end`,
+      // One whose date or event is in the way goes back to be checked, however it stood.
+      status: sql`case when ${inArray(t.memoItem.id, [...trouble.keys()])} and not ${returned} then 'submitted' else ${t.memoItem.status} end`,
+      movedWhy: sql`case when ${returned} then 'sentBack' when ${having("eventGone")} then 'eventGone' when ${having("past")} then 'past' else ${why} end`,
     })
-    .where(unsent)
+    .where(movable(weekOf))
     .returning({ status: t.memoItem.status });
   return { moved: rows.length, waiting: rows.filter((r) => r.status !== "returned").length };
 }
@@ -253,21 +292,20 @@ export async function release(
   const rows = await tx
     .update(t.memoItem)
     .set({ status: "published", note: null })
-    .where(and(eq(t.memoItem.weekOf, weekOf), goesOut(settings)))
+    .where(await readyIn(tx, weekOf, settings))
     .returning();
   const { moved, waiting } = await moveOn(tx, weekOf, "unchecked", settings, at);
   if (rows.length === 0) {
     await set("nothing");
-    // A school that never wrote a part isn't told every week.
-    const [used] = await tx.select({ id: t.memoItem.id }).from(t.memoItem).limit(1);
-    const notices = used
+    // Nobody is told about a week that had nothing waiting for it.
+    const notices = waiting
       ? [
           await toCheckers(tx, weekOf, {
             title: `No memo went out, week of ${weekOf}`,
-            body: "No item was checked in time. Waiting items moved to next week.",
+            body: `No item was ready to send. Items moved to a later memo: ${waiting}.`,
             ar: {
               title: `لم تُرسل مذكرة أسبوع ${weekOf}`,
-              body: "لم يُراجَع أي بند في الوقت المحدد. انتقلت البنود المنتظرة إلى الأسبوع التالي.",
+              body: `لم يكن أي بند جاهزًا للإرسال. البنود المنقولة إلى مذكرة لاحقة: ${waiting}.`,
             },
           }),
         ]
@@ -359,8 +397,8 @@ async function step(
   if (!passed && withinLate(due, at))
     return (await release(tx, weekOf, school, { at, today }))?.notices ?? [];
   // Too late to go out by itself: its items move on, and the checkers hear once.
-  const unsent = and(eq(t.memoItem.weekOf, weekOf), ne(t.memoItem.status, "published"));
-  if (!(await tx.$count(t.memoItem, unsent)) || !(await claim(tx, weekOf, "missed", at))) return [];
+  if (!(await tx.$count(t.memoItem, movable(weekOf))) || !(await claim(tx, weekOf, "missed", at)))
+    return [];
   const { waiting } = await moveOn(tx, weekOf, "missed", settings, at);
   if (!waiting) return [];
   return [

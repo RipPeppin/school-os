@@ -654,7 +654,8 @@ describePostgres("the weekly memo's schedule on PostgreSQL", () => {
     await principal.memo.review({ id: held!.id, decision: { kind: "approve" } });
     expect(await principal.memo.sendPlan({ weekOf: next })).toMatchObject({
       parts: before.parts + 1,
-      unchecked: before.unchecked - 1,
+      // It was held, not about to move, so that count stays.
+      unchecked: before.unchecked,
     });
     at("2028-12-22T21:00:00Z");
     await runMemo();
@@ -662,6 +663,195 @@ describePostgres("the weekly memo's schedule on PostgreSQL", () => {
     expect(sent).toContain("Checked off");
     expect(sent).not.toContain("Held off");
     await set({ check: true });
+  });
+
+  /** Sweeps at Friday 4:00 pm of winter time on each of these dates. */
+  const fridays = async (...days: string[]) => {
+    for (const day of days) {
+      at(`${day}T21:00:00Z`);
+      await runMemo();
+    }
+  };
+  const all = { scope: "school", to: "both" } as const;
+  const addAbout = (who: string, weekOf: string, heading: string, day: string) =>
+    as(who).memo.add({
+      weekOf,
+      heading,
+      body: "Text.",
+      audience: all,
+      when: { kind: "day", day },
+    });
+  const change = (who: string, id: string, heading: string, day?: string) =>
+    as(who).memo.edit({
+      id,
+      heading,
+      body: "Changed.",
+      audience: all,
+      ...(day && { when: { kind: "day", day } }),
+    });
+  const eventOn = (title: string, start: string, end: string) =>
+    as(DEMO.principal).calendar.saveSchoolEvent({
+      title,
+      kind: "event",
+      startsAt: start,
+      endsAt: end,
+      allDay: false,
+      audience: { scope: "school" },
+    });
+  const about = (who: string, weekOf: string, heading: string, eventId: string) =>
+    as(who).memo.add({
+      weekOf,
+      heading,
+      body: "Text.",
+      audience: all,
+      when: { kind: "event", eventId },
+    });
+
+  it("an item that waits for a person moves once, then stays until someone changes it", async () => {
+    const writer = await coach();
+    at("2029-01-01T13:00:00Z");
+    const first = "2029-01-01";
+    const sentBack = await add(writer, first, "Sent back once");
+    await as(DEMO.principal).memo.review({
+      id: sentBack.id,
+      decision: { kind: "sendBack", note: "Say where." },
+    });
+    const dated = await addAbout(writer, first, "Over once", "2029-01-03");
+    await add(writer, first, "Still unchecked");
+    await fridays("2029-01-05", "2029-01-12", "2029-01-19");
+    const next = "2029-01-08";
+    expect(await mine(writer, next, "Sent back once")).toMatchObject({
+      weekOf: next,
+      movedWhy: "sentBack",
+    });
+    expect(await mine(writer, next, "Over once")).toMatchObject({
+      weekOf: next,
+      movedWhy: "past",
+    });
+    expect(await mine(writer, "2029-01-22", "Still unchecked")).toMatchObject({
+      weekOf: "2029-01-22",
+    });
+    at("2029-01-23T13:00:00Z");
+    const fixed = await change(writer, dated.id, "Over once", "2029-02-20");
+    expect(fixed).toMatchObject({ weekOf: "2029-01-22", status: "submitted" });
+    expect(fixed).not.toHaveProperty("movedWhy");
+    const answered = await change(writer, sentBack.id, "Sent back once");
+    expect(answered).toMatchObject({ weekOf: "2029-01-22" });
+    expect(answered).not.toHaveProperty("movedWhy");
+    // Back to the normal rule: unchecked, so it keeps moving.
+    await fridays("2029-01-26");
+    expect(await mine(writer, "2029-01-29", "Over once")).toMatchObject({
+      weekOf: "2029-01-29",
+      movedWhy: "unchecked",
+    });
+  });
+
+  it("an item whose linked event was deleted waits for a checker", async () => {
+    const writer = await coach();
+    const principal = as(DEMO.principal);
+    at("2029-02-05T13:00:00Z");
+    const week = "2029-02-05";
+    const concert = await eventOn("Concert", "2029-02-20T18:00:00", "2029-02-20T19:00:00");
+    const trip = await eventOn("Trip", "2029-02-21T09:00:00", "2029-02-21T12:00:00");
+    const approved = await about(DEMO.principal, week, "Concert tickets", concert.id);
+    await principal.calendar.deleteSchoolEvent({ id: concert.id });
+    await set({ check: false });
+    await about(writer, week, "Trip forms due", trip.id);
+    await principal.calendar.deleteSchoolEvent({ id: trip.id });
+    const plan = await principal.memo.sendPlan({ weekOf: week });
+    const preview = await principal.memo.preview({ weekOf: week, reader: "parent" });
+    for (const heading of ["Concert tickets", "Trip forms due"])
+      expect(preview.items.map((i) => i.heading)).not.toContain(heading);
+    expect(plan.unchecked).toBeGreaterThanOrEqual(2);
+    await fridays("2029-02-09", "2029-02-16");
+    const next = "2029-02-12";
+    for (const heading of ["Concert tickets", "Trip forms due"]) {
+      expect(await titles(DEMO.parent, week)).not.toContain(heading);
+      expect(await mine(DEMO.principal, next, heading)).toMatchObject({
+        weekOf: next,
+        status: "submitted",
+        movedWhy: "eventGone",
+      });
+    }
+    at("2029-02-19T13:00:00Z");
+    const checked = await principal.memo.review({
+      id: approved.id,
+      decision: { kind: "approve" },
+    });
+    expect(checked).toMatchObject({ weekOf: "2029-02-19", status: "approved" });
+    expect(checked).not.toHaveProperty("movedWhy");
+    expect(checked).not.toHaveProperty("when");
+    await fridays("2029-02-23");
+    expect(await titles(DEMO.parent, "2029-02-19")).toContain("Concert tickets");
+    await set({ check: true });
+  });
+
+  it("a corrected date clears the reason; a checker moving it again sets the new one", async () => {
+    const writer = await coach();
+    at("2029-03-05T13:00:00Z");
+    const week = "2029-03-05";
+    const moved = await addAbout(DEMO.principal, week, "Moved by hand", "2029-03-07");
+    expect(
+      await as(DEMO.principal).memo.review({ id: moved.id, decision: { kind: "nextWeek" } }),
+    ).toMatchObject({ weekOf: "2029-03-12", movedWhy: "past", status: "submitted" });
+    await set({ check: false });
+    const part = await addAbout(writer, week, "Wrong day", "2029-03-07");
+    await as(DEMO.principal).memo.review({ id: part.id, decision: { kind: "nextWeek" } });
+    const fixed = await change(writer, part.id, "Wrong day", "2029-03-30");
+    expect(fixed).not.toHaveProperty("movedWhy");
+    at("2029-03-16T20:00:00Z"); // Friday 4:00 pm, summer time.
+    await runMemo();
+    expect(await titles(DEMO.parent, "2029-03-12")).toContain("Wrong day");
+    await set({ check: true });
+  });
+
+  it("says no memo went out only when something was waiting for that week", async () => {
+    const writer = await coach();
+    const db = await outbox();
+    await db.delete(index.schoolSchema.memoItem);
+    at("2029-03-19T13:00:00Z");
+    await add(DEMO.principal, "2029-03-19", "Once");
+    at("2029-03-23T20:00:00Z");
+    await runMemo();
+    at("2029-03-30T20:00:00Z"); // Nothing was written for this week.
+    await runMemo();
+    expect(await told(DEMO.principal, "2029-03-26")).toEqual([]);
+    const back = await add(writer, "2029-04-02", "Returned only");
+    await as(DEMO.principal).memo.review({
+      id: back.id,
+      decision: { kind: "sendBack", note: "Again." },
+    });
+    at("2029-04-06T20:00:00Z");
+    await runMemo();
+    expect(await told(DEMO.principal, "2029-04-02")).toEqual([]);
+  });
+
+  it("compares an event's end with the time the memo goes out", async () => {
+    const writer = await coach();
+    at("2029-04-09T13:00:00Z");
+    const week = "2029-04-09";
+    const early = await eventOn("Early", "2029-04-20T09:00:00", "2029-04-20T12:00:00");
+    const late = await eventOn("Late", "2029-04-20T18:00:00", "2029-04-20T19:00:00");
+    await about(writer, week, "Ends before", early.id);
+    await about(writer, week, "Ends after", late.id);
+    at("2029-04-13T20:00:00Z");
+    await runMemo();
+    expect(await mine(writer, "2029-04-16", "Ends before")).toMatchObject({ movedWhy: "past" });
+    expect(await mine(writer, "2029-04-16", "Ends after")).toMatchObject({
+      movedWhy: "unchecked",
+    });
+  });
+
+  it("tells whoever changes the send day where this week's items go", async () => {
+    at("2029-05-08T13:00:00Z"); // Tuesday.
+    await runMemo();
+    expect(await as(DEMO.principal).memo.settings()).not.toHaveProperty("nextSendsAt");
+    const saved = await set({ day: 1 });
+    expect(saved).toMatchObject({ nextSendsAt: "2029-05-14T16:00:00" });
+    expect(await as(DEMO.principal).memo.settings()).toMatchObject({
+      nextSendsAt: "2029-05-14T16:00:00",
+    });
+    expect(await set({ day: 5 })).not.toHaveProperty("nextSendsAt");
   });
 
   it("an upgraded school starts with sending by itself off; a school added later has it on", async () => {

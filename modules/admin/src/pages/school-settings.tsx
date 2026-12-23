@@ -15,7 +15,7 @@ import {
   SelectValue,
 } from "@school-os/ui/components/select";
 import { toast } from "@school-os/ui/components/toast";
-import { weekdayName } from "@school-os/ui/lib/format";
+import { longDate, weekdayName } from "@school-os/ui/lib/format";
 import {
   useMe,
   useMemoSettings,
@@ -160,6 +160,11 @@ function MemoSection() {
                 onDay={(day) => change({ day })}
                 onTime={(time) => change({ time })}
               />
+              {s.nextSendsAt && (
+                <output className="text-sm">
+                  {t("schoolSettings.memo.passed", { date: longDate(s.nextSendsAt) })}
+                </output>
+              )}
               <DayAndTime
                 label={t("schoolSettings.memo.addBy")}
                 help={t("schoolSettings.memo.addByHelp")}

@@ -54,6 +54,7 @@ export const memo = {
     approved: "Approved",
     published: "Published",
     unchecked: "Goes in the memo",
+    eventGone: "Event deleted",
   },
   yourItems: "Your items",
   waiting: "Waiting for review",
@@ -68,7 +69,7 @@ export const memo = {
     byHand: "Goes out when someone who checks it sends it.",
     noSchool: "No school this week, so the memo won’t go out by itself.",
     sent: "Sent {{at}}",
-    nothing: "No memo went out: no item was checked in time.",
+    nothing: "No memo went out: no item was ready.",
     skipped: "No memo went out: there was no school.",
     missed: "This memo didn’t go out before its time passed.",
   },
@@ -78,6 +79,8 @@ export const memo = {
     noSchool: "Moved from the memo of {{from}} to the memo of {{to}}: there was no school.",
     missed: "Moved from the memo of {{from}} to the memo of {{to}}: its send time had passed.",
     past: "Moved from the memo of {{from}} to the memo of {{to}}: its date is over before that memo goes out, so it waits to be checked.",
+    eventGone:
+      "Moved from the memo of {{from}} to the memo of {{to}}: its linked event was deleted, so it waits to be checked.",
   },
   send: {
     now: "Send it now",

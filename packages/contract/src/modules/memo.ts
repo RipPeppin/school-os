@@ -66,7 +66,9 @@ export const MemoItem = SchoolScoped.extend({
   editedAt: IsoDateTime.optional(),
   /** The week it left unsent, and why; only its author and reviewers get them. */
   movedFrom: IsoDate.optional(),
-  movedWhy: z.enum(["unchecked", "sentBack", "noSchool", "missed", "past"]).optional(),
+  movedWhy: z.enum(["unchecked", "sentBack", "noSchool", "missed", "past", "eventGone"]).optional(),
+  /** Its linked event was deleted, so it waits for a checker; only its author and reviewers get it. */
+  eventGone: z.boolean().optional(),
 });
 
 /** A weekday, 1 Monday to 7 Sunday, and a time on the school's clock. */
@@ -96,6 +98,9 @@ export const DEFAULT_MEMO_SETTINGS: z.infer<typeof MemoSettings> = {
   check: true,
   skipNoSchool: true,
 };
+
+/** The settings, and when the memo goes out that takes this week's items, once its own time passed. */
+const MemoSettingsView = MemoSettings.extend({ nextSendsAt: IsoDateTime.optional() });
 
 /** Where one week's memo stands, for those who write or check it. */
 export const MemoSchedule = z.object({
@@ -231,7 +236,7 @@ export const memoProcedures = {
       summary: "How the school's memo goes out. Needs changeSchoolSettings",
     })
     .errors({ FORBIDDEN: {} })
-    .output(MemoSettings),
+    .output(MemoSettingsView),
   setSettings: api
     .route({
       method: "PATCH",
@@ -240,5 +245,5 @@ export const memoProcedures = {
     })
     .errors({ FORBIDDEN: {} })
     .input(MemoSettings.partial())
-    .output(MemoSettings),
+    .output(MemoSettingsView),
 };

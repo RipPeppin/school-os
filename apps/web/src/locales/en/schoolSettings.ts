@@ -18,6 +18,7 @@ export const schoolSettings = {
     autoHelp:
       "At the day and time you set, with only the checked items. When this is off, someone who checks the memo sends it.",
     goesOut: "Goes out",
+    passed: "This week’s time has passed. Its items go in the memo of {{date}}.",
     goesOutHelp: "On the school’s clock.",
     addBy: "Last time to add an item",
     addByHelp: "An item added after this goes in the next memo.",
