@@ -419,6 +419,34 @@ test("large text keeps the date and time readable in the add event form", async 
   expect(seen.filter((width) => width < 220)).toEqual([]);
 });
 
+// Android Chrome: index.html's `text-scale` tag makes the root font follow the phone's own text size.
+// Chromium can stand in for that setting; without the tag the root stays 16px.
+test("the phone's own text size turns large text on", async ({ page }) => {
+  await page.setViewportSize({ width: 411, height: 789 });
+  const phone = await page.context().newCDPSession(page);
+  await open(page, parent, "/", "en");
+  await expect(page.locator("html")).toHaveCSS("font-size", "16px");
+  await expect(page.locator("html")).not.toHaveAttribute("data-large-text");
+  await phone.send("Emulation.setEmulatedOSTextScale", { scale: 2 });
+  await expect(page.locator("html")).toHaveCSS("font-size", "32px");
+  await expect(page.locator("html")).toHaveAttribute("data-large-text", "");
+});
+
+// A long error toast, at large text, stays on screen with its Close button.
+test("large text keeps a long toast on the screen", async ({ page }) => {
+  await page.setViewportSize({ width: 411, height: 789 });
+  await open(page, teacher, "/", "en");
+  await page.addStyleTag({ content: "html { font-size: 200% }" });
+  await expect(page.locator("html")).toHaveAttribute("data-large-text", "");
+  await page.route("**/sign-out", (route) => route.abort());
+  await page.getByRole("button", { name: "Account and theme" }).click();
+  await page.getByRole("button", { name: /Sara Mansour/ }).click();
+  await page.getByRole("menuitem", { name: "Sign out" }).click();
+  const toast = page.locator('[data-slot="toast"]');
+  await expect(toast.getByRole("button", { name: "Close" })).toBeInViewport({ ratio: 1 });
+  await expect(toast).toBeInViewport({ ratio: 1 });
+});
+
 // A button that cuts a long name short must still do so, at normal size and at large text.
 for (const size of [100, 200]) {
   test(`a long name is cut short inside its button at ${size}% text`, async ({ page }) => {
