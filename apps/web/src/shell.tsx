@@ -3,10 +3,17 @@ import { Link, Outlet, useNavigate, useRouterState } from "@tanstack/react-route
 import { onlineManager } from "@tanstack/react-query";
 import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
-import { commandsFor, hubSend, navFor, schoolLanguage, usesStaffHub } from "@school-os/contract";
+import {
+  commandsFor,
+  hubSend,
+  navFor,
+  phonePlaces,
+  schoolLanguage,
+  usesStaffHub,
+} from "@school-os/contract";
 import { ReadingTopic, StaffStatus, useStaffLive } from "@school-os/module-staff-hub";
 import { useUnreadCount } from "@school-os/module-messages";
-import { CloudOffIcon, SquarePenIcon } from "lucide-react";
+import { CloudOffIcon, EllipsisIcon, SquarePenIcon } from "lucide-react";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@school-os/ui/components/alert";
 import { AppShell } from "@school-os/ui/components/app-shell";
 import { MeadowLoader, MeadowLogo } from "@school-os/ui/components/meadow";
@@ -148,7 +155,10 @@ function Menu({ me }: { me: ReturnType<typeof useMe> }) {
   const { status: live, reconnecting } = useStaffLive(staff, watching);
   useStaffAlerts(live, watching, search.message);
   const [composing, setComposing] = useState(false);
-  const items = navFor(manifests, me.person).map((item) => {
+  const entries = navFor(manifests, me.person);
+  // A student's or parent's class page lives under /classes, but is reached from their grades.
+  const familyClass = pathname.startsWith("/classes/") && !entries.some((e) => e.to === "/classes");
+  const items = entries.map((item) => {
     const count =
       item.badge === "unread-messages"
         ? unread
@@ -160,12 +170,34 @@ function Menu({ me }: { me: ReturnType<typeof useMe> }) {
       keywords: ["en", "ar"].map((lng) => t(item.labelKey, { lng })),
       href: item.to,
       icon: item.icon,
-      isActive: item.to === "/" ? pathname === "/" : pathname.startsWith(item.to),
+      isActive:
+        item.to === "/"
+          ? pathname === "/"
+          : pathname.startsWith(item.to) || (familyClass && item.to === "/grades"),
       badge: count || undefined,
       badgeLabel: count ? t("nav.unread", { count }) : undefined,
       sequence: me.singleKeyShortcuts ? item.sequence : undefined,
     };
   });
+  const places = phonePlaces(entries, me.person);
+  const bar = places.bar.flatMap((place) =>
+    items
+      .filter((item) => item.href === place.to)
+      .map((item) => ({ ...item, label: t(place.labelKey) })),
+  );
+  if (places.more.length)
+    bar.push({
+      label: t("nav.more"),
+      keywords: [],
+      href: "/more",
+      icon: EllipsisIcon,
+      isActive:
+        pathname === "/more" ||
+        items.some((i) => i.isActive && places.more.some((m) => m.to === i.href)),
+      badge: undefined,
+      badgeLabel: undefined,
+      sequence: undefined,
+    });
   const [sheet, setSheet] = useState<{ open: boolean; listed: Listed }>({
     open: false,
     listed: [],
@@ -178,6 +210,9 @@ function Menu({ me }: { me: ReturnType<typeof useMe> }) {
       dir={i18n.dir()}
       brand={<SchoolBrand school={me.school} />}
       nav={[{ items }]}
+      bar={bar}
+      barLabel={t("common.menu")}
+      accountLabel={t("common.account")}
       renderLink={(item) => <Link to={item.href} />}
       headerActions={
         <>
@@ -234,7 +269,7 @@ function Menu({ me }: { me: ReturnType<typeof useMe> }) {
       <div
         className={
           pathname === "/staff-hub"
-            ? "flex h-[calc(100dvh-3.5rem)] flex-col"
+            ? "flex h-[calc(100dvh-3.5rem-var(--phone-bar,0px)-var(--phone-dock,0px))] flex-col"
             : "mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 lg:py-8"
         }
       >

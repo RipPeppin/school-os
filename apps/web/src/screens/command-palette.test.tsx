@@ -67,7 +67,15 @@ describeServer("the command palette (issue 473)", () => {
       pages: [],
       permissions: [],
       events: { sends: [], receives: [] },
-      nav: [{ to: "/test", icon: CalendarIcon, labelKey: "nav.schoolSettings", helpSlug: "test" }],
+      nav: [
+        {
+          to: "/test",
+          icon: CalendarIcon,
+          labelKey: "nav.schoolSettings",
+          hintKey: "navHint.schoolSettings",
+          helpSlug: "test",
+        },
+      ],
       commands: [
         {
           kind: "navigate",

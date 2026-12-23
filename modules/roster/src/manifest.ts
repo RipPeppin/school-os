@@ -54,6 +54,7 @@ export const manifest = {
     {
       to: "/classes",
       labelKey: "nav.classes",
+      hintKey: "navHint.classes",
       icon: UsersIcon,
       helpSlug: "take-attendance",
       sequence: "c",
@@ -61,7 +62,13 @@ export const manifest = {
       visible: (p) => hasRole(p, "teacher") || sectionsHeld(p, "viewStudents").length > 0,
     },
     // Groups that aren't classes (issue 483): every staff member sees the ones they may.
-    { to: "/groups", labelKey: "nav.groups", icon: UsersRoundIcon, helpSlug: "groups" },
+    {
+      to: "/groups",
+      labelKey: "nav.groups",
+      hintKey: "navHint.groups",
+      icon: UsersRoundIcon,
+      helpSlug: "groups",
+    },
   ],
   widgets: [
     {

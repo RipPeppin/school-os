@@ -106,7 +106,7 @@ export function MemoPage({ initialWeek }: { initialWeek?: string | undefined }) 
         title={title}
         description={data.mayReview ? t("memo.forReviewer") : t("memo.forYou")}
         actions={
-          <div className="flex flex-wrap gap-2">
+          <>
             <Button variant="outline" size="sm" onClick={() => setWeekOf(addDays(data.weekOf, -7))}>
               <ChevronLeftIcon data-icon="inline-start" className="rtl:rotate-180" aria-hidden />
               {t("memo.previousWeek")}
@@ -127,7 +127,7 @@ export function MemoPage({ initialWeek }: { initialWeek?: string | undefined }) 
                 {t("memo.add")}
               </Button>
             )}
-          </div>
+          </>
         }
       />
 

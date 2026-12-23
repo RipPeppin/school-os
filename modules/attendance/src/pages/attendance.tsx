@@ -182,7 +182,7 @@ function Register({ of }: { of: RegisterOf }) {
             ))}
           </ul>
           {mine.length > 0 && (
-            <div className="sticky bottom-4 flex justify-end">
+            <div className="sticky bottom-[calc(var(--phone-bar,0px)+1rem)] flex justify-end">
               <Button type="submit" size="lg">
                 {exceptions === 0
                   ? t("classes.attendance.saveAllPresent")

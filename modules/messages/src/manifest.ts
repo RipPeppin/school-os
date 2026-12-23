@@ -17,6 +17,7 @@ export const manifest = {
     {
       to: "/inbox",
       labelKey: "nav.messages",
+      hintKey: "navHint.messages",
       icon: MessageSquareIcon,
       helpSlug: "messages",
       sequence: "m",

@@ -11,6 +11,7 @@ export const manifest = {
     {
       to: "/projects",
       labelKey: "nav.projects",
+      hintKey: "navHint.projects",
       icon: eventKindIcon.project,
       helpSlug: "projects",
     },

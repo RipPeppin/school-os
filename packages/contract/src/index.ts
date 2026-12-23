@@ -78,7 +78,14 @@ export type {
   ModuleWidget,
   SavedHomeLayout,
 } from "./module.ts";
-export { commandsFor, mayInSomeClass, homeLayout, navFor, widgetsFor } from "./module.ts";
+export {
+  commandsFor,
+  mayInSomeClass,
+  homeLayout,
+  navFor,
+  phonePlaces,
+  widgetsFor,
+} from "./module.ts";
 export * from "./schemas.ts";
 export { NoNul } from "./record.ts";
 export { newRequestId } from "./request-id.ts";

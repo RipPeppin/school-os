@@ -89,5 +89,9 @@ test("on a phone the main button stays at the bottom of the screen", async ({ as
   await expect(button).toBeInViewport();
   const box = await button.boundingBox();
   expect(box?.height).toBeGreaterThanOrEqual(44);
-  expect((box?.y ?? 0) + (box?.height ?? 0)).toBeGreaterThan(700 - 24);
+  // Just above the bottom menu (issue 840).
+  const bar = await page.getByRole("navigation", { name: "Menu" }).boundingBox();
+  const gap = (bar?.y ?? 0) - ((box?.y ?? 0) + (box?.height ?? 0));
+  expect(gap).toBeGreaterThanOrEqual(0);
+  expect(gap).toBeLessThan(24);
 });
