@@ -61,6 +61,8 @@ The memo goes out by itself at the school's time, with only the checked items. Y
 
 To send it earlier, tap **Send it now**. It says who gets it before anything goes. The memo does not go out a second time that week.
 
+Where the school turns **Items are checked first** off, items from people whose role has **Add items to the weekly memo**, and from those who check, go out as written. An item from anyone else, added while items were checked, is not sent until someone who checks the memo puts it in. It stays under **To check**, and Home keeps counting it.
+
 You can still change an item after it goes out. Readers see it marked **Updated**.
 
 ## Choose when it goes out
@@ -78,5 +80,7 @@ Sending by itself starts with the week you turn it on. Items from earlier weeks 
 If you pick a day or time that has already passed this week, the page says which memo takes this week’s items.
 
 A new school sends on Friday at 4:00 pm. Every school that had school-os before this setting starts with sending by itself turned off.
+
+A checker who removes your item does not make it vanish: **Your items** says it was removed. If you can no longer add to the memo, you can only remove a sent-back item.
 
 All staff can add in a new school. A school that already had a role with **Add items to the weekly memo** keeps adding limited to those people.

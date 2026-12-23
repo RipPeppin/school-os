@@ -167,7 +167,9 @@ describePostgres("the weekly memo's schedule on PostgreSQL", () => {
       );
     at("2026-11-05T21:30:00Z"); // Thursday 4:30 pm, standard time.
     await runMemo();
-    expect(await told(DEMO.principal, week)).toEqual([]);
+    expect((await as(DEMO.principal).core.inbox()).map((n) => n.title)).toContain(
+      "Memo items to check: 1",
+    );
     // A part a reviewer's colleague left waiting, added before Thursday's cut-off.
     at("2026-11-05T15:00:00Z");
     await add(writer, week, "Waiting");
@@ -1020,6 +1022,67 @@ describePostgres("the weekly memo's schedule on PostgreSQL", () => {
     await set({ allStaff: true, check: true });
   });
 
+  it("with checking off, what an unchosen writer added still waits for a checker, however it is sent", async () => {
+    const chosen = await coach();
+    for (const [week, auto] of [
+      ["2031-01-06", false],
+      ["2031-02-03", true],
+    ] as const) {
+      await fresh(week);
+      const waits = await add(DEMO.teacher, week, "Unchosen");
+      await add(chosen, week, "Chosen");
+      await add(DEMO.principal, week, "Checker");
+      await set({ check: false, auto });
+      const principal = as(DEMO.principal);
+      expect(await principal.memo.needs()).toMatchObject({ toCheck: 1, checkWeekOf: week });
+      expect(await item(DEMO.principal, waits.id)).toMatchObject({ mustCheck: true });
+      expect(await principal.memo.sendPlan({ weekOf: week })).toMatchObject({
+        parts: 2,
+        unchecked: 1,
+      });
+      if (auto) {
+        // The day before, the checkers hear that it waits.
+        at(`${week.slice(0, 8)}06T21:00:00Z`);
+        await runMemo();
+        expect((await principal.core.inbox()).map((n) => n.title)).toContain(
+          "Memo items to check: 1",
+        );
+        at(`${week.slice(0, 8)}07T21:00:00Z`);
+        await runMemo();
+      } else await principal.memo.publish({ weekOf: week });
+      expect(await titles(DEMO.parent, week)).toEqual(["Checker", "Chosen"]);
+      // Left unsent, it moved on as any unchecked item does, and still waits.
+      const { checkWeekOf: next = "", toCheck } = await principal.memo.needs();
+      expect(toCheck).toBe(1);
+      const left = (await principal.memo.week({ weekOf: next })).items.find(
+        (i) => i.id === waits.id,
+      );
+      expect(left).toMatchObject({ status: "submitted", movedFrom: week, mustCheck: true });
+      await review(waits.id, "approve");
+      await principal.memo.publish({ weekOf: next });
+      expect(await titles(DEMO.parent, next)).toEqual(["Unchosen"]);
+    }
+    await set({ auto: false, check: true });
+  });
+
+  it("refuses a save made over an older version of an item", async () => {
+    await fresh("2031-03-03");
+    const own = await add(DEMO.teacher, "2031-03-03", "First");
+    const opened = (await item(DEMO.principal, own.id))!.version;
+    await change(DEMO.teacher, own.id, "Corrected");
+    const save = (version: string | undefined, heading: string) =>
+      as(DEMO.principal).memo.edit({
+        id: own.id,
+        version,
+        heading,
+        body: "Text.",
+        audience: { scope: "school", to: "both" },
+      });
+    await expect(save(opened, "Old")).rejects.toMatchObject({ data: { reason: "recordChanged" } });
+    expect(await item(DEMO.principal, own.id)).toMatchObject({ heading: "Corrected" });
+    expect(await code(save((await item(DEMO.principal, own.id))!.version, "Mine"))).toBe("ok");
+  });
+
   it("removes a part for its writer or a checker until it goes out, and puts it back", async () => {
     await fresh("2030-01-21");
     const week = "2030-01-21";
@@ -1041,7 +1104,9 @@ describePostgres("the weekly memo's schedule on PostgreSQL", () => {
 
     // A checker removes anyone's; its writer can't bring that back.
     const taken = await as(DEMO.principal).memo.remove({ id: own.id });
-    expect(await item(DEMO.teacher, own.id)).toBeUndefined();
+    const told = await item(DEMO.teacher, own.id);
+    expect(told).toMatchObject({ removed: true });
+    expect(told).not.toHaveProperty("undo");
     expect(await code(undo(DEMO.teacher, own.id, taken.undo))).toBe("FORBIDDEN");
     await review(other.id, "approve");
     await as(DEMO.principal).memo.publish({ weekOf: week });
@@ -1125,8 +1190,9 @@ describePostgres("the weekly memo's schedule on PostgreSQL", () => {
     expect((await as(DEMO.office).memo.needs()).sentBack).toEqual([]);
     await change(DEMO.teacher, one.id, "One");
     expect((await as(DEMO.teacher).memo.needs()).sentBack).toEqual([]);
+    // Their writers may not add unchecked, so they still wait with checking off.
     await set({ check: false });
-    expect(await principal.memo.needs()).toMatchObject({ toCheck: 0 });
+    expect(await principal.memo.needs()).toMatchObject({ toCheck: 2 });
     await set({ check: true });
   });
 

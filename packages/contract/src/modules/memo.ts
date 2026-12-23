@@ -76,6 +76,12 @@ export const MemoItem = SchoolScoped.extend({
   removed: z.literal(true).optional(),
   /** What undoes the last checking action or removal, for whoever may; gone once a memo goes out. */
   undo: z.string().optional(),
+  /** The week that action took it out of, while it can be undone. */
+  undoFrom: IsoDate.optional(),
+  /** It waits for a checker although the school checks nothing: its writer may not add unchecked. */
+  mustCheck: z.literal(true).optional(),
+  /** What an editor opens with; only the author and reviewers get it. See `edit`. */
+  version: z.string().optional(),
 });
 
 /** A weekday, 1 Monday to 7 Sunday, and a time on the school's clock. */
@@ -180,7 +186,8 @@ export const memoProcedures = {
   edit: api
     .route({ method: "PATCH", path: "/memo/{id}", summary: "Change a memo item" })
     .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
-    .input(ItemInput.extend({ id }))
+    // `version`: what the editor opened with. A change since is refused with `recordChanged`.
+    .input(ItemInput.extend({ id, version: z.string().max(20_000).optional() }))
     .output(MemoItem),
   review: api
     .route({

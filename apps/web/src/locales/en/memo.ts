@@ -133,6 +133,11 @@ export const memo = {
   },
   uncheckedHint: "It goes out with the next memo, as you write it.",
   addedLater: "Added to the memo for the week of {{date}}.",
+  changedLater: "Saved. It’s now in the memo for the week of {{date}}.",
+  typedOlder: "This item changed after you typed your last change, so it shows as it is now.",
+  useTyped: "Use what I typed",
+  cannotChange:
+    "You can no longer add to the memo, so you can’t change this. You can remove it, or ask someone who checks the memo.",
   heldLater:
     "It’s in the memo for the week of {{date}}, but won’t be sent until its date or event changes.",
   publishedTitle: "Published",

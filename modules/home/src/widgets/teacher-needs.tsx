@@ -14,7 +14,7 @@ export default function TeacherNeeds() {
   const home = useTeacherHome();
   const memo = useMemoNeedRows();
   if (home.data && !memo.isPending)
-    return <TeacherRows data={home.data} readAt={home.dataUpdatedAt} memo={memo.rows} />;
+    return <TeacherRows data={home.data} readAt={home.dataUpdatedAt} memo={memo} />;
   return (
     <NeedsYou
       rows={undefined}
@@ -30,7 +30,7 @@ function TeacherRows({
 }: {
   data: TeacherHomeData;
   readAt: number;
-  memo: NeedRow[];
+  memo: ReturnType<typeof useMemoNeedRows>;
 }) {
   const { t } = useTranslation();
   const me = useMe();
@@ -115,5 +115,5 @@ function TeacherRows({
     });
 
   // After the registers, which can only be taken today, so the few shown rows include the memo.
-  return <NeedsYou rows={rows.toSpliced(missing.length, 0, ...memo)} error={null} />;
+  return <NeedsYou rows={rows.toSpliced(missing.length, 0, ...memo.rows)} error={memo.error} />;
 }

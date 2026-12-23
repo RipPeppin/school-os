@@ -1,5 +1,7 @@
 import { NewspaperIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { errorKind } from "@school-os/contract";
+import { QueryError } from "@school-os/ui/components/query-error";
 import { longDate } from "@school-os/ui/lib/format";
 
 import { useMemoNeeds } from "../hooks.ts";
@@ -9,7 +11,11 @@ import { NeedsYou, type NeedRow } from "./needs-you.tsx";
 export function useMemoNeedRows() {
   const { t } = useTranslation();
   const needs = useMemoNeeds();
-  if (!needs.data) return { rows: [], isPending: needs.isPending };
+  // Said, never left out: nobody may think nothing waits because it couldn't be read.
+  const error = needs.isError && (
+    <QueryError kind={errorKind(needs.error)} onRetry={needs.refetch} />
+  );
+  if (!needs.data) return { rows: [], isPending: needs.isPending, error };
   const { toCheck, checkWeekOf, sentBack } = needs.data;
   const rows: NeedRow[] = sentBack.map((item) => ({
     id: item.id,
@@ -33,11 +39,11 @@ export function useMemoNeedRows() {
       detail: t("memo.needs.week", { date: longDate(checkWeekOf) }),
       link: { to: "/memo", search: { week: checkWeekOf } },
     });
-  return { rows, isPending: false };
+  return { rows, isPending: false, error };
 }
 
 /** For a Home with no other list: shown only when something in the memo waits. */
 export function MemoNeeds() {
-  const { rows } = useMemoNeedRows();
-  return rows.length > 0 && <NeedsYou rows={rows} error={null} />;
+  const { rows, error } = useMemoNeedRows();
+  return (rows.length > 0 || error) && <NeedsYou rows={rows} error={error} />;
 }

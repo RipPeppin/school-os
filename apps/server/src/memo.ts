@@ -24,6 +24,7 @@ import type { MemoUndo } from "./db/school-schema.ts";
 import { eatersOf } from "./lunch.ts";
 import {
   addByAt,
+  awaitingCheck,
   changeNotice,
   dateTrouble,
   lockMemo,
@@ -41,6 +42,7 @@ import {
   withinLate,
 } from "./memo-schedule.ts";
 import { guardianLinks } from "./notifications.ts";
+import { refuseStaleList } from "./versions.ts";
 
 const os = authed;
 type Row = typeof t.memoItem.$inferSelect;
@@ -90,6 +92,15 @@ async function found(context: SignedIn, id: string, removed = false) {
   if (!row || (row.removedAt && !removed)) throw new ORPCError("NOT_FOUND");
   return row;
 }
+
+/** What the item's form saves, which is its version: an older editor can't save over a newer one. */
+const formOf = (i: {
+  heading: string;
+  body: string;
+  audience: MemoAudience;
+  when?: MemoWhen | null | undefined;
+  button?: MemoPlace | null | undefined;
+}) => [i.heading, i.body, i.audience, i.when ?? null, i.button ?? null];
 
 /** What undoes the change about to be made to `row`. */
 const undoOf = (row: Row, by: PersonId, at: string): MemoUndo => ({
@@ -193,6 +204,8 @@ async function items(
   const places = rows.some((r) => r.button) ? await reader.places() : new Set<MemoPlace>();
   const held = await heldOf(db, rows);
   const undos = await undoable(db, rows, viewer);
+  const { memoSettings } = await schoolRow(db);
+  const waits = memoSettings.check ? undefined : await awaitingCheck(db, rows, memoSettings);
   return rows.map(({ note, editedAt, movedFrom, when, button, removedAt, undo, ...r }) => {
     const author = mustExist(authors.get(r.authorId));
     const groupId = r.audience.scope === "staffGroup" ? r.audience.groupId : undefined;
@@ -234,7 +247,13 @@ async function items(
       ...(movedFrom && writer && { movedFrom }),
       ...(held.has(r.id) && writer && { held: held.get(r.id) }),
       ...(removedAt && { removed: true as const }),
-      ...(undo && undos.has(r.id) && { undo: undo.token }),
+      ...(undo &&
+        undos.has(r.id) && {
+          undo: undo.token,
+          ...(undo.before.weekOf !== r.weekOf && { undoFrom: undo.before.weekOf }),
+        }),
+      ...(writer && waits?.has(r.id) && { mustCheck: true as const }),
+      ...(writer && { version: JSON.stringify(formOf({ ...r, when, button })) }),
     };
   });
 }
@@ -321,8 +340,14 @@ export const memo = {
     const rows = seen.filter((r) => {
       const left = undos.has(r.id) && r.undo?.before.weekOf === weekOf;
       const here = r.weekOf === weekOf || left;
-      // A removed item is only there to be put back.
-      if (r.removedAt) return undos.has(r.id) && (here || current);
+      // A removed item is there to be put back, or to tell its writer that a checker took it out.
+      if (r.removedAt) {
+        const taken = r.authorId === viewer.id && r.undo?.by !== viewer.id;
+        return (
+          (undos.has(r.id) && (here || current)) ||
+          (taken && (r.weekOf === weekOf || (current && r.weekOf > weekOf)))
+        );
+      }
       return (
         here ||
         (r.movedFrom === weekOf && r.authorId === viewer.id) ||
@@ -380,7 +405,8 @@ export const memo = {
           when: input.when,
           button: input.button,
           // A reviewer's own item needs no second look. Where the school checks none, others stay
-          // "submitted" and go out anyway (readyIn), so turning checking on holds them again.
+          // "submitted" and go out anyway (readyIn), so turning checking on holds them again. One
+          // whose writer may no longer add without a check waits for a checker (awaitingCheck).
           status: mayReview(viewer) ? "approved" : "submitted",
           createdAt: now,
         })
@@ -407,6 +433,12 @@ export const memo = {
         needed || row.status === "submitted" || (!memoSettings.check && row.status === "approved");
       if (!reviewer && (!can.contributeToMemo(viewer, memoSettings) || !theirs))
         throw new ORPCError("FORBIDDEN");
+      if (input.version !== undefined)
+        refuseStaleList(
+          { version: JSON.stringify(formOf(row)), contents: formOf(row) },
+          formOf(input),
+          input.version,
+        );
       await groupMustExist(inTx, input.audience, row.audience);
       await eventMustExist(inTx, input.when, row.when ?? undefined);
       const change = {
@@ -524,7 +556,7 @@ export const memo = {
     const { db, viewer } = context;
     const { memoSettings } = await schoolRow(db);
     const m = t.memoItem;
-    const checks = mayReview(viewer) && memoSettings.check;
+    const checks = mayReview(viewer);
     const rows = await db
       .select()
       .from(m)
@@ -540,7 +572,10 @@ export const memo = {
       .orderBy(asc(m.weekOf), asc(m.createdAt), asc(m.id));
     // A held one has nothing to approve until it is changed.
     const held = await heldOf(db, rows);
-    const waiting = rows.filter((r) => checks && r.status === "submitted" && !held.has(r.id));
+    const unchecked = await awaitingCheck(db, rows, memoSettings);
+    const waiting = rows.filter((r) => checks && unchecked.has(r.id) && !held.has(r.id));
+    // Somebody who can no longer add can't fix a sent-back one, so nothing waits on them.
+    const fixes = can.contributeToMemo(viewer, memoSettings);
     const thisWeek = mondayOf(context.today);
     const first = waiting[0]?.weekOf;
     return {
@@ -548,7 +583,7 @@ export const memo = {
       ...(first && { checkWeekOf: first < thisWeek ? thisWeek : first }),
       sentBack: await items(
         context,
-        rows.filter((r) => r.authorId === viewer.id && r.status === "returned"),
+        rows.filter((r) => fixes && r.authorId === viewer.id && r.status === "returned"),
       ),
     };
   }),

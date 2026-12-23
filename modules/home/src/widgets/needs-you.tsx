@@ -26,7 +26,7 @@ export type NeedRow = {
 
 /**
  * The one list of what waits on this person, for every Home. It says nothing waits only when it was
- * given rows: without them it shows `error`, or a skeleton.
+ * given rows and no error: without rows it shows `error`, or a skeleton.
  */
 export function NeedsYou({ rows, error }: { rows: NeedRow[] | undefined; error: ReactNode }) {
   const { t } = useTranslation();
@@ -40,10 +40,11 @@ export function NeedsYou({ rows, error }: { rows: NeedRow[] | undefined; error: 
         </span>
       }
     >
+      {error}
       {!rows ? (
-        error || <ListSkeleton rows={3} />
+        !error && <ListSkeleton rows={3} />
       ) : rows.length === 0 ? (
-        <p className="text-sm text-muted-foreground">{t("home.needs.none")}</p>
+        !error && <p className="text-sm text-muted-foreground">{t("home.needs.none")}</p>
       ) : (
         <div className="flex flex-col items-start gap-2">
           <ul className="flex w-full flex-col divide-y overflow-hidden rounded-xl border bg-card">
