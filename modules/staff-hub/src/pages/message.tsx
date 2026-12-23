@@ -309,6 +309,7 @@ const interactive = (e: { target: EventTarget | null }) =>
 export const Message = memo(function Message({
   message: m,
   topic,
+  first = true,
   quote,
   jump,
   open,
@@ -322,6 +323,8 @@ export const Message = memo(function Message({
 }: {
   message: HubMessage;
   topic?: HubTopic;
+  /** Starts a run of messages by one person, so it shows who and when. */
+  first?: boolean;
   quote?: ((q: NonNullable<HubSend["quote"]>) => void) | undefined;
   passage?: string | undefined;
   jump: (messageId: string, from?: string, passage?: string) => void;
@@ -388,8 +391,17 @@ export const Message = memo(function Message({
       e.preventDefault();
       openMenu(article);
     };
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== "ContextMenu" && !(e.shiftKey && e.key === "F10")) return;
+      e.preventDefault();
+      openMenu(article);
+    };
     article.addEventListener("contextmenu", context);
-    return () => article.removeEventListener("contextmenu", context);
+    article.addEventListener("keydown", key);
+    return () => {
+      article.removeEventListener("contextmenu", context);
+      article.removeEventListener("keydown", key);
+    };
   }, [openMenu]);
   const pressStart = (e: PointerEvent<HTMLElement>) => {
     cancelPress();
@@ -432,6 +444,20 @@ export const Message = memo(function Message({
   // A reply waiting for the school's receipt: its copy is replaced, so it offers no actions or links yet.
   const pending = m.id.startsWith("pending:");
   const sending = useSending(m);
+  const { density } = d.preferences;
+  // Sides only make sense in a conversation, not in a list of results.
+  const mine = !!topic && m.authorId === d.viewerId;
+  const marked = (m.editedAt && !m.deleted) || m.pinned || m.saved || m.reminder;
+  const stamp = (
+    <time
+      dateTime={m.sentAt}
+      className="shrink-0 whitespace-nowrap tabular-nums"
+      title={dateOf(m.sentAt) + " " + time(m.sentAt)}
+    >
+      {m.authorId === d.viewerId && !sending && <span className="sr-only">{t("sent")} </span>}
+      {time(m.sentAt)}
+    </time>
+  );
   const messageLink = useMemo(() => {
     const link = new URL("/staff-hub", window.location.origin);
     link.searchParams.set("message", m.id);
@@ -458,201 +484,214 @@ export const Message = memo(function Message({
         else if (Math.hypot(e.clientX - p.x, e.clientY - p.y) > 10) clearTimeout(p.timer);
       }}
       className={cn(
-        "flex min-w-0 items-start gap-2.5",
-        selected && "rounded-lg bg-accent",
-        d.preferences.density === "compact"
-          ? "py-1"
-          : d.preferences.density === "comfortable"
-            ? "py-4"
-            : "py-2.5",
+        "group/message flex min-w-0 items-start gap-2",
+        mine
+          ? "flex-row-reverse ps-16 [@media(hover:hover)]:ps-28"
+          : "pe-16 [@media(hover:hover)]:pe-28",
+        selected && "rounded-lg ring-2 ring-primary ring-inset",
+        !first
+          ? "pt-0.5"
+          : density === "compact"
+            ? "pt-1.5"
+            : density === "comfortable"
+              ? "pt-5"
+              : "pt-3",
       )}
     >
-      {d.preferences.density !== "compact" && (
-        <div className="mt-1 hidden sm:block">
-          <Face id={m.authorId} />
-        </div>
-      )}
-      <div className="flex min-w-0 flex-1 flex-col gap-1">
-        <div
-          className={cn(
-            "flex min-w-0 items-center gap-x-1.5 text-sm",
-            // One line while pending: "Sending…" leaving a wrapped line would shrink the row.
-            !pending && "flex-wrap",
-          )}
-        >
-          <Button
-            variant="ghost"
-            onKeyDown={(e) => {
-              if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
-                e.preventDefault();
-                if (row.current) openMenu(row.current);
-              }
-            }}
-            className="h-7 max-w-full min-w-0 shrink px-0 text-start"
-            onClick={() => show("profile")}
-          >
-            <bdi className="truncate font-semibold">{author}</bdi>
-          </Button>
-          <time
-            dateTime={m.sentAt}
-            className="relative shrink-0 text-xs whitespace-nowrap text-muted-foreground tabular-nums"
-            title={dateOf(m.sentAt) + " " + time(m.sentAt)}
-          >
-            {m.authorId === d.viewerId && !sending && <span className="sr-only">{t("sent")} </span>}
-            {time(m.sentAt)}
-          </time>
-          {/* There from the start for screen readers; a fast send ends before the eye sees it. */}
-          {sending && (
-            <span className="animate-in text-xs whitespace-nowrap text-muted-foreground delay-300 fill-mode-backwards fade-in">
-              {t("sending")}
-            </span>
-          )}
-          {m.editedAt && !m.deleted && (
-            <span className="text-xs text-muted-foreground">{t("edited")}</span>
-          )}
-          {m.pinned && <PinIcon className="size-3.5" aria-label={t("pinned")} />}
-          {m.saved && (
-            <BookmarkIcon className="size-3.5 fill-current text-primary" aria-label={t("saved")} />
-          )}
-          {m.reminder && (
-            <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
-              <ClockIcon className="size-3.5" aria-label={t("remind")} />
-              {dateOf(m.reminder)} {time(m.reminder)}
-            </span>
-          )}
-          {!pending && (
-            <div className="ms-auto flex items-center [&_button]:max-sm:min-h-9 [&_button]:max-sm:min-w-9">
-              {!m.deleted && (
-                <>
-                  {quote && m.body && !m.forwardedBy && (
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      onPointerDown={remember}
-                      onClick={quoteText}
-                      title={t("quote")}
-                      aria-label={t("quote")}
-                    >
-                      <QuoteIcon aria-hidden />
-                    </Button>
-                  )}
-                  {m.canReact && (
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      onClick={() => show("emoji")}
-                      title={t("react")}
-                      aria-label={t("react")}
-                    >
-                      <SmilePlusIcon aria-hidden />
-                    </Button>
-                  )}
-                </>
-              )}
-              <MessageMenu
-                label={t("actionsFor", { person: author })}
-                actions={[
-                  { label: t("copyLink"), run: () => void copy(messageLink) },
-                  !m.deleted && !!m.body && { label: t("copy"), run: () => void copy(m.body) },
-                  !!quote &&
-                    !!m.body &&
-                    !m.forwardedBy && { label: t("quoteSelection"), run: quoteText },
-                  !m.deleted && {
-                    label: m.saved ? t("unsave") : t("saveMessage"),
-                    run: () => change({ kind: "save", saved: !m.saved }),
-                  },
-                  !m.deleted && {
-                    label: m.reminder ? t("removeReminder") : t("remind"),
-                    run: () => (m.reminder ? change({ kind: "remind", at: null }) : show("remind")),
-                  },
-                  m.canReact &&
-                    topic?.canManage && {
-                      label: m.pinned ? t("unpin") : t("pin"),
-                      run: () => change({ kind: "pin", pinned: !m.pinned }),
-                    },
-                  canForward && {
-                    label: t(selected ? "removeForward" : "selectForward"),
-                    run: () => select?.(m),
-                  },
-                  m.canReact &&
-                    topic?.canModerate && { label: t("split"), run: () => show("split") },
-                  m.canEdit && { label: t("edit"), run: () => show("edit") },
-                  !m.deleted &&
-                    m.authorId !== d.viewerId && { label: t("report"), run: () => show("report") },
-                  m.canDelete && { label: t("deleteMessage"), run: () => show("delete") },
-                ]}
+      {!mine &&
+        density !== "compact" &&
+        (first ? <Face id={m.authorId} className="size-8" /> : <span className="w-8 shrink-0" />)}
+      <div className={cn("flex min-w-0 flex-col gap-0.5", mine ? "items-end" : "items-start")}>
+        {(first || marked) && (
+          <div className="flex max-w-full min-w-0 flex-wrap items-center gap-x-1.5 px-1 text-xs text-muted-foreground">
+            {first && !mine && (
+              <Button
+                variant="ghost"
+                className="h-6 max-w-full min-w-0 shrink px-0 text-start text-xs text-foreground"
+                onClick={() => show("profile")}
+              >
+                <bdi className="truncate font-semibold">{author}</bdi>
+              </Button>
+            )}
+            {first && stamp}
+            {m.editedAt && !m.deleted && <span>{t("edited")}</span>}
+            {m.pinned && <PinIcon className="size-3.5" aria-label={t("pinned")} />}
+            {m.saved && (
+              <BookmarkIcon
+                className="size-3.5 fill-current text-primary"
+                aria-label={t("saved")}
               />
-            </div>
-          )}
-        </div>
-        {m.deleted ? (
-          <p className="text-sm text-muted-foreground italic">{t("deleted")}</p>
-        ) : (
-          <>
-            {m.forwardedBy && m.originalId && (
-              <Button
-                size="xs"
-                variant="link"
-                className="w-fit px-0 text-xs"
-                onClick={() => {
-                  if (m.originalId) jump(m.originalId, m.id);
-                }}
-              >
-                {t("sentBy", { person: name(m.forwardedBy) })}
-              </Button>
             )}
-            {m.quote && (
-              <Button
-                className="h-auto w-fit max-w-full flex-col items-start gap-0.5 px-3 py-2 text-start whitespace-normal"
-                variant="secondary"
-                aria-label={t("openQuote")}
-                disabled={pending}
-                onClick={() => {
-                  if (m.quote) jump(m.quote.messageId, m.id, m.quote.passage);
-                }}
-              >
-                <bdi className="text-xs font-semibold">{name(m.quote.authorId)}</bdi>
-                <bdi className="line-clamp-3 max-w-full wrap-anywhere">{m.quote.passage}</bdi>
-              </Button>
+            {m.reminder && (
+              <span className="inline-flex items-center gap-1">
+                <ClockIcon className="size-3.5" aria-label={t("remind")} />
+                {dateOf(m.reminder)} {time(m.reminder)}
+              </span>
             )}
-            {m.body && (
-              <div
-                ref={body}
-                className={cn(
-                  (inlineReply || (quote && !m.forwardedBy)) &&
-                    !m.body.includes("```") &&
-                    "[touch-action:pan-y_pinch-zoom]",
-                )}
-              >
-                <RichText body={m.body} passage={highlight} />
-              </div>
+          </div>
+        )}
+        {!first && <span className="sr-only">{stamp}</span>}
+        <div className="relative max-w-full min-w-0">
+          {/* Beside the bubble and out of its flow, so nothing moves when a send is confirmed. */}
+          <div
+            className={cn(
+              "absolute top-0 flex items-center",
+              mine ? "end-full me-1" : "start-full ms-1",
             )}
-            {m.files.length > 0 && <Media files={m.files} />}
-            {m.poll && <Ballot message={m} moderate={topic?.canModerate ?? false} />}
-            {(!!m.reactions.length || inlineReply) && (
-              <div className="mt-0.5 flex flex-wrap items-center gap-1">
-                {m.reactions.map((r) => (
+          >
+            {/* There from the start for screen readers; a fast send ends before the eye sees it. */}
+            {sending && (
+              <span className="mt-2.5 animate-in text-xs whitespace-nowrap text-muted-foreground delay-300 fill-mode-backwards fade-in">
+                {t("sending")}
+              </span>
+            )}
+            {!pending && (
+              <div className="flex items-center transition-opacity [@media(hover:hover)]:not-group-hover/message:not-focus-within:not-has-aria-expanded:opacity-0 [@media(hover:none)]:[&_button]:size-11">
+                {!m.deleted && quote && m.body && !m.forwardedBy && (
                   <Button
-                    key={r.emoji}
-                    disabled={!m.canReact}
-                    size="sm"
-                    variant={r.mine ? "secondary" : "outline"}
-                    aria-pressed={r.mine}
-                    aria-label={t("reactionCount", { emoji: r.emoji, count: r.count })}
-                    onClick={() => react(r.emoji)}
+                    variant="ghost"
+                    size="icon"
+                    className="[@media(hover:none)]:hidden"
+                    onPointerDown={remember}
+                    onClick={quoteText}
+                    title={t("quote")}
+                    aria-label={t("quote")}
                   >
-                    {r.emoji} {r.count}
-                  </Button>
-                ))}
-                {inlineReply && (
-                  <Button variant="ghost" size="sm" onClick={inlineReply}>
-                    <ReplyIcon aria-hidden data-icon="inline-start" className="rtl:-scale-x-100" />
-                    {t("reply")}
+                    <QuoteIcon aria-hidden />
                   </Button>
                 )}
+                {!m.deleted && m.canReact && (
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="[@media(hover:none)]:hidden"
+                    onClick={() => show("emoji")}
+                    title={t("react")}
+                    aria-label={t("react")}
+                  >
+                    <SmilePlusIcon aria-hidden />
+                  </Button>
+                )}
+                <MessageMenu
+                  label={t("actionsFor", { person: author })}
+                  actions={[
+                    // On touch these two have no button of their own.
+                    !m.deleted && m.canReact && { label: t("react"), run: () => show("emoji") },
+                    !!quote &&
+                      !!m.body &&
+                      !m.forwardedBy && { label: t("quoteSelection"), run: quoteText },
+                    { label: t("copyLink"), run: () => void copy(messageLink) },
+                    !m.deleted && !!m.body && { label: t("copy"), run: () => void copy(m.body) },
+                    !m.deleted && {
+                      label: m.saved ? t("unsave") : t("saveMessage"),
+                      run: () => change({ kind: "save", saved: !m.saved }),
+                    },
+                    !m.deleted && {
+                      label: m.reminder ? t("removeReminder") : t("remind"),
+                      run: () =>
+                        m.reminder ? change({ kind: "remind", at: null }) : show("remind"),
+                    },
+                    m.canReact &&
+                      topic?.canManage && {
+                        label: m.pinned ? t("unpin") : t("pin"),
+                        run: () => change({ kind: "pin", pinned: !m.pinned }),
+                      },
+                    canForward && {
+                      label: t(selected ? "removeForward" : "selectForward"),
+                      run: () => select?.(m),
+                    },
+                    m.canReact &&
+                      topic?.canModerate && { label: t("split"), run: () => show("split") },
+                    m.canEdit && { label: t("edit"), run: () => show("edit") },
+                    !m.deleted &&
+                      m.authorId !== d.viewerId && {
+                        label: t("report"),
+                        run: () => show("report"),
+                      },
+                    m.canDelete && { label: t("deleteMessage"), run: () => show("delete") },
+                  ]}
+                />
               </div>
             )}
-          </>
+          </div>
+          <div
+            className={cn(
+              "flex min-w-0 flex-col gap-1.5 rounded-2xl px-3.5 py-2",
+              m.authorId === d.viewerId
+                ? "bg-own-message text-own-message-foreground"
+                : "bg-muted text-foreground",
+            )}
+          >
+            {m.deleted ? (
+              <p className="text-sm text-muted-foreground italic">{t("deleted")}</p>
+            ) : (
+              <>
+                {m.forwardedBy && m.originalId && (
+                  <Button
+                    size="xs"
+                    variant="link"
+                    className="w-fit px-0 text-xs"
+                    onClick={() => {
+                      if (m.originalId) jump(m.originalId, m.id);
+                    }}
+                  >
+                    {t("sentBy", { person: name(m.forwardedBy) })}
+                  </Button>
+                )}
+                {m.quote && (
+                  <Button
+                    className="h-auto w-fit max-w-full flex-col items-start gap-0.5 rounded-s-none border-s-2 border-s-primary bg-foreground/5 px-3 py-2 text-start whitespace-normal"
+                    variant="ghost"
+                    aria-label={t("openQuote")}
+                    disabled={pending}
+                    onClick={() => {
+                      if (m.quote) jump(m.quote.messageId, m.id, m.quote.passage);
+                    }}
+                  >
+                    <bdi className="text-xs font-semibold">{name(m.quote.authorId)}</bdi>
+                    <bdi className="line-clamp-3 max-w-full wrap-anywhere">{m.quote.passage}</bdi>
+                  </Button>
+                )}
+                {m.body && (
+                  <div
+                    ref={body}
+                    className={cn(
+                      (inlineReply || (quote && !m.forwardedBy)) &&
+                        !m.body.includes("```") &&
+                        "[touch-action:pan-y_pinch-zoom]",
+                    )}
+                  >
+                    <RichText body={m.body} passage={highlight} />
+                  </div>
+                )}
+                {m.files.length > 0 && <Media files={m.files} />}
+                {m.poll && <Ballot message={m} moderate={topic?.canModerate ?? false} />}
+              </>
+            )}
+          </div>
+        </div>
+        {!m.deleted && (!!m.reactions.length || inlineReply) && (
+          <div className="mt-0.5 flex flex-wrap items-center gap-1">
+            {m.reactions.map((r) => (
+              <Button
+                key={r.emoji}
+                disabled={!m.canReact}
+                size="sm"
+                variant={r.mine ? "secondary" : "outline"}
+                aria-pressed={r.mine}
+                aria-label={t("reactionCount", { emoji: r.emoji, count: r.count })}
+                onClick={() => react(r.emoji)}
+              >
+                {r.emoji} {r.count}
+              </Button>
+            ))}
+            {inlineReply && (
+              <Button variant="ghost" size="sm" onClick={inlineReply}>
+                <ReplyIcon aria-hidden data-icon="inline-start" className="rtl:-scale-x-100" />
+                {t("reply")}
+              </Button>
+            )}
+          </div>
         )}
         <Failure error={act.error} />
       </div>

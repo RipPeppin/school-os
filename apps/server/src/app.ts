@@ -503,6 +503,10 @@ function mount(
       staffViewer: staffViewerFromSnapshot,
       origin: publicOrigin(school.hostname ?? new URL(c.req.url).hostname, c.req.url),
       notify: sender && (async (notice) => void notices.push(notice)),
+      storeNotices:
+        sender &&
+        (async (tx, list) =>
+          void stored.push(...(await sender.store({ ...school, db: tx }, list)))),
       tellHost: alert && (async () => void (tellHost = true)),
       recordFault: (fault) => faults.push(fault),
       schoolWideChanged: async (tx) => {

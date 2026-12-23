@@ -242,7 +242,7 @@ async function reachArgs(context: SignedIn, studentId?: PersonId) {
   };
 }
 
-function reachFilter(a: Column, f: Awaited<ReturnType<typeof reachArgs>>): SQL | undefined {
+export function reachFilter(a: Column, f: Awaited<ReturnType<typeof reachArgs>>): SQL | undefined {
   return f.everything
     ? undefined
     : or(

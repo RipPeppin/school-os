@@ -101,6 +101,23 @@ export async function savePushSubscription(
     });
 }
 
+/** These students' guardians, with whether each takes notices. */
+export async function guardianLinks(db: SchoolDb, students: PersonId[]) {
+  if (!students.length) return [];
+  return (
+    db
+      .select({
+        studentId: guardianship.studentId,
+        id: guardianship.guardianId,
+        receivesNotices: guardianship.receivesNotices,
+      })
+      .from(guardianship)
+      .innerJoin(person, eq(person.id, guardianship.guardianId))
+      // A guardian who left the school gets nothing more from it, an emergency included (issue 537).
+      .where(and(inArray(guardianship.studentId, students), eq(person.disabled, false)))
+  );
+}
+
 export function createNotifications(deps: {
   schoolFor: (schoolId: string) => Promise<SchoolConnection>;
   /** Queues jobs in one insert, each with its `deliveryJobId`. */
@@ -115,19 +132,7 @@ export function createNotifications(deps: {
    * many there are (issue 554). Returns the notice IDs.
    */
   async function store({ schoolId, db }: SchoolConnection, inputs: NewNotice[]): Promise<string[]> {
-    const students = [...new Set(inputs.flatMap((n) => n.guardiansOf ?? []))];
-    const links = students.length
-      ? await db
-          .select({
-            studentId: guardianship.studentId,
-            id: guardianship.guardianId,
-            receivesNotices: guardianship.receivesNotices,
-          })
-          .from(guardianship)
-          .innerJoin(person, eq(person.id, guardianship.guardianId))
-          // A guardian who left the school gets nothing more from it, an emergency included (issue 537).
-          .where(and(inArray(guardianship.studentId, students), eq(person.disabled, false)))
-      : [];
+    const links = await guardianLinks(db, [...new Set(inputs.flatMap((n) => n.guardiansOf ?? []))]);
     // `separateHousehold` needs no filter: every guardian gets their own notice and email, and a
     // notice carries no other guardian's contact details (tested with split-household guardians).
     const sends = inputs.map((input) => ({

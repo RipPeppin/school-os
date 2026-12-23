@@ -8,7 +8,7 @@ import {
   useQueryClient,
   useSuspenseQuery,
 } from "@tanstack/react-query";
-import type { AnnouncementAudience } from "@school-os/contract";
+import type { AnnouncementAudience, MemoPreviewReader } from "@school-os/contract";
 import {
   useApi,
   usePrintSettings,
@@ -273,6 +273,21 @@ export function useReviewMemoItem() {
 export function usePublishMemo() {
   const api = useApi();
   return useMutation(api.memo.publish.mutationOptions({ onSuccess: useRefreshMemo() }));
+}
+
+/** What sending a week's memo now would do (issue 858). */
+export function useMemoSendPlan(weekOf: string) {
+  const api = useApi();
+  return useQuery({ ...api.memo.sendPlan.queryOptions({ input: { weekOf } }), staleTime: 0 });
+}
+
+export function useMemoPreview(input: {
+  weekOf: string;
+  reader: MemoPreviewReader;
+  gradeLevel?: number;
+}) {
+  const api = useApi();
+  return useQuery({ ...api.memo.preview.queryOptions({ input }), staleTime: 0 });
 }
 
 export { usePrintSettings };

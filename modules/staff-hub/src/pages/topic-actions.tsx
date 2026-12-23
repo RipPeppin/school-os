@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { CheckCheckIcon, InfoIcon, RotateCcwIcon } from "lucide-react";
+import { CheckCheckIcon, RotateCcwIcon } from "lucide-react";
 import type {
   HubFilter,
   HubMessage,
@@ -11,13 +11,22 @@ import type {
 import { Button } from "@school-os/ui/components/button";
 import { Field, FieldLabel } from "@school-os/ui/components/field";
 import { Input } from "@school-os/ui/components/input";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from "@school-os/ui/components/sheet";
 import { Textarea } from "@school-os/ui/components/textarea";
 import { toast } from "@school-os/ui/components/toast";
+import { cn } from "@school-os/ui/lib/utils";
 import { useActivity, useInbox, useOrganise, useResolutions, useTopicState } from "../hooks.ts";
 import {
   Check,
   Choice,
   DateTime,
+  Face,
   Failure,
   HistoryNote,
   Loading,
@@ -114,7 +123,7 @@ function ResolutionHistory({ topicId, jump }: { topicId: string; jump: Navigatio
   );
 }
 
-type Sheet =
+type TopicForm =
   | "details"
   | "resolve"
   | "rename"
@@ -233,7 +242,7 @@ function TopicDialog({
   topic: HubTopic;
   messages: HubMessage[];
   moveAudiences: string[];
-  kind: Sheet;
+  kind: TopicForm;
   close: () => void;
 } & Omit<Navigation, "back">) {
   const { t, d, channels, channelName, reach, title, name, dateOf, time } = useHub();
@@ -308,57 +317,60 @@ function TopicDialog({
   };
   if (kind === "details")
     return (
-      <Modal
-        expandable
-        title={title(h)}
-        description={c ? channelName(c.id) : t("privateChat")}
-        close={close}
-      >
-        {c?.purpose && <p dir="auto">{c.purpose}</p>}
-        <p>{reach(members.length)}</p>
-        {c ? <HistoryNote channel={c} /> : <p>{t("privateNote")}</p>}
-        <details>
-          <summary className="cursor-pointer py-1 font-medium">{t("members")}</summary>
-          <People ids={members} />
-        </details>
-        {h.closesAt && !h.resolvedAt && (
-          <p>{t("closeScheduled", { at: dateOf(h.closesAt) + " " + time(h.closesAt) })}</p>
-        )}
-        {c && (
-          <ResolutionHistory
-            topicId={h.id}
-            jump={(id) => {
-              close();
-              jump(id);
-            }}
-          />
-        )}
-        {h.related.length > 0 && (
-          <div className="flex flex-wrap items-center gap-2">
-            <span>{t("related")}</span>
-            {h.related.map((r) => (
-              <Button
-                key={r.id}
-                variant="link"
-                onClick={() => {
+      <Sheet open onOpenChange={(on) => !on && close()}>
+        {/* Not the search box: a phone would raise its keyboard over the panel. */}
+        <SheetContent
+          initialFocus="content"
+          className="gap-0 overflow-y-auto overscroll-contain data-[side=right]:w-full"
+        >
+          <SheetHeader className="pe-12">
+            <SheetTitle className="wrap-anywhere">{title(h)}</SheetTitle>
+            <SheetDescription>{c ? channelName(c.id) : t("privateChat")}</SheetDescription>
+          </SheetHeader>
+          <div className="flex flex-col gap-4 px-4 pb-6">
+            {c?.purpose && <p dir="auto">{c.purpose}</p>}
+            <People ids={members} label={reach(members.length)} />
+            <FileIndex
+              topic={h}
+              jump={(id) => {
+                close();
+                jump(id);
+              }}
+            />
+            {h.closesAt && !h.resolvedAt && (
+              <p>{t("closeScheduled", { at: dateOf(h.closesAt) + " " + time(h.closesAt) })}</p>
+            )}
+            {c && (
+              <ResolutionHistory
+                topicId={h.id}
+                jump={(id) => {
                   close();
-                  open(r.id);
+                  jump(id);
                 }}
-              >
-                {r.title}
-              </Button>
-            ))}
+              />
+            )}
+            {h.related.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2">
+                <span>{t("related")}</span>
+                {h.related.map((r) => (
+                  <Button
+                    key={r.id}
+                    variant="link"
+                    onClick={() => {
+                      close();
+                      open(r.id);
+                    }}
+                  >
+                    {r.title}
+                  </Button>
+                ))}
+              </div>
+            )}
+            {c ? <HistoryNote channel={c} /> : <p>{t("privateNote")}</p>}
+            <p className="text-sm text-muted-foreground">{t("infoPrivacy")}</p>
           </div>
-        )}
-        <FileIndex
-          topic={h}
-          jump={(id) => {
-            close();
-            jump(id);
-          }}
-        />
-        <p className="text-sm text-muted-foreground">{t("infoPrivacy")}</p>
-      </Modal>
+        </SheetContent>
+      </Sheet>
     );
   const requireText = kind === "rename" || kind === "promote" || kind === "jumpDate";
   const disabled =
@@ -487,8 +499,13 @@ function TopicDialog({
 }
 
 export function TopicActions({ topic: h, latestSeq, firstUnread, ...nav }: Props) {
-  const { t } = useHub();
-  const [modal, show] = useState<Sheet | null>(null);
+  const { t, d, channels, reach } = useHub();
+  const members = h.participants.length
+    ? h.participants
+    : (channels.get(h.channelId ?? "")?.members ?? []);
+  const others = members.filter((id) => id !== d.viewerId);
+  const details = `${reach(members.length)}. ${t("topicDetails")}`;
+  const [modal, show] = useState<TopicForm | null>(null);
   const [manual, link] = useState("");
   const update = useTopicState();
   const organise = useOrganise();
@@ -516,6 +533,33 @@ export function TopicActions({ topic: h, latestSeq, firstUnread, ...nav }: Props
   };
   return (
     <>
+      <Button
+        variant="ghost"
+        className="min-h-11 shrink-0 gap-1.5 px-1.5"
+        title={details}
+        onClick={() => show("details")}
+      >
+        <span className="sr-only">{details}</span>
+        <span className="flex" aria-hidden>
+          {(others.length ? others : members).slice(0, 3).map((id, i) => (
+            <Face
+              key={id}
+              id={id}
+              className={cn(
+                "size-7 ring-2 ring-background",
+                i > 0 && "-ms-2",
+                i > 1 && "max-sm:hidden",
+              )}
+            />
+          ))}
+        </span>
+        {/* In a chat between two, the other person's face says it all. */}
+        {(channel || members.length > 2) && (
+          <span className="tabular-nums" aria-hidden>
+            {members.length}
+          </span>
+        )}
+      </Button>
       {channel &&
         canManage &&
         (h.resolvedAt ? (
@@ -541,15 +585,6 @@ export function TopicActions({ topic: h, latestSeq, firstUnread, ...nav }: Props
             <span className="hidden lg:inline">{t("resolve")}</span>
           </Button>
         ))}
-      <Button
-        size="icon"
-        variant="ghost"
-        title={t("topicDetails")}
-        aria-label={t("topicDetails")}
-        onClick={() => show("details")}
-      >
-        <InfoIcon aria-hidden />
-      </Button>
       <MessageMenu
         label={t("menu")}
         actions={[

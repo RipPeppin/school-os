@@ -427,6 +427,22 @@ export function useSetDrillSelfMark() {
   );
 }
 
+/** How the weekly memo goes out (issue 858). */
+export function useMemoSettings() {
+  const api = useApi();
+  return useQuery(api.memo.settings.queryOptions());
+}
+
+export function useSetMemoSettings() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation(
+    api.memo.setSettings.mutationOptions({
+      onSuccess: () => queryClient.invalidateQueries({ queryKey: api.memo.key() }),
+    }),
+  );
+}
+
 /** The categories new classes start with. Asked afresh on each visit, so an editor never opens on an old list. */
 export function useStandardCategories() {
   const api = useApi();

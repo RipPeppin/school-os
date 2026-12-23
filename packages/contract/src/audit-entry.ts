@@ -1,5 +1,6 @@
 import * as z from "zod";
 import { Id, IsoDate, IsoDateTime, SchoolScoped } from "./record.ts";
+import { MemoSettings } from "./modules/memo.ts";
 import { Ability } from "./abilities.ts";
 import { RoleScope, StaffGroup } from "./staff-roles.ts";
 import { AttendanceStatus } from "./modules/attendance.ts";
@@ -183,6 +184,19 @@ export const AuditEntry = z.discriminatedUnion("action", [
     action: z.literal("surveyRules.changed"),
     before: SurveyRules,
     after: SurveyRules,
+  }),
+  /** How the weekly memo goes out changed (issue 858); the subject is the school. */
+  AuditBase.extend({
+    action: z.literal("memoSettings.changed"),
+    before: MemoSettings,
+    after: MemoSettings,
+  }),
+  /** A week's memo went out, by itself or by a reviewer's hand; the subject is the school. */
+  AuditBase.extend({
+    action: z.literal("memo.sent"),
+    weekOf: IsoDate,
+    parts: z.number().int(),
+    byItself: z.boolean(),
   }),
   /** A students-and-families import; the subject is the school. */
   AuditBase.extend({

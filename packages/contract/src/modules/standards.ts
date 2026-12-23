@@ -319,6 +319,8 @@ export const standardsProcedures = {
         total: z.number().int(),
         /** Without a search: these match the class. False when none do, so these are all the school's. */
         forClass: z.boolean(),
+        /** Of the sets that are on: pages with different versions, or totals, don't make one list. Empty when the page is. */
+        version: z.string(),
       }),
     ),
   coverage: api

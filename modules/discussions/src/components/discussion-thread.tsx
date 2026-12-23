@@ -9,7 +9,7 @@ import { QueryError } from "@school-os/ui/components/query-error";
 import { RichTextView } from "@school-os/ui/components/rich-text-editor";
 import { personName, shortDate } from "@school-os/ui/lib/format";
 import { senderIcon } from "@school-os/ui/lib/icons";
-import { useDiscussion, useMe } from "../hooks.ts";
+import { useDiscussion, useMayEdit, useMe } from "../hooks.ts";
 import { AttachmentList } from "./attachment-list.tsx";
 import { ToDiscussion, type Place } from "./discussion-link.tsx";
 import { ReplyBox } from "./reply-box.tsx";
@@ -19,6 +19,9 @@ export function DiscussionThread({ id, place }: { id: string; place: Place }) {
   const { t } = useTranslation();
   const thread = useDiscussion(id);
   const viewer = useMe().data?.person;
+  // The office reads a class's discussions without joining them; the server refuses its replies.
+  const mayGrade = useMayEdit(place.sectionId);
+  const mayReply = (!!viewer && hasRole(viewer, "student")) || mayGrade;
   const [answering, setAnswering] = useState<string | null>(null);
   const back = (
     <ToDiscussion
@@ -119,7 +122,8 @@ export function DiscussionThread({ id, place }: { id: string; place: Place }) {
                   ))}
                 </ul>
               )}
-              {!mustPost &&
+              {mayReply &&
+                !mustPost &&
                 (answering === r.id ? (
                   <ReplyBox
                     id={discussion.id}
@@ -144,11 +148,13 @@ export function DiscussionThread({ id, place }: { id: string; place: Place }) {
         </ul>
       </section>
 
-      <ReplyBox
-        id={discussion.id}
-        minWords={discussion.minWords}
-        label={t("discussions.yourReply")}
-      />
+      {mayReply && (
+        <ReplyBox
+          id={discussion.id}
+          minWords={discussion.minWords}
+          label={t("discussions.yourReply")}
+        />
+      )}
     </div>
   );
 }

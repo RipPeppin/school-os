@@ -221,7 +221,9 @@ export function Conversation({
                   dir="auto"
                   className={cn(
                     "max-w-[85%] rounded-2xl px-4 py-2 whitespace-pre-wrap",
-                    mine ? "bg-primary text-primary-foreground" : "bg-muted text-foreground",
+                    mine
+                      ? "bg-own-message text-own-message-foreground"
+                      : "bg-muted text-foreground",
                   )}
                 >
                   {mine && <span className="sr-only">{t("messages.you")}: </span>}
@@ -255,7 +257,7 @@ export function Conversation({
           <li key={i} className="mt-2 flex flex-col items-end gap-0.5">
             <p
               dir="auto"
-              className="max-w-[85%] rounded-2xl bg-primary/70 px-4 py-2 whitespace-pre-wrap text-primary-foreground"
+              className="max-w-[85%] rounded-2xl bg-own-message px-4 py-2 whitespace-pre-wrap text-own-message-foreground"
             >
               <span className="sr-only">{t("messages.you")}: </span>
               {reply}
