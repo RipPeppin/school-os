@@ -20,6 +20,10 @@ async function middle(target: Locator) {
 async function coveredRename(page: Page, kind: string, language: "en" | "ar", rest: boolean) {
   const ar = language === "ar";
   await page.setViewportSize({ width: 900, height: 700 });
+  // Another journey can write to this person at any time, and a Staff Hub alert on screen makes the
+  // saved messages beside it stay too. Left unanswered, neither live call brings one or fails.
+  await page.route("**/staff-hub/events**", () => {});
+  await page.route("**/rpc/staffHub/pulse", () => {});
   await open(page, "/drills");
   // Room to bring the last button of the page up to the message.
   await page.addStyleTag({ content: "main { padding-bottom: 12rem }" });
@@ -158,16 +162,24 @@ test("a message with a button stays while it is hovered on purpose, and its butt
   await dialog.getByRole("textbox", { name: "Message" }).fill(text);
   await dialog.getByRole("button", { name: "Send", exact: true }).click();
 
-  const alert = messages(reader).filter({ hasText: "New Staff Hub alerts" });
-  await expect(alert).toBeVisible();
-  const openIt = alert.getByRole("button", { name: "Open message" });
-  const title = alert.getByText("New Staff Hub alerts");
-  await title.hover();
-  await reader.waitForTimeout(7000);
-  await expect(alert).toBeVisible();
-  await title.tap();
-  await reader.waitForTimeout(1000);
-  await expect(alert).toBeVisible();
-  await openIt.click();
-  await expect(reader.getByRole("article").filter({ hasText: text })).toBeVisible();
+  // Other journeys can write to this person too: the newest alert is first, and any of them will do.
+  const alerts = messages(reader).filter({ hasText: "New Staff Hub alerts" });
+  const title = alerts.first().getByText("New Staff Hub alerts");
+  await expect(title).toBeVisible();
+  /** The alert that is in front now is still there `ms` after `act`, whatever else came in. */
+  async function stays(act: () => Promise<void>, ms: number) {
+    await alerts.evaluateAll((all) => all.forEach((el, i) => el.toggleAttribute("data-mark", !i)));
+    await act();
+    await reader.waitForTimeout(ms);
+    // Three show at once, so only three newer ones may have taken its place.
+    const stayed = await alerts.evaluateAll(
+      (all) => all.length >= 3 || all.some((el) => el.hasAttribute("data-mark")),
+    );
+    expect(stayed).toBe(true);
+  }
+  await stays(() => title.hover(), 7000);
+  await stays(() => title.tap(), 1000);
+  await alerts.first().getByRole("button", { name: "Open message" }).click();
+  await expect(reader).toHaveURL(/\/staff-hub\?/);
+  await expect(reader.getByRole("article").first()).toBeVisible();
 });
