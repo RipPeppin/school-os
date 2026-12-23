@@ -92,18 +92,16 @@ test("on a phone the current place leads to its first page, and typing hides the
   await open(page, "/staff-hub?topic=demo-cover");
   const reply = page.getByRole("textbox", { name: /Lunch duty/ });
   await expect(reply).toBeInViewport({ ratio: 1 });
-  const send = page.getByRole("button", { name: "Send", exact: true });
-  const end = async () => {
-    const box = await send.boundingBox();
-    return (box?.y ?? 0) + (box?.height ?? 0);
-  };
-  const top = async () => (await bar(page).boundingBox())?.y ?? 0;
-  // The reply box sits above the menu, not under it.
-  await expect.poll(async () => (await top()) - (await end())).toBeGreaterThanOrEqual(0);
-  await reply.click();
-  await expect(bar(page)).toBeHidden();
-  await reply.blur();
+  // An open conversation has the whole screen; Back brings the menu back (issue 905).
+  await expect(page.locator("[data-phone-bar]")).toBeHidden();
+  await page.getByRole("button", { name: "Back", exact: true }).click();
   await expect(bar(page)).toBeVisible();
+  const search = page.getByRole("main").getByRole("searchbox");
+  await search.click();
+  await expect(bar(page)).toBeHidden();
+  await search.blur();
+  await expect(bar(page)).toBeVisible();
+  const top = async () => (await bar(page).boundingBox())?.y ?? 0;
 
   await place(page, "Staff Hub").click();
   await expect(page).toHaveURL(/\/staff-hub$/);

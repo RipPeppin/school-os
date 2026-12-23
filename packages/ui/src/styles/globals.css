@@ -213,14 +213,12 @@
   body:has([aria-modal="true"], :modal) [data-phone-bar] {
     display: none;
   }
-  /*
-   * A short window has no room for both the menu and Staff Hub's reply box. It goes for the whole
-   * conversation, not on focus, so nothing moves under a press; the back arrow leads to the list.
-   */
-  @media (height < 30rem) {
-    body:has([data-staff-hub] textarea) [data-phone-bar] {
-      display: none;
-    }
+  /* An open Staff Hub conversation has the whole screen (issue 905). Its back arrow brings both bars back. */
+  :root:has([data-staff-hub="conversation"]) {
+    --app-bar: 0px;
+  }
+  body:has([data-staff-hub="conversation"]) :is([data-app-bar], [data-phone-bar]) {
+    display: none;
   }
   /* While typing on a touch keyboard the screen needs the room. */
   @media (pointer: coarse) {
