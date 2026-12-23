@@ -1188,6 +1188,10 @@ describePostgres("the weekly memo's schedule on PostgreSQL", () => {
       { heading: "One", note: "Say where." },
     ]);
     expect((await as(DEMO.office).memo.needs()).sentBack).toEqual([]);
+    // Whoever can no longer add can't fix it, so nothing waits on them.
+    await set({ allStaff: false });
+    expect((await as(DEMO.teacher).memo.needs()).sentBack).toEqual([]);
+    await set({ allStaff: true });
     await change(DEMO.teacher, one.id, "One");
     expect((await as(DEMO.teacher).memo.needs()).sentBack).toEqual([]);
     // Their writers may not add unchecked, so they still wait with checking off.

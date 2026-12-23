@@ -161,4 +161,30 @@ describeServer("a memo item on the checker's page", () => {
     expect(gone.textContent).toContain("Moved away");
     expect(gone.textContent).not.toContain("Next week stays");
   });
+
+  it("queues a past week's unsent items on its own page, where they can be sent", async () => {
+    const clock = await import("../../../server/src/clock.ts");
+    const school = fakeSchool(DEMO.principal);
+    await school.client.memo.setSettings({ auto: false });
+    clock.setNow("2026-12-02T15:00:00Z");
+    await school.client.memo.add({
+      weekOf: "2026-11-30",
+      heading: "Left behind",
+      body: "Text.",
+      audience,
+    });
+    clock.setNow("2026-12-09T15:00:00Z");
+    await renderApp("/memo?week=2026-11-30", school);
+    const ready = (await findText("Ready to send")).closest("section")!;
+    expect(ready.textContent).toContain("Left behind");
+    expect(queryText("Needs a change")).toBe(false);
+    await findButton("Send it now");
+  });
+
+  it("says so on Home when what waits in the memo can't be read", async () => {
+    const school = fakeSchool(DEMO.teacher);
+    school.network.refuse = "memo/needs";
+    await renderApp("/", school);
+    await findText("You don't have permission to do that.");
+  });
 });
