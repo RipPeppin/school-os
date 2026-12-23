@@ -276,9 +276,9 @@ function TeacherSection({ slots }: { slots: ConferenceSlot[] }) {
         title={t("conferences.offer.title")}
         description={t("conferences.offer.description")}
       >
-        <form onSubmit={submit} className="rounded-xl border bg-card p-4">
+        <form onSubmit={submit} className="@container rounded-xl border bg-card p-4">
           <FieldGroup>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-2 gap-3 large-text:@max-[12em]:grid-cols-1">
               <Field>
                 <FieldLabel htmlFor={`${ids}-date`}>{t("conferences.offer.date")}</FieldLabel>
                 <Input
@@ -344,7 +344,10 @@ function TeacherSection({ slots }: { slots: ConferenceSlot[] }) {
                 <h3 className="mb-2 font-medium">{list[0] && fmt.day(list[0])}</h3>
                 <ul className="divide-y rounded-xl border bg-card">
                   {list.map((s) => (
-                    <li key={s.id} className="flex items-center justify-between gap-3 px-4 py-2">
+                    <li
+                      key={s.id}
+                      className="flex items-center justify-between gap-3 px-4 py-2 large-text:flex-wrap"
+                    >
                       <span>
                         <span className="tabular-nums">{fmt.time(s)}</span>{" "}
                         <span className={s.booking ? "" : "text-muted-foreground"}>

@@ -778,7 +778,7 @@ export function KindRow({ kind }: { kind: string }) {
   return (
     <li className="flex flex-wrap items-center justify-between gap-2 text-sm">
       <span dir="auto">{name}</span>
-      <span className="flex gap-2">
+      <span className="flex gap-2 large-text:flex-wrap">
         <Button
           variant="outline"
           size="sm"

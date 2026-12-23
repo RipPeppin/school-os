@@ -127,7 +127,7 @@ export function ClassLayout({
         {/* One row that scrolls sideways on phones. */}
         <ul
           ref={showTab}
-          className="-mx-4 flex gap-1 overflow-x-auto border-b px-4 sm:mx-0 sm:px-0"
+          className="-mx-(--gutter,--spacing(4)) flex gap-1 overflow-x-auto border-b px-(--gutter,--spacing(4)) sm:mx-0 sm:px-0"
         >
           {tabs.map((tab) => (
             <li key={tab.key} data-tab={tab.key}>

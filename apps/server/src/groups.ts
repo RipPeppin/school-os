@@ -7,15 +7,18 @@ import {
   GROUP_EVENT,
   groupFor,
   GroupPerson,
+  holds,
   mayManageGroups,
   meetsOn,
   type PersonId,
+  runsGroup,
   StudentGroup,
 } from "@school-os/contract";
 import { and, arrayOverlaps, asc, eq, inArray, isNotNull, or, type SQL } from "drizzle-orm";
 import {
   authed,
   can,
+  childrenAmong,
   factsOf,
   GROUP_ROLES,
   groupPlace,
@@ -143,6 +146,36 @@ export async function visibleGroups(context: Viewing & { schoolId: string }, whe
   return { visible, kinds, attendance };
 }
 
+/**
+ * The students in each of these groups whom only the office may mark (issue 815): everyone who runs
+ * the group is their parent. Someone who has left the school can't mark, so they don't count.
+ */
+export async function leftToOffice(db: SchoolDb, of: StudentGroup[]) {
+  const ids = [...new Set(of.flatMap((x) => [x.ownerId, ...x.staffIds]))];
+  const staff = ids.length
+    ? await db
+        .select({ id: t.person.id })
+        .from(t.person)
+        .where(and(inArray(t.person.id, ids), eq(t.person.disabled, false)))
+    : [];
+  const links = await childrenAmong(
+    db,
+    staff.map((s) => s.id),
+    of.flatMap((x) => x.studentIds),
+  );
+  return new Map(
+    of.map((x) => {
+      const runners = staff.filter((s) => runsGroup(s.id, x));
+      const left = x.studentIds.filter(
+        (id) =>
+          runners.length > 0 &&
+          runners.every((s) => links.some((l) => l.staffId === s.id && l.studentId === id)),
+      );
+      return [x.id, left] as const;
+    }),
+  );
+}
+
 export const groups = {
   list: os.groups.list.handler(async ({ context }) => {
     const { db, viewer } = context;
@@ -178,10 +211,17 @@ export const groups = {
             .from(t.person)
             .where(inArray(t.person.id, [...named]))
         : [];
+    const left = holds(viewer, "keepRegister")
+      ? await leftToOffice(
+          db,
+          visible.filter((v) => attendance && v.takesAttendance),
+        )
+      : new Map<string, PersonId[]>();
     return {
       groups: visible,
       kinds,
       attendance,
+      officeMarks: [...left].flatMap(([id, students]) => (students.length > 0 ? [id] : [])),
       people: people.map((p) => GroupPerson.parse(present(p))),
     };
   }),

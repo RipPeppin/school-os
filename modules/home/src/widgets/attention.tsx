@@ -40,7 +40,7 @@ export function Attention({ items }: { items: AttentionItem[] }) {
             data-tone={item.tone}
           >
             <IconTile icon={icons[item.tone]} tone={tileTone[item.tone]} />
-            <div className="flex min-w-0 flex-1 flex-col">
+            <div className="flex min-w-0 flex-1 flex-col large-text:min-w-[min(8rem,100%)]">
               <p className="font-medium">{item.title}</p>
               {item.detail && (
                 <p dir="auto" className="text-sm text-muted-foreground">

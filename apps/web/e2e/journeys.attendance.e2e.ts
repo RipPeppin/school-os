@@ -26,7 +26,7 @@ test("a teacher saves the register but not their own child's mark, which the off
   const home = office.getByRole("main");
   await expect(home.getByRole("heading", { name: "Still needs a mark" })).toBeVisible();
   await expect(home.getByText("Everyone is here today.")).toHaveCount(0);
-  await home.getByRole("link", { name: /^Mark ?: Sofia Zaman$/ }).click();
+  await home.getByRole("link", { name: /^Mark ?: Sofia Zaman · Math 4/ }).click();
   const sofia = office.getByRole("group", { name: "Sofia Zaman" });
   await expect(office.getByText("Not marked yet. Check, then save.")).toBeVisible();
   await sofia.getByRole("button", { name: "Late" }).click();
@@ -35,7 +35,8 @@ test("a teacher saves the register but not their own child's mark, which the off
 
   await open(office, "/");
   await expect(home.getByRole("heading", { name: "Today's absences" })).toBeVisible();
-  await expect(home.getByRole("heading", { name: "Still needs a mark" })).toHaveCount(0);
+  // The list itself may stay for a child in a group, from journeys.groups.e2e.ts.
+  await expect(home.getByRole("link", { name: /^Mark ?: Sofia Zaman · Math 4/ })).toHaveCount(0);
 });
 
 test("a fresh school shows today's absence to the office and the parent, with real counts", async ({

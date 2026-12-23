@@ -177,6 +177,8 @@ export const classes = {
     notMarkedYet: "Not marked yet. Check, then save.",
     officeMarks: "Your child. The office marks this child.",
     groupStaffMark: "Your child. Someone else who runs this group marks this child.",
+    officePart:
+      "Only their own parent runs this group, so the office marks them. Other students aren't listed.",
   },
   glance: {
     behind: "Falling behind",

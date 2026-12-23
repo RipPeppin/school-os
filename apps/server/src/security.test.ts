@@ -2234,7 +2234,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
       (c) => c.groups.saveKinds({ kinds: [{ id: "x", name: "x", private: true }] }),
     ],
     // Attendance in groups (issue 511): the school by managers, a group by its owner too, and the
-    // register by the group's own staff only.
+    // register by the group's own staff, or the office for a child only their parent could mark.
     "groups.allowAttendance": [nobody, (c) => c.groups.allowAttendance({ allowed: true })],
     "groups.setAttendance": [
       nobody,
@@ -2759,7 +2759,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "groups.allowAttendance": "groupAttendance.allowed",
     "groups.setAttendance": "group.saved",
     "attendance.groupToday": "read",
-    "attendance.takeGroup": "not-logged", // As a class's first marks; the switches are logged.
+    "attendance.takeGroup": "attendance.changed", // The office's marks (issue 815); its own staff's are a class's first marks.
     "alerts.audience": "read",
     "alerts.send": "not-logged", // The alert itself is the record, with its report.
     "alerts.latest": "read",
@@ -3424,6 +3424,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
       body: "x",
       audience: { scope: "staff" },
     });
+    const ownChild = (await fresh(DEMO.teacherParent).core.me()).students[0]!.id;
     const writers: Record<string, Writer> = {
       "memo.publish": {
         actor: DEMO.principal,
@@ -3687,6 +3688,30 @@ describePostgres("forbidden calls on PostgreSQL", () => {
         actor: DEMO.principal,
         call: (c) => c.groups.allowAttendance({ allowed: false }),
         subject: schoolA,
+      },
+      // Only the office's marks, for a child only their own parent could mark (issue 815).
+      "attendance.takeGroup": {
+        actor: DEMO.office,
+        call: async (c) => {
+          const { groups } = fresh(DEMO.principal);
+          await groups.allowAttendance({ allowed: true });
+          const { id } = await groups.save({
+            name: "Audited club",
+            kindId: (await groups.list()).kinds[0]!.id,
+            ownerId: PersonId.parse(DEMO.teacherParent),
+            staffIds: [],
+            studentIds: [ownChild],
+            schedule: null,
+          });
+          await groups.setAttendance({ id, on: true });
+          const { date } = await c.attendance.groupToday({ groupId: id });
+          await c.attendance.takeGroup({
+            groupId: id,
+            date,
+            entries: [{ studentId: ownChild, status: "present" }],
+          });
+        },
+        subject: ownChild,
       },
       "groups.setAttendance": {
         actor: DEMO.teacher, // The soccer team's owner.

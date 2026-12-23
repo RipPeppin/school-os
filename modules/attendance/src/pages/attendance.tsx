@@ -26,7 +26,7 @@ export function AttendancePage({ sectionId }: { sectionId: string }) {
   return <Register of={{ sectionId }} />;
 }
 
-/** A group's register (issue 511), for the staff who run it, on its meeting days. */
+/** A group's register (issue 511), for the staff who run it, or the office for a student only it may mark (issue 815). */
 export function GroupAttendancePage({ groupId }: { groupId: string }) {
   return <Register of={{ groupId }} />;
 }
@@ -76,8 +76,13 @@ function Register({ of }: { of: RegisterOf }) {
 
   const entries = today.data?.entries ?? [];
   const statuses = today.data?.codes ?? [];
-  const statusOf = (id: string) =>
-    marks[id] ?? waiting[id] ?? entries.find((e) => e.student.id === id)?.status ?? "present";
+  /** Saved, here or on the server. A default waiting to be sent gives way to the server's mark. */
+  const savedOf = (id: string) => {
+    const status = entries.find((e) => e.student.id === id)?.status;
+    const mark = waiting[id];
+    return mark && !(mark.byDefault && status) ? mark.status : status;
+  };
+  const statusOf = (id: string) => marks[id] ?? savedOf(id) ?? "present";
   // Staff never mark their own child (issue 119): that row has no marks and isn't sent.
   const mine = entries.filter((e) => !e.ownChild);
   const exceptions = mine.filter((e) => statusOf(e.student.id) !== "present").length;
@@ -118,37 +123,49 @@ function Register({ of }: { of: RegisterOf }) {
             }
             save.mutate({
               date: today.data.date,
-              entries: mine.map((en) => ({
-                studentId: en.student.id,
-                status: statusOf(en.student.id),
-              })),
+              // Only what differs from the saved mark, so a register someone else also has open keeps
+              // their marks. A student nobody marked goes as a default, which never replaces one.
+              entries: mine.flatMap(({ student: { id } }) => {
+                const chosen = marks[id];
+                if (!chosen)
+                  return savedOf(id) ? [] : [{ studentId: id, status: "present", byDefault: true }];
+                return chosen === savedOf(id) && !waiting[id]?.byDefault
+                  ? []
+                  : [{ studentId: id, status: chosen }];
+              }),
             });
           }}
           className="flex flex-col gap-4"
         >
+          {mine.some((e) => e.officeMarks) && (
+            <p className="text-sm text-muted-foreground">{t("classes.attendance.officePart")}</p>
+          )}
           <ul className="flex flex-col divide-y rounded-xl border bg-card">
-            {entries.map(({ student, status, ownChild }) => (
+            {entries.map(({ student, status, ownChild, officeMarks }) => (
               <li
                 key={student.id}
-                className="flex flex-wrap items-center justify-between gap-3 p-3"
+                className="@container flex flex-wrap items-center justify-between gap-3 p-3"
               >
                 <div>
                   <span className="font-medium" id={`name-${student.id}`}>
                     {personName(student)}
                   </span>
                   {/* The one who took it left out their own child, so "present" here isn't saved. */}
-                  {today.data.taken &&
-                    !ownChild &&
-                    !(status ?? marks[student.id] ?? waiting[student.id]) && (
-                      <p className="text-sm text-muted-foreground">
-                        {t("classes.attendance.notMarkedYet")}
-                      </p>
-                    )}
+                  {today.data.taken && !ownChild && !savedOf(student.id) && (
+                    <p className="text-sm text-muted-foreground">
+                      {t("classes.attendance.notMarkedYet")}
+                    </p>
+                  )}
                 </div>
                 {ownChild ? (
-                  <span className="text-sm text-muted-foreground">
+                  <span className="flex flex-col text-sm text-muted-foreground">
+                    {status && (
+                      <span className="font-medium text-foreground">
+                        {t(`classes.attendance.status.${status}`)}
+                      </span>
+                    )}
                     {t(
-                      "groupId" in of
+                      "groupId" in of && !officeMarks
                         ? "classes.attendance.groupStaffMark"
                         : "classes.attendance.officeMarks",
                     )}
@@ -164,7 +181,7 @@ function Register({ of }: { of: RegisterOf }) {
                     variant="outline"
                     size="sm"
                     // Four labelled marks don't fit a phone row, so they sit two by two there.
-                    className="grid w-full grid-cols-2 *:justify-start sm:flex sm:w-auto"
+                    className="grid w-full grid-cols-2 *:justify-start large-text:@max-[15em]:grid-cols-1 sm:flex sm:w-auto"
                   >
                     {statuses.map((s) => (
                       <ToggleGroupItem key={s} value={s}>

@@ -311,6 +311,136 @@ for (const [label, screen] of Object.entries(screens)) {
   }
 }
 
+// Phones with large text (issue 894): at 200% on the narrowest phone, no page is wider than the screen,
+// a date field shows its whole date, and titles that once shrank to nothing keep room.
+const c = "/classes/section-49";
+const largeText: Record<string, string[]> = {
+  [teacher]: [
+    "/",
+    "/inbox",
+    "conversation",
+    "/classes",
+    c,
+    `${c}/announcements`,
+    `${c}/syllabus`,
+    `${c}/units`,
+    `${c}/units/coverage`,
+    `${c}/assignments`,
+    `${c}/assignments/section-49-item-10`,
+    `${c}/assignments/section-49-item-10/rubric`,
+    `${c}/assignments/section-49-quiz-1/questions`,
+    `${c}/discussions`,
+    `${c}/grades`,
+    `${c}/attendance`,
+    `${c}/people`,
+    "/calendar",
+    "/conferences",
+  ],
+  [principal]: ["/", "/calendar", "/memo", "/lunch/manage"],
+  "staff-office": ["/", "/inbox", "/calendar"],
+  [parent]: ["/", "/inbox", "/calendar", "/grades", "/classes/section-55/student/student-demo-10"],
+  "student-demo-10": ["/", "/classes", "/calendar", "/grades", "/discussions"],
+  "student-demo-k5": ["/"],
+};
+for (const [viewer, paths] of Object.entries(largeText)) {
+  for (const language of languages) {
+    test(`large text fits a small phone for ${viewer} (${language})`, async ({ page }) => {
+      test.slow();
+      await page.setViewportSize({ width: 320, height: 640 });
+      const tooWide: string[] = [];
+      let path = "/";
+      for (const next of paths) {
+        path = next === "conversation" ? await firstHref(page, viewer, "/inbox", "?c=") : next;
+        await open(page, viewer, path, language);
+        await page.addStyleTag({ content: "html { font-size: 200% }" });
+        await expect(page.locator("html")).toHaveCSS("font-size", "32px");
+        await expect(page.locator("html")).toHaveAttribute("data-large-text", "");
+        const extra = await page.evaluate(
+          () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        );
+        if (extra > 0) tooWide.push(`${path}: ${extra}px`);
+        const squeezed = await page.evaluate(() => {
+          const pen = document.createElement("canvas").getContext("2d");
+          const narrow = (selector: string, needs: (el: Element) => number) =>
+            [...document.querySelectorAll(selector)]
+              .filter((el) => el.getClientRects().length && el.clientWidth < needs(el))
+              .map(
+                (el) =>
+                  `${el.id || el.getAttribute("type") || el.textContent}: ${el.clientWidth}px`,
+              );
+          return [
+            // A date, then room for the browser's picker button.
+            ...narrow("input[type=date], input[type=datetime-local]", (el) => {
+              const { font, fontSize, paddingLeft, paddingRight } = getComputedStyle(el);
+              if (pen) pen.font = font;
+              const date = pen?.measureText("00/00/0000").width ?? 0;
+              return (
+                date + parseFloat(fontSize) + parseFloat(paddingLeft) + parseFloat(paddingRight)
+              );
+            }),
+            // A conversation's subject and a list row's title: never squeezed to a few letters.
+            // The same for a calendar list's titles and a unit's heading.
+            ...narrow("#thread-title, main li a .truncate, main li a .line-clamp-2", () => 100),
+            ...narrow("main li button span[dir=auto], main section h3[dir=auto]", () => 100),
+            // A young student's work card: the title goes under its icon, not beside it.
+            ...narrow("main li.rounded-2xl > span.flex-col", () => 100),
+            // A row that wraps: its title column takes a line before it is squeezed to nothing.
+            ...narrow("main li.flex-wrap > .flex-1.flex-col", () => 100),
+          ];
+        });
+        tooWide.push(...squeezed.map((found) => `${path}: ${found}`));
+      }
+      expect(tooWide).toEqual([]);
+    });
+  }
+}
+
+// A wider phone, where a row's number and tag still fit beside the name and can squeeze it away.
+test("large text keeps the names of students falling behind", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 640 });
+  await open(page, teacher, c, "en");
+  await page.addStyleTag({ content: "html { font-size: 200% }" });
+  await expect(page.locator("html")).toHaveAttribute("data-large-text", "");
+  const names = page.locator("main li > span.truncate.flex-1");
+  await expect(names.first()).toBeVisible();
+  const seen = await names.evaluateAll((all) => all.map((el) => el.clientWidth));
+  expect(seen.filter((width) => width < 100)).toEqual([]);
+});
+
+test("large text keeps the date and time readable in the add event form", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await open(page, teacher, "/calendar", "en");
+  await page.addStyleTag({ content: "html { font-size: 200% }" });
+  await expect(page.locator("html")).toHaveAttribute("data-large-text", "");
+  await page.getByRole("button", { name: "Add event" }).click();
+  const fields = page.getByRole("dialog").locator("input[type=date], input[type=time]");
+  await expect(fields).toHaveCount(2);
+  const seen = await fields.evaluateAll((all) => all.map((el) => el.clientWidth));
+  expect(seen.filter((width) => width < 220)).toEqual([]);
+});
+
+// A button that cuts a long name short must still do so, at normal size and at large text.
+for (const size of [100, 200]) {
+  test(`a long name is cut short inside its button at ${size}% text`, async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await open(page, principal, "/staff-hub", "en");
+    await page.addStyleTag({ content: `html { font-size: ${size}% }` });
+    await page.getByRole("button", { name: "Browse channels" }).click();
+    const name = page.getByRole("dialog").locator("button .truncate").first();
+    await expect(name).toBeVisible();
+    await name.evaluate((el) => (el.textContent = "A very long channel name ".repeat(8)));
+    const [spills, cut] = await name.evaluate((el) => {
+      const button = el.closest("button");
+      const box = button?.parentElement;
+      return [
+        !!button && !!box && button.getBoundingClientRect().width > box.clientWidth + 1,
+        el.scrollWidth > el.clientWidth,
+      ];
+    });
+    expect({ spills, cut }).toEqual({ spills: false, cut: true });
+  });
+}
+
 for (const language of languages) {
   test(`Staff Hub keyboard and dialog accessibility (${language})`, async ({ page }) => {
     const ar = language === "ar";
