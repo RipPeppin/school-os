@@ -35,7 +35,15 @@ import { and, asc, eq, gte, inArray, lt, sql } from "drizzle-orm";
 import { type SignedIn, authed, can, mustExist, sectionIdsOf } from "./access.ts";
 import * as audit from "./audit.ts";
 import { addDays, school, schoolNow, todayIn } from "./clock.ts";
-import { peopleById, present, sectionOf, sectionsWhere, toPerson, wasStudentOf } from "./core.ts";
+import {
+  classesFor,
+  peopleById,
+  present,
+  sectionOf,
+  sectionsWhere,
+  toPerson,
+  wasStudentOf,
+} from "./core.ts";
 import { batched, both, byId, shared } from "./db/share.ts";
 import { excluded, inBatches, schoolSchema as t, type SchoolDb } from "./db/index.ts";
 import { lineItemForm, refuseStale, refuseStaleList } from "./versions.ts";
@@ -926,7 +934,7 @@ export async function studentGradesFor(
     const p = teachers.get(id);
     return p ? `${p.givenName} ${p.familyName}` : "";
   };
-  return sections.map((section) => {
+  return (await classesFor(context, sections, input.studentId)).map((section) => {
     const { categories, rules, lineItems, results, dueDates } = forSection(book, section.id);
     // Students and parents see held work only once the teacher posts it; missing work still shows.
     const shown = view.seesHeld ? results : results.filter((r) => book.posted.has(r.lineItemId));

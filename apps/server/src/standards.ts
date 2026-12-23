@@ -11,7 +11,7 @@ import {
   type StandardsProblem,
   type StandardsSource,
 } from "@school-os/contract";
-import { and, asc, eq, getTableColumns, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, getTableColumns, inArray, ne, sql } from "drizzle-orm";
 import { createHash, randomUUID } from "node:crypto";
 import { authed, can } from "./access.ts";
 import * as audit from "./audit.ts";
@@ -174,7 +174,11 @@ export const standards = {
     const section = await sectionOf(context.db, input.sectionId);
     // Whoever may edit the class's units and assignments.
     await can.gradeWork(context, section.id);
-    return choicesFor(context.db, section, input.query ?? "", input.offset ?? 0);
+    // One snapshot: a set turned on between its queries would give a page of the old list the new version.
+    return context.db.transaction(
+      (tx) => choicesFor(tx, section, input.query ?? "", input.offset ?? 0),
+      { isolationLevel: "repeatable read", accessMode: "read only" },
+    );
   }),
 
   coverage: os.standards.coverage.handler(async ({ context, input }) => {
@@ -351,7 +355,11 @@ export const standards = {
     return audit.change(db, async (tx) => {
       const [before] = await tx.select().from(set).where(eq(set.id, setId)).for("update");
       if (!before) throw new ORPCError("NOT_FOUND");
-      await tx.update(set).set({ active }).where(eq(set.id, setId));
+      // Only a real change: writing the row makes open pickers load their list again.
+      await tx
+        .update(set)
+        .set({ active })
+        .where(and(eq(set.id, setId), ne(set.active, active)));
       return {
         result: { ok: true as const },
         audit:

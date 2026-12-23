@@ -3970,6 +3970,34 @@ test("syllabus and discussions: the teacher writes both, the student reads and r
   // The teacher is told in words that a student wrote the reply.
   await counted.click();
   await expect(page.getByRole("main").getByText(/·\s+Student/)).toBeVisible();
+
+  // Teacher: answers the student's reply.
+  const thanks = "Journey: a good example, thank you.";
+  await page
+    .getByRole("main")
+    .getByRole("button", { name: /^Reply to / })
+    .click();
+  await page.getByRole("textbox", { name: /^Reply to / }).click();
+  await page.keyboard.type(thanks);
+  await page.getByRole("button", { name: "Post reply" }).first().click();
+  await expect(page.getByRole("main").getByText(thanks)).toBeVisible();
+  const discussion = new URL(page.url());
+
+  // Office: reads the whole conversation, with nowhere to post (issue 875).
+  await viewAs(page, office);
+  const sectionId = discussion.pathname.split("/")[2];
+  const open = discussion.searchParams.get("open");
+  // On the class tab, and on the students' page if they open its address.
+  for (const path of [
+    discussion.pathname + discussion.search,
+    `/discussions?class=${sectionId}&open=${open}`,
+  ]) {
+    await go(page, path);
+    await expect(page.getByRole("main").getByText(answer)).toBeVisible();
+    await expect(page.getByRole("main").getByText(thanks)).toBeVisible();
+    await expect(page.getByRole("textbox", { name: /repl/i })).toHaveCount(0);
+    await expect(page.getByRole("main").getByRole("button", { name: /repl/i })).toHaveCount(0);
+  }
 });
 
 test("projects: a teacher adds one, comments and moves it; the principal sees the change; a parent can't open them (issue 595)", async ({
