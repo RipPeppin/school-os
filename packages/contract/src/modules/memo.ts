@@ -5,7 +5,8 @@ import { Person, PersonId } from "../schemas.ts";
 
 /**
  * The weekly memo (issue 481): one set of parts a week, each for its own audience, so every reader
- * sees only the parts meant for them. Staff the school names contribute; a reviewer publishes.
+ * sees only the parts meant for them. All staff add parts, or only those the school chooses; a
+ * reviewer publishes.
  */
 
 /** Who of a school or grade a part reaches. "both" also reaches the staff a school notice reaches. */
@@ -71,6 +72,10 @@ export const MemoItem = SchoolScoped.extend({
    * go until someone changes or removes it. Only its author and reviewers get this.
    */
   held: z.enum(["past", "eventGone"]).optional(),
+  /** Taken out of its memo; only given to whoever can still put it back. */
+  removed: z.literal(true).optional(),
+  /** What undoes the last checking action or removal, for whoever may; gone once a memo goes out. */
+  undo: z.string().optional(),
 });
 
 /** A weekday, 1 Monday to 7 Sunday, and a time on the school's clock. */
@@ -88,6 +93,11 @@ export const MemoSettings = z.object({
   addByTime: ClockTime,
   /** A part goes out only once someone checked it. */
   check: z.boolean(),
+  /**
+   * All staff may add a part; off, only roles with `contributeToMemo` and those who check. While
+   * parts aren't checked, it is only those either way.
+   */
+  allStaff: z.boolean(),
   /** No memo goes out by itself in a week whose school days are all holidays. */
   skipNoSchool: z.boolean(),
 });
@@ -98,6 +108,7 @@ export const DEFAULT_MEMO_SETTINGS: z.infer<typeof MemoSettings> = {
   addByDay: 4,
   addByTime: "15:00",
   check: true,
+  allStaff: true,
   skipNoSchool: true,
 };
 
@@ -153,6 +164,8 @@ export const memoProcedures = {
         items: z.array(MemoItem),
         mayContribute: z.boolean(),
         mayReview: z.boolean(),
+        /** The Monday of the school's week today: an unsent part from before it has passed. */
+        thisWeek: IsoDate,
         /** The grades the school teaches, for a contributor's audience choice; empty for others. */
         gradeLevels: z.array(z.number().int()),
         schedule: MemoSchedule.optional(),
@@ -187,6 +200,39 @@ export const memoProcedures = {
       }),
     )
     .output(MemoItem),
+  remove: api
+    .route({
+      method: "POST",
+      path: "/memo/{id}/remove",
+      summary: "Take out an item that hasn't gone out: your own, or any one if you check the memo",
+    })
+    .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
+    .input(z.object({ id }))
+    .output(MemoItem),
+  undo: api
+    .route({
+      method: "POST",
+      path: "/memo/{id}/undo",
+      summary: "Undo the last checking action or removal, until the memo goes out",
+    })
+    .errors({ FORBIDDEN: {}, NOT_FOUND: {}, CONFLICT: {} })
+    .input(z.object({ id, token: z.string() }))
+    .output(MemoItem),
+  /** What waits for the signed-in person, for Home. */
+  needs: api
+    .route({
+      method: "GET",
+      path: "/memo/needs",
+      summary: "Items waiting for you to check, and your own items that were sent back",
+    })
+    .output(
+      z.object({
+        toCheck: z.number().int(),
+        /** The week whose page shows the first of them. */
+        checkWeekOf: IsoDate.optional(),
+        sentBack: z.array(MemoItem),
+      }),
+    ),
   /** "Send it now": the checked parts go out, the rest move to a later week. Once a week. */
   publish: api
     .route({

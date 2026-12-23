@@ -30,7 +30,10 @@ export const schoolSettings = {
       "When the calendar has a holiday on every school day of a week, no memo goes out and its items wait for the next one.",
     check: "Items are checked first",
     checkHelp:
-      "An item goes out only after someone who checks the memo approves it. When this is off, items go out as written.",
+      "An item goes out only after someone who checks the memo puts it in. When this is off, items go out as written.",
+    allStaff: "All staff can add items",
+    allStaffHelp:
+      "Every item is still checked before it goes out. When this is off, or items aren’t checked first, only those who check the memo and people whose role has “Add items to the weekly memo” can add.",
   },
   alerts: {
     title: "Emergency alerts",

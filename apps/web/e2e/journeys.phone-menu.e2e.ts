@@ -249,10 +249,9 @@ test("on a phone a page's main button sits above the menu, and grading keeps the
 
   const principal = await as("staff-principal", { phone: true });
   await open(principal, "/memo");
-  await expect(principal.getByRole("main").getByRole("button", { name: "Add item" })).toHaveCSS(
-    "position",
-    "fixed",
-  );
+  await expect(
+    principal.getByRole("main").getByRole("button", { name: "Add to the memo" }),
+  ).toHaveCSS("position", "fixed");
 });
 
 for (const language of ["en", "ar"] as const) {

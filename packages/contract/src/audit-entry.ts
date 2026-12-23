@@ -189,6 +189,17 @@ export const AuditEntry = z.discriminatedUnion("action", [
     before: MemoSettings,
     after: MemoSettings,
   }),
+  /** A memo item was taken out, or put back; the subject is the item. */
+  AuditBase.extend({
+    action: z.literal("memo.itemRemoved"),
+    weekOf: IsoDate,
+    heading: z.string(),
+  }),
+  AuditBase.extend({
+    action: z.literal("memo.itemRestored"),
+    weekOf: IsoDate,
+    heading: z.string(),
+  }),
   /** A week's memo went out, by itself or by a reviewer's hand; the subject is the school. */
   AuditBase.extend({
     action: z.literal("memo.sent"),

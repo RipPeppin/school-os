@@ -162,11 +162,18 @@ export async function dateTrouble(
 /** `where`, without the held items. */
 async function unheld(db: SchoolDb, where: SQL | undefined, s: Settings, at: string) {
   const rows = await db.select().from(t.memoItem).where(where);
-  return and(where, notInArray(t.memoItem.id, [...(await dateTrouble(db, rows, s, at)).keys()]));
+  return and(
+    where,
+    isNull(t.memoItem.removedAt),
+    notInArray(t.memoItem.id, [...(await dateTrouble(db, rows, s, at)).keys()]),
+  );
 }
 
-/** Not out, and not sent back to its writer. */
-const unsent = inArray(t.memoItem.status, ["submitted", "approved"]);
+/** Not out, not removed, and not sent back to its writer. */
+const unsent = and(
+  inArray(t.memoItem.status, ["submitted", "approved"]),
+  isNull(t.memoItem.removedAt),
+);
 
 /** The items of a week that go out: checked ones, or all of them when nobody checks. Never a held one. */
 export const readyIn = (db: SchoolDb, weekOf: string, s: Settings, at: string) =>
@@ -240,7 +247,7 @@ async function moveOn(tx: SchoolDb, weekOf: string, settings: Settings, at: stri
   const to = await openWeek(tx, addDays(weekOf, 7), settings, at);
   const rows = await tx
     .update(t.memoItem)
-    .set({ weekOf: to, movedFrom: weekOf })
+    .set({ weekOf: to, movedFrom: weekOf, undo: null })
     .where(where)
     .returning();
   return rows.length;
@@ -280,7 +287,7 @@ export async function release(
   }
   const rows = await tx
     .update(t.memoItem)
-    .set({ status: "published", note: null })
+    .set({ status: "published", note: null, undo: null })
     .where(await readyIn(tx, weekOf, settings, at))
     .returning();
   const waiting = await tx.$count(t.memoItem, and(eq(t.memoItem.weekOf, weekOf), unsent));
@@ -426,7 +433,10 @@ export const changeNotice = (row: Pick<Row, "weekOf" | "heading" | "authorId">):
  */
 async function tellWriters(tx: SchoolDb, s: Settings, at: string): Promise<NewNotice[]> {
   await lockMemo(tx);
-  const rows = await tx.select().from(t.memoItem).where(ne(t.memoItem.status, "published"));
+  const rows = await tx
+    .select()
+    .from(t.memoItem)
+    .where(and(ne(t.memoItem.status, "published"), isNull(t.memoItem.removedAt)));
   const held = await dateTrouble(tx, rows, s, at);
   const needing = rows.filter((r) => needsChange(r, held));
   await tx

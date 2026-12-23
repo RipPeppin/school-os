@@ -439,7 +439,13 @@ export async function restoreLocked(opts: RestoreOptions) {
       // goes out by itself (issue 858). A backup from before the setting keeps sending off, as the
       // migration does for a school already here. An upgrade's rollback puts back what it just had.
       if (!opts.atBackupVersion) {
-        const off = backupFile.tables["school"]?.[0]?.["memo_settings"] ? {} : { auto: false };
+        const saved = backupFile.tables["school"]?.[0]?.["memo_settings"];
+        const off = saved ? {} : { auto: false };
+        // From before adding was open to all staff: a school that chose its people keeps that.
+        if (!JSON.stringify(saved ?? null).includes('"allStaff"'))
+          await tx.execute(
+            sql`update school set memo_settings = memo_settings || jsonb_build_object('allStaff', not exists (select 1 from staff_role where not "full" and 'contributeToMemo' = any(abilities)))`,
+          );
         await tx.execute(
           sql`update school set memo_settings = (memo_settings - 'since' - 'from') || ${JSON.stringify(off)}::jsonb`,
         );

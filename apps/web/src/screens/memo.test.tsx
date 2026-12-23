@@ -46,7 +46,10 @@ describeServer("an old memo item", () => {
     await renderApp("/memo", school);
     const passed = "The week of Monday, November 30 has passed and this didn’t go out.";
     await findText(passed);
-    expect(queryText("Goes in the memo")).toBe(false);
+    const old = [...document.querySelectorAll("li")].find((li) =>
+      li.textContent?.includes("Old bake sale"),
+    );
+    expect(old?.textContent).not.toContain("Goes in the memo");
   });
 
   // Approving puts it in this week's memo, which its date keeps it out of.
@@ -61,7 +64,7 @@ describeServer("an old memo item", () => {
         ),
       "the card",
     );
-    await click(await findButton("Approve", card));
+    await click(await findButton("Put it in", card));
     await findText(
       "It’s in the memo for the week of Monday, December 7, but won’t be sent until its date or event changes.",
     );

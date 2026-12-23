@@ -270,6 +270,23 @@ export function useReviewMemoItem() {
   return useMutation(api.memo.review.mutationOptions({ onSuccess: useRefreshMemo() }));
 }
 
+export function useRemoveMemoItem() {
+  const api = useApi();
+  return useMutation(api.memo.remove.mutationOptions({ onSuccess: useRefreshMemo() }));
+}
+
+/** Refreshed after a refusal too: somebody else changed the item, or its memo went out. */
+export function useUndoMemoItem() {
+  const api = useApi();
+  return useMutation(api.memo.undo.mutationOptions({ onSettled: useRefreshMemo() }));
+}
+
+/** What waits for the signed-in person in the memo (issue 857). */
+export function useMemoNeeds() {
+  const api = useApi();
+  return useQuery(api.memo.needs.queryOptions());
+}
+
 export function usePublishMemo() {
   const api = useApi();
   return useMutation(api.memo.publish.mutationOptions({ onSuccess: useRefreshMemo() }));

@@ -6,12 +6,15 @@ import { classToolIcon, messageIcon, senderIcon, workKindIcon } from "@school-os
 import { useSchoolClock } from "@school-os/ui/lib/school-clock";
 
 import { useMe, useTeacherHome } from "../hooks.ts";
+import { useMemoNeedRows } from "./memo-needs.tsx";
 import { NeedsYou, type NeedRow } from "./needs-you.tsx";
 
 /** A teacher's "Needs you": registers, then families, Staff Hub and grading. */
 export default function TeacherNeeds() {
   const home = useTeacherHome();
-  if (home.data) return <TeacherRows data={home.data} readAt={home.dataUpdatedAt} />;
+  const memo = useMemoNeedRows();
+  if (home.data && !memo.isPending)
+    return <TeacherRows data={home.data} readAt={home.dataUpdatedAt} memo={memo.rows} />;
   return (
     <NeedsYou
       rows={undefined}
@@ -20,7 +23,15 @@ export default function TeacherNeeds() {
   );
 }
 
-function TeacherRows({ data, readAt }: { data: TeacherHomeData; readAt: number }) {
+function TeacherRows({
+  data,
+  readAt,
+  memo,
+}: {
+  data: TeacherHomeData;
+  readAt: number;
+  memo: NeedRow[];
+}) {
   const { t } = useTranslation();
   const me = useMe();
   // Attendance can only be taken on the day, so today's started classes are all there can be.
@@ -103,5 +114,6 @@ function TeacherRows({ data, readAt }: { data: TeacherHomeData; readAt: number }
       },
     });
 
-  return <NeedsYou rows={rows} error={null} />;
+  // After the registers, which can only be taken today, so the few shown rows include the memo.
+  return <NeedsYou rows={rows.toSpliced(missing.length, 0, ...memo)} error={null} />;
 }
