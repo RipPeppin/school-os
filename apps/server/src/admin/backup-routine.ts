@@ -157,13 +157,27 @@ type Deps = {
 };
 
 /** Does whatever is due, then tells the host. Fails when anything is wrong, after doing the rest. */
-export async function backupRun({
-  dir,
-  now = Date.now,
-  offsite = configuredOffsite(dir),
-  email = configuredEmail,
-  hostEmail = config.HOST_EMAIL,
-}: Deps) {
+export async function backupRun(deps: Deps) {
+  try {
+    // One run at a time, its notes and emails included. A second one stops with `busy`.
+    return await exclusive("backup-run", () => routine(deps), BACKUP_LOCK);
+  } catch (error) {
+    if (error instanceof AdminError) throw error;
+    // The control database didn't answer, so nothing could run: the host must still hear of it.
+    return routine(deps, error);
+  }
+}
+
+async function routine(
+  {
+    dir,
+    now = Date.now,
+    offsite = configuredOffsite(dir),
+    email = configuredEmail,
+    hostEmail = config.HOST_EMAIL,
+  }: Deps,
+  outage?: unknown,
+) {
   await mkdir(dir, { recursive: true });
   const iso = () => new Date(now()).toISOString();
   const state: State = (await readState(dir)) ?? State.parse({ ranAt: iso() });
@@ -252,12 +266,8 @@ export async function backupRun({
   };
 
   await check("backup routine", async () => {
-    try {
-      await exclusive("backup-run", work, BACKUP_LOCK);
-    } catch (error) {
-      // An agent's own run beside the hourly one is no problem to report.
-      if (!(error instanceof AdminError && error.reason === "busy")) throw error;
-    }
+    if (outage) throw outage;
+    await work();
   });
   await check("disk space", async () => {
     const disk = await statfs(dir);

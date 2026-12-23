@@ -191,7 +191,7 @@ Without this, losing the server loses the backups with it. school-os uses [resti
 3. **Make a key for that bucket alone that can list, read, write and delete by name, but not delete old versions** or change the bucket. On AWS that is a policy without `s3:DeleteObjectVersion`. On Backblaze B2 it is a key with `listBuckets`, `listFiles`, `readFiles` and `writeFiles` but not `deleteFiles`; make it with their API (`b2_create_key`), where you name each capability. With this key, someone who breaks into the server can hide the copies but not destroy them, and you have until the lifecycle rule runs to bring them back. `scripts/smoke.sh` tests this against a bucket set up this way; it has not been tried at each storage company, so check it once at yours.
 4. Fill in `RESTIC_REPOSITORY`, `RESTIC_PASSWORD`, `BACKUP_ACCESS_KEY_ID` and `BACKUP_SECRET_ACCESS_KEY` in `.env`, then run `docker compose up -d`.
 5. **Save `.env` in a password manager.** Without `RESTIC_PASSWORD` nobody can read the copies.
-6. Run it once and read the result. `copiedAt` has a time and `testedFrom` says `the off-server copy`.
+6. Wait for the first copy, then read the result. If it says another run is going, try again when that one is done. `copiedAt` has a time and `testedFrom` says `the off-server copy`.
 
    ```sh
    docker compose exec backup school-os backup-run --dir /backups --json
@@ -213,7 +213,8 @@ A server that is down can't email you. Set up two things that run somewhere else
 | `backup of <school>` | Run `school-os doctor`. "Found no stored files" means the `files` volume or `S3_BUCKET` isn't visible to the backup service. |
 | `copy off the server` | The email has restic's own words: usually the key, the password or the network. |
 | `copy off the server`: the storage is empty | Something deleted the copies. Treat it as a [breach](privacy.md#breach-response-plan) until you know. With the storage account's own login, remove the delete markers from the bucket and replace the server's key. Then run `restic unlock --remove-all` and `restic check` as shown below. |
-| `restore test` | The newest backup doesn't come back whole. Raise `BACKUP_KEEP_DAYS` to keep the older ones until you know why. |
+| `restore test`: cut off | The backup service was stopped, or ran out of memory on a large school. If it says so again the next day, raise `backup`'s `memory` limit in `compose.yaml`. |
+| `restore test`: anything else | The newest backup doesn't come back whole. Raise `BACKUP_KEEP_DAYS` to keep the older ones until you know why. |
 | `disk space` | Make the disk bigger, or run `docker image prune`. |
 | `backup routine` | The control database didn't answer. Run `docker compose ps` and `docker compose logs db`. |
 

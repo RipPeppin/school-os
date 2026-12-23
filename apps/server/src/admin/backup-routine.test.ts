@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { PersonId } from "@school-os/contract";
 import * as z from "zod";
-import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { describePostgres } from "../testing.ts";
 import type { Offsite } from "./offsite.ts";
 
@@ -148,6 +148,34 @@ describePostgres("backup routine on PostgreSQL", { timeout: 60_000 }, () => {
     await expect(admin.backupStatus({ dir, now: () => now + 3 * DAY })).rejects.toMatchObject({
       reason: "backups_silent",
     });
+  });
+
+  it("refuses a second run while one is going, instead of reporting old news", async () => {
+    const store = folder(join(root, "store-7"));
+    await tested(Date.now(), "the off-server copy");
+    let second: unknown;
+    const slow: Offsite = {
+      exists: () => store.exists(),
+      fetch: (...args) => store.fetch(...args),
+      async save(...args) {
+        second = await go(Date.now(), store).catch((error: unknown) => error);
+        await store.save(...args);
+      },
+    };
+    expect((await go(Date.now(), slow)).copiedAt).not.toBeNull();
+    expect(second).toMatchObject({ reason: "busy" });
+  });
+
+  it("still tells the host when the control database is down", async () => {
+    const lost = vi.spyOn(index.controlDb.$client, "connect").mockImplementation(() => {
+      throw new Error("connect ECONNREFUSED");
+    });
+    try {
+      await expect(go(Date.now())).rejects.toMatchObject(unhealthy(/backup routine/));
+    } finally {
+      lost.mockRestore();
+    }
+    expect(mails).toHaveLength(1);
   });
 
   it("tells the host once about a failed copy, keeps the local backup, and says when it is over", async () => {

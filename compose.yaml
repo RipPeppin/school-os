@@ -127,7 +127,9 @@ services:
       resources:
         limits:
           cpus: "0.5"
-          memory: 384M
+          # The weekly restore test holds a whole backup file in memory: enough for one of about
+          # 75 MB, or 400,000 rows. Raise it for a larger school.
+          memory: 576M
           pids: 100
     # A backup cut short leaves only a .partial file; the next run starts over.
     stop_grace_period: 30s

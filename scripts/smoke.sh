@@ -304,10 +304,12 @@ routine() { MSYS_NO_PATHCONV=1 "${compose[@]}" exec -T backup school-os "$@" --d
 docker exec "$SMOKE_OFFSITE" versitygw admin --access owner --secret owner-secret --endpoint-url http://127.0.0.1:7070 \
   create-user --access server --secret server-secret --role user >/dev/null || fail "make the server's storage key"
 storage setup || fail "make the bucket"
+# restic must not need the small /tmp: a slow upload would overflow it.
+"${compose[@]}" exec -T backup sh -c 'head -c 70m /dev/zero > /tmp/full' 2>/dev/null || true
 report=$(routine backup-run) || fail "copy the backups off the server (got: $report)"
+"${compose[@]}" exec -T backup rm /tmp/full || fail "/tmp was full during the copy"
 [[ $report == *'"testedFrom":"the off-server copy"'* ]] || fail "a restore is tested from the off-server copy (got: $report)"
 routine backup-status >/dev/null || fail "backup-status after a good run"
-MSYS_NO_PATHCONV=1 "${compose[@]}" exec -T backup test -d /backups/.restic-tmp || fail "restic's temporary files go in the backups volume, not the small /tmp"
 [[ -z $("${compose[@]}" exec -T db psql -U postgres -Atc "select datname from pg_database where datname like 'scratch%'") ]] \
   || fail "the restore test left its scratch database"
 ! docker exec "$SMOKE_OFFSITE" grep -rlE 'Haddad|smoke.s file' /data /versions || fail "the off-server copy is readable without the password"
