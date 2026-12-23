@@ -11,7 +11,7 @@ import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { I18nextProvider } from "react-i18next";
-import { afterAll, afterEach, beforeAll } from "vitest";
+import { afterAll, afterEach, beforeAll, vi } from "vitest";
 import { cookieOf, FAKE_SCHOOL_NOW, suiteDatabases } from "../../../server/src/test-databases.ts";
 import { describePostgres } from "../../../server/src/testing.ts";
 import { createServerClient } from "../lib/api-client.ts";
@@ -45,6 +45,11 @@ if (process.env["CONTROL_DATABASE_URL"]) {
     process.env["CONTROL_DATABASE_URL"] = dbs.url("control");
     // The fake school's fixed day, so "today" matches its seeded records.
     (await import("../../../server/src/clock.ts")).setNow(FAKE_SCHOOL_NOW);
+    // A file's tests are a few people making hundreds of calls a minute. security.test.ts checks the limits.
+    vi.doMock(import("../../../server/src/request-guards.ts"), async (original) => ({
+      ...(await original()),
+      rateLimit: () => () => true,
+    }));
     ({ app: server } = await import("../../../server/src/app.ts"));
     const index = await import("../../../server/src/db/index.ts");
     // A test file that imports the server at its top loads it with the shared control database.
