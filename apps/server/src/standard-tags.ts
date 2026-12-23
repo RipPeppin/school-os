@@ -134,6 +134,9 @@ async function forSection(db: SchoolDb, section: Pick<Section, "subject" | "grad
   );
 }
 
+/** Changes when a set is imported again, or turned on or off: each writes the set's row. */
+const setsVersion = sql<string>`(select md5(string_agg(v.id || ' ' || v.xmin::text, ',' order by v.id)) from ${set} v where v.active)`;
+
 /** One page of what a class's teacher can pick (standards.choices). */
 export async function choicesFor(
   db: SchoolDb,
@@ -160,6 +163,8 @@ export async function choicesFor(
         setTitle: set.title,
         notice: set.notice,
         total: sql<number>`(count(*) over ())::int`,
+        // In the same query, so it is the version these rows were read at.
+        version: setsVersion,
       })
       .from(s)
       .innerJoin(set, eq(set.id, s.setId))
@@ -171,7 +176,8 @@ export async function choicesFor(
     return {
       // A page past the end has no row to say how many there are.
       total: rows[0]?.total ?? (offset ? await countOf(where) : 0),
-      choices: rows.map(({ parentId, total: _t, ...row }) => ({
+      version: rows[0]?.version ?? "",
+      choices: rows.map(({ parentId, total: _t, version: _v, ...row }) => ({
         ...row,
         headings: headings(parentId),
       })),
