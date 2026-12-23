@@ -289,11 +289,13 @@ function NeedsMark({
             >
               <span className="flex min-w-0 flex-1 flex-col">
                 <span className="truncate font-medium">{personName(student)}</span>
-                <bdi className="truncate text-sm text-muted-foreground">
-                  {row.kind === "group"
-                    ? row.name
-                    : sections.data?.find((s) => s.id === row.sectionId)?.courseName}
-                </bdi>
+                <span className="truncate text-sm text-muted-foreground">
+                  <bdi>
+                    {row.kind === "group"
+                      ? row.name
+                      : sections.data?.find((s) => s.id === row.sectionId)?.courseName}
+                  </bdi>
+                </span>
               </span>
               {row.kind === "group" ? (
                 <Link

@@ -2869,6 +2869,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
       target: { kind: "person", id: DEMO.office },
     });
     const spareCover = await fresh(DEMO.office).core.grantCover(cover(covered.id, today));
+    const ownChild = (await fresh(DEMO.teacherParent).core.me()).students[0]!.id;
     const writers: Record<string, Writer> = {
       "core.changeName": {
         actor: DEMO.principal,
@@ -3117,6 +3118,30 @@ describePostgres("forbidden calls on PostgreSQL", () => {
         actor: DEMO.principal,
         call: (c) => c.groups.allowAttendance({ allowed: false }),
         subject: schoolA,
+      },
+      // Only the office's marks, for a child only their own parent could mark (issue 815).
+      "attendance.takeGroup": {
+        actor: DEMO.office,
+        call: async (c) => {
+          const { groups } = fresh(DEMO.principal);
+          await groups.allowAttendance({ allowed: true });
+          const { id } = await groups.save({
+            name: "Audited club",
+            kindId: (await groups.list()).kinds[0]!.id,
+            ownerId: PersonId.parse(DEMO.teacherParent),
+            staffIds: [],
+            studentIds: [ownChild],
+            schedule: null,
+          });
+          await groups.setAttendance({ id, on: true });
+          const { date } = await c.attendance.groupToday({ groupId: id });
+          await c.attendance.takeGroup({
+            groupId: id,
+            date,
+            entries: [{ studentId: ownChild, status: "present" }],
+          });
+        },
+        subject: ownChild,
       },
       "groups.setAttendance": {
         actor: DEMO.teacher, // The soccer team's owner.
