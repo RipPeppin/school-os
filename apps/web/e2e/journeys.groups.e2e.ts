@@ -403,6 +403,83 @@ test("a group's owner turns its attendance on and both who run it take the regis
   await deleteGroup(principal, group);
 });
 
+// Issue 815. Sofia's sister Layla is in no other journey, and the group is this test's own.
+test("the office marks a child in a group only their own parent runs", async ({ as }) => {
+  const group = own("coding club");
+  const row = (page: Page, name: string) =>
+    page.getByRole("main").getByRole("listitem").filter({ hasText: name });
+  const principal = await as("staff-principal");
+  await openGroups(principal);
+  await allowAttendance(principal);
+  const form = await newGroup(principal);
+  await form.getByLabel("Name", { exact: true }).fill(group);
+  await form.getByRole("radio", { name: "Activity", exact: true }).check();
+  await form.getByLabel("Owner").selectOption({ label: "Daniel Toure" });
+  await add(form, "Students", "Layla Zaman", "Sara Bakr");
+  await saveGroup(principal, form, group);
+
+  // Her father, who runs it, turns attendance on and saves everyone else.
+  const father = await as("staff-homeroom-4"); // Daniel Toure
+  await openGroups(father);
+  await father.getByRole("checkbox", { name: `Take attendance in ${group}` }).click();
+  await father.getByRole("link", { name: `Take attendance: ${group}` }).click();
+  await expect(row(father, "Layla Zaman")).toContainText(
+    "Your child. The office marks this child.",
+  );
+  await expect(row(father, "Layla Zaman").getByRole("button")).toHaveCount(0);
+  await row(father, "Sara Bakr").getByRole("button", { name: "Absent" }).click();
+  await father.getByRole("button", { name: "Save: 1 not present" }).click();
+  await expect(toast(father, "Attendance saved")).toBeVisible();
+  const register = new URL(father.url()).pathname;
+
+  // The office finds Layla on Home and marks her. Nobody else in the group is listed.
+  const office = await as("staff-office");
+  await open(office, "/");
+  const waiting = row(office, "Layla Zaman").filter({ hasText: group });
+  await waiting.getByRole("link", { name: `Layla Zaman · ${group}` }).click();
+  await expect(office.getByRole("heading", { name: `Attendance: ${group}` })).toBeVisible();
+  await expect(office.getByText("Other students aren't listed.")).toBeVisible();
+  await expect(row(office, "Sara Bakr")).toHaveCount(0);
+  await row(office, "Layla Zaman").getByRole("button", { name: "Absent" }).click();
+  await office.getByRole("button", { name: "Save: 1 not present" }).click();
+  await expect(toast(office, "Attendance saved")).toBeVisible();
+  await open(office, "/");
+  await expect(office.getByRole("heading", { name: "Today's absences" })).toBeVisible();
+  await expect(waiting).toHaveCount(0);
+
+  // On an Arabic phone, the office corrects it from Groups.
+  const phone = await as("staff-office", { phone: true, language: "ar" });
+  await open(phone, "/groups");
+  await phone.getByRole("link", { name: `أخذ الحضور: ${group}` }).tap();
+  await expect(phone.getByText("ولا يظهر هنا الطلاب الآخرون.")).toBeVisible();
+  await phone.getByRole("main").getByRole("button", { name: "متأخر", exact: true }).tap();
+  await phone.getByRole("button", { name: "حفظ: طالب واحد غير حاضر" }).tap();
+  await expect(toast(phone, "تم حفظ الحضور")).toBeVisible();
+
+  // Her father sees the result, and still can't change it.
+  await open(father, register);
+  await expect(row(father, "Layla Zaman")).toContainText("Late");
+  await expect(row(father, "Layla Zaman")).toContainText("The office marks this child.");
+  await expect(row(father, "Layla Zaman").getByRole("button")).toHaveCount(0);
+
+  // Someone else runs it too: the office is turned away, and that person marks her.
+  await openGroups(principal);
+  const edit = await editGroup(principal, group);
+  await add(edit, "Staff who run it", "Hana Saleh");
+  await saveGroup(principal, edit, group);
+  await open(office, register);
+  await expect(office.getByText("You don't have permission to do that.")).toBeVisible();
+  await expect(office.getByRole("main")).not.toContainText("Layla");
+  const hana = await as("staff-homeroom-0");
+  await open(hana, register);
+  const late = row(hana, "Layla Zaman").getByRole("button", { name: "Late" });
+  await expect(late).toHaveAttribute("aria-pressed", "true");
+  await open(father, register);
+  await expect(row(father, "Layla Zaman")).toContainText("Someone else who runs this group");
+
+  await deleteGroup(principal, group);
+});
+
 test("on Arabic phones the principal makes a team and its coach takes the register", async ({
   as,
 }) => {

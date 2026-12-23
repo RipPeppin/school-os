@@ -230,16 +230,18 @@ export function GroupsPage() {
                     {t("groups.takesAttendance")}
                   </label>
                 )}
-                {data.attendance && group.takesAttendance && runsGroup(me.person.id, group) && (
-                  <Link
-                    to="/groups/$groupId/attendance"
-                    params={{ groupId: group.id }}
-                    aria-label={t("groups.takeAttendanceNamed", { name: group.name })}
-                    className={buttonVariants({ variant: "outline", className: "self-start" })}
-                  >
-                    {t("groups.takeAttendance")}
-                  </Link>
-                )}
+                {data.attendance &&
+                  group.takesAttendance &&
+                  (runsGroup(me.person.id, group) || data.officeMarks.includes(group.id)) && (
+                    <Link
+                      to="/groups/$groupId/attendance"
+                      params={{ groupId: group.id }}
+                      aria-label={t("groups.takeAttendanceNamed", { name: group.name })}
+                      className={buttonVariants({ variant: "outline", className: "self-start" })}
+                    >
+                      {t("groups.takeAttendance")}
+                    </Link>
+                  )}
               </li>
             );
           })}
