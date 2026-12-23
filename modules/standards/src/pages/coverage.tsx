@@ -146,7 +146,7 @@ function StateName({ state }: { state: CoverageState }) {
   const { t } = useTranslation();
   const Icon = coverageIcon[state];
   return (
-    <span className="inline-flex flex-wrap items-center gap-1 text-sm text-muted-foreground">
+    <span className="inline-flex items-center large-text:flex-wrap gap-1 text-sm text-muted-foreground">
       <Icon className="size-4 shrink-0" aria-hidden />
       {t(`standards.coverage.state.${state}`)}
     </span>

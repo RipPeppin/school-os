@@ -74,11 +74,11 @@ export function TodoList({
                       to="/work/$assignmentId"
                       params={{ assignmentId: item.lineItem.id }}
                       search={{ student: studentId }}
-                      className="flex items-center gap-3 p-3 outline-none @max-[12em]:flex-wrap hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+                      className="flex items-center gap-3 p-3 outline-none large-text:@max-[12em]:flex-wrap hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
                     >
                       <WorkKindIcon kind={item.lineItem.kind} />
-                      <div className="flex min-w-0 flex-1 flex-col break-words @max-[12em]:basis-full">
-                        <span className="truncate font-medium @max-[12em]:whitespace-normal">
+                      <div className="flex min-w-0 flex-1 flex-col large-text:break-words large-text:@max-[12em]:basis-full">
+                        <span className="truncate font-medium large-text:@max-[12em]:whitespace-normal">
                           {item.lineItem.title}
                         </span>
                         <span className="text-sm text-muted-foreground">
@@ -88,7 +88,7 @@ export function TodoList({
                         </span>
                       </div>
                       <ChevronRightIcon
-                        className="size-4 shrink-0 text-muted-foreground @max-[12em]:hidden rtl:rotate-180"
+                        className="size-4 shrink-0 text-muted-foreground large-text:@max-[12em]:hidden rtl:rotate-180"
                         aria-hidden
                       />
                     </Link>

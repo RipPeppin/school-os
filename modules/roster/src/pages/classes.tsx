@@ -158,7 +158,7 @@ function ClassRow({
         })}
       </span>
       <div className="flex min-w-0 flex-1 flex-col large-text:min-w-24">
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <div className="flex min-w-0 items-center gap-2 large-text:flex-wrap">
           {!grades ? (
             <Link to="/classes/$sectionId" params={params} className={nameLink}>
               {s.courseName}
@@ -188,7 +188,7 @@ function ClassRow({
         </span>
       </div>
       {/* `relative` lifts the actions above the row's stretched link so they stay clickable. */}
-      <div className="relative ms-auto flex shrink-0 items-center gap-1">
+      <div className="relative flex shrink-0 items-center gap-1 large-text:ms-auto">
         {register && takeNow ? (
           <Button size="sm" render={<Link to="/classes/$sectionId/attendance" params={params} />}>
             <classToolIcon.attendance data-icon="inline-start" aria-hidden="true" />
@@ -199,7 +199,7 @@ function ClassRow({
           taken && (
             <span className="me-1 hidden items-center gap-1 text-xs text-muted-foreground md:flex">
               <statusIcon.done aria-hidden="true" className="size-3.5 text-muted-foreground" />
-              <span className="max-lg:sr-only">{t("classes.attendanceTaken")}</span>
+              {t("classes.attendanceTaken")}
             </span>
           )
         )}

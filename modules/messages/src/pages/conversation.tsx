@@ -104,8 +104,8 @@ export function Conversation({
       className="@container flex flex-col overflow-hidden bg-card max-md:fixed max-md:inset-x-0 max-md:top-14 max-md:bottom-[var(--phone-bar,0px)] md:h-[calc(100dvh-12rem)] md:min-h-96 md:rounded-xl md:border"
     >
       {/* Large text on a phone: the header can't stay put and be read, so it scrolls with the messages. */}
-      <div className="flex min-h-0 flex-1 flex-col @max-[15em]:overflow-y-auto">
-        <header className="flex items-center gap-1 border-b px-2 py-2 @max-[15em]:flex-wrap lg:px-4 lg:py-3">
+      <div className="flex min-h-0 flex-1 flex-col large-text:@max-[15em]:overflow-y-auto">
+        <header className="flex items-center gap-1 border-b px-2 py-2 large-text:@max-[15em]:flex-wrap lg:px-4 lg:py-3">
           <Link
             to="/inbox"
             aria-label={t("messages.back")}
@@ -113,7 +113,7 @@ export function Conversation({
           >
             <ArrowLeftIcon aria-hidden="true" className="size-5 rtl:rotate-180" />
           </Link>
-          <div className="flex min-w-0 flex-1 flex-col @max-[15em]:order-last @max-[15em]:basis-full @max-[15em]:*:whitespace-normal @max-[15em]:*:break-words">
+          <div className="flex min-w-0 flex-1 flex-col large-text:@max-[15em]:order-last large-text:@max-[15em]:basis-full large-text:@max-[15em]:*:whitespace-normal large-text:@max-[15em]:*:break-words">
             <h2 id="thread-title" dir="auto" className="truncate font-heading font-bold">
               {thread.subject}
             </h2>
@@ -170,7 +170,7 @@ export function Conversation({
 
         <ol
           ref={scroller}
-          className="flex flex-1 flex-col overflow-y-auto px-4 py-3 @max-[15em]:flex-none @max-[15em]:overflow-visible"
+          className="flex flex-1 flex-col overflow-y-auto px-4 py-3 large-text:@max-[15em]:flex-none large-text:@max-[15em]:overflow-visible"
         >
           {page?.hasOlder && oldest && (
             <li className="flex justify-center py-2">

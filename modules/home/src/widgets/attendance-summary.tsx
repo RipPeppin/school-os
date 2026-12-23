@@ -7,7 +7,7 @@ export function AttendanceSummary({ summary }: { summary: Record<AttendanceStatu
   const items: AttendanceStatus[] = ["present", "absent", "tardy", "excused"];
   return (
     <div className="@container">
-      <dl className="grid grid-cols-4 divide-x rounded-xl border bg-card @max-[12em]:grid-cols-2 rtl:divide-x-reverse">
+      <dl className="grid grid-cols-4 divide-x rounded-xl border bg-card large-text:@max-[12em]:grid-cols-2 rtl:divide-x-reverse">
         {items.map((status) => (
           <div key={status} className="flex flex-col items-center gap-0.5 p-3">
             <dt className="text-xs text-muted-foreground">{t(`attendance.status.${status}`)}</dt>

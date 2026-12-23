@@ -114,7 +114,7 @@ export function MonthView({
     <div className="@container overflow-x-auto rounded-xl border bg-card">
       <div
         aria-hidden="true"
-        className="grid grid-cols-7 border-b bg-muted/50 @max-[13em]:min-w-[26rem]"
+        className="grid grid-cols-7 border-b bg-muted/50 large-text:@max-[13em]:min-w-[26rem]"
       >
         {weekdays.map((d) => (
           <div
@@ -125,7 +125,7 @@ export function MonthView({
           </div>
         ))}
       </div>
-      <ol className="grid grid-cols-7 @max-[13em]:min-w-[26rem]">
+      <ol className="grid grid-cols-7 large-text:@max-[13em]:min-w-[26rem]">
         {days(start, end).map((d) => {
           const list = onDay(d);
           const items = calendarItems(list, calOf);

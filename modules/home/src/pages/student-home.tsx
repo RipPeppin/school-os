@@ -51,10 +51,10 @@ export function StudentHome() {
                     <Link
                       to="/grades"
                       search={{ class: sectionId }}
-                      className="flex items-center gap-3 p-3 outline-none @max-[12em]:flex-wrap hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+                      className="flex items-center gap-3 p-3 outline-none large-text:@max-[12em]:flex-wrap hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
                     >
                       <WorkKindIcon kind={lineItem.kind} />
-                      <span className="flex min-w-0 flex-1 flex-col break-words @max-[12em]:basis-full @max-[12em]:*:whitespace-normal">
+                      <span className="flex min-w-0 flex-1 flex-col large-text:break-words large-text:@max-[12em]:basis-full large-text:@max-[12em]:*:whitespace-normal">
                         <span className="truncate font-medium">{lineItem.title}</span>
                         <span className="truncate text-sm text-muted-foreground">
                           {t(`work.kind.${lineItem.kind}`)} · {course} ·{" "}
@@ -68,7 +68,7 @@ export function StudentHome() {
                         <Badge variant="warning">{t("grades.late")}</Badge>
                       )}
                       <ChevronRightIcon
-                        className="size-4 shrink-0 text-muted-foreground @max-[12em]:hidden rtl:rotate-180"
+                        className="size-4 shrink-0 text-muted-foreground large-text:@max-[12em]:hidden rtl:rotate-180"
                         aria-hidden
                       />
                     </Link>

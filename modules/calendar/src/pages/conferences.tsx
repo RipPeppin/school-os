@@ -278,7 +278,7 @@ function TeacherSection({ slots }: { slots: ConferenceSlot[] }) {
       >
         <form onSubmit={submit} className="@container rounded-xl border bg-card p-4">
           <FieldGroup>
-            <div className="grid grid-cols-2 gap-3 @max-[12em]:grid-cols-1">
+            <div className="grid grid-cols-2 gap-3 large-text:@max-[12em]:grid-cols-1">
               <Field>
                 <FieldLabel htmlFor={`${ids}-date`}>{t("conferences.offer.date")}</FieldLabel>
                 <Input
@@ -346,7 +346,7 @@ function TeacherSection({ slots }: { slots: ConferenceSlot[] }) {
                   {list.map((s) => (
                     <li
                       key={s.id}
-                      className="flex flex-wrap items-center justify-between gap-3 px-4 py-2"
+                      className="flex items-center justify-between gap-3 px-4 py-2 large-text:flex-wrap"
                     >
                       <span>
                         <span className="tabular-nums">{fmt.time(s)}</span>{" "}

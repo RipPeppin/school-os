@@ -277,14 +277,14 @@ function ThreadRow({
         to="/inbox"
         search={{ c: th.id }}
         aria-current={selected ? "true" : undefined}
-        className="flex gap-3 p-3 outline-none @max-[12em]:flex-wrap hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring focus-visible:ring-inset aria-[current]:bg-accent"
+        className="flex gap-3 p-3 outline-none large-text:@max-[12em]:flex-wrap hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring focus-visible:ring-inset aria-[current]:bg-accent"
       >
         <PersonAvatar person={others[0]} />
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5 break-words @max-[12em]:basis-full">
-          <div className="flex items-baseline gap-2 @max-[12em]:flex-wrap">
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5 large-text:break-words large-text:@max-[12em]:basis-full">
+          <div className="flex items-baseline gap-2 large-text:@max-[12em]:flex-wrap">
             <span
               className={cn(
-                "min-w-0 flex-1 truncate @max-[12em]:basis-full @max-[12em]:whitespace-normal",
+                "min-w-0 flex-1 truncate large-text:@max-[12em]:basis-full large-text:@max-[12em]:whitespace-normal",
                 th.unread && "font-semibold",
               )}
             >
@@ -297,14 +297,14 @@ function ThreadRow({
             )}
           </div>
           {who && (
-            <span className="truncate text-xs text-muted-foreground @max-[12em]:whitespace-normal">
+            <span className="truncate text-xs text-muted-foreground large-text:@max-[12em]:whitespace-normal">
               {who}
             </span>
           )}
           <span
             dir="auto"
             className={cn(
-              "truncate text-sm @max-[12em]:whitespace-normal",
+              "truncate text-sm large-text:@max-[12em]:whitespace-normal",
               th.unread ? "font-semibold" : "font-medium",
             )}
           >

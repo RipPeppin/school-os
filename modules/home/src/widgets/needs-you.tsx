@@ -51,15 +51,15 @@ export function NeedsYou({ rows, error }: { rows: NeedRow[] | undefined; error: 
               <li key={row.id} data-kind={row.kind}>
                 <Link
                   {...row.link}
-                  className="flex min-h-11 items-center gap-3 p-3 outline-none @max-[12em]:flex-wrap hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+                  className="flex min-h-11 items-center gap-3 p-3 outline-none large-text:@max-[12em]:flex-wrap hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
                 >
                   <IconTile icon={row.icon} tone={row.tone} />
-                  <span className="flex min-w-0 flex-1 flex-col break-words @max-[12em]:basis-full">
+                  <span className="flex min-w-0 flex-1 flex-col large-text:break-words large-text:@max-[12em]:basis-full">
                     <span className="font-medium">{row.title}</span>
                     <span className="line-clamp-2 text-sm text-muted-foreground">{row.detail}</span>
                   </span>
                   <ChevronRightIcon
-                    className="size-4 shrink-0 text-muted-foreground @max-[12em]:hidden rtl:rotate-180"
+                    className="size-4 shrink-0 text-muted-foreground large-text:@max-[12em]:hidden rtl:rotate-180"
                     aria-hidden
                   />
                 </Link>

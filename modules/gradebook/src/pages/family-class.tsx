@@ -194,7 +194,7 @@ function Grade({ data }: { data: ClassPage }) {
           {value === null ? (
             <p className="text-3xl font-semibold">{t("classes.family.notGraded")}</p>
           ) : (
-            <p className="flex flex-wrap items-baseline gap-4">
+            <p className="flex items-baseline gap-4 large-text:flex-wrap">
               <span className="text-6xl font-semibold">{letter}</span>
               <span className="text-3xl tabular-nums">{percent(value)}</span>
             </p>
