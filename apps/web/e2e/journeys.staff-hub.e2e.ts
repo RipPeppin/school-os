@@ -253,9 +253,24 @@ test("a failed load says so beside the conversations, and a long list has more (
 }) => {
   const teacher = await as("staff-homeroom-1", { refused: 500 });
   const front = "**/rpc/staffHub/front";
-  await teacher.route(front, (route) => route.fulfill({ status: 500 }));
+  let answering = true;
+  await teacher.route(front, (route) => (answering ? route.fulfill({ status: 500 }) : undefined));
   await open(teacher, "/staff-hub?view=all");
   const retry = places(teacher).getByRole("button", { name: "Try again" });
+  await expect(retry).toBeVisible();
+
+  // A colleague posts while the load is failed. Try again stays: it must not go back to loading, which
+  // on a busy day it would never leave. Held here, so a second load could not bring the button back.
+  answering = false;
+  const news = "Journey: the hall is booked on Thursday.";
+  const principal = await as("staff-principal");
+  await open(principal, "/staff-hub?channel=staff");
+  await button(principal, "New topic").click();
+  const modal = principal.getByRole("dialog");
+  await modal.getByRole("textbox", { name: "Message" }).fill(news);
+  await modal.getByRole("button", { name: "Send", exact: true }).click();
+  const list = teacher.getByRole("list", { name: "Conversations" });
+  await expect(list.getByRole("button", { name: new RegExp(news) })).toBeVisible();
   await expect(retry).toBeVisible();
   await teacher.unroute(front);
   await retry.click();

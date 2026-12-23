@@ -3240,13 +3240,22 @@ test.describe("Staff Hub", () => {
       await expect(rows).toHaveCount(0);
 
       const history = "**/rpc/staffHub/history";
-      await reader.route(history, (route) => route.fulfill({ status: 429 }));
+      let answering = true;
+      await reader.route(history, (route) =>
+        answering ? route.fulfill({ status: 429 }) : undefined,
+      );
       await reader.clock.setFixedTime(Date.now() + 2 * 60_000);
       await reader.evaluate(() => void window.dispatchEvent(new Event("visibilitychange")));
       const retry = button(reader, "Try again");
       await expect(retry).toBeVisible();
       await expect(rows).toHaveCount(0);
       await expect(box(reader, "Reply to " + source)).toHaveCount(0);
+      // Someone posts elsewhere. That must not restart the failed load and take Try again away.
+      answering = false;
+      const heard = reader.waitForResponse("**/rpc/staffHub/front");
+      await postToAllStaff(page, source + " can wait");
+      await heard;
+      await expect(retry).toBeVisible();
       await reader.setViewportSize({ width: 390, height: 800 });
       await expect.poll(async () => (await retry.boundingBox())?.height).toBeGreaterThanOrEqual(44);
       await reader.unroute(history);

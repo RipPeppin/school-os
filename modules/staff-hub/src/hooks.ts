@@ -5,6 +5,7 @@ import {
   useQuery,
   useQueryClient,
   useSuspenseQuery,
+  type Query,
   type QueryClient,
   type QueryKey,
 } from "@tanstack/react-query";
@@ -156,12 +157,20 @@ export function useTopicTyping(topicId: string | undefined, fallback: PersonId[]
 const ownWrites = new Map<string, number>();
 const ownRecently = (topicId: string) => Date.now() - (ownWrites.get(topicId) ?? 0) < 3000;
 
+/**
+ * What a live change may load again: not a load that failed with nothing to show. Starting it again
+ * clears its error, so in a busy school "Try again" would keep turning back into "loading". A refusal
+ * is asked again, so what comes back when access does still appears. Reconnecting reloads everything.
+ */
+const worthReloading = ({ state }: Query) =>
+  state.status !== "error" || state.data !== undefined || refused(state.error);
+
 function refreshHistory(client: QueryClient, hub: Hub, topicId: string | null | undefined) {
   for (const [queryKey, data] of client.getQueriesData<HistoryData>({
     queryKey: hub.history.key(),
   }))
     if (!topicId || !data || data.topic.id === topicId)
-      void client.invalidateQueries({ queryKey, exact: true });
+      void client.invalidateQueries({ queryKey, exact: true, predicate: worthReloading });
 }
 
 /** Recheck destination and source IDs. No draft text, filenames or quotes leave the device. */
@@ -296,7 +305,7 @@ export function useStaffLive(enabled: boolean, watch: string | undefined) {
       previous.current = result;
       if (last && last.version !== result.version) {
         client.removeQueries({ queryKey: api.key(), type: "inactive" });
-        void refresh(client, liveReads);
+        void refresh(client, liveReads, worthReloading);
       }
       return result;
     },
@@ -359,17 +368,25 @@ export function useStaffLive(enabled: boolean, watch: string | undefined) {
       switch (scope) {
         case "personal":
           client.removeQueries({ queryKey: api.key(), type: "inactive" });
-          void refresh(client, ["staffHub.front", "staffHub.inbox", "staffHub.scheduled"]);
+          void refresh(
+            client,
+            ["staffHub.front", "staffHub.inbox", "staffHub.scheduled"],
+            worthReloading,
+          );
           if (topicId && topicId === watch && !ownRecently(topicId))
             refreshHistory(client, api, topicId);
           refreshBadge(0);
           break;
         case "topic": {
           client.removeQueries({ queryKey: api.key(), type: "inactive" });
-          void refresh(client, ["staffHub.front", "staffHub.inbox", "staffHub.activity"]);
+          void refresh(
+            client,
+            ["staffHub.front", "staffHub.inbox", "staffHub.activity"],
+            worthReloading,
+          );
           // A merge or split names the topic that remains: every open history may have moved.
           refreshHistory(client, api, structural ? null : topicId);
-          if (structural) void refresh(client, ["staffHub.resolutions"]);
+          if (structural) void refresh(client, ["staffHub.resolutions"], worthReloading);
           const me = client.getQueryData(root.core.me.queryKey())?.person.id;
           // Spread everyone else's badge check so one post does not hit the server all at once.
           refreshBadge(me && change.actorId === me ? 0 : 30 + Math.random() * 60);
@@ -381,12 +398,13 @@ export function useStaffLive(enabled: boolean, watch: string | undefined) {
             structural
               ? ["staffHub.reports", "staffHub.history", "staffHub.front", "staffHub.inbox"]
               : ["staffHub.reports"],
+            worthReloading,
           );
           break;
         case "directory":
         case "policy":
           client.removeQueries({ queryKey: api.key(), type: "inactive" });
-          void refresh(client, liveReads);
+          void refresh(client, liveReads, worthReloading);
           break;
       }
       if (structural || scope === "directory" || scope === "policy") recheck((n) => n + 1);
