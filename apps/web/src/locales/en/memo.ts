@@ -139,7 +139,11 @@ export const memo = {
   bothChanged: "You both changed these. Saving puts yours in place of theirs, shown here:",
   goneOut: "It has gone out since you started. If you save, readers see it marked Updated.",
   movedAway:
-    "This changed and moved since you opened it, so it can’t be saved here. Close this and open it where it is now. What you typed is kept.",
+    "This changed and moved since you opened it, so it can’t be saved here. Close this and open it where it is now. What you typed is kept only while you stay on the memo page.",
+  movedTo:
+    "This changed and is now in the memo for the week of {{date}}, so it can’t be saved here. Close this and open it in that week. What you typed is kept only while you stay on the memo page.",
+  notReloaded:
+    "This changed, but the newest version didn’t load. Check your connection, then save again.",
   sentBackSince: "Sent back since you started. What to change:",
   close: "Close",
   unsureNew:

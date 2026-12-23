@@ -13,7 +13,7 @@ import {
 } from "@school-os/contract";
 import { Link } from "@tanstack/react-router";
 import { ChevronLeftIcon, ChevronRightIcon, PlusIcon } from "lucide-react";
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Badge } from "@school-os/ui/components/badge";
 import { Button, buttonVariants } from "@school-os/ui/components/button";
@@ -561,7 +561,7 @@ function ItemList({ items, week, onEdit }: { items: MemoItem[]; week: Week; onEd
           <li
             key={item.id}
             {...target("memo-" + item.id)}
-            className="flex flex-col gap-2 rounded-xl border bg-card p-3"
+            className="flex flex-col gap-2 rounded-xl border bg-card p-3 wrap-anywhere"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <bdi className="font-medium">{item.heading}</bdi>
@@ -724,7 +724,7 @@ function GoneList({ items }: { items: MemoItem[] }) {
       {undo.isError && <ErrorText>{t("memo.undoFailed")}</ErrorText>}
       <ul className="flex flex-col divide-y rounded-xl border bg-card">
         {items.map((item) => (
-          <li key={item.id} className="flex flex-wrap items-center gap-3 p-3">
+          <li key={item.id} className="flex flex-wrap items-center gap-3 p-3 wrap-anywhere">
             <span className="flex min-w-0 flex-1 flex-col">
               <bdi className="font-medium">{item.heading}</bdi>
               <span className="text-sm text-muted-foreground">
@@ -896,7 +896,7 @@ function PublishedMemo({
                       ? i.groupName
                       : undefined;
                 return (
-                  <li key={i.id} className="break-inside-avoid">
+                  <li key={i.id} className="break-inside-avoid wrap-anywhere">
                     <article
                       {...target("memo-" + i.id)}
                       className="flex gap-3 p-4 print:px-0 print:py-2"
@@ -1171,6 +1171,7 @@ function ItemDialog({
     item?.when?.kind === "event" ? item.when.event?.startsAt.slice(0, 10) : undefined;
   const linked = useEvents(linkedDay ?? week.weekOf, linkedDay ?? addDays(week.weekOf, 90));
   const [errors, setErrors] = useState<Errors>({});
+  const focused = useRef<number>(undefined);
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -1258,20 +1259,28 @@ function ItemDialog({
     !own.isFetching &&
     save.isError &&
     !unsureSave(errorKind(save.error));
+  // This week's page lists what waits in any week, so it can often say where the item is now.
+  const now = useMemoWeek(undefined, moved);
+  const movedTo = moved ? now.data?.items.find((i) => i.id === editing?.id)?.weekOf : undefined;
   const problem = () => {
     if (locked) return t(`memo.locked.${locked}`);
-    if (moved) return t("memo.movedAway");
+    if (moved)
+      return movedTo ? t("memo.movedTo", { date: longDate(movedTo) }) : t("memo.movedAway");
     if (!save.isError) return undefined;
     const kind = errorKind(save.error);
     if (unsureSave(kind)) return t(editing ? "saveProblem.unsure" : "memo.unsureNew");
     // Once the pop-up shows the newer item, its notice at the top says it.
-    if (kind === "recordChanged") return news ? undefined : t("errors.recordChanged");
+    if (kind === "recordChanged") return news ? undefined : t("memo.notReloaded");
     return t("memo.failed");
   };
   const message = problem();
   // The Save button is off while a save runs, so without this keyboard focus falls to the page.
-  // `focus` never changes, so React calls it once: when a save fails, and not on each keystroke.
-  const focusAfterSave = save.isError ? focus : undefined;
+  // Once for each failed save: news that comes later is announced, and never takes focus.
+  const focusAfterSave = (el: HTMLElement | null) => {
+    if (!el || !save.isError || focused.current === save.submittedAt) return;
+    focused.current = save.submittedAt;
+    el.focus();
+  };
   const audiences = [
     { value: "school", label: t("memo.wholeSchool") },
     ...week.gradeLevels.map((g) => ({ value: `grade-${g}`, label: gradeName(g) })),
@@ -1329,36 +1338,43 @@ function ItemDialog({
             </DialogDescription>
           </DialogHeader>
 
-          {!locked && news && (
-            <output
-              ref={focusAfterSave}
-              tabIndex={-1}
-              className="flex min-w-0 flex-col gap-2 rounded-lg border p-3 text-sm wrap-anywhere outline-none"
-            >
-              {state.changed && <p>{t("memo.changedUnder")}</p>}
-              {goneOut && <p>{t("memo.goneOut")}</p>}
-              {sentBack && (
-                <p>
-                  {t("memo.sentBackSince")} <bdi>{live.note}</bdi>
-                </p>
-              )}
-              {clashes.length > 0 && (
-                <>
-                  <p className="font-medium">{t("memo.bothChanged")}</p>
-                  <ul className="flex flex-col gap-1">
-                    {clashes.map((part) => {
-                      const [field, value] = theirs()[part[0]];
-                      return (
-                        <li key={part[0]} className="whitespace-pre-line">
-                          {field}: <bdi>{value}</bdi>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                </>
-              )}
-            </output>
-          )}
+          {/* Always there, so a screen reader announces news that arrives later. */}
+          <output
+            ref={!locked && news ? focusAfterSave : undefined}
+            tabIndex={-1}
+            className={
+              !locked && news
+                ? "flex min-w-0 flex-col gap-2 rounded-lg border p-3 text-sm wrap-anywhere outline-none"
+                : "sr-only"
+            }
+          >
+            {!locked && news && (
+              <>
+                {state.changed && <p>{t("memo.changedUnder")}</p>}
+                {goneOut && <p>{t("memo.goneOut")}</p>}
+                {sentBack && (
+                  <p>
+                    {t("memo.sentBackSince")} <bdi>{live.note}</bdi>
+                  </p>
+                )}
+                {clashes.length > 0 && (
+                  <>
+                    <p className="font-medium">{t("memo.bothChanged")}</p>
+                    <ul className="flex flex-col gap-1">
+                      {clashes.map((part) => {
+                        const [field, value] = theirs()[part[0]];
+                        return (
+                          <li key={part[0]} className="whitespace-pre-line">
+                            {field}: <bdi>{value}</bdi>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </>
+                )}
+              </>
+            )}
+          </output>
 
           <Field id="memo-heading" label={t("memo.heading")} error={errors.heading}>
             <Input
@@ -1510,8 +1526,6 @@ function ItemDialog({
   );
 }
 
-const focus = (el: HTMLElement | null) => el?.focus();
-
 /** Why the server will refuse this save however often it is tried (apps/server/src/memo.ts). */
 function lockedFor(week: Week, item: MemoItem | undefined, editing: boolean) {
   if (item?.removed) return "removed";
@@ -1553,7 +1567,9 @@ function SendBackDialog({ item, onClose }: { item: MemoItem; onClose: () => void
         <form onSubmit={submit} noValidate className="flex flex-col gap-4">
           <DialogHeader>
             <DialogTitle>{t("memo.sendBackTitle", { name: personName(item.author) })}</DialogTitle>
-            <DialogDescription dir="auto">{item.heading}</DialogDescription>
+            <DialogDescription dir="auto" className="wrap-anywhere">
+              {item.heading}
+            </DialogDescription>
           </DialogHeader>
           <Field id="memo-note" label={t("memo.note")} error={error}>
             <Textarea
