@@ -66,7 +66,7 @@ export const MemoItem = SchoolScoped.extend({
   editedAt: IsoDateTime.optional(),
   /** The week it left unsent, and why; only its author and reviewers get them. */
   movedFrom: IsoDate.optional(),
-  movedWhy: z.enum(["unchecked", "sentBack", "noSchool", "missed"]).optional(),
+  movedWhy: z.enum(["unchecked", "sentBack", "noSchool", "missed", "past"]).optional(),
 });
 
 /** A weekday, 1 Monday to 7 Sunday, and a time on the school's clock. */

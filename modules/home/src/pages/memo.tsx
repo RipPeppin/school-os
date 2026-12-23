@@ -183,20 +183,25 @@ export function MemoPage({ initialWeek }: { initialWeek?: string | undefined }) 
   );
 }
 
+/**
+ * Waiting for no one: the school checks no items, so it goes out as written. One moved past its own
+ * date still waits for a checker.
+ */
+const goesUnchecked = (item: MemoItem, checked: boolean) =>
+  !checked && item.status === "submitted" && item.movedWhy !== "past";
+
 /** What waits for the reviewer, in the order they work through it. */
 function ReviewQueue({ week, onEdit }: { week: Week & { items: MemoItem[] }; onEdit: Edit }) {
   const { t } = useTranslation();
   const here = week.items.filter((i) => i.weekOf === week.weekOf);
   // Where the school checks nothing, what waits goes out with the rest.
   const checked = week.schedule?.checked !== false;
-  const waiting = checked ? here.filter((i) => i.status === "submitted") : [];
+  const waiting = here.filter((i) => i.status === "submitted" && !goesUnchecked(i, checked));
   const returned = here.filter((i) => i.status === "returned");
-  const approved = here.filter(
-    (i) => i.status === "approved" || (!checked && i.status === "submitted"),
-  );
+  const approved = here.filter((i) => i.status === "approved" || goesUnchecked(i, checked));
   return (
     <>
-      {checked && (
+      {(checked || waiting.length > 0) && (
         <PageSection title={t("memo.waiting")}>
           {waiting.length === 0 ? (
             <p className="text-sm text-muted-foreground">{t("memo.nothingWaiting")}</p>
@@ -236,8 +241,7 @@ function Schedule({
   const { state, sendsAt, addBy, noSchool } = schedule;
   const ready = week.items.some(
     (i) =>
-      i.weekOf === week.weekOf &&
-      (i.status === "approved" || (!schedule.checked && i.status === "submitted")),
+      i.weekOf === week.weekOf && (i.status === "approved" || goesUnchecked(i, schedule.checked)),
   );
   const headline =
     state === "sent"
@@ -423,9 +427,7 @@ function ItemList({ items, week, onEdit }: { items: MemoItem[]; week: Week; onEd
     approved: "done",
     published: "secondary",
   } as const;
-  /** Waiting for no one: the school checks no items, so it goes out as written. */
-  const unheld = (item: MemoItem) =>
-    item.status === "submitted" && week.schedule?.checked === false;
+  const unheld = (item: MemoItem) => goesUnchecked(item, week.schedule?.checked !== false);
   return (
     <>
       {review.isError && <ErrorText>{t("memo.failed")}</ErrorText>}

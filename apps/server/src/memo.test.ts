@@ -537,6 +537,133 @@ describePostgres("the weekly memo's schedule on PostgreSQL", () => {
     expect(await titles(DEMO.parent, week)).not.toContain("Nobody looked");
   });
 
+  /** How many memo notices this person has. */
+  const memoNotices = async (id: string) =>
+    (await as(id).core.inbox()).filter((n) => /memo/i.test(n.title)).length;
+
+  it("turning sending on starts with that week: older items stay, with no notice", async () => {
+    const writer = await coach();
+    at("2028-05-01T13:00:00Z");
+    await set({ auto: false });
+    const old = "2028-05-01";
+    await add(DEMO.principal, old, "Old approved");
+    await add(writer, old, "Old waiting");
+    at("2028-09-04T13:00:00Z");
+    const before = await memoNotices(DEMO.principal);
+    await set({ auto: true });
+    const week = "2028-09-04";
+    await add(DEMO.principal, week, "This week");
+    await runMemo();
+    for (const heading of ["Old approved", "Old waiting"])
+      expect(await mine(DEMO.principal, old, heading)).toMatchObject({ weekOf: old });
+    expect(await memoNotices(DEMO.principal)).toBe(before);
+    const { schedule } = await as(DEMO.principal).memo.week({ weekOf: old });
+    expect(schedule).toMatchObject({ state: "waiting" });
+    expect(schedule).not.toHaveProperty("sendsAt");
+    at("2028-09-08T20:00:00Z");
+    await runMemo();
+    expect(await titles(DEMO.parent, week)).toContain("This week");
+    expect(await titles(DEMO.parent, week)).not.toContain("Old approved");
+  });
+
+  it("a school created or restored with sending on starts with the week it is first seen", async () => {
+    at("2028-10-02T13:00:00Z");
+    const old = "2028-10-02";
+    await add(DEMO.principal, old, "Before the restore");
+    const db = await outbox();
+    // As a new or restored school has it: sending on, and no start yet.
+    await db.execute(sql`update school set memo_settings = memo_settings - 'since' - 'from'`);
+    at("2028-11-06T13:00:00Z");
+    await runMemo();
+    expect(await mine(DEMO.principal, old, "Before the restore")).toMatchObject({ weekOf: old });
+    expect(await told(DEMO.principal, old)).toEqual([]);
+  });
+
+  it("after a long gap an item whose date has passed waits for a checker", async () => {
+    const principal = as(DEMO.principal);
+    const audience = { scope: "school", to: "both" } as const;
+    const dated = (weekOf: string, heading: string, day: string) =>
+      principal.memo.add({
+        weekOf,
+        heading,
+        body: "Text.",
+        audience,
+        when: { kind: "day", day },
+      });
+    at("2028-11-13T13:00:00Z");
+    const first = "2028-11-13";
+    const event = await principal.calendar.saveSchoolEvent({
+      title: "Fair",
+      kind: "event",
+      startsAt: "2028-11-15T09:00:00",
+      endsAt: "2028-11-15T12:00:00",
+      allDay: false,
+      audience: { scope: "school" },
+    });
+    await dated(first, "Dated", "2028-11-16");
+    await principal.memo.add({
+      weekOf: first,
+      heading: "Linked",
+      body: "Text.",
+      audience,
+      when: { kind: "event", eventId: event.id },
+    });
+    await dated(first, "Still ahead", "2028-12-20");
+    await add(DEMO.principal, first, "Undated");
+    at("2028-11-28T13:00:00Z");
+    await runMemo();
+    const next = "2028-11-27";
+    for (const heading of ["Dated", "Linked"])
+      expect(await mine(DEMO.principal, next, heading)).toMatchObject({
+        weekOf: next,
+        status: "submitted",
+        movedFrom: first,
+        movedWhy: "past",
+      });
+    expect(await mine(DEMO.principal, next, "Still ahead")).toMatchObject({ status: "approved" });
+    at("2028-12-01T21:00:00Z");
+    await runMemo();
+    const sent = await titles(DEMO.parent, next);
+    expect(sent).toEqual(expect.arrayContaining(["Still ahead", "Undated"]));
+    expect(sent).not.toContain("Dated");
+    expect(sent).not.toContain("Linked");
+  });
+
+  it("with checking off, a passed date still waits for a checker", async () => {
+    const writer = await coach();
+    at("2028-12-04T13:00:00Z");
+    await set({ check: false });
+    const first = "2028-12-04";
+    for (const heading of ["Held off", "Checked off"])
+      await as(writer).memo.add({
+        weekOf: first,
+        heading,
+        body: "Text.",
+        audience: { scope: "school", to: "both" },
+        when: { kind: "day", day: "2028-12-06" },
+      });
+    at("2028-12-19T13:00:00Z");
+    await runMemo();
+    const next = "2028-12-18";
+    const principal = as(DEMO.principal);
+    const preview = await principal.memo.preview({ weekOf: next, reader: "parent" });
+    expect(preview.items.map((i) => i.heading)).not.toContain("Held off");
+    const held = await mine(DEMO.principal, next, "Checked off");
+    expect(held).toMatchObject({ status: "submitted", movedWhy: "past" });
+    const before = await principal.memo.sendPlan({ weekOf: next });
+    await principal.memo.review({ id: held!.id, decision: { kind: "approve" } });
+    expect(await principal.memo.sendPlan({ weekOf: next })).toMatchObject({
+      parts: before.parts + 1,
+      unchecked: before.unchecked - 1,
+    });
+    at("2028-12-22T21:00:00Z");
+    await runMemo();
+    const sent = await titles(DEMO.parent, next);
+    expect(sent).toContain("Checked off");
+    expect(sent).not.toContain("Held off");
+    await set({ check: true });
+  });
+
   it("an upgraded school starts with sending by itself off; a school added later has it on", async () => {
     const file = new URL("../drizzle/school/0071_memo_schedule.sql", import.meta.url);
     const statements = (await readFile(file, "utf8")).split("--> statement-breakpoint");

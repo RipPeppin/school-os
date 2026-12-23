@@ -12,7 +12,7 @@ import {
   type MemoPlace,
   type MemoWhen,
 } from "@school-os/contract";
-import { and, asc, eq, inArray, ne, or, sql, type Column } from "drizzle-orm";
+import { and, asc, eq, inArray, ne, or, sql, type Column, not } from "drizzle-orm";
 import { authed, can, mustExist, type SignedIn, type Viewer } from "./access.ts";
 import { reachedBy, reachFilter } from "./announcements.ts";
 import * as audit from "./audit.ts";
@@ -23,13 +23,14 @@ import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
 import { eatersOf } from "./lunch.ts";
 import {
   addByAt,
-  goingOut,
+  goesOut,
   lockMemo,
   mondayOf,
   noSchool,
   openWeek,
   reachOfParts,
   release,
+  runs,
   sendsAt,
   weekRow,
   withinLate,
@@ -246,7 +247,7 @@ export const memo = {
           when: input.when,
           button: input.button,
           // A reviewer's own item needs no second look. Where the school checks none, others stay
-          // "submitted" and go out anyway (goingOut), so turning checking on holds them again.
+          // "submitted" and go out anyway (goesOut), so turning checking on holds them again.
           status: mayReview(viewer) ? "approved" : "submitted",
           createdAt: now,
         })
@@ -347,7 +348,8 @@ export const memo = {
       t.memoItem,
       and(
         eq(t.memoItem.weekOf, weekOf),
-        inArray(t.memoItem.status, memoSettings.check ? ["submitted", "returned"] : ["returned"]),
+        ne(t.memoItem.status, "published"),
+        not(goesOut(memoSettings)),
       ),
     );
     const reach = await reachOfParts(db, rows, context.today);
@@ -388,7 +390,7 @@ export const memo = {
       .where(
         and(
           eq(m.weekOf, mondayOf(input.weekOf)),
-          inArray(m.status, [...goingOut(memoSettings), "published"]),
+          or(goesOut(memoSettings), eq(m.status, "published")),
           reachFilter(m.audience, {
             everything: false,
             familyAlerts: false,
@@ -429,8 +431,13 @@ export const memo = {
       // A time already past when sending is turned on or moved never fires by itself.
       const moved =
         after.auto && (!before.auto || before.day !== after.day || before.time !== after.time);
-      const since = moved ? await stamp(tx) : stored.since;
-      await tx.update(t.school).set({ memoSettings: { ...after, ...(since && { since }) } });
+      const now = await stamp(tx);
+      const since = moved ? now : stored.since;
+      // Turning it on starts with this week; earlier ones are left as they are.
+      const from = after.auto && !before.auto ? mondayOf(now.slice(0, 10)) : stored.from;
+      await tx
+        .update(t.school)
+        .set({ memoSettings: { ...after, ...(since && { since }), ...(from && { from }) } });
       return {
         result: after,
         audit: {
@@ -447,14 +454,15 @@ export const memo = {
 };
 
 const readyIn = (weekOf: string, settings: MemoSettings) =>
-  and(eq(t.memoItem.weekOf, weekOf), inArray(t.memoItem.status, [...goingOut(settings)]));
+  and(eq(t.memoItem.weekOf, weekOf), goesOut(settings));
 
 /** Where a week's memo stands: when it went or goes out, and the last time to add to it. */
 async function scheduleOf(db: SchoolDb, weekOf: string, at: string) {
   const { memoSettings: s } = await schoolRow(db);
   const row = await weekRow(db, weekOf);
   const due = sendsAt(weekOf, s);
-  const passed = s.auto && due <= at;
+  const on = runs(weekOf, s);
+  const passed = on && due <= at;
   // Inside its late window the sweep is about to send it; otherwise a passed week never goes.
   const never = passed && ((s.since !== undefined && due <= s.since) || !withinLate(due, at));
   return {
@@ -462,7 +470,7 @@ async function scheduleOf(db: SchoolDb, weekOf: string, at: string) {
     state: row?.outcome ?? (never ? ("missed" as const) : ("waiting" as const)),
     ...(row?.outcome && row.at && { at: row.at }),
     // Only a time still to come: a past one is never offered as when it goes out.
-    ...(s.auto && !passed && { sendsAt: due, addBy: addByAt(weekOf, s) }),
+    ...(on && !passed && { sendsAt: due, addBy: addByAt(weekOf, s) }),
     noSchool: s.skipNoSchool && (await noSchool(db, weekOf)),
   };
 }

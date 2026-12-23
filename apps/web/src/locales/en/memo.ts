@@ -77,6 +77,7 @@ export const memo = {
     sentBack: "Moved from the memo of {{from}} to the memo of {{to}}: it was sent back to change.",
     noSchool: "Moved from the memo of {{from}} to the memo of {{to}}: there was no school.",
     missed: "Moved from the memo of {{from}} to the memo of {{to}}: its send time had passed.",
+    past: "Moved from the memo of {{from}} to the memo of {{to}}: its date is over before that memo goes out, so it waits to be checked.",
   },
   send: {
     now: "Send it now",

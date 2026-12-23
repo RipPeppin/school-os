@@ -4,7 +4,7 @@
 // Times are compared as wall-clock text, so a skipped or repeated daylight-saving hour never sends
 // early or twice.
 import { holds, PersonId, type MemoSettings } from "@school-os/contract";
-import { and, arrayOverlaps, eq, gte, inArray, isNull, lte, ne, sql } from "drizzle-orm";
+import { and, arrayOverlaps, eq, gte, inArray, isNull, lte, ne, sql, type SQL } from "drizzle-orm";
 import { withAccess } from "./access.ts";
 import { recipients } from "./announcements.ts";
 import { record } from "./audit.ts";
@@ -12,7 +12,11 @@ import { addDays, wallTimeIn } from "./clock.ts";
 import { schoolSchema as t, type SchoolConnection, type SchoolDb } from "./db/index.ts";
 import type { NewNotice, Notifications } from "./notifications.ts";
 
-type Settings = MemoSettings & { since?: string };
+/**
+ * The stored settings. `since`: a send time at or before it never fires. `from`: the Monday of the
+ * week sending by itself was turned on; weeks before it are left alone, as with sending off.
+ */
+type Settings = MemoSettings & { since?: string; from?: string };
 type Row = typeof t.memoItem.$inferSelect;
 
 /** The actor on the audit entry of a memo that went out by itself: no person did it. */
@@ -87,7 +91,10 @@ export const lockMemo = (tx: SchoolDb) =>
  * missed, or its send time has passed. No unsent item stays in such a week.
  */
 const closed = async (db: SchoolDb, weekOf: string, s: Settings, at: string) =>
-  (s.auto && sendsAt(weekOf, s) <= at) || Boolean((await weekRow(db, weekOf))?.outcome);
+  (runs(weekOf, s) && sendsAt(weekOf, s) <= at) || Boolean((await weekRow(db, weekOf))?.outcome);
+
+/** Does this week's memo go by itself: sending is on, and was by then? */
+export const runs = (weekOf: string, s: Settings) => s.auto && !(s.from && weekOf < s.from);
 
 /** `weekOf`, or the first week after it that isn't closed. */
 export async function openWeek(
@@ -99,9 +106,14 @@ export async function openWeek(
   return (await closed(db, weekOf, s, at)) ? openWeek(db, addDays(weekOf, 7), s, at) : weekOf;
 }
 
-/** The statuses that go out: checked parts, or every part not sent back when nobody checks them. */
-export const goingOut = (s: MemoSettings) =>
-  s.check ? (["approved"] as const) : (["approved", "submitted"] as const);
+/**
+ * The items that go out: checked ones, or every one not sent back when nobody checks them, except
+ * one held because its date had passed by the time it moved, which waits for a checker.
+ */
+export const goesOut = (s: MemoSettings) =>
+  s.check
+    ? sql`${t.memoItem.status} = 'approved'`
+    : sql`(${t.memoItem.status} = 'approved' or (${t.memoItem.status} = 'submitted' and ${t.memoItem.movedWhy} is distinct from 'past'))`;
 
 /** Who a set of parts reaches; students' guardians are resolved when the notices are stored. */
 export async function reachOfParts(db: SchoolDb, rows: Row[], today: string) {
@@ -157,6 +169,30 @@ async function claim(db: SchoolDb, weekOf: string, outcome: "sent" | "missed", a
 
 type Why = NonNullable<Row["movedWhy"]>;
 
+/** Of these items, those whose day or linked event is over before the memo going out `at`. */
+async function datePassed(tx: SchoolDb, where: SQL | undefined, at: string) {
+  const dated = (
+    await tx.select({ id: t.memoItem.id, when: t.memoItem.when }).from(t.memoItem).where(where)
+  ).flatMap(({ id, when }) => (when ? [{ id, when }] : []));
+  const events = dated.flatMap(({ when }) => (when.kind === "event" ? [when.eventId] : []));
+  const ends = new Map(
+    events.length
+      ? (
+          await tx
+            .select({ id: t.calendarEvent.id, endsAt: t.calendarEvent.endsAt })
+            .from(t.calendarEvent)
+            .where(inArray(t.calendarEvent.id, events))
+        ).map((e) => [e.id, e.endsAt])
+      : [],
+  );
+  return dated
+    .filter(({ when }) => {
+      const day = when.kind === "day" ? when.day : ends.get(when.eventId)?.slice(0, 10);
+      return day !== undefined && day < at.slice(0, 10);
+    })
+    .map(({ id }) => id);
+}
+
 /**
  * Moves everything a week still holds unsent to the next open week, keeping each item's status and
  * saying why; one sent back says that. Returns how many moved, and how many of those the writers
@@ -166,12 +202,16 @@ async function moveOn(tx: SchoolDb, weekOf: string, why: Why, settings: Settings
   const unsent = and(eq(t.memoItem.weekOf, weekOf), ne(t.memoItem.status, "published"));
   if (!(await tx.$count(t.memoItem, unsent))) return { moved: 0, waiting: 0 };
   const to = await openWeek(tx, addDays(weekOf, 7), settings, at);
+  const past = inArray(t.memoItem.id, await datePassed(tx, unsent, sendsAt(to, settings)));
+  const returned = sql`${t.memoItem.status} = 'returned'`;
   const rows = await tx
     .update(t.memoItem)
     .set({
       weekOf: to,
       movedFrom: weekOf,
-      movedWhy: sql`case when ${t.memoItem.status} = 'returned' then 'sentBack' else ${why} end`,
+      // One whose date has passed goes back to be checked, however it stood.
+      status: sql`case when ${past} and not ${returned} then 'submitted' else ${t.memoItem.status} end`,
+      movedWhy: sql`case when ${returned} then 'sentBack' when ${past} then 'past' else ${why} end`,
     })
     .where(unsent)
     .returning({ status: t.memoItem.status });
@@ -213,7 +253,7 @@ export async function release(
   const rows = await tx
     .update(t.memoItem)
     .set({ status: "published", note: null })
-    .where(and(eq(t.memoItem.weekOf, weekOf), inArray(t.memoItem.status, [...goingOut(settings)])))
+    .where(and(eq(t.memoItem.weekOf, weekOf), goesOut(settings)))
     .returning();
   const { moved, waiting } = await moveOn(tx, weekOf, "unchecked", settings, at);
   if (rows.length === 0) {
@@ -308,7 +348,6 @@ async function step(
     const { waiting } = await moveOn(tx, weekOf, why, settings, at);
     return waiting ? [await toldMoved(tx, weekOf, waiting)] : [];
   }
-  if (!settings.auto) return [];
   const due = sendsAt(weekOf, settings);
   // Sending was turned on or moved after this week's time: it never fires by itself.
   const passed = Boolean(settings.since && due <= settings.since);
@@ -342,20 +381,29 @@ export async function runMemo(
   notifications: Pick<Notifications, "store" | "enqueue">,
 ) {
   const [row] = await db.select().from(t.school);
-  if (!row) return;
-  const school = { schoolId, settings: row.memoSettings };
+  if (!row?.memoSettings.auto) return;
   const at = wallTimeIn(row.timeZone);
   const today = at.slice(0, 10);
   const thisWeek = mondayOf(today);
-  // Every week that still holds an unsent item, however old; and while sending by itself is on, last
-  // week (inside its late window), this one and next (its reminder can fall on this Sunday).
+  let settings: Settings = row.memoSettings;
+  // A new or restored school has sending on and no start yet: it starts here.
+  if (!settings.from) {
+    const start = { since: at, from: thisWeek };
+    await db
+      .update(t.school)
+      .set({ memoSettings: sql`${t.school.memoSettings} || ${JSON.stringify(start)}::jsonb` });
+    settings = { ...settings, ...start };
+  }
+  const school = { schoolId, settings };
+  // Every week since the start that still holds an unsent item, however long ago; and last week
+  // (inside its late window), this one and next (its reminder can fall on this Sunday).
   const held = await db
     .selectDistinct({ weekOf: t.memoItem.weekOf })
     .from(t.memoItem)
     .where(and(ne(t.memoItem.status, "published"), lte(t.memoItem.weekOf, addDays(thisWeek, 7))));
   const weeks = new Set(held.map((h) => h.weekOf));
-  if (school.settings.auto) for (const offset of [-7, 0, 7]) weeks.add(addDays(thisWeek, offset));
-  for (const weekOf of [...weeks].toSorted()) {
+  for (const offset of [-7, 0, 7]) weeks.add(addDays(thisWeek, offset));
+  for (const weekOf of [...weeks].filter((w) => runs(w, settings)).toSorted()) {
     // oxlint-disable-next-line no-await-in-loop -- one week's claim at a time
     const ids = await db.transaction(async (tx) => {
       const notices = await step(tx, weekOf, school, { at, today });

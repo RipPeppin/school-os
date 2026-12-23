@@ -143,7 +143,7 @@ export const school = pgTable("school", {
    * were sending by hand.
    */
   memoSettings: jsonb("memo_settings")
-    .$type<MemoSettings & { since?: string }>()
+    .$type<MemoSettings & { since?: string; from?: string }>()
     .notNull()
     .default({ ...DEFAULT_MEMO_SETTINGS }),
 });
@@ -1451,7 +1451,9 @@ export const memoItem = pgTable(
     editedAt: text("edited_at"),
     /** The week it missed for not being checked in time. */
     movedFrom: text("moved_from"),
-    movedWhy: text("moved_why", { enum: ["unchecked", "sentBack", "noSchool", "missed"] }),
+    movedWhy: text("moved_why", {
+      enum: ["unchecked", "sentBack", "noSchool", "missed", "past"],
+    }),
   },
   (t) => [index().on(t.weekOf)],
 );
