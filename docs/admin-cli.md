@@ -13,6 +13,9 @@
 | `incidents --school oak` | Lists the school's unexpected errors from the last 90 days, newest first: code, time, server or screen, procedure, route, error name and stack frames. `--ref ERR-7K2M9X` finds the one a person was shown; `--limit` changes how many (50). It never holds names, IDs, error messages or query values. Logged. |
 | `migrate` | Migrates the control database and every school database. |
 | `backup [--school oak] [--dir backups]` | Writes one JSON file per school with all table rows, the list of stored files and the counters that keep new Staff Hub messages and membership changes in order after a restore. Copies new stored files to `<dir>/files/<school>/` and drops copies of files the school has deleted. |
+| `backup-run [--dir backups]` | What the backup service runs every hour ([Backups](deploy.md#backups)): backs up each school that is due, deletes old backups, sends the encrypted off-server copy, tests a restore weekly in a scratch database, checks the disk, and emails `HOST_EMAIL` when something is wrong or right again. Does only what is due, so running it by hand is safe. Fails with `backups_unhealthy` and every problem. |
+| `backup-status [--dir backups]` | When each school was last backed up, copied off the server and tested. Changes nothing. Fails with `backups_unhealthy`, or with `backups_silent` when the routine hasn't run for 3 hours. |
+| `restore-offsite [--school oak] [--snapshot latest] [--dir backups] --yes` | Brings every school, or one, back from the off-server copy, adding any this server doesn't know under its old host name. Replaces the data of a school that is already here. Works on an empty server. |
 | `export --school oak [--dir exports]` | Writes one school's data in the backup format, for the school to keep or take elsewhere. Logged as `export`. |
 | `restore --file backups/oak-….json --yes` | Replaces that school's data with the backup, and puts back any listed stored file that storage has lost (from `files/` next to the backup). Without `--yes` it refuses. If the restore fails partway, the school keeps the data it had. |
 | `upgrade [--dir backups]` | Backs up every school, then migrates them one by one. If a migration fails, it stops and restores only the schools it reached, so the others keep anything written since the backup. The rollback rebuilds each school at the migration its backup was taken at, so the failed migration doesn't run again. |
@@ -24,7 +27,7 @@
 
 - **`--json`** on every command prints one JSON document. A failure prints `{"reason", "message", "next"}`: a stable code, a plain sentence, and the command that fixes it.
 - **`--help`** after any command prints its usage and one runnable example, from the same table the command runs from.
-- **`--idempotency-key <key>`**: a retry with the same key and arguments prints the first run's result and changes nothing. Keys live in the control database (`admin_run`) for 30 days, with each option value kept only as a hash keyed with `BETTER_AUTH_SECRET`. Read commands (`doctor`, `feedback`, `incidents`) ignore the key and simply run again.
+- **`--idempotency-key <key>`**: a retry with the same key and arguments prints the first run's result and changes nothing. Keys live in the control database (`admin_run`) for 30 days, with each option value kept only as a hash keyed with `BETTER_AUTH_SECRET`. Read commands (`doctor`, `backup-status`, `feedback`, `incidents`) ignore the key and simply run again.
 - **`--wait`** is accepted on every command; every command already finishes before it returns.
 - **Exit codes:** `0` done, `1` failed (see `reason`), `2` bad usage.
 - **Logged:** `migrate`, `backup`, `export`, `restore`, `upgrade`, `revoke-sessions`, `add-principal`, `setup`, `feedback`, `incidents`, `grant-principal`, `disable-person` and `enable-person` write a `host.accessed` entry to each school's audit log, with the command as the reason. `add-principal` and `grant-principal` also write `staffRole.given`.
@@ -37,4 +40,4 @@
 - **Restore needs only the database owner, not a superuser.** It drops the foreign keys while it loads rows and adds them back afterwards, which checks every row. The old data is set aside until the rows and missing stored files are back, so a failure at any step puts it back. Backups restore into the current schema by column name, so an older backup restores into a newer server.
 - **`add-school`** stores the host name in lowercase. If registering the school fails, it drops the database it just created.
 - **`--idempotency-key`** claims the key before the command runs, so two runs with the same key never both run; the second stops with `idempotency_key_in_progress` until the first finishes. A failed run frees its key.
-- Not built yet: plan-then-apply previews and continuous S3 backups.
+- Not built yet: plan-then-apply previews and continuous backups.

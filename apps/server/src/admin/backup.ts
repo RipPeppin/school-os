@@ -5,7 +5,7 @@ import { createReadStream } from "node:fs";
 import { mkdir, open, readdir, readFile, rename, rm } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { eq, sql } from "drizzle-orm";
-import { controlDb, controlSchema, type SchoolDb } from "../db/index.ts";
+import { controlDb, controlSchema, schoolDb, type SchoolDb } from "../db/index.ts";
 import { migrateSchool, readJournal, SCHOOL_MIGRATIONS } from "../db/migrate.ts";
 import { createStorage, type FileStorage } from "../storage.ts";
 import * as z from "zod";
@@ -81,7 +81,7 @@ export async function readBackup(file: string): Promise<BackupFile> {
  * What a backup file says about itself, without its rows: a folder holds weeks of backups, too much to
  * load in full for each new one. Checked by its checksum; undefined for a file `readBackup` has to judge.
  */
-async function readBackupHead(file: string) {
+export async function readBackupHead(file: string) {
   const hash = createHash("sha256");
   const ending = CHECKSUM_FIELD.length + 64 + '"}'.length;
   let start = Buffer.alloc(0);
@@ -361,7 +361,7 @@ export async function restoreLocked(opts: RestoreOptions) {
   const missing: string[] = [];
   try {
     await db.execute(sql`create schema public`);
-    await rebuild();
+    await rebuild(databaseUrl, backupFile, opts);
     // Before the old data is dropped, so a failure here still puts it back. Restored files are
     // only additions under keys the backup lists.
     const storage = createStorage();
@@ -400,68 +400,76 @@ export async function restoreLocked(opts: RestoreOptions) {
     school: { id: schoolId },
     missingFiles: missing,
   };
+}
 
-  // Rebuild the schema at the current version, then load rows by column name: columns added since
-  // the backup take their defaults, so an older backup restores into a newer server.
-  async function rebuild() {
-    await migrateSchool(databaseUrl, {
-      folder: opts.migrationsFolder,
-      upTo: opts.atBackupVersion ? backupFile.migrations : undefined,
-    });
-    await db.transaction(async (tx) => {
-      // Rows load in any table order, so drop the foreign keys and add them back afterwards, which
-      // checks every row. Unlike pausing them (session_replication_role), this needs only ownership.
-      const { rows: keys } = await tx.execute<{ owner: string; name: string; definition: string }>(
-        sql`select c.relname as owner, k.conname as name, pg_get_constraintdef(k.oid) as definition
-            from pg_constraint k join pg_class c on c.oid = k.conrelid
-            where k.contype = 'f' and k.connamespace = 'public'::regnamespace`,
+/**
+ * Builds a backup's school in an empty database: the schema at the current version, then the rows by
+ * column name. Columns added since the backup take their defaults, so an older backup restores into a
+ * newer server. The weekly restore test runs it on a scratch database.
+ */
+export async function rebuild(
+  databaseUrl: string,
+  backupFile: BackupFile,
+  opts: Pick<RestoreOptions, "atBackupVersion" | "migrationsFolder"> = {},
+) {
+  const db = schoolDb(databaseUrl);
+  await migrateSchool(databaseUrl, {
+    folder: opts.migrationsFolder,
+    upTo: opts.atBackupVersion ? backupFile.migrations : undefined,
+  });
+  await db.transaction(async (tx) => {
+    // Rows load in any table order, so drop the foreign keys and add them back afterwards, which
+    // checks every row. Unlike pausing them (session_replication_role), this needs only ownership.
+    const { rows: keys } = await tx.execute<{ owner: string; name: string; definition: string }>(
+      sql`select c.relname as owner, k.conname as name, pg_get_constraintdef(k.oid) as definition
+          from pg_constraint k join pg_class c on c.oid = k.conrelid
+          where k.contype = 'f' and k.connamespace = 'public'::regnamespace`,
+    );
+    for (const k of keys)
+      await tx.execute(sql`alter table ${quote(k.owner)} drop constraint ${quote(k.name)}`);
+    for (const [name, rows] of Object.entries(backupFile.tables)) {
+      if (!rows.length) continue;
+      const { rows: cols } = await tx.execute<{ name: string }>(
+        sql`select column_name as name from information_schema.columns where table_schema = 'public' and table_name = ${name}`,
       );
-      for (const k of keys)
-        await tx.execute(sql`alter table ${quote(k.owner)} drop constraint ${quote(k.name)}`);
-      for (const [name, rows] of Object.entries(backupFile.tables)) {
-        if (!rows.length) continue;
-        const { rows: cols } = await tx.execute<{ name: string }>(
-          sql`select column_name as name from information_schema.columns where table_schema = 'public' and table_name = ${name}`,
-        );
-        const present = new Set(Object.keys(rows[0] ?? {}));
-        const list = sql.join(
-          cols.filter((c) => present.has(c.name)).map((c) => quote(c.name)),
-          sql`, `,
-        );
-        for (let i = 0; i < rows.length; i += PAGE_ROWS) {
-          const page = JSON.stringify(rows.slice(i, i + PAGE_ROWS));
-          await tx.execute(
-            sql`insert into ${quote(name)} (${list}) select ${list} from json_populate_recordset(null::${quote(name)}, ${page}::json)`,
-          );
-        }
-      }
-      // A restored school's memo starts again from the week it is first seen, so nothing from before
-      // goes out by itself (issue 858). A backup from before the setting keeps sending off, as the
-      // migration does for a school already here. An upgrade's rollback puts back what it just had.
-      if (!opts.atBackupVersion) {
-        const saved = backupFile.tables["school"]?.[0]?.["memo_settings"];
-        const off = saved ? {} : { auto: false };
-        // From before adding was open to all staff: a school that chose its people keeps that.
-        if (!JSON.stringify(saved ?? null).includes('"allStaff"'))
-          await tx.execute(
-            sql`update school set memo_settings = memo_settings || jsonb_build_object('allStaff', not exists (select 1 from staff_role where not "full" and 'contributeToMemo' = any(abilities)))`,
-          );
+      const present = new Set(Object.keys(rows[0] ?? {}));
+      const list = sql.join(
+        cols.filter((c) => present.has(c.name)).map((c) => quote(c.name)),
+        sql`, `,
+      );
+      for (let i = 0; i < rows.length; i += PAGE_ROWS) {
+        const page = JSON.stringify(rows.slice(i, i + PAGE_ROWS));
         await tx.execute(
-          sql`update school set memo_settings = (memo_settings - 'since' - 'from') || ${JSON.stringify(off)}::jsonb`,
+          sql`insert into ${quote(name)} (${list}) select ${list} from json_populate_recordset(null::${quote(name)}, ${page}::json)`,
         );
       }
-      for (const k of keys)
+    }
+    // A restored school's memo starts again from the week it is first seen, so nothing from before
+    // goes out by itself (issue 858). A backup from before the setting keeps sending off, as the
+    // migration does for a school already here. An upgrade's rollback puts back what it just had.
+    if (!opts.atBackupVersion) {
+      const saved = backupFile.tables["school"]?.[0]?.["memo_settings"];
+      const off = saved ? {} : { auto: false };
+      // From before adding was open to all staff: a school that chose its people keeps that.
+      if (!JSON.stringify(saved ?? null).includes('"allStaff"'))
         await tx.execute(
-          sql`alter table ${quote(k.owner)} add constraint ${quote(k.name)} ${sql.raw(k.definition)}`,
+          sql`update school set memo_settings = memo_settings || jsonb_build_object('allStaff', not exists (select 1 from staff_role where not "full" and 'contributeToMemo' = any(abilities)))`,
         );
-      // Loading explicit numbers does not advance a PostgreSQL sequence. Only
-      // touch sequences in the newly migrated schema, never names from the file.
-      if (backupFile.sequences)
-        await tx.execute(sql`
-          select setval(format('%I.%I', schemaname, sequencename)::regclass, saved.value::bigint)
-          from pg_sequences join jsonb_each_text(${JSON.stringify(backupFile.sequences)}::jsonb) saved
-            on saved.key = sequencename
-          where schemaname = 'public'`);
-    });
-  }
+      await tx.execute(
+        sql`update school set memo_settings = (memo_settings - 'since' - 'from') || ${JSON.stringify(off)}::jsonb`,
+      );
+    }
+    for (const k of keys)
+      await tx.execute(
+        sql`alter table ${quote(k.owner)} add constraint ${quote(k.name)} ${sql.raw(k.definition)}`,
+      );
+    // Loading explicit numbers does not advance a PostgreSQL sequence. Only
+    // touch sequences in the newly migrated schema, never names from the file.
+    if (backupFile.sequences)
+      await tx.execute(sql`
+        select setval(format('%I.%I', schemaname, sequencename)::regclass, saved.value::bigint)
+        from pg_sequences join jsonb_each_text(${JSON.stringify(backupFile.sequences)}::jsonb) saved
+          on saved.key = sequencename
+        where schemaname = 'public'`);
+  });
 }

@@ -112,8 +112,8 @@ services:
       app:
         condition: service_healthy
 
-  # Each school's rows daily, kept for BACKUP_KEEP_DAYS, plus a copy of its stored files in
-  # /backups/files. Copy the volume off the server (docs/deploy.md).
+  # Every hour: whatever backups need now (docs/deploy.md, Backups). A daily backup of each school's
+  # rows and files, an encrypted copy off the server, a weekly restore test, and email about problems.
   backup:
     <<: *hardened
     image: ${SCHOOL_OS_IMAGE:-school-os:latest}
@@ -131,31 +131,21 @@ services:
           pids: 100
     # A backup cut short leaves only a .partial file; the next run starts over.
     stop_grace_period: 30s
+    # Unhealthy when a backup, copy or restore test failed, or the hourly run stopped.
     healthcheck:
-      disable: true
+      test: ["CMD", "school-os", "backup-status", "--dir", "/backups"]
+      interval: 5m
+      timeout: 30s
+      retries: 1
+      start_period: 10m
+      start_interval: 10s
     env_file: ${SCHOOL_OS_ENV_FILE:-.env}
     environment:
       CONTROL_DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD}@db:5432/school_os_control
     command:
       - sh
       - -c
-      # Checks hourly and backs up when no backup is under a day old, so a restart never waits a
-      # day and a failure retries within the hour. Old backups go only after a backup succeeds, and
-      # never on an install with no schools yet: a lost server's backups may be waiting there.
-      - >-
-        while true; do
-        if [ -n "$$(find /backups -maxdepth 1 -name '*.json' -mmin -1440)" ]; then
-        :;
-        elif school-os backup --dir /backups --json; then
-        if [ -n "$$(find /backups -maxdepth 1 -name '*.json' -mmin -1440)" ]; then
-        find /backups -maxdepth 1 -name '*.json' -mtime +$${BACKUP_KEEP_DAYS:-14} -delete;
-        find /backups -maxdepth 1 -name '*.partial' -mmin +1440 -delete;
-        fi;
-        else
-        echo "ERROR school-os backup failed; older backups were kept. See the line above." >&2;
-        fi;
-        sleep 3600;
-        done
+      - while true; do school-os backup-run --dir /backups || true; sleep 3600; done
     volumes:
       - backups:/backups
       # Read-only: backup copies uploads into /backups/files; without this mount it sees none.

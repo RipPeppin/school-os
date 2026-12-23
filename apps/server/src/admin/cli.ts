@@ -4,10 +4,11 @@ import { createHmac } from "node:crypto";
 import { parseArgs } from "node:util";
 import { eq, lt, sql } from "drizzle-orm";
 import { config } from "../config.ts";
-import { CONTROL_DATABASE_URL, controlDb, controlSchema } from "../db/index.ts";
+import { controlDb, controlSchema } from "../db/index.ts";
 import * as z from "zod";
 import { backup, restore } from "./backup.ts";
-import { AdminError, errorText } from "./context.ts";
+import { backupRun, backupStatus, restoreOffsite } from "./backup-routine.ts";
+import { AdminError, defaultDatabaseUrl, errorText } from "./context.ts";
 import {
   addSchool,
   doctor,
@@ -80,6 +81,32 @@ const COMMANDS: Record<
     summary: "Dump each school's data and file manifest to JSON.",
     example: "school-os backup --school oak --dir backups",
     run: (v) => backup({ school: str(v, "school"), dir: str(v, "dir") ?? "backups" }),
+  },
+  "backup-run": {
+    usage: "[--dir backups]",
+    summary:
+      "Do what backups need now: back up, copy off the server, test a restore, and email the host about problems.",
+    example: "school-os backup-run --dir /backups --json",
+    run: (v) => backupRun({ dir: str(v, "dir") ?? "backups" }),
+  },
+  "backup-status": {
+    usage: "[--dir backups]",
+    summary: "Say when backups last worked, and fail if anything is wrong with them.",
+    example: "school-os backup-status --dir /backups --json",
+    run: (v) => backupStatus({ dir: str(v, "dir") ?? "backups" }),
+    read: true,
+  },
+  "restore-offsite": {
+    usage: "[--school] [--snapshot latest] [--dir backups] --yes",
+    summary: "Bring schools back from the off-server copy, onto an empty server too.",
+    example: "school-os restore-offsite --dir /backups --yes",
+    run: (v) =>
+      restoreOffsite({
+        dir: str(v, "dir") ?? "backups",
+        school: str(v, "school"),
+        snapshot: str(v, "snapshot"),
+        yes: v["yes"] === true,
+      }),
   },
   export: {
     usage: "--school [--dir exports]",
@@ -200,13 +227,6 @@ Every command finishes before it returns, so --wait is accepted and changes noth
 --idempotency-key: a retry with the same key prints the first run's result and runs nothing.
 Exit codes: 0 done, 1 failed (see reason), 2 bad usage.`;
 
-/** A school's own database on the control database's server, named after its ID. */
-function defaultDatabaseUrl(id: string) {
-  const url = new URL(CONTROL_DATABASE_URL);
-  url.pathname = `/school_os_${id.replaceAll("-", "_")}`;
-  return url.toString();
-}
-
 const StoredResult = z.looseObject({ message: z.string() });
 type Result = z.infer<typeof StoredResult>;
 
@@ -295,6 +315,7 @@ export async function main(argv: string[], print: (line: string) => void = conso
         school: { type: "string" },
         dir: { type: "string" },
         file: { type: "string" },
+        snapshot: { type: "string" },
         id: { type: "string" },
         hostname: { type: "string" },
         name: { type: "string" },

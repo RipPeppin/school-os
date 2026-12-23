@@ -9,6 +9,7 @@ cd "$(dirname "$0")/.."
 
 export COMPOSE_PROJECT_NAME=${SMOKE_PROJECT:-school-os-smoke}
 export SMOKE_PORT=${SMOKE_PORT:-18443} SMOKE_MAIL_PORT=${SMOKE_MAIL_PORT:-18025}
+export SMOKE_OFFSITE=$COMPOSE_PROJECT_NAME-offsite
 compose=(docker compose --env-file "${SMOKE_ENV:-.env.smoke}" -f compose.yaml -f compose.smoke.yaml)
 base="https://localhost:$SMOKE_PORT"
 jar=$(mktemp)
@@ -24,7 +25,11 @@ export SCHOOL_OS_ENV_FILE=${SMOKE_ENV:-.env.smoke}
 cleanup() {
   rm -f "$jar" "${elm_jar:-}" .smoke-backups.tar
   [[ ${1:-} == keep ]] || rm -rf .smoke-upgrade
-  if [[ ${1:-} != keep ]]; then "${compose[@]}" down -v --remove-orphans >/dev/null 2>&1 || true; fi
+  if [[ ${1:-} != keep ]]; then
+    "${compose[@]}" down -v --remove-orphans >/dev/null 2>&1 || true
+    docker rm -fv "$SMOKE_OFFSITE" >/dev/null 2>&1 || true
+    docker network rm "$SMOKE_OFFSITE" >/dev/null 2>&1 || true
+  fi
 }
 trap 'cleanup' EXIT
 [[ ${1:-} == --keep ]] && trap 'cleanup keep' EXIT
@@ -58,6 +63,15 @@ sign_in() {
   link=$new
   curl -sk -b "$3" -c "$3" -o /dev/null "${link/$host/$1}"
 }
+
+# The storage company the backups are copied to: outside the stack, so it outlives the lost server.
+docker rm -fv "$SMOKE_OFFSITE" >/dev/null 2>&1 || true
+docker network inspect "$SMOKE_OFFSITE" >/dev/null 2>&1 || docker network create "$SMOKE_OFFSITE" >/dev/null
+MSYS_NO_PATHCONV=1 docker run -d --name "$SMOKE_OFFSITE" --network "$SMOKE_OFFSITE" --network-alias storage \
+  --tmpfs /data --tmpfs /versions --tmpfs /iam \
+  versity/versitygw:v1.12.0@sha256:6c597c8e9f7aa4ea25ebc1c414349949d1b385a08eac84705e1ec2a876bb8158 \
+  --access owner --secret owner-secret --iam-dir /iam posix --versioning-dir /versions /data >/dev/null \
+  || fail "start the off-server storage"
 
 # SMOKE_PREBUILT=1 tests the school-os:latest image already built (CI builds it with the layer cache).
 build=--build
@@ -279,6 +293,29 @@ done
 same "a refused backup changes nothing" "$smoke_rows" "$(rows smoke)"
 ok "a cut short or edited backup is refused, and the school keeps its data"
 
+# Copies off the server (issue 879), in storage set up as docs/deploy.md says.
+storage() {
+  MSYS_NO_PATHCONV=1 "${compose[@]}" exec -T -w /app/apps/server app node --input-type=module - "$1" < scripts/smoke-storage.mjs
+}
+routine() { MSYS_NO_PATHCONV=1 "${compose[@]}" exec -T backup school-os "$@" --dir /backups --json; }
+docker exec "$SMOKE_OFFSITE" versitygw admin --access owner --secret owner-secret --endpoint-url http://127.0.0.1:7070 \
+  create-user --access server --secret server-secret --role user >/dev/null || fail "make the server's storage key"
+storage setup || fail "make the bucket"
+report=$(routine backup-run) || fail "copy the backups off the server (got: $report)"
+[[ $report == *'"testedFrom":"the off-server copy"'* ]] || fail "a restore is tested from the off-server copy (got: $report)"
+routine backup-status >/dev/null || fail "backup-status after a good run"
+[[ -z $("${compose[@]}" exec -T db psql -U postgres -Atc "select datname from pg_database where datname like 'scratch%'") ]] \
+  || fail "the restore test left its scratch database"
+! docker exec "$SMOKE_OFFSITE" grep -rlE 'Haddad|smoke.s file' /data /versions || fail "the off-server copy is readable without the password"
+ok "backups are copied off the server, unreadable there, and a restore from the copy is tested"
+
+storage wipe || fail "the server's key can't delete the copies for good"
+storage undelete || fail "the owner undoes the deletion"
+MSYS_NO_PATHCONV=1 "${compose[@]}" exec -T backup sh -c 'AWS_ACCESS_KEY_ID=$BACKUP_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY=$BACKUP_SECRET_ACCESS_KEY
+  export AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY; restic --no-cache unlock --remove-all && restic --no-cache check' >/dev/null 2>&1 \
+  || fail "the copies are whole again"
+ok "someone with the server's key can't destroy the copies"
+
 # The server is lost: every volume goes, and only the copy of the backup folder is left.
 out=$(admin backup --dir /backups --json) || fail "the last backup"
 smoke_rows=$(rows smoke) elm_rows=$(rows elm)
@@ -306,6 +343,21 @@ sign_in "$elm" head@elm.test "$elm_jar"
 opens "$base" "$jar" "$smoke_key" "smoke's file" && opens "$elm" "$elm_jar" "$elm_key" "elm's file" \
   || fail "uploaded files open on the new server"
 ok "a lost server comes back from its backup folder alone, in ${took}s"
+
+# Lost again, and this time nothing was kept but .env: one command brings everything back.
+add_family "$elm" "$elm_jar" Newest
+"${compose[@]}" exec -T backup school-os backup --dir /backups --json >/dev/null || fail "a last backup"
+routine backup-run >/dev/null || fail "copy the last backup off the server"
+smoke_rows=$(rows smoke) elm_rows=$(rows elm)
+"${compose[@]}" down -v >/dev/null 2>&1 || fail "lose the server again"
+started=$SECONDS
+once restore-offsite --dir /backups --yes --json >/dev/null || fail "restore from the off-server copy"
+same "the first school comes back from the off-server copy" "$smoke_rows" "$(rows smoke)"
+same "the second school comes back from the off-server copy" "$elm_rows" "$(rows elm)"
+"${compose[@]}" up -d --no-build --wait --wait-timeout 180 || fail "start the server from the off-server copy"
+opens "$base" "$jar" "$smoke_key" "smoke's file" && opens "$elm" "$elm_jar" "$elm_key" "elm's file" \
+  || fail "sessions and files work after restore-offsite"
+ok "a lost server comes back from the off-server copy with one command, in $((SECONDS - started))s"
 
 # The next release, as this image with one more migration, then one that fails halfway.
 mkdir -p .smoke-upgrade
