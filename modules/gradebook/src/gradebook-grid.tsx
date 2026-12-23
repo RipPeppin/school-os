@@ -7,7 +7,9 @@ import {
   type LineItem,
   type Person,
   type Result,
+  workStatus,
 } from "@school-os/contract";
+import { LockIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@school-os/ui/components/hover-card";
 import { WorkKindIcon } from "@school-os/ui/components/work-kind";
@@ -33,16 +35,19 @@ type Book = {
 /**
  * Students down the side, newest work first across the top, like the
  * spreadsheet teachers already use. Type a score and press Enter: it saves and
- * moves down to the next student. Work waiting to be graded is marked.
+ * moves down to the next student. Work waiting to be graded is marked. With `lockedBy`, the ID of the
+ * note that says why, every score can be read and none changed (issue 893).
  */
 export function GradebookGrid({
   book,
   today,
   gradingPeriodId,
+  lockedBy,
 }: {
   book: Book;
   today: string;
   gradingPeriodId: string;
+  lockedBy?: string | undefined;
 }) {
   const { t } = useTranslation();
   const gridId = useId();
@@ -127,6 +132,7 @@ export function GradebookGrid({
                     saved={book.overrides[student.id]}
                     average={average}
                     averageId={`${gridId}-average-${student.id}`}
+                    lockedBy={lockedBy}
                   />
                 </td>
                 {items.map((item, col) => (
@@ -138,6 +144,7 @@ export function GradebookGrid({
                       rules={book.rules}
                       dueDates={book.dueDates}
                       cell={`${row}:${col}`}
+                      lockedBy={lockedBy}
                       onMove={(step) => move(row, col, step)}
                     />
                   </td>
@@ -162,6 +169,7 @@ function FinalGradeCell({
   saved: savedPercent,
   average,
   averageId,
+  lockedBy,
 }: {
   student: Person;
   sectionId: string;
@@ -170,6 +178,7 @@ function FinalGradeCell({
   average: number | null;
   /** The row's average cell, which stays in view beside this one once a number is typed. */
   averageId: string;
+  lockedBy: string | undefined;
 }) {
   const { t } = useTranslation();
   const saved = savedPercent === undefined ? "" : String(savedPercent);
@@ -182,10 +191,13 @@ function FinalGradeCell({
   // What this cell last sent, so Enter then blur saves once.
   const sent = useRef<string | undefined>(undefined);
   const save = useSetFinalGrade({
-    onError: () => {
+    onError: (kind) => {
       sent.current = undefined;
       setValue(saved);
-      toast.add({ title: t("classes.gradebook.notSaved"), type: "error" });
+      toast.add({
+        title: t(kind === "periodClosed" ? "errors.periodClosed" : "classes.gradebook.notSaved"),
+        type: "error",
+      });
     },
   });
 
@@ -201,23 +213,35 @@ function FinalGradeCell({
   }
 
   return (
-    <input
-      inputMode="decimal"
-      aria-label={t("classes.gradebook.finalGradeLabel", { student: personName(student) })}
-      value={value}
-      aria-describedby={averageId}
-      placeholder={average === null ? "" : String(average)}
-      onChange={(e) => setValue(e.target.value)}
-      onBlur={commit}
-      onKeyDown={(e) => {
-        if (e.key === "Enter") commit();
-        else if (e.key === "Escape") setValue(saved);
-      }}
-      className="h-9 w-full rounded-md border border-input bg-transparent px-2 text-end tabular-nums outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50 data-[saving=true]:opacity-60"
-      data-saving={save.isPending}
-    />
+    <div className="relative">
+      <input
+        inputMode="decimal"
+        readOnly={lockedBy !== undefined}
+        aria-label={t("classes.gradebook.finalGradeLabel", { student: personName(student) })}
+        value={value}
+        aria-describedby={lockedBy ? `${averageId} ${lockedBy}` : averageId}
+        placeholder={average === null ? "" : String(average)}
+        onChange={(e) => setValue(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") commit();
+          else if (e.key === "Escape") setValue(saved);
+        }}
+        className="h-9 w-full rounded-md border border-input bg-transparent px-2 text-end tabular-nums outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50 data-[saving=true]:opacity-60"
+        data-saving={save.isPending}
+      />
+      {lockedBy && <Lock />}
+    </div>
   );
 }
+
+/** On a score that can't change. The note in `lockedBy` says so in words. */
+const Lock = () => (
+  <LockIcon
+    aria-hidden
+    className="pointer-events-none absolute start-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
+  />
+);
 
 function GradeCell({
   item,
@@ -226,6 +250,7 @@ function GradeCell({
   rules,
   dueDates,
   cell,
+  lockedBy,
   onMove,
 }: {
   item: LineItem;
@@ -234,6 +259,7 @@ function GradeCell({
   rules: GradingRules;
   dueDates: DueDate[];
   cell: string;
+  lockedBy: string | undefined;
   onMove: (step: 1 | -1) => void;
 }) {
   const { t } = useTranslation();
@@ -252,9 +278,14 @@ function GradeCell({
   // The cell keeps the typed score while it saves; a refusal puts the saved one back and offers
   // to send the typed one again.
   const save = useSetResult({
-    onError: (input) => {
+    onError: (kind, input) => {
       sent.current = undefined;
       setValue(saved);
+      // Sending it again would be refused again.
+      if (kind === "periodClosed") {
+        toast.add({ title: t("errors.periodClosed"), type: "error" });
+        return;
+      }
       toast.add({
         title: t("classes.gradebook.notSaved"),
         type: "error",
@@ -282,7 +313,7 @@ function GradeCell({
     save.mutate({ lineItemId: item.id, studentId: student.id, score });
   }
 
-  const status = result?.status;
+  const status = result && workStatus(result);
   const waiting = status === "submitted" && value === "";
   // A late penalty or the class's missing score changes what the saved score counts as (issue 204).
   const counted = result ? countedScore(result, item, rules, dueDates) : null;
@@ -291,6 +322,7 @@ function GradeCell({
     (status === "missing" || waiting) && `${cell}-status`,
     countsAs !== null && `${cell}-counts`,
     result?.imported && `${cell}-source`,
+    lockedBy,
   ].filter(Boolean);
   // Where an imported score came from, and the score it brought if a teacher has changed it (#22).
   const source =
@@ -308,6 +340,7 @@ function GradeCell({
       <input
         data-cell={cell}
         inputMode="decimal"
+        readOnly={lockedBy !== undefined}
         aria-label={label}
         aria-describedby={describedBy.length ? describedBy.join(" ") : undefined}
         title={source || undefined}
@@ -360,6 +393,9 @@ function GradeCell({
           aria-hidden
           className="pointer-events-none absolute start-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
         />
+      )}
+      {lockedBy && !waiting && !(!value && (status === "missing" || status === "excused")) && (
+        <Lock />
       )}
       {countsAs !== null && (
         <span

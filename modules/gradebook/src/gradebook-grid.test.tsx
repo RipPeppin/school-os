@@ -100,6 +100,28 @@ async function typeAndPress(value: string, key: string) {
 }
 
 describe("GradebookGrid", () => {
+  it("locks every score and final grade of a closed quarter, and points each to the note that says why", async () => {
+    await act(async () =>
+      root.render(
+        <GradebookGrid book={book(9)} today="2026-02-01" gradingPeriodId="q1" lockedBy="note" />,
+      ),
+    );
+    const inputs = [...container.querySelectorAll("input")];
+    expect(inputs).toHaveLength(4);
+    for (const input of inputs) {
+      expect(input.readOnly).toBe(true);
+      expect(input.getAttribute("aria-describedby")?.split(" ")).toContain("note");
+    }
+    // The arrow keys still move through it, and leaving a cell saves nothing.
+    await act(async () => cell("0:0").focus());
+    await act(async () => {
+      cell("0:0").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    });
+    expect(document.activeElement).toBe(cell("1:0"));
+    expect(mutate).not.toHaveBeenCalled();
+    expect(setFinal).not.toHaveBeenCalled();
+  });
+
   it("shows what a late score counts as, tied to its cell", async () => {
     await act(async () =>
       root.render(

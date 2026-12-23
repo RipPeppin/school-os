@@ -103,17 +103,19 @@ export function FamilyClassPage({
                   date: shortDate(lineItem.dueAt),
                 })}`}
                 note={
-                  left
-                    ? undefined
-                    : t(
-                        turnIn === "online"
-                          ? own
-                            ? "classes.family.canTurnInSelf"
-                            : "classes.family.canTurnIn"
-                          : own
-                            ? "classes.family.askSelf"
-                            : "classes.family.ask",
-                      )
+                  turnIn === "handedIn"
+                    ? t("classes.family.cameInLate")
+                    : left
+                      ? undefined
+                      : t(
+                          turnIn === "online"
+                            ? own
+                              ? "classes.family.canTurnInSelf"
+                              : "classes.family.canTurnIn"
+                            : own
+                              ? "classes.family.askSelf"
+                              : "classes.family.ask",
+                        )
                 }
                 end={<Badge variant="destructive">{t("classes.family.missing")}</Badge>}
                 comment={comment}

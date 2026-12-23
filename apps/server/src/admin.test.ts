@@ -4,7 +4,7 @@ import { cp, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PersonId, SectionId } from "@school-os/contract";
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import * as z from "zod";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { describePostgres } from "./testing.ts";
@@ -128,6 +128,95 @@ describePostgres("admin command line on PostgreSQL", { timeout: 60_000 }, () => 
     expect(await names(b)).toEqual(["Amal"]);
     expect(await hostEntries(a)).toEqual(expect.arrayContaining(["backup", "restore"]));
     expect(await hostEntries(b)).not.toContain("backup");
+  });
+
+  it("restores who handed in after a missing mark, also from before that was kept", async () => {
+    const untouched = (await admin.backup({ school: b, dir: join(dir, "untouched") })).schools[0]!;
+    const conn = await admin.connect(b);
+    const { schoolSchema: t } = await import("./db/index.ts");
+    const [school] = await conn.db.select().from(t.school);
+    const schoolId = school!.id;
+    const [sectionId, studentId] = [
+      SectionId.parse("since-class"),
+      PersonId.parse("since-student"),
+    ];
+    await conn.db.insert(t.person).values({
+      id: studentId,
+      schoolId,
+      givenName: "Sami",
+      familyName: "Since",
+      roles: ["student"],
+    });
+    await conn.db.insert(t.section).values({
+      id: sectionId,
+      schoolId,
+      courseName: "Since",
+      subject: "Art",
+      gradeLevel: 7,
+      room: "1",
+      days: [2],
+      startsAt: 600,
+      endsAt: 650,
+    });
+    await conn.db
+      .insert(t.category)
+      .values({ id: "since", schoolId, sectionId, name: "Work", weight: 1, position: 0 });
+    await conn.db.insert(t.gradingPeriod).values({
+      id: "since",
+      schoolId,
+      name: "Since",
+      startsOn: "2020-01-01",
+      endsOn: "2020-02-01",
+    });
+    const at = (day: string) => `2020-01-${day}T10:00:00`;
+    const work = [
+      // Kept as it is, whatever its times say; the older backup has only the times.
+      { id: "since-flag", status: "missing", submittedAt: at("10"), handedInSince: true },
+      { id: "since-later", status: "missing", submittedAt: at("12"), handedInSince: false },
+      { id: "since-graded", status: "graded", submittedAt: at("12"), handedInSince: false },
+    ] as const;
+    await conn.db.insert(t.lineItem).values(
+      work.map(({ id }) => ({
+        id,
+        schoolId,
+        sectionId,
+        categoryId: "since",
+        gradingPeriodId: "since",
+        title: id,
+        kind: "homework" as const,
+        assignedAt: at("01"),
+        dueAt: at("05"),
+        pointsPossible: 10,
+        source: "assignments" as const,
+      })),
+    );
+    await conn.db.insert(t.result).values(
+      work.map((w) => ({
+        ...w,
+        schoolId,
+        lineItemId: w.id,
+        studentId,
+        score: null,
+        gradedAt: at("10"),
+      })),
+    );
+    const since = async () =>
+      (await conn.db.select().from(t.result).where(eq(t.result.handedInSince, true))).map(
+        (r) => r.id,
+      );
+    const file = (await admin.backup({ school: b, dir: join(dir, "since") })).schools[0]!.file;
+    await admin.restore({ file, yes: true });
+    expect(await since()).toEqual(["since-flag"]);
+
+    const content = z
+      .looseObject({ tables: z.record(z.string(), z.array(z.record(z.string(), z.unknown()))) })
+      .parse(JSON.parse(await readFile(file, "utf8")));
+    for (const row of content.tables["result"]!) delete row["handed_in_since"];
+    const older = join(dir, "since", "older.json");
+    await writeFile(older, seal(content));
+    await admin.restore({ file: older, yes: true });
+    expect(await since()).toEqual(["since-later"]);
+    await admin.restore({ file: untouched.file, yes: true });
   });
 
   it("restores a memo with no start, and keeps sending off from before the setting", async () => {

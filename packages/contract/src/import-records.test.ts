@@ -49,6 +49,7 @@ const empty: RecordsState = {
   ],
   sections: [section],
   enrolments: [],
+  mayChangeClosed: () => true,
   categories: [
     {
       id: "c-hw",
@@ -289,14 +290,13 @@ describe("grades import", () => {
       lineItemSourceId: "M4/hw0",
       studentId: student.id,
       score: 9,
-      readOnly: true,
     });
     expect(plan.changes[1]).toEqual({
       line: 2,
       record: "result",
       action: "create",
       name: "Yusuf النجار · Place value",
-      flag: "readOnly",
+      flag: "closedPeriod",
     });
   });
 
@@ -402,19 +402,45 @@ describe("grades import", () => {
         { kind: "lineItem", source: "csv", sourceId: "M4/hw0", recordId: "li-0" },
       ],
       lineItems: [item("li-0", "q1", "2026-10-01T23:59:00")],
-      results: [scored("li-0", { readOnly: true, imported: { source: "csv", score: 9 } })],
+      results: [scored("li-0", { imported: { source: "csv", score: 9 } })],
     };
+    const locked = { ...closed, mayChangeClosed: () => false };
 
-    it("leaves a closed period's grade and points possible as they are, and says so", () => {
+    it("leaves a closed period's grades and points as they are for someone who may not change them", () => {
+      const skipped = (state: RecordsState, ...rows: string[]) => {
+        const plan = planRecords("grades", grades(...rows), state);
+        expect(plan.ops).toEqual([]);
+        return plan.rowsSkipped.map((r) => [r.line, r.code, r.detail]);
+      };
+      const name = "Yusuf النجار · Place value";
+      // A new score, new points, a due date moved into an open period, and work not here yet.
+      expect(skipped(locked, "M4,S-1,hw0,Place value,Homework,10,2026-10-01,5,")).toEqual([
+        [2, "readOnly", name],
+      ]);
+      for (const row of [
+        "M4,S-1,hw0,Place value,Homework,20,2026-10-01,5,",
+        "M4,S-1,hw0,Place value,Homework,10,2026-12-01,5,",
+      ])
+        expect(skipped(locked, row, row)).toEqual([
+          [2, "readOnly", "Place value"],
+          [3, "readOnly", name],
+        ]);
+      expect(skipped(locked, "M4,S-1,hw7,Angles,Homework,10,2026-10-01,5,")).toEqual([
+        [2, "readOnly", "Angles"],
+      ]);
+      // The same file again changes nothing, so there is nothing to refuse.
+      expect(skipped(locked, "M4,S-1,hw0,Place value,Homework,10,2026-10-01,9,")).toEqual([]);
+    });
+
+    it("changes them for someone who may, and flags each", () => {
       const plan = planRecords(
         "grades",
         grades("M4,S-1,hw0,Place value,Homework,20,2026-10-01,5,"),
         closed,
       );
-      expect(plan.ops).toEqual([]);
-      expect(plan.rowsSkipped).toEqual([
-        { line: 2, code: "readOnly", detail: "Yusuf النجار · Place value" },
-      ]);
+      expect(plan.rowsSkipped).toEqual([]);
+      expect(plan.ops.map((o) => o.op)).toEqual(["saveLineItem", "grade"]);
+      expect(plan.changes.at(-1)).toMatchObject({ action: "update", flag: "closedPeriod" });
     });
 
     it("keeps and flags a grade a teacher typed here by hand", () => {
@@ -438,6 +464,44 @@ describe("grades import", () => {
         reason: "editedHere",
         flag: "editedSinceImport",
       });
+    });
+
+    it.each([
+      [
+        "excused after an import",
+        { score: null, status: "excused", imported: { source: "csv", score: 8 } },
+      ],
+      [
+        "missing after an import",
+        { score: null, status: "missing", imported: { source: "csv", score: 8 } },
+      ],
+      ["cleared after an import", { score: null, imported: { source: "csv", score: 8 } }],
+      [
+        "excused with its score",
+        { score: 8, status: "excused", imported: { source: "csv", score: 8 } },
+      ],
+      ["excused here", { score: null, status: "excused" }],
+      ["missing here", { score: null, status: "missing" }],
+      ["cleared here", { score: null }],
+    ] as const)("keeps a grade %s", (_, mark) => {
+      for (const score of [8, 9]) {
+        const plan = planRecords(
+          "grades",
+          grades(`M4,S-1,hw1,Place value,Homework,10,2026-12-01,${score},`),
+          {
+            ...empty,
+            refs: [
+              ...empty.refs,
+              { kind: "lineItem", source: "csv", sourceId: "M4/hw1", recordId: "li-1" },
+            ],
+            lineItems: [item("li-1", "q2", "2026-12-01T23:59:00")],
+            results: [scored("li-1", mark)],
+          },
+        );
+        expect(plan.ops).toEqual([]);
+        const reason = mark.score === score ? "unchanged" : "editedHere";
+        expect(plan.changes.at(-1)).toMatchObject({ action: "skip", reason });
+      }
     });
 
     it("imports only the current school year's grades", () => {

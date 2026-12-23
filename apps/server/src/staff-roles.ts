@@ -20,6 +20,7 @@ import {
   authed,
   can,
   isStaffAdmin,
+  lockClosedAccessToChange,
   membersOf,
   mustExist,
   type SignedIn,
@@ -103,6 +104,7 @@ const grantOf = (roleId: string, personId: PersonId) =>
  * A removal followed by a reappointment must still revoke outstanding invitations. */
 function changeAccess<T>(context: SignedIn, write: Parameters<typeof audit.change<T>>[1]) {
   return audit.change(context.db, async (tx) => {
+    await lockClosedAccessToChange(tx);
     const result = await write(tx);
     if (result.audit) await context.schoolWideChanged?.(tx);
     return result;

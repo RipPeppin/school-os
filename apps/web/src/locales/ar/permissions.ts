@@ -106,6 +106,7 @@ export const permissions = {
     viewAssignments: "رؤية الواجبات والوحدات والمنهج",
     viewWork: "رؤية أعمال الطلاب ودرجاتهم",
     changeGrades: "إنشاء الواجبات وتغيير الدرجات",
+    changeClosedGrades: "تصحيح الدرجات في الأرباع المغلقة",
     sendAnnouncements: "إرسال الإعلانات إلى العائلات",
     postAllStaff: "نشر الإعلانات لكل الموظفين ولأي مجموعة موظفين",
     postStaffChannel: "نشر الإعلانات في مجموعات الموظفين وقنواتها التي ينتمي إليها",

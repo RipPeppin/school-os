@@ -92,6 +92,8 @@ describePostgres("no leaks between reads on PostgreSQL", () => {
       const spy = onQuery(
         (sql) => sql.includes('from "result"') && sql.includes('"score"'),
         holdAndChange,
+        // While the hand-in is being saved, holding the work waits for it (lockWork): next is the reply's read.
+        name === "submit" ? 1 : 0,
       );
       try {
         const reply = JSON.stringify(await call());

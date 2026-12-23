@@ -49,7 +49,7 @@ Each school makes its own rules, and school-os follows them. These rules are sch
 - deadlines and times
 - which grades or roles take part
 - which kinds of things exist, such as drill kinds, group kinds and categories
-- what happens to past records, such as grades in a closed quarter ([#893](https://github.com/Today20092/school-os/issues/893))
+- what happens to past records, such as grades in a closed quarter (School settings, "Closed quarters")
 
 school-os comes with sensible defaults, so a new school can start without changing a setting. An admin can change each default later.
 

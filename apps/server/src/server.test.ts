@@ -351,6 +351,7 @@ describePostgres("server on PostgreSQL", () => {
         missingPercent: 100,
         categories: categories.map((c, i) => ({ ...c, dropLowest: i === 0 ? 1 : 0 })),
         version,
+        closedRules: rules.closedRules,
       });
       const after = await teacher.gradebook.section({ sectionId });
       expect(after.rules).toEqual({ latePercentPerDay: 0, missingPercent: 100 });
@@ -893,7 +894,7 @@ describePostgres("server on PostgreSQL", () => {
 
         // Quarter 1 ended on 2026-10-23: its points stay, and so does the rubric.
         await db.update(t.lineItem).set({ gradingPeriodId: "q1", pointsPossible: 50 }).where(item);
-        expect(await outcome(server(DEMO.principal).rubrics.save({ ...save, assignmentId }))).toBe(
+        expect(await outcome(server(DEMO.teacher).rubrics.save({ ...save, assignmentId }))).toBe(
           "FORBIDDEN",
         );
         const [after] = await db.select().from(t.lineItem).where(item);
@@ -950,7 +951,9 @@ describePostgres("server on PostgreSQL", () => {
         s.studentIds.includes(student),
       )!;
       const { categories } = await teacher.assignments.list({ sectionId: section.id });
-      const { lineItem } = await teacher.assignments.save({
+      // Work in a closed quarter is for the people the school picks (issue 893).
+      const { assignments } = server(DEMO.principal);
+      const { lineItem } = await assignments.save({
         sectionId: section.id,
         categoryId: categories[0]!.id,
         title: "Long overdue",
@@ -969,7 +972,7 @@ describePostgres("server on PostgreSQL", () => {
         server(student).assignments.setDueDate({ assignmentId, studentId: student, dueAt: own }),
       ).rejects.toMatchObject({ code: "FORBIDDEN" });
       expect(
-        await teacher.assignments.setDueDate({ assignmentId, studentId: student, dueAt: own }),
+        await assignments.setDueDate({ assignmentId, studentId: student, dueAt: own }),
       ).toEqual({
         dueAt: own,
       });
@@ -997,7 +1000,7 @@ describePostgres("server on PostgreSQL", () => {
       });
 
       expect(
-        await teacher.assignments.setDueDate({ assignmentId, studentId: student, dueAt: null }),
+        await assignments.setDueDate({ assignmentId, studentId: student, dueAt: null }),
       ).toEqual({ dueAt: lineItem.dueAt });
       const again = await server(student).assignments.submit({
         assignmentId,
@@ -1670,8 +1673,8 @@ describePostgres("server on PostgreSQL", () => {
       expect((await mark(0, [{ questionId: "why", points: 3 }])).score).toBe(5);
       const result = async () =>
         (await teacher.assignments.get({ assignmentId, studentId: layla })).result;
-      // Her last attempt was over time, so the score counts late.
-      expect([(await result())?.score, (await result())?.status]).toEqual([5, "late"]);
+      // Her last attempt was over time, but the first is the one that counts.
+      expect([(await result())?.score, (await result())?.status]).toEqual([5, "graded"]);
 
       // A score the teacher typed stays through later marks, and only staff are told.
       await teacher.assignments.grade({ assignmentId, studentId: layla, score: 4 });
