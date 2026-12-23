@@ -476,8 +476,8 @@ function Hub({ topic, message, channel, view, person }: Route) {
       data-staff-hub={expanded ? "conversation" : ""}
       // At large text the header can fill a phone; the front page then scrolls as a whole (issue 937).
       className={cn(
-        "flex min-h-48 min-w-0 flex-1 flex-col",
-        front && "overflow-y-auto overscroll-contain",
+        "flex min-w-0 flex-1 flex-col",
+        front ? "min-h-0 overflow-y-auto overscroll-contain" : "min-h-48",
         touchSizes,
       )}
     >
