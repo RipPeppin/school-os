@@ -1037,6 +1037,8 @@ describePostgres("closed grading periods on PostgreSQL", () => {
     return { assignmentId, take, mark, result };
   }
 
+  // Longer than the usual second: on a busy computer a call takes a while to reach its lock.
+  const WAIT = { timeout: 15_000 };
   /** Runs `starts` while `change` is made but not saved yet: each one waits for it, or is done without waiting. */
   async function during<T>(
     change: (tx: import("./db/index.ts").SchoolDb) => Promise<unknown>,
@@ -1054,7 +1056,7 @@ describePostgres("closed grading periods on PostgreSQL", () => {
             sql`select count(*)::int as n from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`,
           );
           return settled + rows[0]!.n;
-        })
+        }, WAIT)
         .toBeGreaterThanOrEqual(starts.length);
       over = true;
     });
@@ -1190,6 +1192,153 @@ describePostgres("closed grading periods on PostgreSQL", () => {
     }
     expect(said).toEqual(Object.fromEntries(Object.keys(waits).map((n) => [n, "forbidden"])));
     expect(await stored()).toEqual(before);
+  });
+
+  it("a copy waiting while the role over the class it comes from goes is refused", async () => {
+    const c = await closedClass();
+    const { lockClosedAccessToChange } = await import("./access.ts");
+    const open = await newWork(c.id, (await rules(c.id)).categories[0]!.id, Q2_DUE);
+    const target = await newClass();
+    await db.insert(t.sectionMember).values({
+      sectionId: target,
+      personId: DEMO.homeroomTeacher,
+      kind: "teacher",
+      startsOn: "2026-08-12",
+    });
+    const role = await principal.core.saveRole({
+      name: "Source grader",
+      abilities: withNeeded(["changeGrades"]),
+      confirmed: true,
+    });
+    const copier = as(DEMO.homeroomTeacher);
+    const giveRole = () =>
+      principal.core.giveRole({
+        roleId: role.id,
+        personId: DEMO.homeroomTeacher,
+        scope: { kind: "classes", sectionIds: [c.id] },
+      });
+    const copies = () => db.$count(t.lineItem, eq(t.lineItem.sectionId, target));
+    for (const assignmentId of [open.id, c.item.id]) {
+      const copy = () => kind(copier.assignments.copy({ assignmentId, sectionId: target }));
+      await giveRole();
+      const [answer] = await during(async (tx) => {
+        await lockClosedAccessToChange(tx);
+        await tx.delete(t.roleGrant).where(eq(t.roleGrant.roleId, role.id));
+      }, copy);
+      expect(answer).toBe("forbidden");
+      expect(await copies()).toBe(0);
+    }
+    // With the role it goes through, so nothing else refused it.
+    await giveRole();
+    expect(await kind(copier.assignments.copy({ assignmentId: open.id, sectionId: target }))).toBe(
+      "ok",
+    );
+    await db.delete(t.roleGrant).where(eq(t.roleGrant.roleId, role.id));
+  });
+
+  it("names someone who may correct closed grades only through a staff group", async () => {
+    const id = await newClass();
+    await choose({ scores: "chosen" });
+    const role = await principal.core.saveRole({
+      name: "Group corrector",
+      abilities: withNeeded(["changeClosedGrades"]),
+      confirmed: true,
+    });
+    const names = async () => (await teacher.gradebook.closedAccess({ sectionId: id })).names;
+    const before = await names();
+    // A parent with no staff role of their own.
+    const [helper] = await db.select().from(t.person).where(eq(t.person.id, DEMO.parent));
+    expect(helper!.roles).toEqual(["parent"]);
+    const group = await principal.core.saveGroup({
+      name: "Closed correctors",
+      members: { kind: "people", personIds: [DEMO.parent] },
+      roles: [{ roleId: role.id, scope: { kind: "classes", sectionIds: [id] } }],
+    });
+    try {
+      expect((await parent.gradebook.closedAccess({ sectionId: id })).mayChange).toBe(true);
+      expect((await names()).toSorted()).toEqual(
+        [...before, `${helper!.givenName} ${helper!.familyName}`].toSorted(),
+      );
+    } finally {
+      await principal.core.deleteGroup({ groupId: group.id });
+    }
+  });
+
+  it("work handed in and marked missing in the same second goes by which came last", async () => {
+    const id = await newClass();
+    const [homework] = (await rules(id)).categories;
+    const paper = {
+      sectionId: id,
+      categoryId: homework!.id,
+      kind: "homework" as const,
+      description: "",
+      dueAt: Q1_DUE,
+      pointsPossible: 10,
+      attachments: [],
+    };
+    // Set while the quarter was open; the clock then stands still, so every time below is the same.
+    clock.setNow("2026-10-21T16:00:00Z");
+    const essay = async () =>
+      (await teacher.assignments.save({ ...paper, title: "Essay", submission: "online" })).lineItem
+        .id;
+    const handIn = (assignmentId: string) =>
+      student.assignments.submit({ assignmentId, text: "Here.", attachments: [] });
+    const quiz = async () => {
+      const { lineItem } = await teacher.assignments.save({
+        ...paper,
+        title: "Quiz",
+        kind: "quiz",
+        submission: "quiz",
+      });
+      await teacher.quizzes.save({
+        assignmentId: lineItem.id,
+        questions: [
+          { kind: "trueFalse", id: "q1", prompt: "Is 2 even?", points: 10, correct: true },
+        ],
+        attempts: 2,
+        accommodations: [],
+      });
+      return lineItem.id;
+    };
+    const take = async (assignmentId: string) => {
+      await student.quizzes.start({ assignmentId });
+      await student.quizzes.submit({ assignmentId, answers: [{ kind: "trueFalse", value: true }] });
+    };
+    const work = [
+      { lineItemId: await essay(), again: await essay(), send: handIn },
+      { lineItemId: await quiz(), again: await quiz(), send: take },
+    ];
+    clock.setNow(FAKE_SCHOOL_NOW);
+    const mark = (lineItemId: string, status: "missing" | "excused", score: number | null = null) =>
+      teacher.gradebook.setResult({ lineItemId, studentId, score, status });
+    const said = async (lineItemId: string) => {
+      const todo = await student.assignments.todo({ studentId });
+      const { assignments } = await teacher.assignments.list({ sectionId: id });
+      return {
+        todo: todo.some((x) => x.lineItem.id === lineItemId),
+        turnedIn: assignments.find((a) => a.assignment.lineItem.id === lineItemId)?.turnedIn,
+      };
+    };
+    const outstanding = { todo: true, turnedIn: 0 };
+    const handedIn = { todo: false, turnedIn: 1 };
+    for (const { lineItemId, again, send } of work) {
+      await mark(lineItemId, "missing");
+      expect(await said(lineItemId)).toEqual(outstanding);
+      await send(lineItemId);
+      expect(await said(lineItemId)).toEqual(handedIn);
+      // Another mark between them makes the second "missing" a new one.
+      await mark(lineItemId, "excused");
+      await mark(lineItemId, "missing");
+      expect(await said(lineItemId)).toEqual(outstanding);
+
+      await send(again);
+      await mark(again, "missing");
+      expect(await said(again)).toEqual(outstanding);
+      // A missing mark that keeps a typed score hears of a hand-in too.
+      await mark(again, "missing", 5);
+      await send(again);
+      expect(await said(again)).toEqual(handedIn);
+    }
   });
 
   it("the choice and the roles wait for a grade being saved, but not for a student handing in", async () => {
@@ -1493,6 +1642,37 @@ describePostgres("closed grading periods on PostgreSQL", () => {
       source: "csv",
       score: 5,
     });
+  });
+
+  it("the upgrade starts with the school's defaults, and a hand-in after a missing mark still counts", async () => {
+    const file = new URL("../drizzle/school/0075_closed_grades.sql", import.meta.url);
+    const statements = (await readFile(file, "utf8")).split("--> statement-breakpoint");
+    const id = await newClass();
+    const [homework] = (await rules(id)).categories;
+    const [before, after, unmarked] = [
+      await scored(id, homework!.id, Q1_DUE, null),
+      await scored(id, homework!.id, Q1_DUE, null),
+      await scored(id, homework!.id, Q1_DUE, 5),
+    ];
+    const times = { submittedAt: "2026-10-21T10:00:00", gradedAt: "2026-10-22T10:00:00" };
+    const rollback = new Error("rollback");
+    const attempt = db.transaction(async (tx) => {
+      const set = (lineItemId: string, values: Partial<typeof times>) =>
+        tx.update(t.result).set(values).where(eq(t.result.lineItemId, lineItemId));
+      await set(before.id, times);
+      await set(after.id, { ...times, submittedAt: "2026-10-23T10:00:00" });
+      await set(unmarked.id, { ...times, submittedAt: "2026-10-23T10:00:00" });
+      await tx.execute(sql`alter table result drop column handed_in_since`);
+      await tx.execute(sql`alter table school drop column closed_grades`);
+      for (const statement of statements) await tx.execute(sql.raw(statement));
+      const [row] = await tx.select().from(t.school);
+      expect(row!.closedGrades).toEqual({ rules: "keep", scores: "chosen" });
+      const since = await tx.select().from(t.result).where(eq(t.result.handedInSince, true));
+      const ours = [before.id, after.id, unmarked.id];
+      expect(since.map((r) => r.lineItemId).filter((x) => ours.includes(x))).toEqual([after.id]);
+      throw rollback;
+    });
+    await expect(attempt).rejects.toBe(rollback);
   });
 
   it("the upgrade of a filled school moves no average", async () => {

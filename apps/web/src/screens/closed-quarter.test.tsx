@@ -60,6 +60,33 @@ describeServer("a closed quarter on the screens", () => {
     await principal.client.gradebook.setClosedGrades({ rules: "keep" });
   });
 
+  it("saves only the choice that differs, when a refresh brings a newer one", async () => {
+    const other = fakeSchool(DEMO.principal).client.gradebook;
+    const start = await other.closedGrades({});
+    const field = async (name: string) => {
+      const found = await findField(name);
+      if (!(found instanceof HTMLInputElement)) throw new Error(name);
+      return found;
+    };
+    try {
+      await other.setClosedGrades({ rules: "keep", scores: "teachers" });
+      const { queryClient } = await renderApp("/school-settings", DEMO.principal);
+      await click(await field("People the school picks"));
+      await click(await field("The class's teachers"));
+      await other.setClosedGrades({ scores: "noOne" });
+      await act(() => queryClient.invalidateQueries());
+      const noOne = await field("No one");
+      await waitFor(() => noOne.checked, "the other person's choice");
+      expect(queryText("Every teacher can then correct")).toBe(false);
+      await click(await field("Closed quarters change too"));
+      await click(await findButton("Save closed quarters"));
+      await findText("Saved");
+      expect(await other.closedGrades({})).toEqual({ rules: "change", scores: "noOne" });
+    } finally {
+      await other.setClosedGrades(start);
+    }
+  });
+
   it("says when a quiz was taken by its attempts, not by the score", async () => {
     const { school, sectionId } = await geometry();
     const [category] = (await school.client.assignments.list({ sectionId })).categories;

@@ -28,6 +28,7 @@ import {
   can,
   factsOf,
   inForceOn,
+  lockClosedAccess,
   ownStudentId,
   sectionIdsOf,
   authed,
@@ -54,7 +55,6 @@ import {
   toLineItem,
   toResult,
 } from "./gradebook.ts";
-import { handedInSinceMissing } from "./hand-ins.ts";
 import { checkPickable, inOrder, standardsOn } from "./standard-tags.ts";
 import { addWorkToUnit } from "./units.ts";
 import { versionOf } from "./versions.ts";
@@ -321,7 +321,7 @@ export const assignments = {
             or(
               inArray(t.result.status, [...TURNED_IN]),
               // It still counts as missing, but it came in since.
-              and(eq(t.result.status, "missing"), handedInSinceMissing),
+              and(eq(t.result.status, "missing"), t.result.handedInSince),
             ),
           ),
         )
@@ -549,24 +549,30 @@ export const assignments = {
     if (!category) throw new ORPCError("BAD_REQUEST", { message: "That class has no categories." });
     const assignedAt = isScheduled(row, context.today) ? row.assignedAt : await schoolNow(db);
     // Held like new work; students' own due dates stay with the original.
-    const copy = await saveLineItem(
-      db,
-      schoolId,
-      graderOf(context),
-      {
-        sectionId: input.sectionId,
-        categoryId: category.id,
-        title: row.title,
-        kind: row.kind,
-        description: row.description,
-        dueAt: row.dueAt,
-        pointsPossible: row.pointsPossible,
-        submission: row.submission,
-        attachments: row.attachments,
-        standardIds: row.standardIds,
-      },
-      { assignedAt, source: "assignments", posted: false },
-    );
+    const grader = graderOf(context);
+    const copy = await db.transaction(async (tx) => {
+      // Asked again after the wait, like the class it goes to (saveLineItem).
+      await lockClosedAccess(tx);
+      await grader.stillGrades(tx, row.sectionId);
+      return saveLineItem(
+        tx,
+        schoolId,
+        grader,
+        {
+          sectionId: input.sectionId,
+          categoryId: category.id,
+          title: row.title,
+          kind: row.kind,
+          description: row.description,
+          dueAt: row.dueAt,
+          pointsPossible: row.pointsPossible,
+          submission: row.submission,
+          attachments: row.attachments,
+          standardIds: row.standardIds,
+        },
+        { assignedAt, source: "assignments", posted: false },
+      );
+    });
     return toAssignment(copy);
   }),
 };

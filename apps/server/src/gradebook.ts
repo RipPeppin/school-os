@@ -37,7 +37,7 @@ import {
   type StandardCategories,
   weightedPercent,
 } from "@school-os/contract";
-import { and, arrayOverlaps, asc, eq, gte, inArray, lt, sql } from "drizzle-orm";
+import { and, arrayOverlaps, asc, eq, gte, inArray, lt, or, sql } from "drizzle-orm";
 import {
   type SignedIn,
   type Viewing,
@@ -47,7 +47,9 @@ import {
   lockClosedAccess,
   lockClosedAccessToChange,
   mustExist,
+  namedInGroups,
   sectionIdsOf,
+  staffGroupRows,
   viewingNow,
   withAccess,
 } from "./access.ts";
@@ -64,7 +66,6 @@ import {
 } from "./core.ts";
 import { batched, both, byId, shared } from "./db/share.ts";
 import { excluded, inBatches, schoolSchema as t, type SchoolDb } from "./db/index.ts";
-import { handedInSinceMissing } from "./hand-ins.ts";
 import { lineItemForm, refuseStale, refuseStaleList } from "./versions.ts";
 
 const os = authed;
@@ -89,6 +90,7 @@ export const toResult = ({
   importSource,
   importedScore,
   readOnly: _r,
+  handedInSince: _h,
   ...r
 }: typeof t.result.$inferSelect): Result => ({
   ...r,
@@ -366,7 +368,7 @@ export const missingWork = batched(async (db: SchoolDb, ids: PersonId[]) =>
       .select({
         lineItemId: t.result.lineItemId,
         studentId: t.result.studentId,
-        handedIn: handedInSinceMissing,
+        handedIn: t.result.handedInSince,
       })
       .from(t.result)
       .where(and(inArray(t.result.studentId, ids), eq(t.result.status, "missing"))),
@@ -475,6 +477,10 @@ export async function grade(
     const values = {
       ...change,
       commentBy: commentBy(prev, change.comment, w.importedFrom ? null : w.grader.id),
+      // A new score or mark is for the work as it is now; the same one saved again changes nothing.
+      ...((before?.score !== change.score || before.status !== change.status) && {
+        handedInSince: false,
+      }),
       ...(w.importedFrom && { importSource: w.importedFrom, importedScore: w.edit.score }),
       // A new score is for the work as it is now, so its late penalty counts from that hand-in. A quiz has
       // no submission: a typed score keeps the time of the attempt it corrects.
@@ -689,7 +695,10 @@ export async function recordHandIn(
   const status = handInStatus(prev?.status, input.submittedAt, input.dueAt);
   const closed = await anyClosed(tx, [input.gradingPeriodId]);
   const { submittedAt } = input;
-  const set = countedHandIn(prev, submittedAt, closed) ?? { submittedAt, status };
+  const set = {
+    ...(countedHandIn(prev, submittedAt, closed) ?? { submittedAt, status }),
+    handedInSince: true,
+  };
   const [r] = await tx
     .insert(t.result)
     .values({
@@ -737,6 +746,8 @@ export async function recordQuizScore(
 ) {
   const closed = !input.grader && (await anyClosed(tx, [input.gradingPeriodId]));
   const prev = (await lockResults(tx, input.schoolId, [input])).get(cellOf(input));
+  if (prev && !input.grader)
+    await tx.update(t.result).set({ handedInSince: true }).where(eq(t.result.id, prev.id));
   const typed = prev && prev.score !== null && prev.score !== input.placed;
   if (typed || prev?.status === "excused") return null;
   const { submittedAt } = input;
@@ -1247,7 +1258,7 @@ export const gradebook = {
               .select({
                 id: t.lineItem.id,
                 submission: t.lineItem.submission,
-                handedIn: handedInSinceMissing,
+                handedIn: t.result.handedInSince,
               })
               .from(t.result)
               .innerJoin(t.lineItem, eq(t.lineItem.id, t.result.lineItemId))
@@ -1539,17 +1550,24 @@ export const gradebook = {
   closedAccess: os.gradebook.closedAccess.handler(async ({ context, input: { sectionId } }) => {
     const { db } = context;
     const { teacherIds } = await readableSection(context, sectionId);
-    const [{ closedGrades }, mayChange, staff] = await Promise.all([
+    const [{ closedGrades }, mayChange, groups] = await Promise.all([
       school(db),
       can.mayChangeClosedGrades(context),
-      db
-        .select()
-        .from(t.person)
-        .where(
-          and(eq(t.person.disabled, false), arrayOverlaps(t.person.roles, ["admin", "teacher"])),
-        ),
+      staffGroupRows(db),
     ]);
     if (closedGrades.scores === "noOne") return { mayChange: false, names: [] };
+    const staff = await db
+      .select()
+      .from(t.person)
+      .where(
+        and(
+          eq(t.person.disabled, false),
+          or(
+            arrayOverlaps(t.person.roles, ["admin", "teacher"]),
+            inArray(t.person.id, namedInGroups(groups)),
+          ),
+        ),
+      );
     const allowed = (await withAccess(db, staff)).filter(
       (p) =>
         holds(p, "changeClosedGrades", sectionId) ||

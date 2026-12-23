@@ -109,6 +109,37 @@ test("the principal lets teachers correct a closed quarter and lets it follow ne
   await expect(row).toContainText("97.5%");
   await expect(score).toHaveAttribute("readonly", "");
 
+  // Two principals at once: one tries a choice, takes it back and saves the other choice. That leaves alone
+  // what the second principal chose meanwhile.
+  await pick("The class's teachers").check();
+  await save.click();
+  await expect(save).toBeDisabled();
+  await open(principal, "/school-settings");
+  const second = await as("staff-principal");
+  await open(second, "/school-settings");
+  const theirs = second.getByRole("main").getByRole("region", { name: "Closed quarters" });
+  const theirSave = theirs.getByRole("button", { name: "Save closed quarters" });
+  await pick("People the school picks").check();
+  await pick("The class's teachers").check();
+  await expect(save).toBeDisabled();
+  await pick("Closed quarters change too").check();
+  await theirs.getByRole("radio", { name: "No one", exact: true }).check();
+  await theirSave.click();
+  await expect(theirSave).toBeDisabled();
+  await save.click();
+  await expect(save).toBeDisabled();
+  await open(second, "/school-settings");
+  await expect(theirs.getByRole("radio", { name: "No one", exact: true })).toBeChecked();
+  await expect(
+    theirs.getByRole("radio", { name: "Closed quarters change too", exact: true }),
+  ).toBeChecked();
+  await theirs
+    .getByRole("radio", { name: "Closed quarters keep their grades", exact: true })
+    .check();
+  await theirs.getByRole("radio", { name: "People the school picks", exact: true }).check();
+  await theirSave.click();
+  await expect(theirSave).toBeDisabled();
+
   // The office can't open the settings.
   await open(office, "/school-settings");
   await expect(office.getByRole("region", { name: "Closed quarters" })).toHaveCount(0);

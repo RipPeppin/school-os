@@ -32,23 +32,32 @@ export function ClosedGradesSection() {
   );
 }
 
+/** The choices that differ from the saved ones. */
+const changes = (next: ClosedGrades, saved: ClosedGrades): Partial<ClosedGrades> => ({
+  ...(next.rules !== saved.rules && { rules: next.rules }),
+  ...(next.scores !== saved.scores && { scores: next.scores }),
+});
+
 function ClosedGradesForm({ saved }: { saved: ClosedGrades }) {
   const { t } = useTranslation();
   const save = useSetClosedGrades();
-  // Only what this person picked, so a save never puts back someone else's change to the other choice.
+  // Only what this person changed, so a save never puts back someone else's change to the other choice. A
+  // choice put back to the saved one is no change, also when a refresh brings a newer saved one later.
   const [picked, setPicked] = useState<Partial<ClosedGrades>>({});
   const next = { ...saved, ...picked };
+  const changed = changes(next, saved);
+  const pick = (choice: Partial<ClosedGrades>) => setPicked(changes({ ...next, ...choice }, saved));
   const effects = [
-    next.rules !== saved.rules && t(`schoolSettings.closed.rulesEffect.${next.rules}`),
-    next.scores !== saved.scores && t(`schoolSettings.closed.scoresEffect.${next.scores}`),
-  ].filter((e) => e !== false);
+    changed.rules && t(`schoolSettings.closed.rulesEffect.${changed.rules}`),
+    changed.scores && t(`schoolSettings.closed.scoresEffect.${changed.scores}`),
+  ].filter((e) => e !== undefined);
   return (
     <form
       className="flex flex-col gap-6"
       onSubmit={(e) => {
         e.preventDefault();
         if (save.isPending) return;
-        save.mutate(picked, {
+        save.mutate(changed, {
           onSuccess: () => {
             setPicked({});
             toast.success(t("schoolSettings.saved"));
@@ -64,7 +73,7 @@ function ClosedGradesForm({ saved }: { saved: ClosedGrades }) {
           label: t(`schoolSettings.closed.rulesOption.${value}`),
           help: t(`schoolSettings.closed.rulesHelp.${value}`),
         }))}
-        onChange={(value) => setPicked((p) => ({ ...p, rules: value }))}
+        onChange={(value) => pick({ rules: value })}
       />
       <Choice
         legend={t("schoolSettings.closed.scores")}
@@ -74,7 +83,7 @@ function ClosedGradesForm({ saved }: { saved: ClosedGrades }) {
           label: t(`schoolSettings.closed.scoresOption.${value}`),
           help: t(`schoolSettings.closed.scoresHelp.${value}`),
         }))}
-        onChange={(value) => setPicked((p) => ({ ...p, scores: value }))}
+        onChange={(value) => pick({ scores: value })}
       />
       {/* Never hidden, so a screen reader hears what saving will do as soon as a choice changes. */}
       <div className="flex flex-col">
