@@ -122,12 +122,30 @@ test("a saved message stays while it is hovered or focused on purpose, and close
   await expect(message).toHaveCount(0);
 });
 
+test("a saved message is held again once the button under it scrolls away", async ({ as }) => {
+  const page = await as("staff-principal");
+  const { message, spot } = await coveredRename(page, `Scroll ${Date.now()}`, "en", false);
+  await page.mouse.move(spot.x, spot.y, { steps: 8 });
+  // The pointer stays put; only empty page is under the message now.
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await page.waitForTimeout(7000);
+  await expect(message).toBeVisible();
+  await page.mouse.move(450, 200);
+  await expect(message).toHaveCount(0, { timeout: 10_000 });
+});
+
 test("a message with a button stays while it is hovered on purpose, and its button works", async ({
   as,
 }) => {
   test.slow();
-  const reader = await as("staff-homeroom-2");
+  const reader = await as("staff-homeroom-2", { touch: true });
   await open(reader, "/");
+  // A button of the page behind the whole message.
+  await reader.evaluate(() => {
+    const under = document.createElement("button");
+    under.style.cssText = "position:fixed;inset:auto 0 0;height:12rem";
+    document.querySelector("main")?.append(under);
+  });
   const text = `Journey: the message with a button ${Date.now()}`;
   const writer = await as("staff-homeroom-5");
   await open(writer, "/staff-hub");
@@ -143,8 +161,12 @@ test("a message with a button stays while it is hovered on purpose, and its butt
   const alert = messages(reader).filter({ hasText: "New Staff Hub alerts" });
   await expect(alert).toBeVisible();
   const openIt = alert.getByRole("button", { name: "Open message" });
-  await openIt.hover();
+  const title = alert.getByText("New Staff Hub alerts");
+  await title.hover();
   await reader.waitForTimeout(7000);
+  await expect(alert).toBeVisible();
+  await title.tap();
+  await reader.waitForTimeout(1000);
   await expect(alert).toBeVisible();
   await openIt.click();
   await expect(reader.getByRole("article").filter({ hasText: text })).toBeVisible();
