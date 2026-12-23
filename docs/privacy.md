@@ -103,7 +103,7 @@ The rules for imports, alerts, exports and permissions come with each area's por
 
 A person can hold several roles (#119): a teacher who is also a parent sees their own child only as a parent, never with staff powers (`contract-suite.test.ts`: "a teacher-parent gets no staff powers over their child's other classes"). A person can also hold no role (#284): staff a staff import adds start with none, see only a "No access yet" page, and the server refuses them every procedure but their own account and language (`security.test.ts`: "staff with no role see who they are and nothing else"). Only the principal gives or takes the teacher role, on the Permissions page, and each change is logged. The server's audit log records permission changes, cover grants and host access (#123), changed grades (#129) and attendance corrections (#130).
 
-Unsent attendance marks stay in the teacher's browser (`localStorage`, per class and day) so a refresh or a dropped connection keeps them (ADR 0003). They hold student IDs and statuses, no names. A student's answers to an open quiz attempt, and its leave-the-tab log, stay in the same way, per attempt, until the hand-in reaches the server (issue 522). Every draft belongs to the signed-in person, so on a shared device nobody sees another person's, and signing out wipes them all (`apps/web/src/lib/device.ts`).
+Unsent attendance marks stay in the teacher's browser (`localStorage`, per class and day) so a refresh or a dropped connection keeps them (ADR 0003). They hold student IDs and statuses, no names. A student's answers to an open quiz attempt, and its leave-the-tab log, stay in the same way, per attempt, until the hand-in reaches the server (issue 522). Every draft belongs to the signed-in person, so on a shared device nobody sees another person's, and signing out wipes them all (`apps/web/src/lib/device.ts`). Each emergency alert without a definite answer leaves only the time it was started, per sender, until the sender hides the warning about that alert, never its text or who it goes to (issue 738).
 
 The service worker (`apps/web/sw.js`, #450) caches only the app's static files: the page, its scripts, styles, fonts and icons, the same for every person. API, sign-in and file responses never pass through it, so they keep `private, no-store` and nothing personal lands in its cache (`apps/web/e2e/server.offline-shell.e2e.ts`).
 
@@ -182,6 +182,8 @@ Defaults from ADR 0007. A school can shorten any period and lengthen it within l
 | Unexpected errors (`incident`: code, time, route with IDs masked, error name, stack frames; never a person, an error message or a query value) | 90 days; the server deletes older ones whenever a new one is saved |
 | Feedback notes (who sent it, the note, the page without its query, and the error code, version, language and screen size) | 90 days; the server deletes older ones whenever a new one is saved |
 | Uploaded import files (CSV) | At most 30 days after the import (owner, 2026-12-10); a school can shorten it. Today the server keeps none: it reads the CSV from the request and keeps only the imported records, where each came from (`import_ref`: source and source ID), and the audit entry (who, when, source, file name, counts) |
+
+The public website is separate from any school's data. A founding school application there (#877: school, name, role, email, student count, plan and note, never a student) is deleted after 12 months; see [Applications](site-structure.md#applications).
 
 How deletion works:
 

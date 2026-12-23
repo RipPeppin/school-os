@@ -207,6 +207,9 @@ importers:
       '@axe-core/playwright':
         specifier: 4.14.1
         version: 4.14.1(playwright-core@1.65.2)
+      '@cloudflare/workers-types':
+        specifier: 5.20261208.1
+        version: 5.20261208.1
       '@playwright/test':
         specifier: ^1.65.2
         version: 1.65.2

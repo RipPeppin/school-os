@@ -1,0 +1,25 @@
+---
+import Apply from "@/components/sections/Apply.astro";
+import NextSteps from "@/components/sections/NextSteps.astro";
+import PageIntro from "@/components/sections/PageIntro.astro";
+import Prices from "@/components/sections/Prices.astro";
+import BaseLayout from "@/layouts/BaseLayout.astro";
+import { dollars, plans } from "@/data/plans";
+
+const rate = `${dollars(plans.perStudentMonth)} per student per month`;
+---
+
+<BaseLayout
+  title="Plans"
+  description={`Run school-os yourself for free, or let us host it for ${rate}. Apply to be a founding school.`}
+>
+  <PageIntro title="Free to run yourself. Or we host it.">
+    <p>
+      Every school gets every feature. Hosting costs {rate}, and we are looking for our first
+      schools now.
+    </p>
+  </PageIntro>
+  <Prices />
+  <NextSteps />
+  <Apply />
+</BaseLayout>

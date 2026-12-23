@@ -14,7 +14,7 @@ let owner = "";
 export function setDraftOwner(personId: string) {
   owner = personId;
 }
-const stored = (key: string) => `${PREFIX}${owner}:${key}`;
+const stored = (key: string, by = owner) => `${PREFIX}${by}:${key}`;
 
 // Storage can throw on any call (a full quota, a private window, blocked site data); a draft then
 // lives only in memory instead of breaking the keystroke.
@@ -30,9 +30,16 @@ function safely<T>(run: () => T): T | undefined {
 export const readDraft = (storage: DraftStorage | undefined, key: string) =>
   (owner && storage && safely(() => storage.getItem(stored(key)))) || "";
 
-export function saveDraft(storage: DraftStorage | undefined, key: string, text: string) {
-  if (!owner || !storage) return;
-  safely(() => (text ? storage.setItem(stored(key), text) : storage.removeItem(stored(key))));
+/** `by` names whose draft it is when an answer may arrive after View as has switched the person. */
+export function saveDraft(
+  storage: DraftStorage | undefined,
+  key: string,
+  text: string,
+  by = owner,
+) {
+  if (!by || !storage) return;
+  const name = stored(key, by);
+  safely(() => (text ? storage.setItem(name, text) : storage.removeItem(name)));
 }
 
 /** Return only keys belonging to the current person, without exposing another account's text. */
