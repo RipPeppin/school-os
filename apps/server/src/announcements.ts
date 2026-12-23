@@ -245,7 +245,8 @@ async function reachArgs(context: SignedIn, studentId?: PersonId) {
   const groups = await groupAudiencesOf(context, studentId);
   return {
     everything: reach.everything,
-    noSchoolWide: reach.familyGone ?? false,
+    // Only there when set, so a made-up reader (the memo preview) needs no say in it.
+    ...(reach.familyGone && { noSchoolWide: true }),
     familyAlerts: can.seeFamilyAlerts(context.viewer),
     staff: staff.staff,
     staffGroupIds: staff.groupIds,
@@ -258,10 +259,7 @@ async function reachArgs(context: SignedIn, studentId?: PersonId) {
   };
 }
 
-export function reachFilter(
-  a: Column,
-  f: Omit<Awaited<ReturnType<typeof reachArgs>>, "noSchoolWide"> & { noSchoolWide?: boolean },
-): SQL | undefined {
+export function reachFilter(a: Column, f: Awaited<ReturnType<typeof reachArgs>>): SQL | undefined {
   return f.everything
     ? undefined
     : or(
