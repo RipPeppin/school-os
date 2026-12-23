@@ -436,7 +436,7 @@ test("the office marks a child in a group only their own parent runs", async ({ 
   const office = await as("staff-office");
   await open(office, "/");
   const waiting = row(office, "Layla Zaman").filter({ hasText: group });
-  await waiting.getByRole("link", { name: /^Mark ?: Layla Zaman$/ }).click();
+  await waiting.getByRole("link", { name: `Layla Zaman · ${group}` }).click();
   await expect(office.getByRole("heading", { name: `Attendance: ${group}` })).toBeVisible();
   await expect(office.getByText("Other students aren't listed.")).toBeVisible();
   await expect(row(office, "Sara Bakr")).toHaveCount(0);

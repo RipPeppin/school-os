@@ -273,12 +273,19 @@ function NeedsMark({
       <ul className="flex flex-col divide-y rounded-xl border bg-card">
         {students.map((row) => {
           const { student } = row;
+          const place =
+            row.kind === "group"
+              ? row.name
+              : sections.data?.find((s) => s.id === row.sectionId)?.courseName;
           const link = {
             className: buttonVariants({ variant: "outline", size: "sm" }),
             children: (
               <>
                 {t("home.office.mark")}
-                <span className="sr-only">: {personName(student)}</span>
+                <span className="sr-only">
+                  : {personName(student)}
+                  {place && ` · ${place}`}
+                </span>
               </>
             ),
           };
@@ -290,11 +297,7 @@ function NeedsMark({
               <span className="flex min-w-0 flex-1 flex-col">
                 <span className="truncate font-medium">{personName(student)}</span>
                 <span className="truncate text-sm text-muted-foreground">
-                  <bdi>
-                    {row.kind === "group"
-                      ? row.name
-                      : sections.data?.find((s) => s.id === row.sectionId)?.courseName}
-                  </bdi>
+                  <bdi>{place}</bdi>
                 </span>
               </span>
               {row.kind === "group" ? (
