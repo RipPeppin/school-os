@@ -51,6 +51,8 @@ import {
   Modal,
   People,
   PersonLine,
+  smallTouch,
+  touchSizes,
   useHub,
 } from "./parts.tsx";
 
@@ -70,7 +72,7 @@ export function MessageMenu({
       >
         <EllipsisIcon aria-hidden />
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-60">
+      <DropdownMenuContent align="end" className={cn("w-60", touchSizes)}>
         <DropdownMenuGroup>
           {actions.map(
             (item) =>
@@ -507,7 +509,11 @@ export const Message = memo(function Message({
             {first && !mine && (
               <Button
                 variant="ghost"
-                className="h-6 max-w-full min-w-0 shrink px-0 text-start text-xs text-foreground"
+                data-small=""
+                className={cn(
+                  "h-6 max-w-full min-w-0 shrink px-0 text-start text-xs text-foreground",
+                  smallTouch,
+                )}
                 onClick={() => show("profile")}
               >
                 <bdi className="truncate font-semibold">{author}</bdi>
@@ -671,12 +677,14 @@ export const Message = memo(function Message({
           </div>
         </div>
         {!m.deleted && (!!m.reactions.length || inlineReply) && (
-          <div className="mt-0.5 flex flex-wrap items-center gap-1">
+          <div className="mt-0.5 flex flex-wrap items-center gap-1 max-md:my-2 max-md:gap-y-5">
             {m.reactions.map((r) => (
               <Button
                 key={r.emoji}
                 disabled={!m.canReact}
                 size="sm"
+                data-small=""
+                className={cn("max-md:min-w-11", smallTouch)}
                 variant={r.mine ? "secondary" : "outline"}
                 aria-pressed={r.mine}
                 aria-label={t("reactionCount", { emoji: r.emoji, count: r.count })}

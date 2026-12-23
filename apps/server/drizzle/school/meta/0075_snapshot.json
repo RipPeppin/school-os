@@ -1,5 +1,5 @@
 {
-  "id": "08f94088-1e50-401e-9c89-3bd6d6d4a6e9",
+  "id": "7bdd8fe8-e7a9-4f43-8e92-55c50c3cc262",
   "prevId": "975b761e-e9a2-4aee-8050-23a708e5b54e",
   "version": "7",
   "dialect": "postgresql",
@@ -6116,6 +6116,12 @@
           "notNull": true,
           "default": false
         },
+        "left_on": {
+          "name": "left_on",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
         "updated_at": {
           "name": "updated_at",
           "type": "timestamp with time zone",
@@ -6784,13 +6790,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "handed_in_since": {
-          "name": "handed_in_since",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
         "comment": {
           "name": "comment",
           "type": "text",
@@ -7213,13 +7212,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": true
-        },
-        "closed_grades": {
-          "name": "closed_grades",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{\"rules\":\"keep\",\"scores\":\"chosen\"}'::jsonb"
         }
       },
       "indexes": {},

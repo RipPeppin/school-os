@@ -43,6 +43,8 @@ export function FamilyClassPage({
   const own = hasRole(me.person, "student") && studentId === me.person.id;
   const child = own ? undefined : me.students.find((s) => s.id === studentId);
   const back = { student: studentId };
+  // Units and discussions are closed to a student who left (issue 925).
+  const left = me.students.find((s) => s.id === studentId)?.left;
   const data = query.data;
   if (!data) {
     if (!query.isError) return <ListSkeleton rows={6} />;
@@ -90,7 +92,7 @@ export function FamilyClassPage({
       />
       <Grade data={data} />
       {data.missing.length > 0 && (
-        <PageSection title={t("classes.family.stillToTurnIn")}>
+        <PageSection title={t(left ? "classes.family.missing" : "classes.family.stillToTurnIn")}>
           <ul className={rowsClass}>
             {data.missing.map(({ lineItem, turnIn, comment }) => (
               <WorkRow
@@ -100,17 +102,21 @@ export function FamilyClassPage({
                 meta={`${t(`work.kind.${lineItem.kind}`)} · ${t("classes.family.wasDue", {
                   date: shortDate(lineItem.dueAt),
                 })}`}
-                note={t(
+                note={
                   turnIn === "handedIn"
-                    ? "classes.family.cameInLate"
-                    : turnIn === "online"
-                      ? own
-                        ? "classes.family.canTurnInSelf"
-                        : "classes.family.canTurnIn"
-                      : own
-                        ? "classes.family.askSelf"
-                        : "classes.family.ask",
-                )}
+                    ? t("classes.family.cameInLate")
+                    : left
+                      ? undefined
+                      : t(
+                          turnIn === "online"
+                            ? own
+                              ? "classes.family.canTurnInSelf"
+                              : "classes.family.canTurnIn"
+                            : own
+                              ? "classes.family.askSelf"
+                              : "classes.family.ask",
+                        )
+                }
                 end={<Badge variant="destructive">{t("classes.family.missing")}</Badge>}
                 comment={comment}
               />
@@ -154,33 +160,35 @@ export function FamilyClassPage({
           </ul>
         )}
       </PageSection>
-      <PageSection title={t("classes.family.about")}>
-        <ul className={rowsClass}>
-          <li>
-            <Link
-              to="/units"
-              search={{ student: own ? undefined : studentId, class: section.id }}
-              className={rowClass}
-            >
-              <IconTile icon={BookOpenIcon} tone="quiet" />
-              <RowText name={t("classes.family.units")} meta={t("classes.family.unitsDetail")} />
-              <Arrow />
-            </Link>
-          </li>
-          {own && (
+      {!left && (
+        <PageSection title={t("classes.family.about")}>
+          <ul className={rowsClass}>
             <li>
-              <Link to="/discussions" search={{ class: section.id }} className={rowClass}>
-                <IconTile icon={MessagesSquareIcon} tone="quiet" />
-                <RowText
-                  name={t("classes.family.discussions")}
-                  meta={t("classes.family.discussionsDetail")}
-                />
+              <Link
+                to="/units"
+                search={{ student: own ? undefined : studentId, class: section.id }}
+                className={rowClass}
+              >
+                <IconTile icon={BookOpenIcon} tone="quiet" />
+                <RowText name={t("classes.family.units")} meta={t("classes.family.unitsDetail")} />
                 <Arrow />
               </Link>
             </li>
-          )}
-        </ul>
-      </PageSection>
+            {own && (
+              <li>
+                <Link to="/discussions" search={{ class: section.id }} className={rowClass}>
+                  <IconTile icon={MessagesSquareIcon} tone="quiet" />
+                  <RowText
+                    name={t("classes.family.discussions")}
+                    meta={t("classes.family.discussionsDetail")}
+                  />
+                  <Arrow />
+                </Link>
+              </li>
+            )}
+          </ul>
+        </PageSection>
+      )}
     </Page>
   );
 }
@@ -226,7 +234,7 @@ function WorkRow({
   lineItem: ClassPage["scores"][number]["lineItem"];
   studentId: string;
   meta: string;
-  note?: string;
+  note?: string | undefined;
   end: ReactNode;
   comment: ClassPage["scores"][number]["comment"];
 }) {

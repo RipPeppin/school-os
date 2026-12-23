@@ -50,13 +50,30 @@ Also:
 
 - Students under 13 have no student-to-student messages. A school can't turn this on for them.
 - A former student keeps only permanent-record fields, seen by the Principal and the Office.
+- Families of a student who left get no more news ([#925](https://github.com/Today20092/school-os/issues/925)). See [When a student leaves](#when-a-student-leaves).
 - A teacher may opt in on the in-app calendar to section events across grades, including class work and due dates. Personal events remain visible only to their owner; the calendar feed remains limited to the teacher's own classes.
 - The help site and the admin settings both show this table, generated from the same permission definitions.
+
+### When a student leaves
+
+A student has left from their leaving date, by the school's time zone (`school-os admin set-leaving-date`), or at once when their account is disabled (`disable-person`). `enable-person` brings them back. There is no screen for this yet. A class enrolment that ends is not leaving: the student is still at the school.
+
+From then on, one rule (`atSchool` in `apps/server/src/access.ts`) applies to every feature, and the notice store and delivery apply it again whatever a feature listed:
+
+- The student gets no notice of any kind, in the app, by email, by text or on a phone.
+- Nobody gets school, grade, class or group news through that student: announcements, the memo, emergency alerts, surveys, absence notices, group meetings, shared calendar events, open conference times, lunch ordering, and class units and syllabus. Reach lines and alert counts leave them out.
+- A parent or guardian keeps all of it for a child who is still at the school. With none left, they also get no school-wide news. Staff keep their staff news whatever happens to their children.
+- The parent still reads the records of the child who left: grades, work, attendance and reports.
+- Personal messages between the school and the family still work, and a conference already booked stays on both calendars and on Conferences, where the parent can cancel it.
+- What one child's leaving closes is closed on that child's page only: the family's school-wide news still shows there while another child attends.
+- Home says the child has left and asks for nothing about them (work due, missing work, today's absence), and Grades and class pages keep missing work as a record without asking for it; Units and Discussions say why they are closed. Children still at the school are listed first.
+- Pages also hide older news they got only through that child, such as the old grade's announcements, and school-wide news once no child is left. A disabled account has no date to tell old from new.
 
 ### Enforced now
 
 | Rule | Test |
 | --- | --- |
+| A student who left gets no notice, and nobody gets school, grade, class or group news through them; a parent keeps their records and their personal messages (#925) | `apps/server/src/departed.test.ts`, `apps/web/e2e/journeys.departed.e2e.ts` |
 | A parent sees only their own children; a student only themself | `apps/server/src/contract-suite.test.ts`: "gives a parent their children and a student themself" |
 | An unknown viewer gets nothing | `apps/server/src/contract-suite.test.ts`: "refuses no session and an unknown viewer" |
 | A staff role limited to grades or classes reaches only those; an ability for the whole school (`SCHOOL_ABILITIES`) does nothing through a limited role | `apps/server/src/security.test.ts`, `packages/contract/src/abilities.test.ts` |

@@ -8,6 +8,7 @@ import { Page, PageHeader, PageSection } from "@school-os/ui/components/page";
 
 import { firstName, greetingKey, longDate, relativeDay } from "@school-os/ui/lib/format";
 import { AnnouncementList } from "../widgets/announcement-list.tsx";
+import { LeftNote } from "../widgets/left-note.tsx";
 import { TodoList } from "../widgets/todo-list.tsx";
 import { UpcomingEvents } from "../widgets/upcoming-events.tsx";
 import { ListSkeleton } from "@school-os/ui/components/list-skeleton";
@@ -27,21 +28,33 @@ export function StudentHome() {
 
   const overdue = data?.todo.filter((x) => x.state === "overdue").length ?? 0;
   const dueToday = data?.todo.filter((x) => x.state === "dueToday").length ?? 0;
+  const left = me.students[0]?.left;
 
   return (
     <Page>
       <PageHeader
         title={t(greetingKey(), { name: firstName(me.person) })}
-        description={data ? t("home.student.summary", { overdue, dueToday }) : longDate(me.today)}
+        description={
+          data && !left ? t("home.student.summary", { overdue, dueToday }) : longDate(me.today)
+        }
       />
-      <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-        <PageSection title={t("home.student.todo")}>
-          {data ? (
-            <TodoList items={data.todo} today={me.today} />
-          ) : (
-            error || <ListSkeleton rows={5} />
-          )}
-        </PageSection>
+      {left && <LeftNote>{t("home.left.self")}</LeftNote>}
+      <div
+        className={
+          left
+            ? "flex flex-col gap-8"
+            : "grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]"
+        }
+      >
+        {!left && (
+          <PageSection title={t("home.student.todo")}>
+            {data ? (
+              <TodoList items={data.todo} today={me.today} />
+            ) : (
+              error || <ListSkeleton rows={5} />
+            )}
+          </PageSection>
+        )}
         <div className="flex flex-col gap-8">
           <PageSection title={t("home.student.recentGrades")}>
             {data ? (

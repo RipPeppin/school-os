@@ -4,9 +4,10 @@
 // saved. Which provider a school uses is #23's decision; this file only takes the configured one.
 import { ORPCError } from "@orpc/server";
 import { type Alert, alertNoticeId, type ErrorData, smsSegments } from "@school-os/contract";
-import { and, asc, desc, eq, inArray, isNotNull } from "drizzle-orm";
-import { authed, can } from "./access.ts";
-import { school, wallTimeIn } from "./clock.ts";
+import { and, asc, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
+import { atSchool, authed, can } from "./access.ts";
+import { school, schoolToday, wallTimeIn } from "./clock.ts";
 import { config, type Config } from "./config.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
 import { errorKind, log } from "./log.ts";
@@ -35,7 +36,23 @@ type Reached = { id: string; name: string; phones: string[] };
 /** Every family and the mobile phones of its guardians who receive notices. */
 async function reach(db: SchoolDb): Promise<Reached[]> {
   const fm = t.familyMember;
-  const families = await db.select().from(t.family).orderBy(asc(t.family.id));
+  const student = alias(t.person, "student");
+  const today = await schoolToday(db);
+  // A family whose students have all left gets no alert and isn't counted (issue 925).
+  const gone = new Set(
+    (
+      await db
+        .select({ id: fm.familyId })
+        .from(fm)
+        .innerJoin(t.person, eq(t.person.id, fm.personId))
+        .where(eq(fm.kind, "student"))
+        .groupBy(fm.familyId)
+        .having(sql`not bool_or(${atSchool(today)})`)
+    ).map((f) => f.id),
+  );
+  const families = (await db.select().from(t.family).orderBy(asc(t.family.id))).filter(
+    (f) => !gone.has(f.id),
+  );
   const phones = await db
     .selectDistinct({ familyId: fm.familyId, phone: t.person.phone })
     .from(fm)
@@ -45,13 +62,14 @@ async function reach(db: SchoolDb): Promise<Reached[]> {
         eq(fm.kind, "guardian"),
         isNotNull(t.person.phone),
         // A guardian who left the school is texted nothing more (issue 537).
-        eq(t.person.disabled, false),
+        atSchool(today),
         inArray(
           t.person.id,
           db
             .select({ id: t.guardianship.guardianId })
             .from(t.guardianship)
-            .where(eq(t.guardianship.receivesNotices, true)),
+            .innerJoin(student, eq(student.id, t.guardianship.studentId))
+            .where(and(eq(t.guardianship.receivesNotices, true), atSchool(today, student))),
         ),
       ),
     );

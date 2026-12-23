@@ -450,7 +450,7 @@ export async function restoreLocked(opts: RestoreOptions) {
           sql`update school set memo_settings = (memo_settings - 'since' - 'from') || ${JSON.stringify(off)}::jsonb`,
         );
       }
-      // From before 0075: its backfill ran on empty tables, so it runs again on the rows.
+      // From before 0076: its backfill ran on empty tables, so it runs again on the rows.
       const results = backupFile.tables["result"] ?? [];
       if (!opts.atBackupVersion && results[0] && !("handed_in_since" in results[0]))
         await tx.execute(

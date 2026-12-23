@@ -204,6 +204,22 @@ for (const phone of [false, true])
     await expect(name(teacher.getByRole("article")).first()).toBeVisible();
     await expect(name(bubble(teacher, more))).toHaveCount(0);
 
+    // The name looks small; a finger still has 44px, counted where a press really lands.
+    if (phone)
+      expect(
+        await name(teacher.getByRole("article"))
+          .last()
+          .evaluate((el) => {
+            el.scrollIntoView({ block: "center" });
+            const box = el.getBoundingClientRect();
+            const x = box.x + box.width / 2;
+            let hit = 0;
+            for (let y = box.y - 30; y < box.bottom + 30; y++)
+              if (el.contains(document.elementFromPoint(x, y))) hit++;
+            return hit;
+          }),
+      ).toBeGreaterThanOrEqual(44);
+
     // A mouse gets buttons on hover; a finger gets one menu with the same actions.
     const target = bubble(teacher, asked);
     const act = async (label: "Quote" | "React", item: string) => {
@@ -240,6 +256,120 @@ for (const phone of [false, true])
     ).toBeVisible();
     await panel.getByRole("button", { name: "Close", exact: true }).click();
     await expect(panel).toHaveCount(0);
+  });
+
+for (const ar of [false, true])
+  test(`on a small phone ${ar ? "in Arabic " : ""}a conversation fills the screen, its tools are under "+", and Back brings the menu back (issue 905)`, async ({
+    as,
+  }) => {
+    const words = ar
+      ? {
+          more: "المزيد من خيارات الإرسال",
+          mention: "الإشارة إلى شخص",
+          files: "إرفاق ملفات",
+          mic: "تسجيل رسالة صوتية",
+          send: "إرسال",
+          back: "رجوع",
+          latest: "الأحدث",
+        }
+      : {
+          more: "More sending options",
+          mention: "Mention someone",
+          files: "Attach files",
+          mic: "Record a voice message",
+          send: "Send",
+          back: "Back",
+          latest: "Latest",
+        };
+    const page = await as("staff-math", {
+      phone: true,
+      language: ar ? "ar" : "en",
+    });
+    await page.setViewportSize({ width: 320, height: 640 });
+    await open(page, "/staff-hub?topic=demo-cover");
+    await expect(page.locator("html")).toHaveAttribute("dir", ar ? "rtl" : "ltr");
+    const reply = page.getByRole("textbox", { name: /Lunch duty/ });
+    const bars = page.locator("[data-app-bar], [data-phone-bar]");
+    const edges = () =>
+      page.getByRole("region", { name: /^Lunch duty/ }).evaluate((el) => {
+        const { top, bottom } = el.getBoundingClientRect();
+        return [Math.round(top), Math.round(innerHeight - bottom)];
+      });
+    await expect(reply).toBeVisible();
+    for (const each of await bars.all()) await expect(each).toBeHidden();
+    await expect.poll(edges).toEqual([0, 0]);
+
+    // One line, the microphone beside it, and room for a finger on everything.
+    const height = async () => (await reply.boundingBox())?.height ?? 0;
+    expect(await height()).toBeLessThanOrEqual(48);
+    await expect(button(page, words.mic)).toBeVisible();
+    await expect(button(page, words.send)).toHaveCount(0);
+    await expect(button(page, words.files)).toHaveCount(0);
+    await button(page, words.more).tap();
+    await expect(button(page, words.files)).toContainText(words.files);
+    const small = () =>
+      page.getByRole("main").evaluate((main) =>
+        [...main.querySelectorAll("button:not([data-small])")]
+          .map((el) => ({ box: el.getBoundingClientRect(), text: el.textContent }))
+          .filter(({ box }) => box.width > 0 && Math.min(box.width, box.height) < 43.5)
+          .map(({ box, text }) => `${text} ${box.width}x${box.height}`),
+      );
+    expect(await small()).toEqual([]);
+
+    // A message taller than the screen, so there is something to scroll.
+    await reply.fill(Array.from({ length: 30 }, (_, i) => `Shift ${i + 1}`).join("\n"));
+    await button(page, words.send).tap();
+    await expect(button(page, words.mic)).toBeVisible();
+    // The conversation scrolls; the page around it never does.
+    expect(
+      await page.evaluate(() => document.documentElement.scrollHeight - innerHeight),
+    ).toBeLessThanOrEqual(0);
+    await button(page, words.more).tap();
+
+    // Picking a tool goes back to the box; writing swaps the microphone for Send.
+    await button(page, words.mention).tap();
+    await expect(button(page, words.files)).toHaveCount(0);
+    await page
+      .locator("fieldset")
+      .getByRole("button", { name: /Imran Siddiqui/ })
+      .tap();
+    await expect(button(page, words.mic)).toHaveCount(0);
+    const text = `Journey 905 ${ar ? "Arabic" : "English"}: I can bring the sign-in sheet.`;
+    await page.keyboard.type(text);
+    expect(await height()).toBeGreaterThan(48);
+    await button(page, words.send).tap();
+    const sent = page.getByRole("article").filter({ hasText: text });
+    await expect(sent).toBeInViewport({ ratio: 1 });
+    await expect(button(page, words.mic)).toBeVisible();
+    expect(await height()).toBeLessThanOrEqual(48);
+
+    // Opening it again, and Latest, both end at the newest message.
+    const gap = () =>
+      page
+        .locator("section:has(> [data-message])")
+        .evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight);
+    await open(page, "/staff-hub?topic=demo-cover");
+    await expect(sent).toBeInViewport({ ratio: 1 });
+    expect(await gap()).toBeLessThan(2);
+    await page.locator("section:has(> [data-message])").evaluate((el) => el.scrollTo(0, 0));
+    await button(page, words.latest).tap();
+    await expect(sent).toBeInViewport({ ratio: 1 });
+    expect(await gap()).toBeLessThan(2);
+    // The tools make the conversation shorter, and it stays at its end.
+    await button(page, words.more).tap();
+    await expect(button(page, words.files)).toBeVisible();
+    await expect.poll(gap).toBeLessThan(2);
+    await expect(button(page, words.latest)).toHaveCount(0);
+
+    await button(page, words.back).tap();
+    for (const each of await bars.all()) await expect(each).toBeVisible();
+    expect(await small()).toEqual([]);
+
+    // A conversation that never loads still has its way back.
+    await page.route("**/rpc/staffHub/history", () => {});
+    await page.goto("/staff-hub?topic=demo-cover");
+    await button(page, words.back).tap();
+    for (const each of await bars.all()) await expect(each).toBeVisible();
   });
 
 test("an old activity link lands on the front page", async ({ as }) => {

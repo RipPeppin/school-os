@@ -1645,7 +1645,7 @@ describePostgres("closed grading periods on PostgreSQL", () => {
   });
 
   it("the upgrade starts with the school's defaults, and a hand-in after a missing mark still counts", async () => {
-    const file = new URL("../drizzle/school/0075_closed_grades.sql", import.meta.url);
+    const file = new URL("../drizzle/school/0076_closed_grades.sql", import.meta.url);
     const statements = (await readFile(file, "utf8")).split("--> statement-breakpoint");
     const id = await newClass();
     const [homework] = (await rules(id)).categories;

@@ -205,6 +205,8 @@ export const person = pgTable(
     enterToSend: boolean("enter_to_send").notNull().default(true),
     // Left the school: can't sign in, and their sessions stop, but their records stay (privacy.md).
     disabled: boolean().notNull().default(false),
+    // A student's first day no longer at the school: no news from then (issue 925). Null: still here.
+    leftOn: date("left_on", { mode: "string" }),
     // Set by a school-os edit of a field the import writes (name, grade, email, phone, title), so the next
     // import's preview flags it (#22). No such edit exists yet; language and permission changes don't count.
     updatedAt: timestamp("updated_at", { withTimezone: true, mode: "string" }),

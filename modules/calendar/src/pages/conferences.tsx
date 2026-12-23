@@ -94,9 +94,10 @@ export function FamilySection({
   students,
   slots,
 }: {
-  students: Person[];
+  students: (Person & { left?: true | undefined })[];
   slots: ConferenceSlot[];
 }) {
+  const allLeft = students.length > 0 && students.every((s) => s.left);
   const { t } = useTranslation();
   const fmt = useFormat();
   const { book, cancel } = useConferenceChange();
@@ -145,8 +146,12 @@ export function FamilySection({
       {!rows.length ? (
         <Empty>
           <EmptyHeader>
-            <EmptyTitle>{t("conferences.family.none")}</EmptyTitle>
-            <EmptyDescription>{t("conferences.family.noneHint")}</EmptyDescription>
+            <EmptyTitle>
+              {t(allLeft ? "conferences.family.noneLeft" : "conferences.family.none")}
+            </EmptyTitle>
+            <EmptyDescription>
+              {t(allLeft ? "conferences.family.noneLeftHint" : "conferences.family.noneHint")}
+            </EmptyDescription>
           </EmptyHeader>
         </Empty>
       ) : (

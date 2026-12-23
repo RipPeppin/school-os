@@ -561,8 +561,10 @@ for (const language of languages) {
       page.getByRole("textbox", { name: ar ? "الرسالة" : "Message", exact: true }),
     ).toBeVisible();
     await check(start);
+    // On a phone these tools are under "+", and delivery is there as "Schedule send".
+    if (ar) await action("المزيد من خيارات الإرسال").press("Enter");
     for (const label of ar ? ["التسليم", "إنشاء استطلاع"] : ["Delivery", "Create a poll"]) {
-      const trigger = action(label);
+      const trigger = action(label === "التسليم" ? "جدولة الإرسال" : label);
       await trigger.press("Enter");
       await check(label);
       if (label === (ar ? "إنشاء استطلاع" : "Create a poll")) {

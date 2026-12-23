@@ -28,6 +28,7 @@ import {
   membersOf,
   namedInGroups,
   withAccess,
+  isAtSchool,
 } from "./access.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
 import { batched, both, byId, shared } from "./db/share.ts";
@@ -155,7 +156,13 @@ export const core = {
     return {
       person: toPerson(person),
       school,
-      students: students.map(toPerson),
+      // Children still at the school come first, so screens open on one of them (issue 925).
+      students: students
+        .map((s) => ({
+          ...toPerson(s),
+          ...(!isAtSchool(s, context.today) && { left: true as const }),
+        }))
+        .toSorted((a, b) => Number(a.left ?? false) - Number(b.left ?? false)),
       today: context.today,
       singleKeyShortcuts: person.singleKeyShortcuts,
       enterToSend: person.enterToSend,

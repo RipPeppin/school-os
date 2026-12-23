@@ -57,22 +57,26 @@ export function Conversation(props: Props) {
   useEffect(() => {
     if (gone && draftTopic) discardReply(draftTopic);
   }, [gone, draftTopic]);
+  // On a phone the app's bars are away, so Back is here from the start, loading or not.
   // A failed reload keeps the conversation, and any reply still being sent, on screen.
-  if (query.error && !query.data)
+  if (!query.data)
     return (
       <section className="flex min-w-0 flex-col items-start gap-3 p-5">
         <Button variant="outline" onClick={props.back}>
           <ArrowLeftIcon className="rtl:rotate-180" aria-hidden />
           {t("back")}
         </Button>
-        {gone ? (
+        {!query.error ? (
+          <div className="w-full">
+            <Loading />
+          </div>
+        ) : gone ? (
           <p role="alert">{t("missing")}</p>
         ) : (
           <QueryError kind={errorKind(query.error)} onRetry={query.refetch} />
         )}
       </section>
     );
-  if (!query.data) return <Loading />;
   return (
     <Discussion
       {...props}
@@ -130,6 +134,7 @@ function Discussion({
   const participants = h.participants.length ? h.participants : (c?.members ?? []);
   const pane = useRef<HTMLElement>(null);
   const tail = useRef(true);
+  const paneHeight = useRef(0);
   const drawn = useRef<HubHistory | null>(null);
   const [atEnd, setAtEnd] = useState(true);
   const [quote, setQuote] = useState<HubSend["quote"]>(null);
@@ -178,11 +183,17 @@ function Discussion({
     // The last row, not its number: a reply shown before the server confirms it shares the number.
   }, [focus, last, newer, cursor]);
 
-  // The error's line shortens the pane, which would hide the newest reply.
-  useLayoutEffect(() => {
+  // A longer draft, an error line or a phone's keyboard shortens the pane, which would hide the newest reply.
+  useEffect(() => {
     const el = pane.current;
-    if (el && loadError && tail.current) el.scrollTop = el.scrollHeight;
-  }, [loadError]);
+    if (!el || typeof ResizeObserver !== "function") return undefined;
+    const observer = new ResizeObserver(() => {
+      paneHeight.current = el.clientHeight;
+      if (tail.current) el.scrollTop = el.scrollHeight;
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
 
   // A page fetch is not a read receipt. Advance only to the last row actually visible
   // in a foreground tab, including when the person stops partway through an older page.
@@ -299,11 +310,14 @@ function Discussion({
         aria-label={t("history")}
         ref={pane}
         className={cn(
-          "min-h-16 flex-1 overflow-y-auto overscroll-contain py-3 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring [@media(max-height:400px)]:min-h-10",
+          // Relative, so the screen-reader-only text in it scrolls with it and never lengthens the page.
+          "relative min-h-16 flex-1 overflow-y-auto overscroll-contain py-3 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring [@media(max-height:400px)]:min-h-10",
           spacing,
         )}
         onScroll={(e) => {
           const el = e.currentTarget;
+          // The browser moved it for a new height, not the person; the observer above follows.
+          if (tail.current && el.clientHeight !== paneHeight.current) return;
           tail.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
           setAtEnd(tail.current);
         }}
@@ -339,6 +353,8 @@ function Discussion({
                 // Off-screen messages skip layout and paint until they scroll near. Paint containment clips
                 // focus rings at the edge: widen the clip, or skip the saving where that is unsupported.
                 "min-w-0 [contain-intrinsic-size:auto_72px] [content-visibility:auto] [overflow-clip-margin:4px] not-supports-[overflow-clip-margin:4px]:[content-visibility:visible]",
+                // The newest are always measured, so the end of the conversation is where it really is.
+                i >= messages.length - 30 && "[content-visibility:visible]",
                 messageId === m.id && "rounded-lg ring-2 ring-ring",
               )}
             >
