@@ -269,7 +269,7 @@ function Menu({ me }: { me: ReturnType<typeof useMe> }) {
       <div
         className={
           pathname === "/staff-hub"
-            ? "flex h-[calc(100dvh-3.5rem-var(--phone-bar,0px))] flex-col"
+            ? "flex h-[calc(100dvh-3.5rem-var(--phone-bar,0px)-var(--phone-dock,0px))] flex-col"
             : "mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 lg:py-8"
         }
       >

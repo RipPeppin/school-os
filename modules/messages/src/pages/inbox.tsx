@@ -90,6 +90,7 @@ export function InboxPage({
             // While a new message is being written, it must not float over that form on a phone.
             <Button
               className={cn(compose && "max-md:hidden")}
+              data-no-dock={compose || undefined}
               render={<Link to="/inbox" search={{ compose: true }} />}
             >
               <PencilIcon data-icon="inline-start" aria-hidden="true" />

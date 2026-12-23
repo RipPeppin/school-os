@@ -142,7 +142,10 @@ export function AppShell({
         </Sidebar>
         <SidebarInset className="min-w-0">
           <header className="sticky top-0 z-10 flex h-14 shrink-0 items-center gap-2 border-b bg-background px-4">
-            <SidebarTrigger className="-ms-1" label={mobile ? accountLabel : menuLabel}>
+            <SidebarTrigger
+              className="-ms-1 max-md:size-11"
+              label={mobile ? accountLabel : menuLabel}
+            >
               {mobile ? <CircleUserRoundIcon className="size-5" /> : undefined}
             </SidebarTrigger>
             <div className="min-w-0 flex-1">{header}</div>
@@ -213,7 +216,7 @@ function PhoneBar({
                 link as React.ReactElement<React.ComponentProps<"a">>,
                 {
                   className:
-                    "flex min-h-14 w-full flex-col items-center justify-start gap-0.5 py-1.5 text-center text-xs text-muted-foreground outline-none focus-visible:ring-3 focus-visible:ring-ring focus-visible:ring-inset aria-[current=page]:font-bold aria-[current=page]:text-foreground",
+                    "flex min-h-14 w-full flex-col items-center justify-start gap-0.5 py-1.5 text-center text-[length:min(0.75rem,3.75vw)] leading-tight text-muted-foreground outline-none focus-visible:ring-3 focus-visible:ring-ring focus-visible:ring-inset aria-[current=page]:font-bold aria-[current=page]:text-foreground",
                   ...(item.isActive && { "aria-current": "page" }),
                 },
                 // The pill and the bold word mark the current place without relying on colour.
@@ -228,13 +231,15 @@ function PhoneBar({
                   {item.badge ? (
                     <span
                       aria-hidden={!!item.badgeLabel}
-                      className="absolute -top-1 end-0 rounded-full bg-primary px-1 text-[0.6875rem] leading-4 font-bold text-primary-foreground tabular-nums"
+                      className="absolute -top-1 end-0 rounded-full bg-primary px-1 text-[length:min(0.6875rem,3.4vw)] leading-snug font-bold text-primary-foreground tabular-nums"
                     >
                       {item.badge > 99 ? "99+" : item.badge}
                     </span>
                   ) : null}
                 </span>,
-                <span key="label" className="max-w-full wrap-anywhere">
+                // Whole words only: large text grows these less than the page, and a word still too
+                // long is cut on screen while a screen reader gets all of it.
+                <span key="label" className="w-full overflow-hidden text-ellipsis">
                   {item.label}
                 </span>,
                 item.badgeLabel && (
