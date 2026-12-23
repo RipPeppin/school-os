@@ -2,28 +2,29 @@
 import BaseLayout from "@/layouts/BaseLayout.astro";
 import FeatureGroups from "@/components/sections/FeatureGroups.astro";
 import FeaturesIntro from "@/components/sections/FeaturesIntro.astro";
+import FeatureTour from "@/components/sections/FeatureTour.astro";
 import { parseFeatures } from "@/data/features";
 import markdown from "../../../../../docs/features.md?raw";
 
 const list = parseFeatures(markdown);
-const roadmapUrl = "https://github.com/Today20092/school-os/blob/main/docs/roadmap.md";
 ---
 
 <BaseLayout
   title="Features"
-  description="Everything school-os plans to have, and which features work in the app today."
+  description="Try teaching, grading, attendance and family messages in a made-up school. See what works in the alpha and what is planned."
 >
-  <FeaturesIntro list={list} roadmapUrl={roadmapUrl} />
+  <FeatureTour />
+  <FeaturesIntro list={list} />
   <FeatureGroups
     id="core"
     title="Core"
-    lead="What every school gets. No school turns it off, and every module needs it."
+    lead="The shared parts of school-os, from sign-in to school records."
     groups={list.core}
   />
   <FeatureGroups
     id="modules"
     title="Modules"
-    lead="Parts a school turns on when it needs them."
+    lead="Tools for specific school tasks. The ability to switch whole modules on or off is planned."
     groups={list.modules}
   />
 </BaseLayout>

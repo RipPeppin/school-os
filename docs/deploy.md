@@ -1,6 +1,6 @@
 # Deploying school-os
 
-A school-os install is one Docker image and one Compose file ([ADR 0008](adr/0008-install-and-admin-command-line.md)): the app, PostgreSQL, Caddy for HTTPS, and a daily backup job. One install can serve several schools, each on its own host name with its own database ([ADR 0004](adr/0004-one-database-per-school.md)).
+A school-os install is one Docker image and one Compose file ([ADR 0008](adr/0008-install-and-admin-command-line.md)): the app, PostgreSQL, Caddy for HTTPS, and a backup service. One install can serve several schools, each on its own host name with its own database ([ADR 0004](adr/0004-one-database-per-school.md)).
 
 Status: **beta**. Read [Known gaps](#known-gaps) before you put a school on it.
 
@@ -66,6 +66,7 @@ Nobody can create their own account. A sign-in works only when its email belongs
 | Health check | `docker compose exec app school-os doctor` |
 | Logs | `docker compose logs -f app` |
 | Back up now | `docker compose exec app school-os backup --dir /backups` |
+| Are the backups healthy? | `docker compose exec backup school-os backup-status --dir /backups` |
 | List backups | `docker compose exec app ls -l /backups` |
 | Restore a school (stops the server first) | `docker compose stop app && docker compose run --rm app school-os restore --file /backups/<file>.json --yes && docker compose start app` |
 | Export a school's data | `docker compose exec app school-os export --school oak --dir /backups` |
@@ -162,22 +163,86 @@ docker run --rm -v school-os_pgdata18:/v:ro postgres:19.0-alpine test -f /v/18/d
 
 ## Backups
 
-- The `backup` service writes each school's rows to the `backups` volume once a day and deletes copies older than `BACKUP_KEEP_DAYS` (14 by default). It checks every hour, so a restart backs up at once when the newest backup is over a day old, and a failed backup retries within the hour. It deletes old copies only after a backup succeeds. A failure prints a line starting `ERROR school-os backup failed` to `docker compose logs backup`; check for it. An app start writes a backup too when it has migrations to run.
+- The `backup` service runs `school-os backup-run` every hour, which does whatever is due:
+  1. Backs up each school whose newest backup is over a day old. A failed one is tried again the next hour, and doesn't stop the others.
+  2. Deletes copies older than `BACKUP_KEEP_DAYS` (14 by default), only once every school has a new one.
+  3. Sends an encrypted copy [off the server](#backups-off-the-server), if you set that up.
+  4. Once a week, restores the newest backups into a scratch database, from the off-server copy if there is one. It counts every table's rows, checks every uploaded file is there, and deletes the scratch database. No school is touched.
+  5. Checks that at least 10% of the disk is free.
+- When a check fails, `HOST_EMAIL` gets an email, again each day while it lasts, and once more when all is well. Emails name schools and checks, never people. [What to do about each one](#when-a-backup-check-fails).
+- `school-os backup-status --dir /backups --json` says when each part last worked, and fails with the reason if anything is wrong. `docker compose ps backup` shows the same as `healthy` or `unhealthy`.
+- An app start writes a backup too when it has migrations to run.
 - Each backup file is written to a temporary `.partial` file and renamed when complete, and ends with a SHA-256 checksum. A restore refuses a file that is damaged, edited or cut short. Each file also records the school's host name, so a lost control database can be rebuilt with `add-school`.
 - Each backup also copies the school's uploaded files to `/backups/files/<school>/`, only the new ones each time. A copy is removed only when no kept backup lists its file, so restoring any backup from the last `BACKUP_KEEP_DAYS` finds its files. A restore puts back any listed file that storage has lost.
 - If a backup finds no stored files while earlier backups list some, it stops with `files_unreachable` and changes nothing: the process can't see the files (check the `files` volume or `S3_BUCKET`).
-- The backups live on the same server, so copy them to another one daily, with their `files` folder. They hold all of a school's personal data, so keep the copy private. A host or VPS snapshot schedule does this, or run this and move the file off the server:
+- The backups live on the same server until you set up the off-server copy below. They hold all of a school's personal data. To take a copy by hand, run this and move the file off the server:
 
   ```sh
   umask 077
   docker compose exec -T backup tar -C /backups -c . > ~/school-os-backups.tar
   ```
 
-- Test a restore before the school relies on it. `scripts/smoke.sh` runs the steps below in CI with two generated schools.
+### Backups off the server
+
+Without this, losing the server loses the backups with it. school-os uses [restic](https://restic.net) to encrypt each school's newest backup and uploaded files on the server, every day, and send them to S3-compatible storage. The storage company can't read them.
+
+1. **Open a storage account with a different company** than the one that runs the server, with its own login and two-step sign-in.
+2. **Make a private bucket that keeps old versions** (versioning on), with a lifecycle rule that deletes old versions after 14 days, or your `BACKUP_KEEP_DAYS`. On Backblaze B2, versions are kept by default and the rule is `daysFromHidingToDeleting`.
+3. **Make a key for that bucket alone that can list, read, write and delete by name, but not delete old versions** or change the bucket. On AWS that is a policy without `s3:DeleteObjectVersion`. On Backblaze B2 it is a key with `listBuckets`, `listFiles`, `readFiles` and `writeFiles` but not `deleteFiles`; make it with their API (`b2_create_key`), where you name each capability. With this key, someone who breaks into the server can hide the copies but not destroy them, and you have until the lifecycle rule runs to bring them back. `scripts/smoke.sh` tests this against a bucket set up this way; it has not been tried at each storage company, so check it once at yours.
+4. Fill in `RESTIC_REPOSITORY`, `RESTIC_PASSWORD`, `BACKUP_ACCESS_KEY_ID` and `BACKUP_SECRET_ACCESS_KEY` in `.env`, then run `docker compose up -d`.
+5. **Save `.env` in a password manager.** Without `RESTIC_PASSWORD` nobody can read the copies.
+6. Wait for the first copy, then read the result. If it says another run is going, try again when that one is done. `copiedAt` has a time and `testedFrom` says `the off-server copy`.
+
+   ```sh
+   docker compose exec backup school-os backup-run --dir /backups --json
+   ```
+
+A copy is dropped after `BACKUP_KEEP_DAYS`, and the storage deletes it for good when the lifecycle rule runs. So a record deleted from a school can stay in the copies for about twice `BACKUP_KEEP_DAYS`.
+
+### An alarm from outside
+
+A server that is down can't email you. Set up two things that run somewhere else. Neither gets any school data.
+
+- **A heartbeat monitor**, such as healthchecks.io: put its `https://` address in `BACKUP_PING_URL`. The backup service calls it every hour while everything is well. Set it to alert after 3 hours of silence.
+- **An uptime monitor** on `https://<host name>/health` for each school, which answers `ok`.
+
+### When a backup check fails
+
+| Check | What to do |
+| --- | --- |
+| `backup of <school>` | Run `school-os doctor`. "Found no stored files" means the `files` volume or `S3_BUCKET` isn't visible to the backup service. |
+| `copy off the server` | The email has restic's own words: usually the key, the password or the network. |
+| `copy off the server`: the storage is empty | Something deleted the copies. Treat it as a [breach](privacy.md#breach-response-plan) until you know. With the storage account's own login, remove the delete markers from the bucket and replace the server's key. Then run `restic unlock --remove-all` and `restic check` as shown below. |
+| `restore test`: cut off | The backup service was stopped, or ran out of memory on a large school. If it says so again the next day, raise `backup`'s `memory` limit in `compose.yaml`. |
+| `restore test`: anything else | The newest backup doesn't come back whole. Raise `BACKUP_KEEP_DAYS` to keep the older ones until you know why. |
+| `disk space` | Make the disk bigger, or run `docker image prune`. |
+| `backup routine` | The control database didn't answer. Run `docker compose ps` and `docker compose logs db`. |
+
+To run restic by hand, such as to list the copies:
+
+```sh
+docker compose run --rm --no-deps app sh -c 'AWS_ACCESS_KEY_ID=$BACKUP_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY=$BACKUP_SECRET_ACCESS_KEY restic --no-cache snapshots'
+```
+
+### Encryption
+
+- **On the way:** HTTPS to browsers and to the storage.
+- **Off the server:** restic encrypts the copies before they leave.
+- **On the server:** PostgreSQL has no encryption of its own for stored data, and the backups kept there aren't encrypted either. Choose a host that encrypts its disks, or put Docker's data folder on an encrypted volume. That protects a stolen or discarded disk. It doesn't protect against someone who gets into the running server.
 
 ### If the server is lost
 
 You need the copy of the backups, the copy of `.env`, and a new server with Docker. Anything written after the last copied backup is lost.
+
+**With the off-server copy**, get school-os and put `.env` back as in step 1 below, then run this in place of steps 2 and 3:
+
+```sh
+docker compose run --rm app school-os restore-offsite --dir /backups --yes
+```
+
+It adds every school under its old host name and brings back its records and uploaded files. Then go on from step 4. `--school oak` brings back one school. `--snapshot <ID>` goes back to an earlier day's copy.
+
+**With a copy you made by hand**, follow every step.
 
 1. On the new server, get the same release of school-os (or a newer one) and put `.env` back. Build the image, but **don't start the server yet**:
 
@@ -223,6 +288,6 @@ Webhooks never reach the host's own network unless `WEBHOOKS_ALLOW_PRIVATE=on`: 
 ## Known gaps
 
 - Setup only adds. To end an enrolment or remove a teacher from a class, there is no command yet.
-- Backups are daily, not continuous, and stay on the server unless you copy them off.
+- Backups are daily, not continuous: losing the server can lose up to a day of changes. They stay on the server until you set up [the off-server copy](#backups-off-the-server).
 - One app container. It serves a school of a few hundred people; it isn't set up to run several copies behind a load balancer.
 - The Arabic interface text is machine-drafted and needs a fluent review before families see it.

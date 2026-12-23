@@ -4,6 +4,9 @@
 
 FROM node:24.24.0-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8 AS node
 
+# Encrypts and sends the off-server backups (apps/server/src/admin/offsite.ts).
+FROM restic/restic:0.20.0@sha256:93999df80d4ac6cb148e82d2ef1fe6a81996f17ff535e772723538211b31555a AS restic
+
 FROM node AS build
 ENV PNPM_HOME=/pnpm PATH=/pnpm:$PATH CI=true
 RUN corepack enable
@@ -28,6 +31,9 @@ RUN rm -rf node_modules apps/*/node_modules packages/*/node_modules modules/*/no
 FROM node AS runtime
 WORKDIR /app
 ENV NODE_ENV=production PORT=3000 WEB_ROOT=/app/apps/web/dist FILE_STORAGE_DIR=/data/files
+COPY --from=restic /usr/bin/restic /usr/local/bin/restic
+# The slim image has no certificate authorities; Node brings its own, restic needs these.
+COPY --from=restic /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=build /app/package.json /app/pnpm-workspace.yaml ./
 COPY --from=build /app/node_modules node_modules
 COPY --from=build /app/packages/contract packages/contract
