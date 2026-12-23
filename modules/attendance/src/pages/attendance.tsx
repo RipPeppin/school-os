@@ -118,10 +118,12 @@ function Register({ of }: { of: RegisterOf }) {
             }
             save.mutate({
               date: today.data.date,
-              entries: mine.map((en) => ({
-                studentId: en.student.id,
-                status: statusOf(en.student.id),
-              })),
+              // Only what differs from the saved mark, so a register someone else also has open keeps
+              // their marks. A student without one is sent as shown.
+              entries: mine
+                .map((en) => ({ ...en, chosen: statusOf(en.student.id) }))
+                .filter((en) => en.chosen !== (waiting[en.student.id] ?? en.status))
+                .map((en) => ({ studentId: en.student.id, status: en.chosen })),
             });
           }}
           className="flex flex-col gap-4"
