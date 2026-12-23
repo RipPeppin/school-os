@@ -241,7 +241,7 @@ Modules are listed in the order the [roadmap](roadmap.md) proposes to build them
 | Grading scale | The school sets its letter grades and their cut-offs. | A | Canvas, School Pro, Classroom (paid) | pilot | Planned |
 | Grades by quarter | Grades add up separately for each grading period. A closed one keeps the grading rules it had when its class's rules change later. | T, A | Canvas, School Pro, Classroom (paid) | pilot | Working |
 | Missing, late and excused | The teacher marks work missing, late or excused. | T | Canvas, Classroom | pilot | Working |
-| Post when ready | The teacher holds grades until they choose to show them. | T | Canvas | pilot | Working |
+| Post when ready | Families can see saved scores on a posted assignment. To keep scores private, choose “Hold scores” on the assignment before entering them, then “Post scores” when ready. | T | Canvas | pilot | Working |
 | Live grades for families | Parents and students in grades 6–12 see grades as soon as they are posted. | P, 612 | Canvas, School Pro | pilot | Working |
 | Grade export | A teacher can download class scores as a CSV file from the gradebook. This is separate from the OneRoster class lists. | T, A | Classroom | pilot | Working |
 | Final grade override | The teacher sets a final grade that differs from the calculated one. | T | Canvas | beta | Working |
@@ -264,7 +264,7 @@ Modules are listed in the order the [roadmap](roadmap.md) proposes to build them
 | Daily attendance | The homeroom teacher marks each student present, absent or late. | T | School Pro | pilot | Planned |
 | Class attendance | Each teacher marks attendance for their own class. | T | School Pro | pilot | Working |
 | Attendance codes | The school sets its own codes, for example excused or tardy. | A | School Pro | pilot | Planned |
-| Alert to parents | When a child is marked absent or late, their parent sees a notice on Home and can send the office a reason. | P | new | pilot | Working |
+| Alert to parents | Parents get a notice when their child is marked absent or late. If the office messages them about an absence, they can reply with the reason. | P | new | pilot | Working |
 | Today's absences | The office sees which absences have no reason yet. | A | new | pilot | Working |
 | Attendance history | Parents and students see the attendance record. | P, 612 | School Pro | pilot | Planned |
 | Report an absence | A parent reports an absence ahead of time, and the office sees it. | P, A | new | beta | Planned |

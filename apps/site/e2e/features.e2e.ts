@@ -7,6 +7,9 @@ test("a visitor opens a school task as the right person in the demo", async ({ p
   await page.goto("/features/");
   const main = page.getByRole("main");
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  await page.evaluate(() => (document.documentElement.style.fontSize = "200%"));
+  expect(await main.evaluate((element) => element.scrollWidth)).toBe(320);
+  await page.evaluate(() => document.documentElement.style.removeProperty("font-size"));
   for (const [name, path] of [
     ["Open the gradebook as a teacher", "classes/section-36/grades?as=staff-math"],
     ["Read messages as a parent", "inbox?as=guardian-demo-1"],
