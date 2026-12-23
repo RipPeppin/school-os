@@ -370,7 +370,13 @@ export function AssignmentForm({
             <SaveProblem
               kind={deleted ? "notFound" : errorKind(save.error)}
               isNew={!editing}
-              refused={t(unavailable.length ? "errors.standardUnavailable" : "work.notSaved")}
+              refused={t(
+                unavailable.length
+                  ? "errors.standardUnavailable"
+                  : errorKind(save.error) === "categoryNotInPeriod"
+                    ? "errors.categoryNotInPeriod"
+                    : "work.notSaved",
+              )}
               note={showsNow && t("work.mineShows")}
               theirs={{ load: loadTheirs, pending: theirs.isPending, failed: theirs.isError }}
               onSaveMine={() => {

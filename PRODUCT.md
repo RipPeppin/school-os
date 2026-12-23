@@ -19,6 +19,7 @@ One place where a school runs its classes, grades, attendance, messages, calenda
 
 - **One place, not five tools.** Today the pilot school's work is split across School Pro, Google Classroom, Word and Excel files, email and WhatsApp (README "Why we are building it").
 - **Free, open source, the school's own data.** AGPL-3.0; a school can run it on its own server; no fee to run it yourself. Hosting by us is optional and has one public price (`apps/site/src/data/plans.ts`).
+- **Made by Muslims, as part of our faith.** Serving children, families and teachers is part of our faith, and good school software shouldn't be only for schools that can pay a lot. That is why school-os is free to run yourself and hosted at a fair, public price. We start with Islamic schools, and every school is welcome. This is a main purpose of the project, so the website says it plainly. Use the shared text in `apps/site/src/data/values.ts`. Only the owner chooses a religious quotation or phrase.
 - **Built for Islamic schools too.** English and Arabic (right to left) in the app; Hifdh progress and the Islamic calendar are planned modules.
 - **Built with a real school.** Shaped by one pilot school's staff, parents and students. Do not name the school publicly until it agrees.
 

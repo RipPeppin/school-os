@@ -24,7 +24,12 @@ export function QueryError({
   return (
     <div className={cn("flex flex-wrap items-center gap-3", className)}>
       <ErrorText>{t(`errors.${kind}`)}</ErrorText>
-      <Button variant="outline" size="sm" onClick={() => void onRetry()}>
+      <Button
+        variant="outline"
+        size="sm"
+        className="min-h-11 sm:min-h-0"
+        onClick={() => void onRetry()}
+      >
         {t("queryError.retry")}
       </Button>
     </div>

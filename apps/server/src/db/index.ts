@@ -38,8 +38,11 @@ export const POOL_LIMITS = {
   options: "-c jit=off",
 } satisfies PoolConfig;
 export const MAX_SCHOOL_POOLS = 7;
-/** An evicted pool closes this long after eviction, so requests already using it can finish. */
-const RETIRE_AFTER_MS = 60_000;
+/**
+ * An evicted pool closes this long after eviction, so requests already using it can finish. Longer
+ * than the app waits for an emergency alert (ALERT_TIMEOUT_MS in apps/web), which saves after its texts.
+ */
+const RETIRE_AFTER_MS = 6 * 60_000;
 
 /**
  * An idle connection that Postgres drops (a restart, a failover) makes the pool emit "error";

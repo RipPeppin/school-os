@@ -204,11 +204,16 @@ test("a mention stays on the row under a later reply (issue 848)", async ({ as }
   await open(teacher, "/staff-hub");
 
   const principal = await as("staff-principal");
+  // A slow device draws late: keys typed right after picking the name must all land, in order.
+  await principal.addInitScript(() => {
+    window.requestAnimationFrame = (f) => window.setTimeout(() => f(performance.now()), 150);
+  });
   await open(principal, `/staff-hub?channel=staff&topic=${topic}`);
   const box = principal.getByRole("textbox", { name: /^Reply/ });
   await box.pressSequentially("@Grace");
   await principal.locator("fieldset").getByRole("button", { name: "Grace Okafor" }).click();
-  await box.pressSequentially(asked);
+  // Typed as a person would, into whatever has the focus.
+  await principal.keyboard.type(asked);
   await principal.getByRole("button", { name: "Send", exact: true }).click();
   await expect(principal.getByRole("article").filter({ hasText: asked })).toBeVisible();
   await answer(principal, after);
@@ -253,10 +258,43 @@ test("a failed load says so beside the conversations, and a long list has more (
 }) => {
   const teacher = await as("staff-homeroom-1", { refused: 500 });
   const front = "**/rpc/staffHub/front";
-  await teacher.route(front, (route) => route.fulfill({ status: 500 }));
+  let answering = true;
+  let reloads = 0;
+  await teacher.route(front, async (route) => {
+    if (answering) await route.fulfill({ status: 500 });
+    else reloads += 1;
+  });
   await open(teacher, "/staff-hub?view=all");
   const retry = places(teacher).getByRole("button", { name: "Try again" });
   await expect(retry).toBeVisible();
+
+  // A colleague posts while the load is failed. Try again stays: it must not go back to loading, which
+  // on a busy day it would never leave. Held here, so a second load could not bring the button back.
+  answering = false;
+  const news = "Journey: the hall is booked on Thursday.";
+  const principal = await as("staff-principal");
+  await open(principal, "/staff-hub?channel=staff");
+  await button(principal, "New topic").click();
+  const modal = principal.getByRole("dialog");
+  await modal.getByRole("textbox", { name: "Message" }).fill(news);
+  await modal.getByRole("button", { name: "Send", exact: true }).click();
+  const list = teacher.getByRole("list", { name: "Conversations" });
+  await expect(list.getByRole("button", { name: new RegExp(news) })).toBeVisible();
+  await expect(retry).toBeVisible();
+  // Reading it sends a read marker on its own, which must not load again either. A held load times out
+  // and brings the button back, so count the loads; the last reply gives one time to start.
+  const marked = () => teacher.waitForResponse("**/rpc/staffHub/state");
+  const opened = marked();
+  await list.getByRole("button", { name: new RegExp(news) }).click();
+  await opened;
+  const again = marked();
+  await answer(principal, "Journey: from two o'clock.");
+  await again;
+  const last = "Journey: bring your own chair.";
+  await answer(principal, last);
+  await expect(teacher.getByRole("article").filter({ hasText: last })).toBeVisible();
+  await expect(retry).toBeVisible();
+  expect(reloads).toBe(0);
   await teacher.unroute(front);
   await retry.click();
   await expect(retry).toHaveCount(0);

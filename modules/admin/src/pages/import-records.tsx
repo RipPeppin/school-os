@@ -160,7 +160,9 @@ export function RecordsImport({ kind }: { kind: RecordKind }) {
               {t(
                 errorKind(commit.error) === "forbidden" && kind === "sections"
                   ? "import.ownClass"
-                  : "import.failed",
+                  : errorKind(commit.error) === "categoryNotInPeriod"
+                    ? "errors.categoryNotInPeriod"
+                    : "import.failed",
               )}
             </ErrorText>
           )}
