@@ -258,8 +258,8 @@ function Discussion({
           <h2 className="flex font-semibold" title={title(h)}>
             <bdi className="truncate">{title(h)}</bdi>
           </h2>
-          <p className="truncate text-xs text-muted-foreground">
-            {c ? <bdi>{channelName(c.id)}</bdi> : t("privateChat")}
+          <p className="flex text-xs text-muted-foreground">
+            <bdi className="truncate">{c ? channelName(c.id) : t("privateChat")}</bdi>
           </p>
         </div>
         <TopicActions
