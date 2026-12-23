@@ -16,6 +16,7 @@ import { and, asc, eq, gte, inArray, lt, or, sql } from "drizzle-orm";
 import {
   type SignedIn,
   type Viewing,
+  type Reach,
   can,
   factsOf,
   inForceOn,
@@ -141,10 +142,10 @@ export const eventsFor = async (
   );
 
 /** Which of these ids are shared events (the kind staff add by hand) this person sees. */
-export async function seenSchoolEvents(v: Viewing, ids: string[]) {
+export async function seenSchoolEvents(v: Viewing, ids: string[], as?: Reach) {
   if (!ids.length) return new Map<string, CalendarEvent>();
   const rows = await v.db.select().from(t.calendarEvent).where(inArray(t.calendarEvent.id, ids));
-  const reach = await reachOf(v);
+  const reach = as ?? (await reachOf(v));
   return new Map(
     rows
       .filter((row) => isSchoolEvent(toEvent(row)) && seesEvent(v.viewer, row, reach))

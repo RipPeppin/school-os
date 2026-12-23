@@ -512,6 +512,13 @@
       "when": 1797997972704,
       "tag": "0072_closed_grading_rules",
       "breakpoints": true
+    },
+    {
+      "idx": 73,
+      "version": "7",
+      "when": 1798001665850,
+      "tag": "0073_memo_schedule",
+      "breakpoints": true
     }
   ]
 }

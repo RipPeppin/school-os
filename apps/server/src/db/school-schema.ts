@@ -40,6 +40,8 @@ import {
   type AnnouncementAudience,
   type MemoAudience,
   type MemoPlace,
+  type MemoSettings,
+  DEFAULT_MEMO_SETTINGS,
   type MemoStatus,
   type MemoWhen,
   type Audience,
@@ -138,6 +140,15 @@ export const school = pgTable("school", {
     .default({ ...DEFAULT_PRINT_SETTINGS }),
   /** Do staff see emergency alerts in the app (issue 734)? Read when one is sent; the owner's default: yes. */
   staffAlerts: boolean("staff_alerts").notNull().default(true),
+  /**
+   * How the weekly memo goes out (issue 858). `since` is when sending by itself was last turned on
+   * or moved, so a time already past then never fires. The migration leaves it off for schools that
+   * were sending by hand.
+   */
+  memoSettings: jsonb("memo_settings")
+    .$type<MemoSettings & { since?: string; from?: string }>()
+    .notNull()
+    .default({ ...DEFAULT_MEMO_SETTINGS }),
   /** The categories a new class starts with (issue 861); changing them leaves existing classes alone. */
   gradeCategories: jsonb("grade_categories")
     .$type<StandardCategories>()
@@ -1470,9 +1481,23 @@ export const memoItem = pgTable(
     note: text(),
     createdAt: text("created_at").notNull(),
     editedAt: text("edited_at"),
+    /** The week it left unsent: a label only. */
+    movedFrom: text("moved_from"),
+    /** Its writer has heard that it needs a change; stops a second notice, and nothing else. */
+    writerTold: boolean("writer_told").notNull().default(false),
   },
   (t) => [index().on(t.weekOf)],
 );
+
+/** One week's memo going out (issue 858). Its row is the claim that lets it go out only once. */
+export const memoWeek = pgTable("memo_week", {
+  weekOf: text("week_of").primaryKey(),
+  outcome: text().$type<"sent" | "nothing" | "skipped" | "missed">(),
+  /** The school's wall-clock time of the outcome. */
+  at: text(),
+  /** The day-before reminder to the checkers went out. */
+  reminded: boolean().notNull().default(false),
+});
 
 export const messageThread = pgTable("message_thread", {
   id: text().primaryKey(),

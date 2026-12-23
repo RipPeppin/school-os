@@ -5,7 +5,7 @@
 import { ORPCError } from "@orpc/server";
 import { type LunchEater, type LunchOrderer, type LunchWeek } from "@school-os/contract";
 import { and, asc, eq, gt, gte, inArray, lt, ne, sql } from "drizzle-orm";
-import { authed, can, childrenOf, type SignedIn } from "./access.ts";
+import { authed, can, childrenOf, type SignedIn, type Viewer } from "./access.ts";
 import { addDays, schoolNow } from "./clock.ts";
 import { excluded, schoolSchema as t, type SchoolDb } from "./db/index.ts";
 
@@ -27,13 +27,13 @@ async function orderers(db: SchoolDb) {
 }
 
 /** Who this viewer may order for: themself as staff, their children as a parent, if the school allows it. */
-export async function eatersOf(v: SignedIn): Promise<LunchEater[]> {
+export async function eatersOf(v: SignedIn, children?: Viewer[]): Promise<LunchEater[]> {
   const { db, viewer } = v;
   const allowed = await orderers(db);
   const staff = allowed.includes("staff") && can.orderLunchForSelf(viewer) ? [viewer] : [];
   const kids =
     allowed.includes("families") && can.orderLunchForChildren(viewer)
-      ? await childrenOf(db, viewer.id)
+      ? (children ?? (await childrenOf(db, viewer.id)))
       : [];
   return [...staff, ...kids].map((p) => ({
     personId: p.id,

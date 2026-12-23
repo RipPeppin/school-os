@@ -435,6 +435,15 @@ export async function restoreLocked(opts: RestoreOptions) {
           );
         }
       }
+      // A restored school's memo starts again from the week it is first seen, so nothing from before
+      // goes out by itself (issue 858). A backup from before the setting keeps sending off, as the
+      // migration does for a school already here. An upgrade's rollback puts back what it just had.
+      if (!opts.atBackupVersion) {
+        const off = backupFile.tables["school"]?.[0]?.["memo_settings"] ? {} : { auto: false };
+        await tx.execute(
+          sql`update school set memo_settings = (memo_settings - 'since' - 'from') || ${JSON.stringify(off)}::jsonb`,
+        );
+      }
       for (const k of keys)
         await tx.execute(
           sql`alter table ${quote(k.owner)} add constraint ${quote(k.name)} ${sql.raw(k.definition)}`,

@@ -129,6 +129,34 @@ describePostgres("admin command line on PostgreSQL", () => {
     expect(await hostEntries(b)).not.toContain("backup");
   });
 
+  it("restores a memo with no start, and keeps sending off from before the setting", async () => {
+    const conn = await admin.connect(b);
+    const stored = async () =>
+      (
+        await conn.db.execute<{ memo_settings: Record<string, unknown> }>(
+          sql`select memo_settings from school`,
+        )
+      ).rows[0]!.memo_settings;
+    await conn.db.execute(
+      sql`update school set memo_settings = memo_settings || '{"auto":true,"since":"2026-01-01T10:00:00","from":"2025-12-29"}'::jsonb`,
+    );
+    const file = (await admin.backup({ school: b, dir: join(dir, "memo") })).schools[0]!.file;
+    await admin.restore({ file, yes: true });
+    expect(await stored()).toMatchObject({ auto: true });
+    expect(await stored()).not.toHaveProperty("since");
+    expect(await stored()).not.toHaveProperty("from");
+
+    // A backup taken before the setting existed has no such column.
+    const content = z
+      .looseObject({ tables: z.record(z.string(), z.array(z.record(z.string(), z.unknown()))) })
+      .parse(JSON.parse(await readFile(file, "utf8")));
+    for (const row of content.tables["school"]!) delete row["memo_settings"];
+    const older = join(dir, "memo", "older.json");
+    await writeFile(older, seal(content));
+    await admin.restore({ file: older, yes: true });
+    expect(await stored()).toMatchObject({ auto: false });
+  });
+
   it("backs up stored files with the rows, and restores a lost one", async () => {
     const { createStorage } = await import("./storage.ts");
     const { config } = await import("./config.ts");
