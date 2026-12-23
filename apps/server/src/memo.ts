@@ -360,7 +360,8 @@ export const memo = {
         // A held item is checked, and stays held.
         if (decision.kind === "approve")
           return { status: "approved" as const, note: null, ...(await settle(tx, row)) };
-        const next = notPast(addDays(row.weekOf, 7), at);
+        // A week later than this one's, or than its own when that is still to come.
+        const next = addDays(notPast(row.weekOf, at), 7);
         const weekOf = await openWeek(tx, next, memoSettings, at);
         return { weekOf, movedFrom: null };
       })();

@@ -5,7 +5,7 @@ import { signIn } from "./sign-in.ts";
 // The weekly memo (issues 481 and 856) across the roles that write, review and read it.
 
 // The toast and the screen-reader announcer both show the text; strict mode needs just the toast.
-const toast = (page: Page, text: string) =>
+const toast = (page: Page, text: string | RegExp) =>
   page.getByRole("region", { name: "Notifications" }).getByText(text);
 
 const student = "Abdur-Rahman"; // grade 7, the parent's child
@@ -218,7 +218,7 @@ test("weekly memo: a contributor adds parts, the principal sends one back, appro
     .filter({ hasText: later })
     .getByRole("button", { name: "Move to next week" })
     .click();
-  await expect(toast(page, "Moved to next week.")).toBeVisible();
+  await expect(toast(page, /^Moved to the memo for the week of /)).toBeVisible();
   await page.getByRole("button", { name: "Next week", exact: true }).click();
   await expect(page.getByRole("listitem").filter({ hasText: later })).toBeVisible();
   await page.getByRole("button", { name: "Previous week", exact: true }).click();

@@ -902,6 +902,35 @@ describePostgres("the weekly memo's schedule on PostgreSQL", () => {
     await set({ auto: true });
   });
 
+  it("moves an item to a memo after this week's, whatever week it was in", async () => {
+    const writer = await coach();
+    await (await outbox()).delete(index.schoolSchema.memoItem);
+    at("2029-09-03T13:00:00Z");
+    await set({ auto: false });
+    /** An approved item and an unchecked one, both dated before any memo still to come. */
+    const pair = async (weekOf: string) => [
+      await addAbout(DEMO.principal, weekOf, "Approved", "2029-09-01"),
+      await addAbout(writer, weekOf, "Unchecked", "2029-09-01"),
+    ];
+    const past = await pair("2029-09-03");
+    const gone = await pair("2029-09-10");
+    await add(DEMO.principal, "2029-09-10", "Sent");
+    at("2029-09-11T13:00:00Z");
+    await as(DEMO.principal).memo.publish({ weekOf: "2029-09-10" });
+    at("2029-09-18T13:00:00Z");
+    const now = await pair("2029-09-17");
+    const coming = await pair("2029-09-24");
+    for (const item of [...past, ...gone, ...now, ...coming]) {
+      const moved = await as(DEMO.principal).memo.review({
+        id: item.id,
+        decision: { kind: "nextWeek" },
+      });
+      const after = item.weekOf === "2029-09-24" ? "2029-10-01" : "2029-09-24";
+      expect(moved.weekOf, `${item.heading} of ${item.weekOf}`).toBe(after);
+    }
+    await set({ auto: true });
+  });
+
   it("an upgraded school starts with sending by itself off; a school added later has it on", async () => {
     const file = new URL("../drizzle/school/0073_memo_schedule.sql", import.meta.url);
     const statements = (await readFile(file, "utf8")).split("--> statement-breakpoint");

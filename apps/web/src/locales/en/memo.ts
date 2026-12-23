@@ -54,6 +54,7 @@ export const memo = {
     approved: "Approved",
     published: "Published",
     unchecked: "Goes in the memo",
+    notSent: "Not sent",
     past: "Date over",
     eventGone: "Event deleted",
   },
@@ -83,8 +84,7 @@ export const memo = {
     eventGone:
       "Its linked event was deleted. It won’t be sent until you pick another or remove the event.",
   },
-  weekPassed:
-    "Its week has passed and it didn’t go out. It joins a coming memo once it is edited, approved or moved.",
+  weekPassed: "The week of {{date}} has passed and this didn’t go out.",
   removeDate: "Remove the date",
   removeEvent: "Remove the event",
   send: {
@@ -118,6 +118,8 @@ export const memo = {
   },
   uncheckedHint: "It goes out with the next memo, as you write it.",
   addedLater: "Added to the memo for the week of {{date}}.",
+  heldLater:
+    "It’s in the memo for the week of {{date}}, but won’t be sent until its date or event changes.",
   publishedTitle: "Published",
   none: "No memo for this week yet.",
   from: "From {{name}}",
@@ -131,7 +133,7 @@ export const memo = {
   sendBackDone: "Sent back.",
   note: "What should change?",
   moveNext: "Move to next week",
-  nextWeekDone: "Moved to next week.",
+  nextWeekDone: "Moved to the memo for the week of {{date}}.",
   submit: "Send for review",
   save: "Save",
   saving: "Saving…",

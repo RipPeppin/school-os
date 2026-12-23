@@ -457,6 +457,7 @@ function ItemList({ items, week, onEdit }: { items: MemoItem[]; week: Week; onEd
   const place = usePlaceLabel();
   const target = useSourceTarget();
   const [returning, setReturning] = useState<MemoItem | null>(null);
+  const landed = useLandedLabel();
   // Awaited rather than passed to `mutate`: the list may be gone by the time it saves.
   const decide = (item: MemoItem, kind: "approve" | "nextWeek", button: Element) => {
     const focus = keepFocus(button);
@@ -464,9 +465,13 @@ function ItemList({ items, week, onEdit }: { items: MemoItem[]; week: Week; onEd
       (saved) => {
         toast.add({
           title:
-            kind === "approve" && saved.weekOf !== item.weekOf
-              ? t("memo.addedLater", { date: longDate(saved.weekOf) })
-              : t(`memo.${kind}Done`),
+            kind === "nextWeek"
+              ? saved.held
+                ? landed(saved)
+                : t("memo.nextWeekDone", { date: longDate(saved.weekOf) })
+              : saved.weekOf !== item.weekOf
+                ? landed(saved)
+                : t("memo.approveDone"),
         });
         focus();
       },
@@ -511,6 +516,8 @@ function ItemList({ items, week, onEdit }: { items: MemoItem[]; week: Week; onEd
               <bdi className="font-medium">{item.heading}</bdi>
               {item.held && item.status !== "returned" ? (
                 <Badge variant="warning">{t(`memo.status.${item.held}`)}</Badge>
+              ) : passed(item, week.weekOf) && !needsChange(item) ? (
+                <Badge variant="secondary">{t("memo.status.notSent")}</Badge>
               ) : unchecked(item) ? (
                 <Badge variant="done">{t("memo.status.unchecked")}</Badge>
               ) : (
@@ -541,7 +548,7 @@ function ItemList({ items, week, onEdit }: { items: MemoItem[]; week: Week; onEd
               </p>
             )}
             {passed(item, week.weekOf) && !needsChange(item) && (
-              <p className="text-sm">{t("memo.weekPassed")}</p>
+              <p className="text-sm">{t("memo.weekPassed", { date: longDate(item.weekOf) })}</p>
             )}
             {item.movedFrom && (
               <p className="text-sm">
@@ -651,6 +658,13 @@ function eventLabel({
         day: undefined,
         more: [`${longDate(startsAt)} – ${longDate(endsAt)}`, times].filter(Boolean).join(" · "),
       };
+}
+
+/** Where a part that changed week is now, and that it won't go from there if it is held. */
+function useLandedLabel() {
+  const { t } = useTranslation();
+  return (saved: MemoItem) =>
+    t(saved.held ? "memo.heldLater" : "memo.addedLater", { date: longDate(saved.weekOf) });
 }
 
 /** A button's words. Parents pick conference times; everyone else opens the page. */
@@ -868,6 +882,7 @@ function ItemDialog({
   onClose: () => void;
 }) {
   const { t } = useTranslation();
+  const landed = useLandedLabel();
   const add = useAddMemoItem();
   const change = useEditMemoItem();
   const save = editing ? change : add;
@@ -931,7 +946,7 @@ function ItemDialog({
     const done = (message: string) => (saved: MemoItem) => {
       const moved = !editing && saved.weekOf !== week.weekOf;
       toast.add({
-        title: moved ? t("memo.addedLater", { date: longDate(saved.weekOf) }) : message,
+        title: moved ? landed(saved) : message,
         type: "success",
       });
       onClose();
