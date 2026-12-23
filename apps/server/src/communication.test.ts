@@ -790,7 +790,7 @@ describePostgres("communication on PostgreSQL", () => {
     const grade = (await as(DEMO.parent).core.me()).students.find(
       (s) => s.id === DEMO.student612,
     )!.gradeLevel!;
-    const titles = await memoWeek("2026-10-05", [
+    const titles = await memoWeek("2026-12-21", [
       ["school parents", { scope: "school", to: "parents" }],
       ["school students", { scope: "school", to: "students" }],
       ["school both", { scope: "school", to: "both" }],
@@ -815,12 +815,12 @@ describePostgres("communication on PostgreSQL", () => {
     expect(await titles(DEMO.teacher)).toEqual(["school both", "staff"]);
 
     const inbox = async (id: string) => (await as(id).core.inbox()).map((n) => n.title);
-    await memoWeek("2026-10-12", [["only parents", { scope: "school", to: "parents" }]]);
-    await memoWeek("2026-10-19", [["only students", { scope: "school", to: "students" }]]);
-    expect(await inbox(DEMO.parent)).toContain("Memo, week of 2026-10-12");
-    expect(await inbox(DEMO.student612)).not.toContain("Memo, week of 2026-10-12");
-    expect(await inbox(DEMO.student612)).toContain("Memo, week of 2026-10-19");
-    expect(await inbox(DEMO.parent)).not.toContain("Memo, week of 2026-10-19");
+    await memoWeek("2026-12-28", [["only parents", { scope: "school", to: "parents" }]]);
+    await memoWeek("2027-01-04", [["only students", { scope: "school", to: "students" }]]);
+    expect(await inbox(DEMO.parent)).toContain("Memo, week of 2026-12-28");
+    expect(await inbox(DEMO.student612)).not.toContain("Memo, week of 2026-12-28");
+    expect(await inbox(DEMO.student612)).toContain("Memo, week of 2027-01-04");
+    expect(await inbox(DEMO.parent)).not.toContain("Memo, week of 2027-01-04");
   });
 
   it("reads a linked event's day from the calendar, only for those who see it (issue 856)", async () => {
@@ -837,7 +837,7 @@ describePostgres("communication on PostgreSQL", () => {
       audience: { scope: "grade" as const, gradeLevel: grade },
     };
     const { id: eventId } = await principal.calendar.saveSchoolEvent(event);
-    const weekOf = "2026-10-26";
+    const weekOf = "2027-01-11";
     const part = {
       weekOf,
       heading: "Winter concert",
@@ -875,7 +875,7 @@ describePostgres("communication on PostgreSQL", () => {
 
   it("shows a memo button only to those who can use its page (issue 856)", async () => {
     const principal = as(DEMO.principal);
-    const weekOf = "2026-11-02";
+    const weekOf = "2027-01-18";
     for (const button of ["lunch", "conferences", "surveys"] as const)
       await principal.memo.add({
         weekOf,

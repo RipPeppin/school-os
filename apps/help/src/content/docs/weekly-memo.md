@@ -27,7 +27,7 @@ You can add items only if the principal gave you a role that allows it.
 
 Your item shows under **Your items** with its state. If it is sent back to you, read the note, tap **Edit**, make the change and send it again.
 
-The top of the page says when the memo goes out and until when you can add to it. An item you add later goes in the next memo. If nobody checks your item in time, it moves to next week's memo, and it says so under **Your items**.
+The top of the page says when the memo goes out and until when you can add to it. An item you add later goes in the next memo. An item that doesn't go out moves to a later memo and says why: nobody checked it in time, it was sent back, there was no school, or the send time had passed.
 
 ## Check the memo
 
@@ -52,4 +52,4 @@ The principal, or a person who may change school settings, opens **School settin
 - whether items are checked first
 - whether a week with no school is skipped
 
-A new school sends on Friday at 4:00 pm. A school that already used the memo starts with sending by itself turned off.
+A new school sends on Friday at 4:00 pm. Every school that had school-os before this setting starts with sending by itself turned off.

@@ -29,6 +29,7 @@
 - **Exit codes:** `0` done, `1` failed (see `reason`), `2` bad usage.
 - **Logged:** `migrate`, `backup`, `export`, `restore`, `upgrade`, `revoke-sessions`, `add-principal`, `setup`, `feedback`, `incidents`, `grant-principal`, `disable-person` and `enable-person` write a `host.accessed` entry to each school's audit log, with the command as the reason. `add-principal` and `grant-principal` also write `staffRole.given`.
 - **Stop the server before `restore` or `upgrade`.** A rollback restores from the backup, so writes made during the upgrade would be lost. On the Docker install, see [Day to day](deploy.md#day-to-day) for the restore command that stops the server first.
+- **Restoring around a memo send:** a backup from before the weekly memo went out, restored within 24 hours of its send time, sends it again. Before the server starts, turn **Goes out by itself** off in School settings or check the week is one you want to send.
 - **One schema change at a time:** `migrate`, `upgrade` and `restore` hold a PostgreSQL advisory lock in the control database. A second one started meanwhile stops with `busy` and changes nothing.
 - **`upgrade` is for school-os releases, not PostgreSQL major versions.** Moving an install from PostgreSQL 18 to 19 is a [dump and reload](deploy.md#moving-from-postgresql-18-to-19).
 - **No downgrades:** if a school has more migrations applied than this release knows (an older release started by mistake), `migrate` and `upgrade` stop with `newer_schema`, and `restore` refuses a backup from a newer release with `newer_backup`.

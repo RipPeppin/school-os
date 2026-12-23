@@ -24,6 +24,7 @@ import { eatersOf } from "./lunch.ts";
 import {
   addByAt,
   goingOut,
+  lockMemo,
   mondayOf,
   noSchool,
   openWeek,
@@ -31,6 +32,7 @@ import {
   release,
   sendsAt,
   weekRow,
+  withinLate,
 } from "./memo-schedule.ts";
 import { guardianLinks } from "./notifications.ts";
 
@@ -115,7 +117,7 @@ async function items(
     rows.flatMap((r) => (r.when?.kind === "event" ? [r.when.eventId] : [])),
   );
   const places = rows.some((r) => r.button) ? await reader.places() : new Set<MemoPlace>();
-  return rows.map(({ note, editedAt, movedFrom, when, button, ...r }) => {
+  return rows.map(({ note, editedAt, movedFrom, movedWhy, when, button, ...r }) => {
     const author = mustExist(authors.get(r.authorId));
     const groupId = r.audience.scope === "staffGroup" ? r.audience.groupId : undefined;
     const groupName = groups.find((g) => g.id === groupId)?.name;
@@ -150,9 +152,10 @@ async function items(
       ...(shownWhen && { when: shownWhen }),
       ...(button && (usable || writer) && { button: { place: button, usable } }),
       ...(groupName && { groupName }),
-      ...(note && { note }),
+      // A reviewer's words to the writer: never a reader's to see.
+      ...(note && writer && { note }),
       ...(editedAt && { editedAt }),
-      ...(movedFrom && writer && { movedFrom }),
+      ...(movedFrom && movedWhy && writer && { movedFrom, movedWhy }),
     };
   });
 }
@@ -188,7 +191,7 @@ export const memo = {
     const { db, viewer } = context;
     const weekOf = mondayOf(input.weekOf ?? context.today);
     const m = t.memoItem;
-    // And the author's own parts that missed this week's memo, so they see where those went.
+    // And the author's own parts that left this week's memo unsent, so they see where those went.
     const where = and(
       or(
         eq(m.weekOf, weekOf),
@@ -210,7 +213,7 @@ export const memo = {
       mayContribute: contributor,
       mayReview: mayReview(viewer),
       gradeLevels: grades.map((g) => g.level),
-      ...(contributor && { schedule: await scheduleOf(db, weekOf) }),
+      ...(contributor && { schedule: await scheduleOf(db, weekOf, await stamp(db)) }),
     };
   }),
   add: os.memo.add.handler(async ({ context, input }) => {
@@ -220,31 +223,36 @@ export const memo = {
     await eventMustExist(context, input.when);
     const { memoSettings: settings } = await schoolRow(db);
     const now = await stamp(db);
-    // A memo that went out takes no more parts, and after the last time to add one a part waits for
-    // the next memo. A reviewer may still add to one that hasn't gone out.
-    const weekFor = async (from: string): Promise<string> => {
-      const open = await openWeek(db, from);
-      return !mayReview(viewer) && settings.auto && now >= addByAt(open, settings)
-        ? weekFor(addDays(open, 7))
-        : open;
-    };
-    const [row] = await db
-      .insert(t.memoItem)
-      .values({
-        id: `memo-${crypto.randomUUID()}`,
-        schoolId: context.schoolId,
-        weekOf: await weekFor(mondayOf(input.weekOf)),
-        authorId: viewer.id,
-        heading: input.heading,
-        body: input.body,
-        audience: input.audience,
-        when: input.when,
-        button: input.button,
-        // A reviewer's own item needs no second look, nor does any where the school checks none.
-        status: mayReview(viewer) || !settings.check ? "approved" : "submitted",
-        createdAt: now,
-      })
-      .returning();
+    const row = await db.transaction(async (tx) => {
+      await lockMemo(tx);
+      // A closed week takes no more parts, and after the last time to add one a part waits for the
+      // next memo. A reviewer may still add to one that isn't closed.
+      const weekFor = async (from: string): Promise<string> => {
+        const open = await openWeek(tx, from, settings, now);
+        return !mayReview(viewer) && settings.auto && now >= addByAt(open, settings)
+          ? weekFor(addDays(open, 7))
+          : open;
+      };
+      const [added] = await tx
+        .insert(t.memoItem)
+        .values({
+          id: `memo-${crypto.randomUUID()}`,
+          schoolId: context.schoolId,
+          weekOf: await weekFor(mondayOf(input.weekOf)),
+          authorId: viewer.id,
+          heading: input.heading,
+          body: input.body,
+          audience: input.audience,
+          when: input.when,
+          button: input.button,
+          // A reviewer's own item needs no second look. Where the school checks none, others stay
+          // "submitted" and go out anyway (goingOut), so turning checking on holds them again.
+          status: mayReview(viewer) ? "approved" : "submitted",
+          createdAt: now,
+        })
+        .returning();
+      return added;
+    });
     return one(context, row);
   }),
   edit: os.memo.edit.handler(async ({ context, input }) => {
@@ -273,9 +281,7 @@ export const memo = {
         when: input.when ?? null,
         button: input.button ?? null,
         // The author's change goes back into the queue; a published item shows "Updated".
-        ...(!reviewer && {
-          status: memoSettings.check ? ("submitted" as const) : ("approved" as const),
-        }),
+        ...(!reviewer && { status: "submitted" as const, note: null }),
         ...(row.status === "published" && { editedAt: await stamp(db) }),
       })
       // Still open when written, so a publish in between isn't undone by the author's save.
@@ -286,21 +292,27 @@ export const memo = {
   }),
   review: os.memo.review.handler(async ({ context, input }) => {
     const { db } = context;
-    const row = await reviewable(context, input.id);
-    if (row.status === "published") throw new ORPCError("FORBIDDEN");
     const { decision } = input;
-    const change =
-      decision.kind === "approve"
-        ? { status: "approved" as const, note: null }
-        : decision.kind === "sendBack"
-          ? { status: "returned" as const, note: decision.note }
-          : { weekOf: await openWeek(db, addDays(row.weekOf, 7)) };
-    const [updated] = await db
-      .update(t.memoItem)
-      .set(change)
-      // Not published in between by another reviewer.
-      .where(and(eq(t.memoItem.id, row.id), ne(t.memoItem.status, "published")))
-      .returning();
+    const { memoSettings } = await schoolRow(db);
+    const at = await stamp(db);
+    const updated = await db.transaction(async (tx) => {
+      await lockMemo(tx);
+      // Read under the lock: a memo going out may just have moved it.
+      const row = await reviewable({ ...context, db: tx }, input.id);
+      const change =
+        decision.kind === "approve"
+          ? { status: "approved" as const, note: null }
+          : decision.kind === "sendBack"
+            ? { status: "returned" as const, note: decision.note }
+            : { weekOf: await openWeek(tx, addDays(row.weekOf, 7), memoSettings, at) };
+      const [changed] = await tx
+        .update(t.memoItem)
+        .set(change)
+        // Not published in between by another reviewer.
+        .where(and(eq(t.memoItem.id, row.id), ne(t.memoItem.status, "published")))
+        .returning();
+      return changed;
+    });
     if (!updated) throw new ORPCError("FORBIDDEN");
     return one(context, updated);
   }),
@@ -310,21 +322,20 @@ export const memo = {
     const weekOf = mondayOf(input.weekOf);
     const { memoSettings: settings } = await schoolRow(db);
     const at = await stamp(db);
-    const sent = await db.transaction(async (tx) => {
+    return db.transaction(async (tx) => {
+      await lockMemo(tx);
       const ready = await tx.$count(t.memoItem, readyIn(weekOf, settings));
       // Nothing checked: send nothing and leave the parts where they are.
       if (!ready) {
         if ((await weekRow(tx, weekOf))?.outcome === "sent") throw new ORPCError("CONFLICT");
-        return { published: 0, moved: 0, notices: [] };
+        return { published: 0, moved: 0 };
       }
       const done = await release(tx, weekOf, { schoolId, settings, by: viewer.id }, { at, today });
       if (!done) throw new ORPCError("CONFLICT");
-      return done;
+      // With the week's claim: it is never left sent with nobody told.
+      await context.storeNotices?.(tx, done.notices);
+      return { published: done.published, moved: done.moved };
     });
-    for (const notice of sent.notices)
-      // oxlint-disable-next-line no-await-in-loop -- notify only collects the notice in memory
-      await context.notify?.(notice);
-    return { published: sent.published, moved: sent.moved };
   }),
   sendPlan: os.memo.sendPlan.handler(async ({ context, input }) => {
     const { db } = context;
@@ -353,6 +364,7 @@ export const memo = {
     const { db, viewer, today } = context;
     if (!mayReview(viewer)) throw new ORPCError("FORBIDDEN");
     const kind = input.reader;
+    const { memoSettings } = await schoolRow(db);
     // A made-up reader of that kind, never a real family: the audience and event rules below are the
     // ones a real reader's memo goes through.
     const person: Viewer = {
@@ -376,7 +388,7 @@ export const memo = {
       .where(
         and(
           eq(m.weekOf, mondayOf(input.weekOf)),
-          inArray(m.status, ["approved", "published"]),
+          inArray(m.status, [...goingOut(memoSettings), "published"]),
           reachFilter(m.audience, {
             everything: false,
             familyAlerts: false,
@@ -438,15 +450,19 @@ const readyIn = (weekOf: string, settings: MemoSettings) =>
   and(eq(t.memoItem.weekOf, weekOf), inArray(t.memoItem.status, [...goingOut(settings)]));
 
 /** Where a week's memo stands: when it went or goes out, and the last time to add to it. */
-async function scheduleOf(db: SchoolDb, weekOf: string) {
+async function scheduleOf(db: SchoolDb, weekOf: string, at: string) {
   const { memoSettings: s } = await schoolRow(db);
   const row = await weekRow(db, weekOf);
   const due = sendsAt(weekOf, s);
+  const passed = s.auto && due <= at;
+  // Inside its late window the sweep is about to send it; otherwise a passed week never goes.
+  const never = passed && ((s.since !== undefined && due <= s.since) || !withinLate(due, at));
   return {
     checked: s.check,
-    state: row?.outcome ?? ("waiting" as const),
+    state: row?.outcome ?? (never ? ("missed" as const) : ("waiting" as const)),
     ...(row?.outcome && row.at && { at: row.at }),
-    ...(s.auto && !(s.since && due <= s.since) && { sendsAt: due, addBy: addByAt(weekOf, s) }),
+    // Only a time still to come: a past one is never offered as when it goes out.
+    ...(s.auto && !passed && { sendsAt: due, addBy: addByAt(weekOf, s) }),
     noSchool: s.skipNoSchool && (await noSchool(db, weekOf)),
   };
 }

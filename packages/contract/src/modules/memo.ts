@@ -64,8 +64,9 @@ export const MemoItem = SchoolScoped.extend({
   note: z.string().optional(),
   /** Set when a reviewer changed it after it was published, so readers see "Updated". */
   editedAt: IsoDateTime.optional(),
-  /** The week it missed for not being checked in time; only its author and reviewers get it. */
+  /** The week it left unsent, and why; only its author and reviewers get them. */
   movedFrom: IsoDate.optional(),
+  movedWhy: z.enum(["unchecked", "sentBack", "noSchool", "missed"]).optional(),
 });
 
 /** A weekday, 1 Monday to 7 Sunday, and a time on the school's clock. */
@@ -179,7 +180,7 @@ export const memoProcedures = {
       }),
     )
     .output(MemoItem),
-  /** "Send it now": the checked parts go out, the rest move to next week. Once a week. */
+  /** "Send it now": the checked parts go out, the rest move to a later week. Once a week. */
   publish: api
     .route({
       method: "POST",
@@ -212,7 +213,7 @@ export const memoProcedures = {
       method: "GET",
       path: "/memo/preview",
       summary:
-        "A week's checked parts as a parent or student of a grade, or a staff member, would get them. Needs reviewMemo",
+        "A week's parts that will go out, as a parent or student of a grade, or a staff member, would get them. Needs reviewMemo",
     })
     .errors({ FORBIDDEN: {} })
     .input(

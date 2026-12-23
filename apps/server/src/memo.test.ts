@@ -14,6 +14,8 @@ describePostgres("the weekly memo's schedule on PostgreSQL", () => {
   let index: typeof import("./db/index.ts");
   let clock: typeof import("./clock.ts");
   let runMemo: () => Promise<void>;
+  /** Makes every attempt to store a notice fail, until called again with false. */
+  let breakNotices: (broken: boolean) => void;
   const dbs = suiteDatabases("memo");
   const HOST = "localhost";
 
@@ -32,6 +34,12 @@ describePostgres("the weekly memo's schedule on PostgreSQL", () => {
       signInLink: async () => "link",
     });
     appModule.setNotifications(notifications);
+    breakNotices = (broken) =>
+      appModule.setNotifications(
+        broken
+          ? { ...notifications, store: () => Promise.reject(new Error("notices are down")) }
+          : notifications,
+      );
     const { seed } = await import("./db/seed.ts");
     await seed({ hostname: HOST, databaseUrl: dbs.url("school") });
     const memoSchedule = await import("./memo-schedule.ts");
@@ -224,9 +232,10 @@ describePostgres("the weekly memo's schedule on PostgreSQL", () => {
     expect(await told(DEMO.principal, "2027-02-08")).toEqual([
       "The memo didn't go out, week of 2027-02-08",
     ]);
-    // It can still be sent by hand.
+    // Its items moved to a memo still to come, so there is nothing left to send for that week.
+    expect(await titles(DEMO.principal, "2027-02-15")).toContain("Too late");
     expect(await as(DEMO.principal).memo.publish({ weekOf: "2027-02-08" })).toMatchObject({
-      published: 1,
+      published: 0,
     });
   });
 
@@ -240,7 +249,7 @@ describePostgres("the weekly memo's schedule on PostgreSQL", () => {
     expect(await titles(DEMO.parent, "2027-03-08")).toEqual([]);
     at("2027-03-14T07:00:00Z"); // 3:00 am EDT
     await runMemo();
-    expect(await titles(DEMO.parent, "2027-03-08")).toEqual(["Spring"]);
+    expect(await titles(DEMO.parent, "2027-03-08")).toContain("Spring");
 
     // 1:30 am happens twice on 7 November 2027.
     at("2027-11-01T13:00:00Z");
@@ -265,12 +274,10 @@ describePostgres("the weekly memo's schedule on PostgreSQL", () => {
     await set({ auto: true });
     await runMemo();
     expect(await titles(DEMO.parent, "2027-04-05")).toEqual([]);
-    expect((await as(DEMO.principal).memo.week({ weekOf: "2027-04-05" })).schedule).toMatchObject({
-      state: "waiting",
-    });
-    expect(
-      (await as(DEMO.principal).memo.week({ weekOf: "2027-04-05" })).schedule,
-    ).not.toHaveProperty("sendsAt");
+    const { schedule } = await as(DEMO.principal).memo.week({ weekOf: "2027-04-05" });
+    expect(schedule).toMatchObject({ state: "missed" });
+    expect(schedule).not.toHaveProperty("sendsAt");
+    expect(await titles(DEMO.principal, "2027-04-12")).toContain("By hand");
   });
 
   it("after the last time to add, a contributor's part waits for the next memo", async () => {
@@ -380,18 +387,154 @@ describePostgres("the weekly memo's schedule on PostgreSQL", () => {
     await set({ check: false });
     const week = "2027-10-04";
     const part = await add(writer, week, "As written");
-    expect(part.status).toBe("approved");
+    expect(part.status).toBe("submitted");
     const edited = await as(writer).memo.edit({
       id: part.id,
       heading: "As changed",
       body: "Text.",
       audience: { scope: "school", to: "both" },
     });
-    expect(edited.status).toBe("approved");
+    expect(edited.status).toBe("submitted");
     at("2027-10-08T20:00:00Z");
     await runMemo();
-    expect(await titles(DEMO.parent, week)).toEqual(["As changed"]);
+    expect(await titles(DEMO.parent, week)).toContain("As changed");
     await set({ check: true });
+  });
+
+  /** One item of a week as its writer sees it, wherever it went. */
+  const mine = async (id: string, weekOf: string, heading: string) =>
+    (await as(id).memo.week({ weekOf })).items.find((i) => i.heading === heading);
+
+  it("Send it now leaves the week open when its notices can't be stored", async () => {
+    at("2028-01-03T13:00:00Z");
+    const week = "2028-01-03";
+    await add(DEMO.principal, week, "Kept");
+    breakNotices(true);
+    const failed = await code(as(DEMO.principal).memo.publish({ weekOf: week }));
+    breakNotices(false);
+    expect(failed).not.toBe("ok");
+    expect(await as(DEMO.principal).memo.publish({ weekOf: week })).toMatchObject({ published: 1 });
+    expect(await told(DEMO.parent, week)).toHaveLength(1);
+  });
+
+  it("a note to the writer never reaches readers", async () => {
+    const writer = await coach();
+    at("2028-01-10T13:00:00Z");
+    await set({ check: false });
+    const week = "2028-01-10";
+    const part = await add(writer, week, "Noted");
+    await as(DEMO.principal).memo.review({
+      id: part.id,
+      decision: { kind: "sendBack", note: "Private words" },
+    });
+    await as(writer).memo.edit({
+      id: part.id,
+      heading: "Noted",
+      body: "Better.",
+      audience: { scope: "school", to: "both" },
+    });
+    await as(DEMO.principal).memo.publish({ weekOf: week });
+    const [read] = (await as(DEMO.parent).memo.week({ weekOf: week })).items;
+    expect(read).toMatchObject({ heading: "Noted" });
+    expect(read).not.toHaveProperty("note");
+    await set({ check: true });
+  });
+
+  it("an item added to a week that sent nothing goes in the next one", async () => {
+    at("2028-01-21T21:30:00Z"); // Friday, after the time.
+    await runMemo();
+    expect(await add(DEMO.principal, "2028-01-17", "After nothing")).toMatchObject({
+      weekOf: "2028-01-24",
+    });
+  });
+
+  it("moving the send time behind this week moves its items on and says so, once", async () => {
+    const writer = await coach();
+    at("2028-01-31T13:00:00Z");
+    const week = "2028-01-31";
+    await add(writer, week, "Behind");
+    at("2028-02-03T13:00:00Z"); // Thursday.
+    await set({ day: 3 });
+    await runMemo();
+    await runMemo();
+    expect(await mine(writer, week, "Behind")).toMatchObject({
+      weekOf: "2028-02-07",
+      movedFrom: week,
+      movedWhy: "missed",
+      status: "submitted",
+    });
+    expect(await told(DEMO.principal, week)).toHaveLength(1);
+    expect((await as(writer).memo.week({ weekOf: week })).schedule?.state).toBe("missed");
+    await set({ day: 5 });
+  });
+
+  it("after weeks switched off, old items move to a memo still to come", async () => {
+    const writer = await coach();
+    at("2028-02-14T13:00:00Z");
+    const week = "2028-02-14";
+    await add(DEMO.principal, week, "Checked, then off");
+    await add(writer, week, "Waiting, then off");
+    at("2028-03-07T13:00:00Z");
+    await runMemo();
+    for (const heading of ["Checked, then off", "Waiting, then off"])
+      expect(await mine(DEMO.principal, "2028-03-06", heading)).toMatchObject({ movedFrom: week });
+    for (const old of [week, "2028-02-21"]) {
+      const { schedule } = await as(DEMO.principal).memo.week({ weekOf: old });
+      expect(schedule).toMatchObject({ state: "missed" });
+      expect(schedule).not.toHaveProperty("sendsAt");
+    }
+  });
+
+  it("an item added while the memo sends is in it or moved on", async () => {
+    const writer = await coach();
+    at("2028-03-13T13:00:00Z");
+    const week = "2028-03-13";
+    const waiting = await add(writer, week, "Held");
+    await add(DEMO.principal, week, "Ready");
+    at("2028-03-17T20:00:00Z"); // Friday 4:00 pm.
+    const { memoItem } = index.schoolSchema;
+    const db = await outbox();
+    // Holding the waiting item's row stops the send halfway through.
+    let sending: Promise<void> | undefined;
+    let adding: ReturnType<typeof add> | undefined;
+    await db.transaction(async (tx) => {
+      await tx.select().from(memoItem).where(eq(memoItem.id, waiting.id)).for("update");
+      sending = runMemo();
+      await new Promise((done) => setTimeout(done, 700));
+      adding = add(DEMO.principal, week, "Meanwhile");
+      await new Promise((done) => setTimeout(done, 700));
+    });
+    await sending;
+    expect(await adding).toMatchObject({ weekOf: "2028-03-20" });
+  }, 20_000);
+
+  it("with checking off, the preview and the count include what waits; on again, it waits", async () => {
+    const writer = await coach();
+    at("2028-04-03T13:00:00Z");
+    const week = "2028-04-03";
+    const principal = as(DEMO.principal);
+    await add(writer, week, "Written while checked");
+    await set({ check: false });
+    await add(writer, week, "Written while unchecked");
+    const preview = await principal.memo.preview({ weekOf: week, reader: "parent" });
+    expect(preview.items).toHaveLength(2);
+    expect(await principal.memo.sendPlan({ weekOf: week })).toMatchObject({ parts: 2 });
+    await set({ check: true });
+    at("2028-04-07T20:00:00Z");
+    await runMemo();
+    expect(await titles(DEMO.parent, week)).toEqual([]);
+  });
+
+  it("turning checking back on holds what nobody checked", async () => {
+    const writer = await coach();
+    at("2028-04-10T13:00:00Z");
+    const week = "2028-04-10";
+    await set({ check: false });
+    await add(writer, week, "Nobody looked");
+    await set({ check: true });
+    at("2028-04-14T20:00:00Z");
+    await runMemo();
+    expect(await titles(DEMO.parent, week)).not.toContain("Nobody looked");
   });
 
   it("an upgraded school starts with sending by itself off; a school added later has it on", async () => {
@@ -402,7 +545,7 @@ describePostgres("the weekly memo's schedule on PostgreSQL", () => {
     const read: unknown[] = [];
     const attempt = db.transaction(async (tx) => {
       await tx.execute(sql`drop table memo_week`);
-      await tx.execute(sql`alter table memo_item drop column moved_from`);
+      await tx.execute(sql`alter table memo_item drop column moved_from, drop column moved_why`);
       await tx.execute(sql`alter table school drop column memo_settings`);
       for (const statement of statements) await tx.execute(sql.raw(statement));
       const { school } = index.schoolSchema;

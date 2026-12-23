@@ -5278,6 +5278,12 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
+        },
+        "moved_why": {
+          "name": "moved_why",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {

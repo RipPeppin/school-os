@@ -1451,6 +1451,7 @@ export const memoItem = pgTable(
     editedAt: text("edited_at"),
     /** The week it missed for not being checked in time. */
     movedFrom: text("moved_from"),
+    movedWhy: text("moved_why", { enum: ["unchecked", "sentBack", "noSchool", "missed"] }),
   },
   (t) => [index().on(t.weekOf)],
 );

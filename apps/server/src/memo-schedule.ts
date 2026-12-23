@@ -4,7 +4,7 @@
 // Times are compared as wall-clock text, so a skipped or repeated daylight-saving hour never sends
 // early or twice.
 import { holds, PersonId, type MemoSettings } from "@school-os/contract";
-import { and, arrayOverlaps, eq, gte, inArray, isNull, lte, sql } from "drizzle-orm";
+import { and, arrayOverlaps, eq, gte, inArray, isNull, lte, ne, sql } from "drizzle-orm";
 import { withAccess } from "./access.ts";
 import { recipients } from "./announcements.ts";
 import { record } from "./audit.ts";
@@ -42,11 +42,19 @@ export function addByAt(weekOf: string, s: MemoSettings) {
 const hoursFrom = (wall: string, hours: number) =>
   new Date(Date.parse(`${wall}Z`) + hours * 3_600_000).toISOString().slice(0, 19);
 
-/** Are all of that week's school days (the days classes meet) school-wide, all-day holidays? */
+/** May a memo due at `due` still go out by itself at `at`? */
+export const withinLate = (due: string, at: string) => at < hoursFrom(due, LATE_HOURS);
+
+/**
+ * Are all of that week's school days (the days classes meet) school-wide, all-day holidays? A school
+ * with no classes here hasn't told us its school days, so nothing is skipped: a memo in a holiday is
+ * seen and harmless, one held back in a school week is not.
+ */
 export async function noSchool(db: SchoolDb, weekOf: string) {
   const sections = await db.select({ days: t.section.days }).from(t.section);
   const meeting = new Set(sections.flatMap((s) => s.days));
-  const days = (meeting.size ? [...meeting] : [1, 2, 3, 4, 5]).map((d) => addDays(weekOf, d - 1));
+  if (!meeting.size) return false;
+  const days = [...meeting].map((d) => addDays(weekOf, d - 1));
   const holidays = (
     await db
       .select()
@@ -70,10 +78,25 @@ export async function weekRow(db: SchoolDb, weekOf: string) {
   return row;
 }
 
-/** `weekOf`, or the first week after it whose memo hasn't gone out yet. */
-export async function openWeek(db: SchoolDb, weekOf: string): Promise<string> {
-  const row = await weekRow(db, weekOf);
-  return row?.outcome === "sent" ? openWeek(db, addDays(weekOf, 7)) : weekOf;
+/** Held for the transaction, so an item is added or approved before a memo goes out or after it. */
+export const lockMemo = (tx: SchoolDb) =>
+  tx.execute(sql`select pg_advisory_xact_lock(hashtext('memo'))`);
+
+/**
+ * Has this week's memo gone out by itself, or lost its chance to? Sent, skipped, nothing sent,
+ * missed, or its send time has passed. No unsent item stays in such a week.
+ */
+const closed = async (db: SchoolDb, weekOf: string, s: Settings, at: string) =>
+  (s.auto && sendsAt(weekOf, s) <= at) || Boolean((await weekRow(db, weekOf))?.outcome);
+
+/** `weekOf`, or the first week after it that isn't closed. */
+export async function openWeek(
+  db: SchoolDb,
+  weekOf: string,
+  s: Settings,
+  at: string,
+): Promise<string> {
+  return (await closed(db, weekOf, s, at)) ? openWeek(db, addDays(weekOf, 7), s, at) : weekOf;
 }
 
 /** The statuses that go out: checked parts, or every part not sent back when nobody checks them. */
@@ -118,49 +141,58 @@ async function toCheckers(
   };
 }
 
-/** Claims the week for one outcome. "unset": no outcome yet; "notSent": anything but sent. */
-async function claim(
-  db: SchoolDb,
-  weekOf: string,
-  outcome: "sent" | "missed",
-  at: string,
-  over: "unset" | "notSent",
-) {
+/** Claims the week for one outcome; false when it already has one. */
+async function claim(db: SchoolDb, weekOf: string, outcome: "sent" | "missed", at: string) {
   const [row] = await db
     .insert(t.memoWeek)
     .values({ weekOf, outcome, at })
     .onConflictDoUpdate({
       target: t.memoWeek.weekOf,
       set: { outcome, at },
-      setWhere:
-        over === "unset"
-          ? isNull(t.memoWeek.outcome)
-          : sql`${t.memoWeek.outcome} is distinct from 'sent'`,
+      setWhere: isNull(t.memoWeek.outcome),
     })
     .returning();
   return Boolean(row);
 }
 
-/** Moves parts to the next week still open; `missed` marks the ones nobody checked in time. */
-async function moveOn(
-  db: SchoolDb,
-  weekOf: string,
-  statuses: readonly Row["status"][],
-  missed: boolean,
-) {
-  const to = await openWeek(db, addDays(weekOf, 7));
-  const moved = await db
+type Why = NonNullable<Row["movedWhy"]>;
+
+/**
+ * Moves everything a week still holds unsent to the next open week, keeping each item's status and
+ * saying why; one sent back says that. Returns how many moved, and how many of those the writers
+ * aren't already busy with.
+ */
+async function moveOn(tx: SchoolDb, weekOf: string, why: Why, settings: Settings, at: string) {
+  const unsent = and(eq(t.memoItem.weekOf, weekOf), ne(t.memoItem.status, "published"));
+  if (!(await tx.$count(t.memoItem, unsent))) return { moved: 0, waiting: 0 };
+  const to = await openWeek(tx, addDays(weekOf, 7), settings, at);
+  const rows = await tx
     .update(t.memoItem)
-    .set({ weekOf: to, ...(missed && { movedFrom: weekOf }) })
-    .where(and(eq(t.memoItem.weekOf, weekOf), inArray(t.memoItem.status, [...statuses])))
-    .returning({ id: t.memoItem.id });
-  return moved.length;
+    .set({
+      weekOf: to,
+      movedFrom: weekOf,
+      movedWhy: sql`case when ${t.memoItem.status} = 'returned' then 'sentBack' else ${why} end`,
+    })
+    .where(unsent)
+    .returning({ status: t.memoItem.status });
+  return { moved: rows.length, waiting: rows.filter((r) => r.status !== "returned").length };
 }
+
+/** Tells the checkers, once, that items left a week without going out. */
+const toldMoved = (tx: SchoolDb, weekOf: string, count: number) =>
+  toCheckers(tx, weekOf, {
+    title: `Memo items moved: ${count}, week of ${weekOf}`,
+    body: "They didn't go out with that week's memo and are now in a later one.",
+    ar: {
+      title: `بنود المذكرة المنقولة: ${count}، أسبوع ${weekOf}`,
+      body: "لم تُرسل مع مذكرة ذلك الأسبوع، وهي الآن في مذكرة لاحقة.",
+    },
+  });
 
 /**
  * Sends one week's memo in the caller's transaction and returns the notices to send with it, or
- * undefined when it already went out. `by` is who pressed "Send it now"; without it the memo goes
- * out by itself, and a week without school is skipped.
+ * undefined when it already has an outcome. `by` is who pressed "Send it now"; without it the memo
+ * goes out by itself, and a week without school is skipped.
  */
 export async function release(
   tx: SchoolDb,
@@ -168,20 +200,22 @@ export async function release(
   { schoolId, settings, by }: { schoolId: string; settings: Settings; by?: PersonId },
   { at, today }: { at: string; today: string },
 ) {
-  if (!(await claim(tx, weekOf, "sent", at, by ? "notSent" : "unset"))) return undefined;
+  await lockMemo(tx);
+  if (!(await claim(tx, weekOf, "sent", at))) return undefined;
   const set = (outcome: "nothing" | "skipped") =>
     tx.update(t.memoWeek).set({ outcome }).where(eq(t.memoWeek.weekOf, weekOf));
   if (!by && settings.skipNoSchool && (await noSchool(tx, weekOf))) {
     await set("skipped");
-    const moved = await moveOn(tx, weekOf, ["submitted", "returned", "approved"], false);
-    return { published: 0, moved, notices: [] };
+    const { moved, waiting } = await moveOn(tx, weekOf, "noSchool", settings, at);
+    const notices = waiting ? [await toldMoved(tx, weekOf, waiting)] : [];
+    return { published: 0, moved, notices };
   }
   const rows = await tx
     .update(t.memoItem)
-    .set({ status: "published" })
+    .set({ status: "published", note: null })
     .where(and(eq(t.memoItem.weekOf, weekOf), inArray(t.memoItem.status, [...goingOut(settings)])))
     .returning();
-  const moved = await moveOn(tx, weekOf, ["submitted", "returned"], true);
+  const { moved, waiting } = await moveOn(tx, weekOf, "unchecked", settings, at);
   if (rows.length === 0) {
     await set("nothing");
     // A school that never wrote a part isn't told every week.
@@ -224,7 +258,8 @@ export async function release(
     people: [...reach.staff, ...reach.students],
     guardiansOf: reach.guardiansOf,
   };
-  return { published: rows.length, moved, notices: [notice] };
+  const notices = waiting ? [notice, await toldMoved(tx, weekOf, waiting)] : [notice];
+  return { published: rows.length, moved, notices };
 }
 
 /** The day before: one reminder to the checkers, if parts are waiting. */
@@ -264,29 +299,38 @@ async function step(
   school: { schoolId: string; settings: Settings },
   { at, today }: { at: string; today: string },
 ): Promise<NewNotice[]> {
-  const due = sendsAt(weekOf, school.settings);
-  if (school.settings.since && due <= school.settings.since) return [];
-  if (at < hoursFrom(due, -24) || (await weekRow(tx, weekOf))?.outcome) return [];
+  await lockMemo(tx);
+  const { settings } = school;
+  const row = await weekRow(tx, weekOf);
+  // Anything still unsent in a week that already has its outcome moves on.
+  if (row?.outcome) {
+    const why = row.outcome === "skipped" ? "noSchool" : "unchecked";
+    const { waiting } = await moveOn(tx, weekOf, why, settings, at);
+    return waiting ? [await toldMoved(tx, weekOf, waiting)] : [];
+  }
+  if (!settings.auto) return [];
+  const due = sendsAt(weekOf, settings);
+  // Sending was turned on or moved after this week's time: it never fires by itself.
+  const passed = Boolean(settings.since && due <= settings.since);
   if (at < due) {
-    if (!school.settings.check) return [];
-    if (school.settings.skipNoSchool && (await noSchool(tx, weekOf))) return [];
+    if (at < hoursFrom(due, -24) || !settings.check) return [];
+    if (settings.skipNoSchool && (await noSchool(tx, weekOf))) return [];
     return remind(tx, weekOf, due);
   }
-  if (at < hoursFrom(due, LATE_HOURS))
+  if (!passed && withinLate(due, at))
     return (await release(tx, weekOf, school, { at, today }))?.notices ?? [];
-  // Too late to send by itself. Say so once, if there was something to send.
-  const waiting = await tx.$count(
-    t.memoItem,
-    and(eq(t.memoItem.weekOf, weekOf), inArray(t.memoItem.status, ["submitted", "approved"])),
-  );
-  if (!waiting || !(await claim(tx, weekOf, "missed", at, "unset"))) return [];
+  // Too late to go out by itself: its items move on, and the checkers hear once.
+  const unsent = and(eq(t.memoItem.weekOf, weekOf), ne(t.memoItem.status, "published"));
+  if (!(await tx.$count(t.memoItem, unsent)) || !(await claim(tx, weekOf, "missed", at))) return [];
+  const { waiting } = await moveOn(tx, weekOf, "missed", settings, at);
+  if (!waiting) return [];
   return [
     await toCheckers(tx, weekOf, {
       title: `The memo didn't go out, week of ${weekOf}`,
-      body: "Its time passed while school-os wasn't running. Open the weekly memo to send it.",
+      body: "Its time passed before it could go out. Its items moved to a later memo.",
       ar: {
         title: `لم تُرسل مذكرة أسبوع ${weekOf}`,
-        body: "مضى موعدها ولم يكن school-os يعمل. افتح المذكرة الأسبوعية لإرسالها.",
+        body: "مضى موعدها قبل أن تُرسل. انتقلت بنودها إلى مذكرة لاحقة.",
       },
     }),
   ];
@@ -298,21 +342,24 @@ export async function runMemo(
   notifications: Pick<Notifications, "store" | "enqueue">,
 ) {
   const [row] = await db.select().from(t.school);
-  if (!row?.memoSettings.auto) return;
+  if (!row) return;
   const school = { schoolId, settings: row.memoSettings };
   const at = wallTimeIn(row.timeZone);
   const today = at.slice(0, 10);
-  // Last week's may still be inside its late window; next week's reminder can fall on this Sunday.
-  for (const offset of [-7, 0, 7]) {
-    const weekOf = addDays(mondayOf(today), offset);
+  const thisWeek = mondayOf(today);
+  // Every week that still holds an unsent item, however old; and while sending by itself is on, last
+  // week (inside its late window), this one and next (its reminder can fall on this Sunday).
+  const held = await db
+    .selectDistinct({ weekOf: t.memoItem.weekOf })
+    .from(t.memoItem)
+    .where(and(ne(t.memoItem.status, "published"), lte(t.memoItem.weekOf, addDays(thisWeek, 7))));
+  const weeks = new Set(held.map((h) => h.weekOf));
+  if (school.settings.auto) for (const offset of [-7, 0, 7]) weeks.add(addDays(thisWeek, offset));
+  for (const weekOf of [...weeks].toSorted()) {
     // oxlint-disable-next-line no-await-in-loop -- one week's claim at a time
     const ids = await db.transaction(async (tx) => {
       const notices = await step(tx, weekOf, school, { at, today });
-      const stored: string[] = [];
-      for (const notice of notices)
-        // oxlint-disable-next-line no-await-in-loop -- a week has at most one notice
-        stored.push(...(await notifications.store({ schoolId, db: tx }, [notice])));
-      return stored;
+      return notices.length ? notifications.store({ schoolId, db: tx }, notices) : [];
     });
     // oxlint-disable-next-line no-await-in-loop -- queued once stored; the recovery sweep covers a crash here
     await notifications.enqueue({ schoolId, db }, ids);

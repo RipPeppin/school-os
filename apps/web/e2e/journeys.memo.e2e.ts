@@ -12,6 +12,7 @@ const student = "Abdur-Rahman"; // grade 7, the parent's child
 const parent = "Nadia";
 const teacher = "Sara";
 const principal = "Khadija";
+const office = "Dina";
 
 test.describe.configure({ timeout: 180_000 });
 
@@ -103,13 +104,13 @@ test("weekly memo: a contributor adds parts, the principal sends one back, appro
     audience: { scope: "grade", gradeLevel: 7 },
   });
   await post("memo/add", {
-    weekOf: "2026-11-30",
+    weekOf: "2027-03-01",
     heading: "Journey: museum thank-you",
     body: "Thank you, drivers.",
     audience: { scope: "school", to: "both" },
     when: { kind: "event", eventId },
   });
-  await go(page, "/memo?week=2026-11-30");
+  await go(page, "/memo?week=2027-03-01");
   await page
     .getByRole("listitem")
     .filter({ hasText: "Journey: museum thank-you" })
@@ -343,7 +344,30 @@ test("weekly memo: the office sets the time, previews it as a parent, sends it n
 }) => {
   const heading = "Journey: picture day";
   const forStaff = "Journey: duty rota";
+  const unfinished = "Journey: bus lanes";
   await start(page, "staff-principal");
+  // Set up: the school lets its office run the memo and change school settings.
+  const call = async (path: string, json: object) => {
+    const response = await page.request.post(`/rpc/${path}`, {
+      headers: { origin: new URL(page.url()).origin },
+      data: { json },
+    });
+    expect(response.status(), await response.text()).toBe(200);
+    return z.object({ json: z.unknown() }).parse(await response.json()).json;
+  };
+  const role = z.object({ id: z.string() }).parse(
+    await call("core/saveRole", {
+      name: "Journey memo office",
+      abilities: ["contributeToMemo", "reviewMemo", "changeSchoolSettings"],
+      confirmed: true,
+    }),
+  );
+  await call("core/giveRole", {
+    roleId: role.id,
+    personId: "staff-office",
+    scope: { kind: "school" },
+  });
+  await viewAs(page, office);
 
   // The school's time: Thursday at 2:30 pm in place of Friday at 4:00.
   await go(page, "/school-settings");
@@ -384,6 +408,25 @@ test("weekly memo: the office sets the time, previews it as a parent, sends it n
   });
   expect(post.status(), await post.text()).toBe(200);
 
+  await call("memo/add", {
+    weekOf: "2027-02-01",
+    heading: unfinished,
+    body: "Still drawing it.",
+    audience: { scope: "school", to: "both" },
+  });
+  // Added behind the page's back, so read the week again.
+  await page.reload();
+  await settled(page);
+  await page
+    .getByRole("listitem")
+    .filter({ hasText: unfinished })
+    .getByRole("button", { name: "Send back" })
+    .click();
+  const back = page.getByRole("dialog", { name: /^Send back to / });
+  await back.getByLabel("What should change?").fill("Add the map.");
+  await back.getByRole("button", { name: "Send back" }).click();
+  await expect(toast(page, "Sent back.")).toBeVisible();
+
   // What people will get, as a grade 7 parent and then as a staff member.
   await page.getByRole("button", { name: "What people will get" }).click();
   const preview = page.getByRole("dialog", { name: "What people will get" });
@@ -403,6 +446,28 @@ test("weekly memo: the office sets the time, previews it as a parent, sends it n
   await sending.getByRole("button", { name: "Send it now" }).click();
   await expect(toast(page, "The memo is out.")).toBeVisible();
   await expect(main.getByText(/^Sent /)).toBeVisible();
+
+  // The item sent back is in the next memo, saying where it came from, where it is and why.
+  await page.getByRole("button", { name: "Next week", exact: true }).click();
+  await expect(page.getByRole("listitem").filter({ hasText: unfinished })).toContainText(
+    "Moved from the memo of Monday, February 1 to the memo of Monday, February 8: it was sent back to change.",
+  );
+
+  // Sending by itself off: the next week says someone sends it, and offers to.
+  await go(page, "/school-settings");
+  await page.getByLabel("Goes out by itself").click();
+  await expect(toast(page, "Saved").first()).toBeVisible();
+  await go(page, "/memo?week=2027-02-08");
+  await expect(main.getByText("Goes out when someone who checks it sends it.")).toBeVisible();
+  await page.getByRole("button", { name: "Add item" }).click();
+  await adding.getByLabel("Heading").fill("Journey: office hours");
+  await adding.getByLabel("Text").fill("Open until four.");
+  await adding.getByRole("button", { name: "Save" }).click();
+  await expect(adding).toHaveCount(0);
+  await expect(main.getByRole("button", { name: "Send it now" })).toBeVisible();
+  await go(page, "/school-settings");
+  await page.getByLabel("Goes out by itself").click();
+  await expect(page.getByLabel("Goes out by itself")).toBeChecked();
 
   await viewAs(page, parent);
   await go(page, week);

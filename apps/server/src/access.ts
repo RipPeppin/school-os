@@ -35,6 +35,8 @@ export type Context = {
   origin: string;
   /** Queues a notice for core notifications, sent once the request commits; unset where none are configured. */
   notify?: ((notice: NewNotice) => Promise<unknown>) | undefined;
+  /** Stores notices in the caller's own transaction, so a change never commits without them. */
+  storeNotices?: ((tx: SchoolDb, notices: NewNotice[]) => Promise<void>) | undefined;
   /** Queues the host's email about new feedback, once the request commits; unset where none is configured. */
   tellHost?: (() => Promise<unknown>) | undefined;
   /** Apply dependent access changes in the role transaction, then drop cached reads after commit. */

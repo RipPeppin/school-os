@@ -187,18 +187,24 @@ export function MemoPage({ initialWeek }: { initialWeek?: string | undefined }) 
 function ReviewQueue({ week, onEdit }: { week: Week & { items: MemoItem[] }; onEdit: Edit }) {
   const { t } = useTranslation();
   const here = week.items.filter((i) => i.weekOf === week.weekOf);
-  const waiting = here.filter((i) => i.status === "submitted");
+  // Where the school checks nothing, what waits goes out with the rest.
+  const checked = week.schedule?.checked !== false;
+  const waiting = checked ? here.filter((i) => i.status === "submitted") : [];
   const returned = here.filter((i) => i.status === "returned");
-  const approved = here.filter((i) => i.status === "approved");
+  const approved = here.filter(
+    (i) => i.status === "approved" || (!checked && i.status === "submitted"),
+  );
   return (
     <>
-      <PageSection title={t("memo.waiting")}>
-        {waiting.length === 0 ? (
-          <p className="text-sm text-muted-foreground">{t("memo.nothingWaiting")}</p>
-        ) : (
-          <ItemList items={waiting} week={week} onEdit={onEdit} />
-        )}
-      </PageSection>
+      {checked && (
+        <PageSection title={t("memo.waiting")}>
+          {waiting.length === 0 ? (
+            <p className="text-sm text-muted-foreground">{t("memo.nothingWaiting")}</p>
+          ) : (
+            <ItemList items={waiting} week={week} onEdit={onEdit} />
+          )}
+        </PageSection>
+      )}
       {returned.length > 0 && (
         <PageSection title={t("memo.sentBack")}>
           <ItemList items={returned} week={week} onEdit={onEdit} />
@@ -281,9 +287,15 @@ function SendDialog({
   sendsAt: string | undefined;
   onClose: () => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const plan = useMemoSendPlan(week.weekOf);
   const send = usePublishMemo();
+  // Only the groups with somebody in them.
+  const groups = plan.isSuccess
+    ? (["parents", "students", "staff"] as const)
+        .filter((group) => plan.data[group] > 0)
+        .map((group) => t(`memo.send.${group}`, { count: plan.data[group] }))
+    : [];
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent>
@@ -298,11 +310,9 @@ function SendDialog({
         ) : (
           <div className="flex flex-col gap-2 text-sm">
             <p>
-              {t("memo.send.to", {
+              {t(groups.length ? "memo.send.to" : "memo.send.toNobody", {
                 parts: t("memo.send.parts", { count: plan.data.parts }),
-                parents: t("memo.send.parents", { count: plan.data.parents }),
-                students: t("memo.send.students", { count: plan.data.students }),
-                staff: t("memo.send.staff", { count: plan.data.staff }),
+                people: new Intl.ListFormat(i18n.language).format(groups),
               })}
             </p>
             {plan.data.unchecked > 0 && (
@@ -321,8 +331,13 @@ function SendDialog({
               send.mutate(
                 { weekOf: week.weekOf },
                 {
-                  onSuccess: () => {
-                    toast.add({ title: t("memo.send.done"), type: "success" });
+                  // Somebody else may have just sent it, moved it or sent it back.
+                  onSuccess: ({ published }) => {
+                    toast.add(
+                      published
+                        ? { title: t("memo.send.done"), type: "success" }
+                        : { title: t("memo.send.nothing") },
+                    );
                     onClose();
                   },
                 },
@@ -408,6 +423,9 @@ function ItemList({ items, week, onEdit }: { items: MemoItem[]; week: Week; onEd
     approved: "done",
     published: "secondary",
   } as const;
+  /** Waiting for no one: the school checks no items, so it goes out as written. */
+  const unheld = (item: MemoItem) =>
+    item.status === "submitted" && week.schedule?.checked === false;
   return (
     <>
       {review.isError && <ErrorText>{t("memo.failed")}</ErrorText>}
@@ -420,7 +438,11 @@ function ItemList({ items, week, onEdit }: { items: MemoItem[]; week: Week; onEd
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <bdi className="font-medium">{item.heading}</bdi>
-              <Badge variant={badge[item.status]}>{t(`memo.status.${item.status}`)}</Badge>
+              {unheld(item) ? (
+                <Badge variant="done">{t("memo.status.unchecked")}</Badge>
+              ) : (
+                <Badge variant={badge[item.status]}>{t(`memo.status.${item.status}`)}</Badge>
+              )}
             </div>
             <p dir="auto" className="line-clamp-3 text-sm whitespace-pre-line">
               {item.body}
@@ -438,8 +460,13 @@ function ItemList({ items, week, onEdit }: { items: MemoItem[]; week: Week; onEd
                 .filter(Boolean)
                 .join(" · ")}
             </p>
-            {item.movedFrom && (
-              <p className="text-sm">{t("memo.moved", { date: longDate(item.movedFrom) })}</p>
+            {item.movedFrom && item.movedWhy && (
+              <p className="text-sm">
+                {t(`memo.moved.${item.movedWhy}`, {
+                  from: longDate(item.movedFrom),
+                  to: longDate(item.weekOf),
+                })}
+              </p>
             )}
             {item.note && (
               <p className="text-sm">
@@ -447,7 +474,7 @@ function ItemList({ items, week, onEdit }: { items: MemoItem[]; week: Week; onEd
               </p>
             )}
             <div className="flex flex-wrap gap-2">
-              {week.mayReview && item.status !== "approved" && (
+              {week.mayReview && item.status !== "approved" && !unheld(item) && (
                 <Button
                   size="sm"
                   disabled={review.isPending}
