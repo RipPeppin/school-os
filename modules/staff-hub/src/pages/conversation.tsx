@@ -55,7 +55,8 @@ export function Conversation(props: Props) {
   useEffect(() => {
     if (gone && draftTopic) discardReply(draftTopic);
   }, [gone, draftTopic]);
-  if (query.error)
+  // A failed reload keeps the conversation, and any reply still being sent, on screen.
+  if (query.error && (gone || !query.data))
     return (
       <section className="flex min-w-0 flex-col items-start gap-3 p-5">
         <Button variant="outline" onClick={props.back}>
@@ -70,7 +71,16 @@ export function Conversation(props: Props) {
       </section>
     );
   if (!query.data) return <Loading />;
-  return <Discussion {...props} data={query.data} cursor={cursor} go={go} />;
+  return (
+    <Discussion
+      {...props}
+      data={query.data}
+      loadError={query.error}
+      reload={query.refetch}
+      cursor={cursor}
+      go={go}
+    />
+  );
 }
 
 /** Its own leaf: a typing change redraws this line, never the messages or the composer. */
@@ -87,6 +97,8 @@ function TypingIndicator({ topicId, fallback }: { topicId: string; fallback: Per
 
 function Discussion({
   data,
+  loadError,
+  reload,
   cursor,
   go,
   open,
@@ -97,7 +109,13 @@ function Discussion({
   messageId,
   passage,
   channelShown,
-}: Props & { data: HistoryPage; cursor: HubHistory; go: (next: HubHistory) => void }) {
+}: Props & {
+  data: HistoryPage;
+  loadError: unknown;
+  reload: () => unknown;
+  cursor: HubHistory;
+  go: (next: HubHistory) => void;
+}) {
   const { d, t, channels, channelName, dateOf, time, title, name, reach } = useHub();
   const { topic: h, messages, older, newer, focus } = data;
   const reportReading = useContext(ReadingTopic);
@@ -157,6 +175,12 @@ function Discussion({
     tail.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
     // The last row, not its number: a reply shown before the server confirms it shares the number.
   }, [focus, last, newer, cursor]);
+
+  // The error's line shortens the pane, which would hide the newest reply.
+  useLayoutEffect(() => {
+    const el = pane.current;
+    if (el && loadError && tail.current) el.scrollTop = el.scrollHeight;
+  }, [loadError]);
 
   // A page fetch is not a read receipt. Advance only to the last row actually visible
   // in a foreground tab, including when the person stops partway through an older page.
@@ -346,6 +370,9 @@ function Discussion({
         )}
         <TypingIndicator topicId={h.id} fallback={data.typing} />
       </section>
+      {!!loadError && (
+        <QueryError className={cn("py-1", spacing)} kind={errorKind(loadError)} onRetry={reload} />
+      )}
       <Failure error={readError} />
       {(!atEnd || newer || messageId) && (
         <div className="flex justify-center gap-2 py-1">
