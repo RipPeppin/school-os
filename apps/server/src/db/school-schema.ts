@@ -58,8 +58,10 @@ import {
   type SurveyAudience,
   type SurveyQuestion,
   type SurveyRules,
+  DEFAULT_GRADE_CATEGORIES,
   DEFAULT_PRINT_SETTINGS,
   type PrintSettings,
+  type StandardCategories,
   type StandardSet,
 } from "@school-os/contract";
 import { sql } from "drizzle-orm";
@@ -135,6 +137,13 @@ export const school = pgTable("school", {
     .default({ ...DEFAULT_PRINT_SETTINGS }),
   /** Do staff see emergency alerts in the app (issue 734)? Read when one is sent; the owner's default: yes. */
   staffAlerts: boolean("staff_alerts").notNull().default(true),
+  /** The categories a new class starts with (issue 861); changing them leaves existing classes alone. */
+  gradeCategories: jsonb("grade_categories")
+    .$type<StandardCategories>()
+    .notNull()
+    .default([...DEFAULT_GRADE_CATEGORIES]),
+  /** May teachers change the categories of their own classes (issue 861)? The owner's default: yes. */
+  teachersChangeCategories: boolean("teachers_change_categories").notNull().default(true),
 });
 
 const schoolId = () =>
@@ -634,6 +643,8 @@ export const category = pgTable(
     name: text().notNull(),
     weight: doublePrecision().notNull(),
     dropLowest: integer("drop_lowest").notNull().default(0),
+    /** The order people put them in; the ID decides between equal ones. */
+    position: integer().notNull().default(0),
   },
   (t) => [
     index().on(t.sectionId),

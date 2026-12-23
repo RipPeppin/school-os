@@ -1586,6 +1586,29 @@ test.describe("Staff Hub", () => {
     return dialog;
   }
 
+  /**
+   * Starts a topic in a new channel with only Sara Mansour. Other journeys import staff and give roles, which
+   * changes who reads All staff, and the hub then rightly refuses a reply written for the old audience.
+   */
+  async function postToOwnChannel(page: Page, channel: string, subject: string, message: string) {
+    const panel = page.getByRole("dialog");
+    await go(page, "/staff-hub");
+    await button(page, "More options").click();
+    await page.getByRole("menuitem", { name: "New channel" }).click();
+    // Channel names are unique, and a repeated run meets the last one's.
+    await box(page, "Channel name").fill(`${channel} ${crypto.randomUUID().slice(0, 8)}`);
+    await panel.getByRole("searchbox", { name: "Find a colleague" }).fill("Sara");
+    await panel.getByRole("button", { name: /Sara Mansour Math teacher/ }).click();
+    await button(page, "Save").click();
+    await expect(panel).toHaveCount(0);
+    await button(page, "New topic").click();
+    await box(page, "Topic title (optional)").fill(subject);
+    await box(page, "Message").fill(message);
+    await panel.getByRole("button", { name: "Send", exact: true }).click();
+    await expect(page.getByRole("heading", { name: subject, exact: true })).toBeVisible();
+    return "/staff-hub" + new URL(page.url()).search;
+  }
+
   test("a teacher pins, follows and mutes a topic, sets a reminder and jumps to a date", async ({
     page,
   }) => {
@@ -1821,9 +1844,18 @@ test.describe("Staff Hub", () => {
   test("a formatted reply stays safe, supports keyboard and pointer actions, and quotes across formatting", async ({
     page,
   }) => {
+    // A slow device draws late: keys typed right after a format button must replace what it selected.
+    await page.addInitScript(() => {
+      window.requestAnimationFrame = (f) => window.setTimeout(() => f(performance.now()), 150);
+    });
     await start(page, "staff-math");
     await go(page, "/staff-hub?topic=demo-cover");
     const entry = box(page, "Reply to Lunch duty");
+    await entry.fill("Gate");
+    await entry.press("Control+a");
+    await button(page, "Bold").click();
+    await page.keyboard.type("Door");
+    await expect(entry).toHaveValue("**Door**");
     await entry.fill("Lunch schedule");
     await entry.press("Control+a");
     await expect(button(page, "Bold")).toBeVisible();
@@ -2160,12 +2192,8 @@ test.describe("Staff Hub", () => {
   }) => {
     await page.setViewportSize({ width: 1024, height: 768 });
     await start(page, "staff-principal");
-    await go(page, "/staff-hub");
     const subject = "Friday handover points";
-    const dialog = await compose(page, /All staff/, "All staff");
-    await box(page, "Topic title (optional)").fill(subject);
-    await box(page, "Message").fill("Use these entrances for lunch duty.");
-    await button(page, "Send").click();
+    await postToOwnChannel(page, "Entrance duty", subject, "Use these entrances for lunch duty.");
     const entry = box(page, "Reply to " + subject);
     await expect(entry).toBeVisible();
     await entry.fill("North and west gates. https://example.org/plan");
@@ -2244,7 +2272,7 @@ test.describe("Staff Hub", () => {
       if (viewport.width === 1024) {
         await button(page, "Staff Hub settings").click();
         await button(page, "Save").click();
-        await expect(dialog).toHaveCount(0);
+        await expect(page.getByRole("dialog")).toHaveCount(0);
       }
       await send.click({ trial: true });
       expect(

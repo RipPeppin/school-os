@@ -13,6 +13,7 @@ import {
   unavailableStandards,
   WorkKind,
 } from "@school-os/contract";
+import { Link } from "@tanstack/react-router";
 import { useId, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@school-os/ui/components/button";
@@ -159,7 +160,8 @@ export function AssignmentForm({
     showOn: useId(),
     showOnHint: useId(),
   };
-  const invalid = !draft.title.trim() || !draft.dueAt || !(draft.pointsPossible > 0);
+  const invalid =
+    !draft.categoryId || !draft.title.trim() || !draft.dueAt || !(draft.pointsPossible > 0);
 
   const changed = changedVersion(save.error);
   const deleted = !!editing && [save.error, theirs.error].some((e) => errorKind(e) === "notFound");
@@ -233,12 +235,28 @@ export function AssignmentForm({
                 options={kinds.map((k) => ({ value: k, label: t(`work.kind.${k}`) }))}
                 onChange={(v) => set("kind", WorkKind.parse(v))}
               />
-              <Choice
-                label={t("work.category")}
-                value={draft.categoryId}
-                options={categories.map((c) => ({ value: c.id, label: c.name }))}
-                onChange={(v) => set("categoryId", v)}
-              />
+              {categories.length > 0 ? (
+                <Choice
+                  label={t("work.category")}
+                  value={draft.categoryId}
+                  options={categories.map((c) => ({ value: c.id, label: c.name }))}
+                  onChange={(v) => set("categoryId", v)}
+                />
+              ) : (
+                <Field data-invalid>
+                  <span className="text-sm font-medium">{t("work.category")}</span>
+                  <FieldError>
+                    {t("work.noCategories")}{" "}
+                    <Link
+                      to="/classes/$sectionId/grades"
+                      params={{ sectionId }}
+                      className="underline underline-offset-4"
+                    >
+                      {t("work.addCategories")}
+                    </Link>
+                  </FieldError>
+                </Field>
+              )}
               <Field data-invalid={(tried && !draft.dueAt) || undefined}>
                 <FieldLabel htmlFor={ids.due}>{t("work.due")}</FieldLabel>
                 <Input

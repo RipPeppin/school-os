@@ -21,7 +21,7 @@ import {
   todoState,
   TURNED_IN,
 } from "@school-os/contract";
-import { and, asc, desc, eq, gte, inArray, lt, or, type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, lt, or, type SQL, sql } from "drizzle-orm";
 import type { MaterialSearch } from "./search-materials.ts";
 import { containsText } from "./search-query.ts";
 import {
@@ -38,6 +38,7 @@ import { present, sectionOf, sectionsWhere, studentsOn, wasStudentOf } from "./c
 import { batched, byId, shared } from "./db/share.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
 import {
+  categoryOrder,
   grade,
   lineItemFor,
   missingWork,
@@ -293,7 +294,7 @@ export const assignments = {
         .select()
         .from(t.category)
         .where(eq(t.category.sectionId, input.sectionId))
-        .orderBy(asc(t.category.id)),
+        .orderBy(...categoryOrder),
       db
         .select()
         .from(t.lineItem)
@@ -526,7 +527,7 @@ export const assignments = {
         .select()
         .from(t.category)
         .where(eq(t.category.sectionId, input.sectionId))
-        .orderBy(asc(t.category.id)),
+        .orderBy(...categoryOrder),
     ]);
     const category = categories.find((c) => c.name === from?.name) ?? categories[0];
     if (!category) throw new ORPCError("BAD_REQUEST", { message: "That class has no categories." });

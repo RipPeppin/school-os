@@ -1,43 +1,25 @@
-import { randomInt } from "node:crypto";
 import { readFile } from "node:fs/promises";
 
 import { expect, type Page } from "@playwright/test";
+import {
+  choose,
+  CLASS_LIST,
+  CLASSES,
+  csv,
+  family,
+  finished,
+  GRADES,
+  importAll,
+  pressImport,
+  STAFF,
+  STUDENTS,
+} from "./import-files.ts";
 import { open, test } from "./people.ts";
 
 // Bringing a school's records in from spreadsheets and Google Classroom (issue 595). Each test imports its
 // own people under a family name of its own, and only Sheikh Idris's Qur'an classes, which no other test
 // opens, gain students or work. The fake school's today is Dec 9.
 test.describe.configure({ timeout: 180_000 });
-
-/** A family name, IDs, email address and phone that no other test or run uses. */
-function family() {
-  const run = String(randomInt(1_000_000)).padStart(6, "0");
-  return {
-    name: `Journey${run}`,
-    id: (n: number | string) => `J${run}-${n}`,
-    email: (who: string) => `${who}.${run}@example.com`,
-    // 555-0100 to 555-0199 are reserved for fiction in every area code.
-    phone: `${2 + (Number(run[0]) % 8)}${run.slice(1, 3)}-555-01${run.slice(-2)}`,
-  };
-}
-
-const STUDENTS =
-  "student_id,student_given_name,student_family_name,grade_level,guardian_given_name,guardian_family_name,guardian_email,guardian_phone";
-const STAFF = "staff_id,given_name,family_name,email,title";
-const CLASSES =
-  "section_id,course_name,subject,grade_level,room,days,starts_at,ends_at,teacher_email";
-const CLASS_LIST = "section_id,student_id";
-const GRADES =
-  "section_id,student_id,assignment_id,assignment_title,category,points_possible,due_date,score,comment";
-
-const csv = (...lines: string[]) => `${lines.join("\n")}\n`;
-
-/** Presses the file box and picks a file, as a person would. */
-async function choose(page: Page, name: string, content: string | Buffer, box?: string) {
-  const picker = page.waitForEvent("filechooser");
-  await page.getByText(box ?? "Choose a CSV file", { exact: true }).click();
-  await (await picker).setFiles({ name, mimeType: "text/csv", buffer: Buffer.from(content) });
-}
 
 /** The "What the import will do" row for a record: how many it adds, updates and leaves as is. */
 const plan = (page: Page, record: string) =>
@@ -46,15 +28,6 @@ const plan = (page: Page, record: string) =>
     .filter({ has: page.getByRole("rowheader", { name: record, exact: true }) })
     .getByRole("cell");
 
-const pressImport = (page: Page) =>
-  page.getByRole("button", { name: "Import", exact: true }).click();
-
-/** The finished import's summary. */
-async function finished(page: Page, ...lines: string[]) {
-  await expect(page.getByRole("heading", { name: "Import finished" })).toBeVisible();
-  for (const line of lines) await expect(page.getByText(line, { exact: true })).toBeVisible();
-}
-
 /** Downloads the rows left out: the person's own rows, each with its reason in a last column. */
 async function rowsLeftOut(page: Page, name: string) {
   const downloading = page.waitForEvent("download");
@@ -62,25 +35,6 @@ async function rowsLeftOut(page: Page, name: string) {
   const file = await downloading;
   expect(file.suggestedFilename()).toBe(`skipped-${name}`);
   return readFile(await file.path(), "utf8");
-}
-
-/**
- * Imports a file that has nothing wrong in it, from `kind`'s first screen, back to that screen.
- * For the records a test needs before its own task.
- */
-async function importAll(page: Page, kind: string, content: string, students = 0) {
-  await page
-    .getByRole("group", { name: "What to import" })
-    .getByRole("button", { name: kind })
-    .click();
-  await choose(page, "journey.csv", content);
-  if (students) {
-    await page.getByRole("button", { name: "Check what will happen" }).click();
-    await page.getByRole("button", { name: `Import ${students} students` }).click();
-  } else await pressImport(page);
-  await finished(page);
-  await expect(page.getByRole("button", { name: "Download the rows left out" })).toHaveCount(0);
-  await page.getByRole("button", { name: "Import another file" }).click();
 }
 
 test("the office imports students, a teacher, a class and its list, and fixes each row that is refused @staffing", async ({

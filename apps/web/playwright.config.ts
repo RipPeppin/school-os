@@ -13,6 +13,7 @@ const database = (name: string) => Object.assign(new URL(base), { pathname: `/${
 const origin = `http://localhost:${port}`;
 
 const staffing = /@staffing/;
+const allStaff = "all-staff.check.ts";
 const journeys = {
   testMatch: "journeys*.e2e.ts",
   fullyParallel: true,
@@ -50,10 +51,18 @@ export default defineConfig({
       fullyParallel: true,
     },
     // Multi-step journeys across roles (issue 321), by area in journeys.<area>.e2e.ts (issue 595).
-    { name: "journeys", grepInvert: staffing, ...journeys },
+    { name: "journeys-before", testMatch: allStaff, grep: /note who/ },
+    { name: "journeys", grepInvert: staffing, dependencies: ["journeys-before"], ...journeys },
     // A journey that changes who is on staff changes who reads "All staff", so Staff Hub holds back
     // every message being written elsewhere for review. Tag it @staffing: it runs after the others.
-    { name: "journeys-staffing", grep: staffing, dependencies: ["journeys"], ...journeys },
+    // journeys-after fails the run when an untagged one did (e2e/all-staff.check.ts).
+    {
+      name: "journeys-after",
+      testMatch: allStaff,
+      grep: /left All staff/,
+      dependencies: ["journeys"],
+    },
+    { name: "journeys-staffing", grep: staffing, dependencies: ["journeys-after"], ...journeys },
     // Sign-in, saved changes, files, feeds, sign-out. Specs change shared records, so
     // `pnpm check:e2e:server` runs them one at a time.
     {

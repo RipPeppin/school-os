@@ -204,7 +204,7 @@ test("a mention stays on the row under a later reply (issue 848)", async ({ as }
   await open(teacher, "/staff-hub");
 
   const principal = await as("staff-principal");
-  // A slow device draws late: picking the name must not move the cursor after typing has started.
+  // A slow device draws late: keys typed right after picking the name must all land, in order.
   await principal.addInitScript(() => {
     window.requestAnimationFrame = (f) => window.setTimeout(() => f(performance.now()), 150);
   });
@@ -212,7 +212,8 @@ test("a mention stays on the row under a later reply (issue 848)", async ({ as }
   const box = principal.getByRole("textbox", { name: /^Reply/ });
   await box.pressSequentially("@Grace");
   await principal.locator("fieldset").getByRole("button", { name: "Grace Okafor" }).click();
-  await box.pressSequentially(asked);
+  // Typed as a person would, into whatever has the focus.
+  await principal.keyboard.type(asked);
   await principal.getByRole("button", { name: "Send", exact: true }).click();
   await expect(principal.getByRole("article").filter({ hasText: asked })).toBeVisible();
   await answer(principal, after);

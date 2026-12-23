@@ -243,8 +243,10 @@ export function Composer({
     highlight(0);
     area.current?.focus();
   };
-  /** The selection moves now: a frame later it would jump back over what was typed meanwhile. */
+  /** At once: a frame later, keys would miss the box or land where the cursor was. Focus again after
+   * the frame, because a closing dialog (link, emoji) takes it back. */
   const select = (from: number, to: number) => {
+    area.current?.focus();
     area.current?.setSelectionRange(from, to);
     requestAnimationFrame(() => area.current?.focus());
   };
