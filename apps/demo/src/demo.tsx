@@ -89,7 +89,7 @@ export function Demo({ host }: { host: Host }) {
           {/* Large text keeps what says this isn't a real school; the app shows the day itself. */}
           <strong className="font-semibold">{t.demo}</strong>
           <span className="large-text:hidden"> · {t.day}</span> · {t.nothingSent}
-          {t.draft && <span className="large-text:hidden"> · {t.draft}</span>}
+          {t.draft && ` · ${t.draft}`}
         </p>
         <Select
           items={ROLES.map(({ id, role }) => ({ value: id, label: t.roles[role] }))}

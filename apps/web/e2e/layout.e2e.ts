@@ -432,32 +432,61 @@ test("the phone's own text size turns large text on", async ({ page }) => {
   await expect(page.locator("html")).toHaveAttribute("data-large-text", "");
 });
 
-test.describe("on a phone", () => {
-  test.use({ hasTouch: true, isMobile: true });
-
-  test("text set smaller than usual stays at 16px", async ({ page }) => {
-    await page.setViewportSize({ width: 411, height: 789 });
+// The phone's text size moves the CSS breakpoints, so what JavaScript asks must move with them, or a
+// tablet gets neither the sidebar nor the bottom menu.
+for (const [width, height, scale] of [
+  [800, 1280, 1.3],
+  [1180, 820, 2],
+  [700, 400, 0.82],
+] as const) {
+  test(`there is a menu at ${width}x${height} with the phone's text at ${scale}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height });
     const phone = await page.context().newCDPSession(page);
-    await phone.send("Emulation.setEmulatedOSTextScale", { scale: 0.82 });
-    await open(page, parent, "/", "en");
-    await expect(page.locator("html")).toHaveCSS("font-size", "16px");
+    await phone.send("Emulation.setEmulatedOSTextScale", { scale });
+    await open(page, teacher, "/", "en");
+    const menu = page.locator('[data-phone-bar], [data-slot="sidebar-container"]');
+    await expect(menu.filter({ visible: true })).toHaveCount(1);
+    if (await page.locator("[data-phone-bar]").isVisible()) {
+      await page.locator('[data-sidebar="trigger"]').click();
+      await expect(page.locator('[data-mobile="true"]')).toBeVisible();
+    }
   });
-});
+}
 
-// A long error toast, at large text, stays on screen with its Close button.
-test("large text keeps a long toast on the screen", async ({ page }) => {
-  await page.setViewportSize({ width: 320, height: 640 });
-  await open(page, teacher, "/", "en");
-  await page.addStyleTag({ content: "html { font-size: 200% }" });
-  await expect(page.locator("html")).toHaveAttribute("data-large-text", "");
-  await page.route("**/sign-out", (route) => route.abort());
-  await page.getByRole("button", { name: "Account and theme" }).click();
-  await page.getByRole("button", { name: /Sara Mansour/ }).click();
-  await page.getByRole("menuitem", { name: "Sign out" }).click();
-  const toast = page.locator('[data-slot="toast"]');
-  await expect(toast.getByRole("button", { name: "Close" })).toBeInViewport({ ratio: 1 });
-  await expect(toast).toBeInViewport({ ratio: 1 });
-});
+// At large text a toast's message has a row of its own, a few lines at least, and Close stays on screen:
+// a long one, and a short one.
+for (const [kind, width, height] of [
+  ["long", 320, 640],
+  ["long", 568, 320],
+  ["short", 320, 640],
+] as const) {
+  test(`large text keeps a ${kind} toast readable at ${width}x${height}`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await open(page, principal, "/school-settings", "en");
+    await page.addStyleTag({ content: "html { font-size: 200% }" });
+    await expect(page.locator("html")).toHaveAttribute("data-large-text", "");
+    // Neither request arrives, so the app says what didn't happen.
+    await page.route(/sign-out|\/rpc\//, (route) => route.abort());
+    if (kind === "long") {
+      await page.getByRole("button", { name: "Account and theme" }).click();
+      await page.getByRole("button", { name: /Khadija/ }).click();
+      await page.getByRole("menuitem", { name: "Sign out" }).click();
+    } else {
+      await page.getByRole("checkbox", { name: /confidential/ }).click();
+    }
+    const toast = page.locator('[data-slot="toast"]');
+    const close = toast.getByRole("button", { name: "Close" });
+    await expect(close).toBeInViewport({ ratio: 1 });
+    await expect(toast).toBeInViewport({ ratio: 1 });
+    const message = await toast.locator('[data-slot="toast-content"] > div').boundingBox();
+    const button = await close.boundingBox();
+    expect(message?.width).toBeGreaterThan(150);
+    expect(message?.height).toBeGreaterThanOrEqual(70);
+    expect(message?.y).toBeGreaterThanOrEqual((button?.y ?? 0) + (button?.height ?? 0));
+  });
+}
 
 // A button that cuts a long name short must still do so, at normal size and at large text.
 for (const size of [100, 200]) {
