@@ -18,7 +18,6 @@ import { Link } from "@tanstack/react-router";
 import { useId, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@school-os/ui/components/button";
-import { ClosedNote } from "@school-os/ui/components/closed-note";
 import {
   Dialog,
   DialogContent,
@@ -289,7 +288,11 @@ export function AssignmentForm({
                   aria-invalid={(tried && !draft.dueAt) || dueClosed || undefined}
                   aria-describedby={dueClosed ? ids.dueClosed : undefined}
                 />
-                {dueClosed && <ClosedNote closed={due} id={ids.dueClosed} />}
+                {dueClosed && (
+                  <FieldError id={ids.dueClosed}>
+                    {t("work.dueClosed", { period: due.period })}
+                  </FieldError>
+                )}
               </Field>
               <Field data-invalid={(tried && !(draft.pointsPossible > 0)) || undefined}>
                 <FieldLabel htmlFor={ids.points}>{t("work.points")}</FieldLabel>

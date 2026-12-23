@@ -296,6 +296,9 @@ describePostgres("forbidden calls on PostgreSQL", () => {
       c.gradebook.setStandardCategories({ categories: [{ name: "x", weight: 1 }], version: "" }),
     "gradebook.setTeachersChangeCategories": (c) =>
       c.gradebook.setTeachersChangeCategories({ on: false }),
+    "gradebook.closedGrades": (c) => c.gradebook.closedGrades(),
+    "gradebook.setClosedGrades": (c) => c.gradebook.setClosedGrades({ scores: "noOne" }),
+    "gradebook.closedAccess": (c) => c.gradebook.closedAccess({ sectionId: A.section }),
     "gradebook.setResult": (c) =>
       c.gradebook.setResult({ lineItemId: A.item, studentId: DEMO.student612, score: 1 }),
     "gradebook.trend": (c) => c.gradebook.trend({ studentId: DEMO.student612 }),
@@ -1829,6 +1832,13 @@ describePostgres("forbidden calls on PostgreSQL", () => {
       nobody,
       (c) => c.gradebook.setTeachersChangeCategories({ on: false }),
     ],
+    // Who may change closed grades (issue 893) is a school setting; staff who read the class see whom to ask.
+    "gradebook.closedGrades": [nobody, (c) => c.gradebook.closedGrades()],
+    "gradebook.setClosedGrades": [nobody, (c) => c.gradebook.setClosedGrades({ scores: "noOne" })],
+    "gradebook.closedAccess": [
+      officeOnly,
+      (c, f) => c.gradebook.closedAccess({ sectionId: f.notTaught.id }),
+    ],
     "gradebook.setResult": [
       nobody,
       (c, f) =>
@@ -2589,7 +2599,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "assignments.toGrade": "read",
     "assignments.list": "read",
     "assignments.get": "read",
-    "assignments.save": "not-logged",
+    "assignments.save": "not-logged", // In a closed grading period, closedWork.changed (closed-periods.test.ts).
     "assignments.submit": "self",
     "assignments.queue": "read",
     "assignments.grade": "grade.changed",
@@ -2612,6 +2622,9 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     // Like the other school settings; they change no class that exists.
     "gradebook.setStandardCategories": "not-logged",
     "gradebook.setTeachersChangeCategories": "not-logged",
+    "gradebook.closedGrades": "read",
+    "gradebook.setClosedGrades": "closedGrades.changed",
+    "gradebook.closedAccess": "read",
     "gradebook.setResult": "grade.changed",
     "gradebook.trend": "read",
     "gradebook.glance": "read",
@@ -2782,6 +2795,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     expect(servedProcedures().toSorted()).toEqual(Object.keys(audited).toSorted());
     // Every kind of entry has a writer: a served procedure above, or one outside the router.
     const elsewhere = [
+      "closedWork.changed", // Every way work in a closed quarter changes (closed-periods.test.ts).
       "host.accessed", // The admin command line, with staffRole.given for grant-principal.
       "permissions.changed", // Written before staff roles replaced permission sets (issue 380).
       "role.removed", // core.setTeacher too, when it takes the role.
@@ -3512,6 +3526,11 @@ describePostgres("forbidden calls on PostgreSQL", () => {
           return c.gradebook.setGradingRules({ ...rules, sectionId, latePercentPerDay: 7 });
         },
         subject: sectionId,
+      },
+      "gradebook.setClosedGrades": {
+        actor: DEMO.principal,
+        call: (c) => c.gradebook.setClosedGrades({ scores: "noOne" }),
+        subject: schoolA,
       },
       "gradebook.setResult": {
         actor: DEMO.teacher,

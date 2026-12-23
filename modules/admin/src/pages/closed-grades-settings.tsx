@@ -76,20 +76,22 @@ function ClosedGradesForm({ saved }: { saved: ClosedGrades }) {
         }))}
         onChange={(value) => setPicked((p) => ({ ...p, scores: value }))}
       />
-      {/* Always there, so a screen reader hears what saving will do as soon as a choice changes. */}
-      <output className="flex flex-col gap-1 text-sm font-medium empty:hidden">
-        {effects.map((effect) => (
-          <span key={effect}>{effect}</span>
-        ))}
-      </output>
-      {save.isError && <ErrorText>{t("schoolSettings.failed")}</ErrorText>}
-      <Button
-        type="submit"
-        className="self-start"
-        disabled={save.isPending || effects.length === 0}
-      >
-        {t("schoolSettings.closed.save")}
-      </Button>
+      {/* Never hidden, so a screen reader hears what saving will do as soon as a choice changes. */}
+      <div className="flex flex-col">
+        <output className="flex flex-col gap-1 text-sm font-medium not-empty:mb-6">
+          {effects.map((effect) => (
+            <span key={effect}>{effect}</span>
+          ))}
+        </output>
+        {save.isError && <ErrorText className="mb-4">{t("schoolSettings.failed")}</ErrorText>}
+        <Button
+          type="submit"
+          className="self-start"
+          disabled={save.isPending || effects.length === 0}
+        >
+          {t("schoolSettings.closed.save")}
+        </Button>
+      </div>
     </form>
   );
 }

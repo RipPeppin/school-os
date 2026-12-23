@@ -10,7 +10,8 @@ import {
 } from "./import-files.ts";
 import { open, test, toast } from "./people.ts";
 
-// A closed quarter keeps the grading rules it had (issue 897). The class, its teacher, student and
+// A closed quarter keeps the grading rules it had (issue 897), and only the people the school picks
+// change its scores, the principal at first (issue 893). The class, its teacher, student and
 // parent are this test's own. The fake school's today is Dec 9: Quarter 1 ended on Oct 23.
 test.describe.configure({ timeout: 180_000 });
 
@@ -101,7 +102,41 @@ test("a teacher changes a weight: the open quarter moves and the closed one stay
   await expect(keeps).toHaveCount(0);
   await parentSees("87.5%", 71.4);
 
-  // Late work can't go in a category Quarter 1 didn't have, and the form says so.
+  // Her closed quarter is locked: it says so, names whom to ask, and typing changes nothing.
+  await quarter(teacher, "Grading period", "Sketch two", "Quarter 1");
+  const locked = teacher.getByText(
+    /^Quarter 1 is closed, so its grades are locked\. To correct one, ask .+\.$/,
+  );
+  await expect(locked).toBeVisible();
+  const score = (page: Page, work: string) => page.getByRole("textbox", { name: work });
+  await expect(score(teacher, "Sketch one")).toHaveAccessibleDescription(/its grades are locked/);
+  await score(teacher, "Sketch one").click();
+  await teacher.keyboard.type("3");
+  await teacher.keyboard.press("Enter");
+  await expect(score(teacher, "Sketch one")).toHaveValue("10");
+  await open(teacher, `/classes/${sectionId}/assignments`);
+  await teacher.getByRole("link", { name: "Sketch one" }).click();
+  await expect(locked).toBeVisible();
+  await expect(teacher.getByRole("button", { name: "Copy to class" })).toHaveCount(0);
+  // The server refuses it too, however it is sent.
+  const sent = await teacher.request.put(
+    `/api/line-items/${teacher.url().split("/").at(-1)}/results/${studentId}`,
+    { data: { score: 3 } },
+  );
+  expect(sent.status()).toBe(403);
+  await parentSees("87.5%", 71.4);
+
+  // The principal corrects the test: (30 + 32) / 70, by the weights the quarter closed with.
+  await open(principal, `/classes/${sectionId}/grades`);
+  await quarter(principal, "Grading period", "Sketch two", "Quarter 1");
+  await expect(principal.getByText(/^Quarter 1 is closed\. You can still correct/)).toBeVisible();
+  await score(principal, "Colour test one").fill("8");
+  await score(principal, "Colour test one").press("Enter");
+  await expect(principal.getByRole("row").filter({ hasText: f.name })).toContainText("88.6%");
+  await parentSees("87.5%", 88.6);
+
+  // The teacher can't add work there either, and the form says so before she saves.
+  await open(teacher, `/classes/${sectionId}/grades`);
   await teacher.getByRole("button", { name: "Grading rules" }).click();
   await rules.getByRole("button", { name: "Add category" }).click();
   await rules.getByRole("listitem").nth(3).getByRole("textbox", { name: "Category" }).fill("Mural");
@@ -109,12 +144,24 @@ test("a teacher changes a weight: the open quarter moves and the closed one stay
   await rules.getByRole("listitem").nth(2).getByRole("textbox", { name: "Category" }).fill("Exams");
   await rules.getByRole("button", { name: "Save rules" }).click();
   await expect(rules).toHaveCount(0);
-  const late = await as(teacherId, { refused: 400 });
-  await open(late, `/classes/${sectionId}/assignments`);
-  await late.getByRole("button", { name: "New assignment" }).click();
-  const form = late.getByRole("dialog", { name: "New assignment" });
-  await form.getByLabel("Title").fill("Wall plan");
-  await form.getByLabel("Due", { exact: true }).fill("2026-10-20T15:00");
+  const newWork = async (page: Page) => {
+    await open(page, `/classes/${sectionId}/assignments`);
+    await page.getByRole("button", { name: "New assignment" }).click();
+    const dialog = page.getByRole("dialog", { name: "New assignment" });
+    await dialog.getByLabel("Title").fill("Wall plan");
+    await dialog.getByLabel("Due", { exact: true }).fill("2026-10-20T15:00");
+    return dialog;
+  };
+  const hers = await newWork(teacher);
+  await expect(
+    hers.getByText(/^Quarter 1 is closed, and your school doesn't let you add work/),
+  ).toBeVisible();
+  await hers.getByRole("button", { name: "Save assignment" }).click();
+  await expect(hers).toBeVisible();
+
+  // The principal can, but not in a category Quarter 1 didn't have, and the form says so.
+  const late = await as("staff-principal", { refused: 400 });
+  const form = await newWork(late);
   await form.getByRole("combobox", { name: "Category" }).click();
   await late.getByRole("option", { name: "Mural" }).click();
   await form.getByRole("button", { name: "Save assignment" }).click();
@@ -124,7 +171,7 @@ test("a teacher changes a weight: the open quarter moves and the closed one stay
   await form.getByRole("button", { name: "Save assignment" }).click();
   await expect(toast(late, "Assignment saved")).toBeVisible();
 
-  // On a phone, in Arabic: the rules name the closed quarter, and the closed quarter names its rules.
+  // On a phone, in Arabic: the rules name the closed quarter, which names its rules and is locked.
   const phone = await as(teacherId, { phone: true, language: "ar" });
   await open(phone, `/classes/${sectionId}/grades`);
   await phone.getByRole("button", { name: "قواعد التقييم" }).tap();
@@ -134,6 +181,8 @@ test("a teacher changes a weight: the open quarter moves and the closed one stay
   await quarter(phone, "الفترة الدراسية", "Sketch two", "Quarter 1");
   const arabicKeeps = phone.getByText(/Quarter 1\u2069 مغلق ويحتفظ بالقواعد التي كانت له/);
   await expect(arabicKeeps).toContainText("Tests\u2069 (40%)");
+  await expect(phone.getByText(/مغلق، فدرجاته مقفلة/)).toBeVisible();
+  await expect(score(phone, "Sketch one")).toHaveAttribute("readonly", "");
   // The column above the test says the same name, though the category is Exams now.
   await expect(phone.getByRole("columnheader", { name: "Colour test one" })).toContainText("Tests");
   expect(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

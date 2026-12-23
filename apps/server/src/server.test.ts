@@ -893,7 +893,7 @@ describePostgres("server on PostgreSQL", () => {
 
         // Quarter 1 ended on 2026-10-23: its points stay, and so does the rubric.
         await db.update(t.lineItem).set({ gradingPeriodId: "q1", pointsPossible: 50 }).where(item);
-        expect(await outcome(server(DEMO.principal).rubrics.save({ ...save, assignmentId }))).toBe(
+        expect(await outcome(server(DEMO.teacher).rubrics.save({ ...save, assignmentId }))).toBe(
           "FORBIDDEN",
         );
         const [after] = await db.select().from(t.lineItem).where(item);
@@ -950,7 +950,9 @@ describePostgres("server on PostgreSQL", () => {
         s.studentIds.includes(student),
       )!;
       const { categories } = await teacher.assignments.list({ sectionId: section.id });
-      const { lineItem } = await teacher.assignments.save({
+      // Work in a closed quarter is for the people the school picks (issue 893).
+      const { assignments } = server(DEMO.principal);
+      const { lineItem } = await assignments.save({
         sectionId: section.id,
         categoryId: categories[0]!.id,
         title: "Long overdue",
@@ -969,7 +971,7 @@ describePostgres("server on PostgreSQL", () => {
         server(student).assignments.setDueDate({ assignmentId, studentId: student, dueAt: own }),
       ).rejects.toMatchObject({ code: "FORBIDDEN" });
       expect(
-        await teacher.assignments.setDueDate({ assignmentId, studentId: student, dueAt: own }),
+        await assignments.setDueDate({ assignmentId, studentId: student, dueAt: own }),
       ).toEqual({
         dueAt: own,
       });
@@ -997,7 +999,7 @@ describePostgres("server on PostgreSQL", () => {
       });
 
       expect(
-        await teacher.assignments.setDueDate({ assignmentId, studentId: student, dueAt: null }),
+        await assignments.setDueDate({ assignmentId, studentId: student, dueAt: null }),
       ).toEqual({ dueAt: lineItem.dueAt });
       const again = await server(student).assignments.submit({
         assignmentId,
