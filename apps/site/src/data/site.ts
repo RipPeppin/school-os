@@ -22,6 +22,7 @@ export const site = {
 export const nav = [
   { label: "Features", href: "/features/" },
   { label: "What's new", href: "/changes/" },
+  { label: "Plans", href: "/plans/" },
   { label: "Privacy", href: "/privacy/" },
   { label: "About", href: "/about/" },
   { label: "Help", href: site.helpUrl },

@@ -4,7 +4,7 @@
 
 @custom-variant dark (&:where(.dark, .dark *)); /* design-system-allow: defines the dark variant itself */
 /* Classes from the @school-os/ui components the site renders. List only those, to keep the CSS small. */
-@source "../../../../packages/ui/src/components/{badge,button,icon-tile,meadow,theme-toggle,timeline,toggle-group,toggle}.tsx";
+@source "../../../../packages/ui/src/components/{badge,button,icon-tile,input,label,meadow,textarea,theme-toggle,timeline,toggle-group,toggle}.tsx";
 
 @layer base {
   * {
