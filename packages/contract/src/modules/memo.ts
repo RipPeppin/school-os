@@ -63,8 +63,10 @@ export const MemoItem = SchoolScoped.extend({
   status: MemoStatus,
   /** Why the reviewer sent it back; only its author and reviewers get it. */
   note: z.string().optional(),
-  /** Set when a reviewer changed it after it was published, so readers see "Updated". */
+  /** Set when it changed after it was published, so readers see "Changed" and the day. */
   editedAt: IsoDateTime.optional(),
+  /** Published and no longer on this day: its date was removed, or its event deleted. */
+  notOn: IsoDateTime.optional(),
   /** The week it left unsent; only its author and reviewers get it. */
   movedFrom: IsoDate.optional(),
   /**
@@ -106,6 +108,11 @@ export const MemoSettings = z.object({
   allStaff: z.boolean(),
   /** No memo goes out by itself in a week whose school days are all holidays. */
   skipNoSchool: z.boolean(),
+  /**
+   * Minutes without another change before readers hear that a sent part's day or time changed, so
+   * several edits make one notice.
+   */
+  changeWait: z.number().int().min(0).max(1440),
 });
 export const DEFAULT_MEMO_SETTINGS: z.infer<typeof MemoSettings> = {
   auto: true,
@@ -116,6 +123,7 @@ export const DEFAULT_MEMO_SETTINGS: z.infer<typeof MemoSettings> = {
   check: true,
   allStaff: true,
   skipNoSchool: true,
+  changeWait: 10,
 };
 
 /** The settings, and the week whose memo takes this week's items, once this one's time passed unsent. */
@@ -132,6 +140,7 @@ export const MemoSchedule = z.object({
   addBy: IsoDateTime.optional(),
   /** Every school day that week is a holiday, so it won't go out by itself. */
   noSchool: z.boolean(),
+  changeWait: z.number().int(),
 });
 
 /** Whom a reviewer previews the memo as. */
@@ -172,6 +181,14 @@ export const memoProcedures = {
         mayReview: z.boolean(),
         /** The Monday of the school's week today: an unsent part from before it has passed. */
         thisWeek: IsoDate,
+        today: IsoDate,
+        /**
+         * Sent parts of this week that the signed-in person had and no longer has. `heading` is
+         * left out unless the part was taken out and its remover chose to name it.
+         */
+        takenOut: z.array(
+          z.object({ id: z.string(), heading: z.string().optional(), on: IsoDateTime.optional() }),
+        ),
         /** The grades the school teaches, for a contributor's audience choice; empty for others. */
         gradeLevels: z.array(z.number().int()),
         schedule: MemoSchedule.optional(),
@@ -211,10 +228,12 @@ export const memoProcedures = {
     .route({
       method: "POST",
       path: "/memo/{id}/remove",
-      summary: "Take out an item that hasn't gone out: your own, or any one if you check the memo",
+      summary:
+        "Take out an item: your own while it hasn't gone out, or any one, sent or not, if you check the memo",
     })
     .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
-    .input(z.object({ id }))
+    // `hideHeading`: readers of a sent one are told an item was taken out, without naming it.
+    .input(z.object({ id, hideHeading: z.boolean().optional() }))
     .output(MemoItem),
   undo: api
     .route({

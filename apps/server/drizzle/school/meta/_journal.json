@@ -526,6 +526,13 @@
       "when": 1798007823351,
       "tag": "0074_memo_staff_add",
       "breakpoints": true
+    },
+    {
+      "idx": 75,
+      "version": "7",
+      "when": 1798046679876,
+      "tag": "0075_memo_told",
+      "breakpoints": true
     }
   ]
 }

@@ -446,6 +446,10 @@ export async function restoreLocked(opts: RestoreOptions) {
           await tx.execute(
             sql`update school set memo_settings = memo_settings || jsonb_build_object('allStaff', not exists (select 1 from staff_role where not "full" and 'contributeToMemo' = any(abilities)))`,
           );
+        if (!JSON.stringify(saved ?? null).includes('"changeWait"'))
+          await tx.execute(
+            sql`update school set memo_settings = memo_settings || '{"changeWait":10}'::jsonb`,
+          );
         await tx.execute(
           sql`update school set memo_settings = (memo_settings - 'since' - 'from') || ${JSON.stringify(off)}::jsonb`,
         );

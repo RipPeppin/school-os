@@ -1163,10 +1163,10 @@ describePostgres("the weekly memo's schedule on PostgreSQL", () => {
     await review(other.id, "approve");
     await as(DEMO.principal).memo.publish({ weekOf: week });
     expect(await titles(DEMO.parent, week)).toEqual(["Office's"]);
-    // The memo went: a removed part stays out of it, and a sent one can't be removed.
+    // The memo went: a removed part stays out of it, and only a checker takes out a sent one.
     expect(await code(undo(DEMO.principal, own.id, taken.undo))).toBe("CONFLICT");
     expect(await item(DEMO.principal, own.id)).toBeUndefined();
-    expect(await code(as(DEMO.principal).memo.remove({ id: other.id }))).toBe("FORBIDDEN");
+    expect(await code(as(DEMO.office).memo.remove({ id: other.id }))).toBe("FORBIDDEN");
   });
 
   it("undoes each checking action, never over a later change or into a sent memo", async () => {
@@ -1256,7 +1256,7 @@ describePostgres("the weekly memo's schedule on PostgreSQL", () => {
   const upgrade = async (staffChosen: boolean) => {
     const statements = (
       await Promise.all(
-        ["0073_memo_schedule", "0074_memo_staff_add"].map(async (name) =>
+        ["0073_memo_schedule", "0074_memo_staff_add", "0075_memo_told"].map(async (name) =>
           (await readFile(new URL(`../drizzle/school/${name}.sql`, import.meta.url), "utf8")).split(
             "--> statement-breakpoint",
           ),
@@ -1269,7 +1269,7 @@ describePostgres("the weekly memo's schedule on PostgreSQL", () => {
     const attempt = db.transaction(async (tx) => {
       await tx.execute(sql`drop table memo_week`);
       await tx.execute(
-        sql`alter table memo_item drop column moved_from, drop column writer_told, drop column removed_at, drop column undo`,
+        sql`alter table memo_item drop column moved_from, drop column writer_told, drop column removed_at, drop column undo, drop column told`,
       );
       if (!staffChosen)
         await tx.execute(

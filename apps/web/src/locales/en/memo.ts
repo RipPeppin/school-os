@@ -9,7 +9,12 @@ export const memo = {
   editTitle: "Change this item",
   contributorHint: "It is checked before it goes out.",
   reviewerHint: "It goes out with the rest of the memo.",
-  editPublishedHint: "Readers see it marked Updated.",
+  editPublishedHint_zero:
+    "Readers see that it changed. If its day or time changes, they also get a notice.",
+  editPublishedHint_one:
+    "Readers see that it changed. If its day or time changes, they get a notice after {{count}} minute without more changes.",
+  editPublishedHint_other:
+    "Readers see that it changed. If its day or time changes, they get a notice after {{count}} minutes without more changes.",
   heading: "Heading",
   text: "Text",
   for: "For",
@@ -54,6 +59,7 @@ export const memo = {
     approved: "Going out",
     removed: "Removed",
     published: "Published",
+    takenOut: "Taken out",
     unchecked: "Goes in the memo",
     notSent: "Not sent",
     past: "Date over",
@@ -65,6 +71,7 @@ export const memo = {
   inWeek: "In the memo for the week of {{date}}.",
   gone: "Removed or moved",
   goneHint: "You can undo these until the memo goes out.",
+  goneHintSent: "An item taken out after the memo went out can be put back.",
   remove: "Remove",
   removeDone: "Removed. You can undo it until the memo goes out.",
   undo: "Undo",
@@ -137,7 +144,7 @@ export const memo = {
   changedUnder:
     "This changed after you started. It now shows the latest, with what you changed on top.",
   bothChanged: "You both changed these. Saving puts yours in place of theirs, shown here:",
-  goneOut: "It has gone out since you started. If you save, readers see it marked Updated.",
+  goneOut: "It has gone out since you started. If you save, readers see it marked Changed.",
   movedAway:
     "This changed and moved since you opened it, so it can’t be saved here. Close this and open it where it is now. What you typed is kept only while you stay on the memo page.",
   movedTo:
@@ -165,7 +172,21 @@ export const memo = {
   none: "No memo for this week yet.",
   from: "From {{name}}",
   noteLabel: "What to change:",
-  updated: "Updated",
+  changedToday: "Changed today",
+  changedOn: "Changed {{date}}",
+  notOn: "No longer on {{date}}.",
+  takenOutItem: "An item was taken out of this memo.",
+  takenOutNamed: "“{{heading}}” was taken out of this memo.",
+  wasOn: "It was on {{date}}.",
+  takeOut: "Take it out",
+  takeOutTitle: "Take this item out?",
+  takeOutHint:
+    "People who had it see that it was taken out. If its day is still to come, they get a notice. You can put it back.",
+  nameIt: "Say which item it was",
+  nameItHelp: "Turn this off if its heading is wrong or private.",
+  takeOutDone: "Taken out. You can put it back.",
+  putBack: "Put back",
+  putBackDone: "Put back.",
   approve: "Put it in",
   approveDone: "It’s in the memo.",
   edit: "Change",

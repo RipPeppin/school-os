@@ -476,7 +476,7 @@ test("weekly memo: a contributor adds parts, the principal sends one back, appro
   await expect(page.getByRole("main").getByText(forFamilies)).toBeVisible();
   await expect(page.getByRole("main").getByText(forStaff)).toHaveCount(0);
   await expect(page.getByRole("main").getByText(forStudents)).toHaveCount(0);
-  await expect(page.getByRole("main").getByText("Updated")).toHaveCount(0);
+  await expect(page.getByRole("main").getByText(/Changed/)).toHaveCount(0);
   const uniforms = page.getByRole("article").filter({ hasText: forFamilies });
   await expect(page.getByRole("heading", { name: "Dates" })).toBeVisible();
   await expect(uniforms).toContainText("Friday, December 11");
@@ -525,7 +525,7 @@ test("weekly memo: a contributor adds parts, the principal sends one back, appro
   await expect(page).toHaveURL(/\/surveys$/);
   await settled(page);
 
-  // Principal: corrects the published family item; the parent sees it marked Updated.
+  // Principal: corrects the published family item; the parent sees it marked Changed.
   await viewAs(page, principal);
   await go(page, "/memo");
   await page
@@ -541,7 +541,7 @@ test("weekly memo: a contributor adds parts, the principal sends one back, appro
   await go(page, "/memo");
   const corrected = page.getByRole("article").filter({ hasText: forFamilies });
   await expect(corrected.getByText("from Monday.")).toBeVisible();
-  await expect(corrected.getByText(/Updated/)).toBeVisible();
+  await expect(corrected.getByText("Changed today")).toBeVisible();
 
   // On paper (issue 672): the parent prints the memo; only the published items, no edit tools, no confidential line.
   await stubPrint(page);
@@ -832,3 +832,74 @@ async function stubPrint(page: Page) {
     window.print = () => document.body.setAttribute("data-printed", "");
   });
 }
+
+test("weekly memo: a checker moves a sent item's day and takes it out, and a teacher and a parent see what changed @staffing", async ({
+  page,
+}) => {
+  const heading = "Journey: science fair";
+  const week = "/memo?week=2027-05-17";
+  const main = page.getByRole("main");
+  const article = main.getByRole("article").filter({ hasText: heading });
+  const stub = main.getByRole("listitem").filter({ hasText: "was taken out of this memo" });
+  const dialog = (name: string) => page.getByRole("dialog", { name });
+
+  await start(page, "staff-principal");
+  await go(page, week);
+  await page.getByRole("button", { name: "Add to the memo" }).click();
+  const adding = dialog("Add to the memo");
+  await adding.getByLabel("Heading").fill(heading);
+  await adding.getByLabel("Text").fill("Tables are in the hall.");
+  await choose(page, adding, "Date", "A day");
+  await adding.getByLabel("Day", { exact: true }).fill("2027-05-21");
+  await adding.getByRole("button", { name: "Save" }).click();
+  await page.getByRole("button", { name: "Send it now" }).click();
+  await dialog("Send the memo now?").getByRole("button", { name: "Send it now" }).click();
+  await expect(toast(page, "The memo is out.")).toBeVisible();
+
+  // Checker: changes the day of what went out, told first what readers will get.
+  await article.getByRole("button", { name: "Change" }).click();
+  const changing = dialog("Change this item");
+  await expect(changing).toContainText("after 10 minutes without more changes");
+  await changing.getByLabel("Day", { exact: true }).fill("2027-05-28");
+  await changing.getByRole("button", { name: "Save" }).click();
+  await expect(article).toContainText("Changed today");
+
+  // A teacher reads the change and can't make one.
+  await viewAs(page, teacher);
+  await go(page, week);
+  await expect(article).toContainText("Changed today");
+  await expect(article.getByRole("button", { name: "Change" })).toHaveCount(0);
+
+  await viewAs(page, parent);
+  await go(page, week);
+  await expect(article).toContainText("Changed today");
+
+  // Checker: takes it out, from the keyboard.
+  await viewAs(page, principal);
+  await go(page, week);
+  await article.getByRole("button", { name: "Change" }).click();
+  await changing.getByRole("button", { name: "Take it out" }).press("Enter");
+  const taking = dialog("Take this item out?");
+  await expect(taking.getByRole("checkbox", { name: "Say which item it was" })).toBeChecked();
+  await taking.getByRole("button", { name: "Take it out" }).press("Enter");
+  await expect(toast(page, "Taken out. You can put it back.")).toBeVisible();
+  await expect(article).toHaveCount(0);
+  await expect(main.getByRole("heading", { level: 1 })).toBeFocused();
+
+  await viewAs(page, parent);
+  await go(page, week);
+  await expect(article).toHaveCount(0);
+  await expect(stub).toContainText(`“${heading}” was taken out of this memo.`);
+  await expect(stub).not.toContainText("Tables are in the hall.");
+
+  await viewAs(page, principal);
+  await go(page, week);
+  await main.getByRole("button", { name: /^Put back/ }).click();
+  await expect(toast(page, "Put back.")).toBeVisible();
+  await expect(article).toContainText("Tables are in the hall.");
+
+  await viewAs(page, parent);
+  await go(page, week);
+  await expect(article).toContainText("Tables are in the hall.");
+  await expect(stub).toHaveCount(0);
+});

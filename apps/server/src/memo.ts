@@ -3,6 +3,7 @@
 // whose audience reaches them (docs/privacy.md).
 import { ORPCError } from "@orpc/server";
 import {
+  audienceIncludes,
   holds,
   MemoSettings,
   PersonId,
@@ -12,8 +13,28 @@ import {
   type MemoPlace,
   type MemoWhen,
 } from "@school-os/contract";
-import { and, asc, eq, inArray, isNull, ne, or, sql, type Column, not } from "drizzle-orm";
-import { authed, can, mustExist, type SignedIn, type Viewer } from "./access.ts";
+import {
+  and,
+  asc,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  ne,
+  or,
+  sql,
+  type Column,
+  type SQL,
+  not,
+} from "drizzle-orm";
+import {
+  authed,
+  can,
+  mustExist,
+  reachOf as viewerReach,
+  type SignedIn,
+  type Viewer,
+} from "./access.ts";
 import { reachedBy, reachFilter } from "./announcements.ts";
 import * as audit from "./audit.ts";
 import { seenSchoolEvents } from "./calendar.ts";
@@ -33,7 +54,6 @@ import {
   needsChange,
   noSchool,
   openWeek,
-  reachOfParts,
   readyIn,
   release,
   runs,
@@ -41,6 +61,7 @@ import {
   weekRow,
   withinLate,
 } from "./memo-schedule.ts";
+import { initTold, reachOfParts } from "./memo-changes.ts";
 import { guardianLinks } from "./notifications.ts";
 import { refuseStaleList } from "./versions.ts";
 
@@ -145,7 +166,9 @@ async function undoable(db: SchoolDb, rows: Row[], viewer: Viewer) {
   const theirs = rows.flatMap((row) => {
     const { undo, authorId } = row;
     const may = mayReview(viewer) || (undo?.by === viewer.id && authorId === viewer.id);
-    return undo && may && row.status !== "published" ? [{ row, undo }] : [];
+    // A sent one can only be put back after it was taken out, and only by a checker.
+    const open = row.status !== "published" || (Boolean(row.removedAt) && mayReview(viewer));
+    return undo && may && open ? [{ row, undo }] : [];
   });
   if (!theirs.length) return new Set<string>();
   const weeks = await db
@@ -161,6 +184,7 @@ async function undoable(db: SchoolDb, rows: Row[], viewer: Viewer) {
     theirs
       .filter(
         ({ row, undo }) =>
+          row.status === "published" ||
           !weeks.some(
             (w) =>
               (w.weekOf === row.weekOf || w.weekOf === undo.before.weekOf) &&
@@ -171,6 +195,13 @@ async function undoable(db: SchoolDb, rows: Row[], viewer: Viewer) {
       )
       .map(({ row }) => row.id),
   );
+}
+
+/** Did this person see the day of an event for that audience? The school's and typed days: all. */
+async function sawDay(context: SignedIn) {
+  let reach: Awaited<ReturnType<typeof viewerReach>> | undefined;
+  return async (audience: NonNullable<Row["told"]>["eventAudience"]) =>
+    !audience || audienceIncludes(audience, (reach ??= await viewerReach(context)));
 }
 
 /** Only a reviewer handles an item that isn't their own; to anyone else it isn't there. */
@@ -220,56 +251,63 @@ async function items(
   const undos = await undoable(db, rows, viewer);
   const { memoSettings } = await schoolRow(db);
   const waits = memoSettings.check ? undefined : await awaitingCheck(db, rows, memoSettings);
-  return rows.map(({ note, editedAt, movedFrom, when, button, removedAt, undo, ...r }) => {
-    const author = mustExist(authors.get(r.authorId));
-    const groupId = r.audience.scope === "staffGroup" ? r.audience.groupId : undefined;
-    const groupName = groups.find((g) => g.id === groupId)?.name;
-    const writer = mayReview(viewer) || r.authorId === viewer.id;
-    const event = when?.kind === "event" ? events.get(when.eventId) : undefined;
-    const usable = button ? places.has(button) : false;
-    const shownWhen: MemoItem["when"] | null =
-      when?.kind !== "event"
-        ? when
-        : event
-          ? {
-              ...when,
-              event: { startsAt: event.startsAt, endsAt: event.endsAt, allDay: event.allDay },
-            }
-          : writer
-            ? when
-            : null;
-    return {
-      id: r.id,
-      schoolId: r.schoolId,
-      weekOf: r.weekOf,
-      authorId: r.authorId,
-      author: {
-        givenName: author.givenName,
-        familyName: author.familyName,
-        ...(author.arabicName && { arabicName: author.arabicName }),
-      },
-      heading: r.heading,
-      body: r.body,
-      audience: r.audience,
-      status: r.status,
-      ...(shownWhen && { when: shownWhen }),
-      ...(button && (usable || writer) && { button: { place: button, usable } }),
-      ...(groupName && { groupName }),
-      // A reviewer's words to the writer: never a reader's to see.
-      ...(note && writer && { note }),
-      ...(editedAt && { editedAt }),
-      ...(movedFrom && writer && { movedFrom }),
-      ...(held.has(r.id) && writer && { held: held.get(r.id) }),
-      ...(removedAt && { removed: true as const }),
-      ...(undo &&
-        undos.has(r.id) && {
-          undo: undo.token,
-          ...(undo.before.weekOf !== r.weekOf && { undoFrom: undo.before.weekOf }),
-        }),
-      ...(writer && waits?.has(r.id) && { mustCheck: true as const }),
-      ...(writer && { version: versionOfItem({ ...r, when, button }) }),
-    };
-  });
+  const saw = await sawDay(context);
+  return Promise.all(
+    rows.map(async ({ note, editedAt, movedFrom, when, button, removedAt, undo, told, ...r }) => {
+      const author = mustExist(authors.get(r.authorId));
+      const groupId = r.audience.scope === "staffGroup" ? r.audience.groupId : undefined;
+      const groupName = groups.find((g) => g.id === groupId)?.name;
+      const writer = mayReview(viewer) || r.authorId === viewer.id;
+      const event = when?.kind === "event" ? events.get(when.eventId) : undefined;
+      const usable = button ? places.has(button) : false;
+      const shownWhen: MemoItem["when"] | null =
+        when?.kind !== "event"
+          ? when
+          : event
+            ? {
+                ...when,
+                event: { startsAt: event.startsAt, endsAt: event.endsAt, allDay: event.allDay },
+              }
+            : writer
+              ? when
+              : null;
+      const dated = when?.kind === "day" || Boolean(event);
+      const prior = told?.when ?? told?.was;
+      const notOn = !dated && prior && (await saw(told?.eventAudience)) ? prior.start : undefined;
+      return {
+        id: r.id,
+        schoolId: r.schoolId,
+        weekOf: r.weekOf,
+        authorId: r.authorId,
+        author: {
+          givenName: author.givenName,
+          familyName: author.familyName,
+          ...(author.arabicName && { arabicName: author.arabicName }),
+        },
+        heading: r.heading,
+        body: r.body,
+        audience: r.audience,
+        status: r.status,
+        ...(shownWhen && { when: shownWhen }),
+        ...(button && (usable || writer) && { button: { place: button, usable } }),
+        ...(groupName && { groupName }),
+        // A reviewer's words to the writer: never a reader's to see.
+        ...(note && writer && { note }),
+        ...(editedAt && { editedAt }),
+        ...(notOn && { notOn }),
+        ...(movedFrom && writer && { movedFrom }),
+        ...(held.has(r.id) && writer && { held: held.get(r.id) }),
+        ...(removedAt && { removed: true as const }),
+        ...(undo &&
+          undos.has(r.id) && {
+            undo: undo.token,
+            ...(undo.before.weekOf !== r.weekOf && { undoFrom: undo.before.weekOf }),
+          }),
+        ...(writer && waits?.has(r.id) && { mustCheck: true as const }),
+        ...(writer && { version: versionOfItem({ ...r, when, button }) }),
+      };
+    }),
+  );
 }
 
 /** Which of these items are held from their memo now. One that is out never is. */
@@ -307,10 +345,10 @@ const one = async (context: SignedIn, row: Row | undefined) =>
  * The announcements' rule for who an audience reaches, narrowed to the parents or the students when
  * a part is for only one of them. Undefined: everything, for someone who sees every notice.
  */
-const forReaders = (viewer: Viewer, a: Column) =>
+const forReaders = (viewer: Viewer, a: Column | SQL) =>
   inArray(sql`coalesce(${a}->>'to', 'both')`, ["both", ...can.memoReaderGroups(viewer)]);
 
-async function memoReaches(context: SignedIn, a: Column) {
+async function memoReaches(context: SignedIn, a: Column | SQL) {
   const reached = await reachedBy(context, a);
   return reached && and(reached, forReaders(context.viewer, a));
 }
@@ -329,6 +367,50 @@ async function readable(context: SignedIn) {
 /** What anyone finds by looking: never a removed item. Shared with search. */
 export const readableMemo = async (context: SignedIn) =>
   and(isNull(t.memoItem.removedAt), await readable(context));
+
+/**
+ * The sent parts of a week that this person had and no longer has: taken out, or narrowed away
+ * from them. No text comes along. The day, and a heading if the remover chose to name it, only for
+ * a removed part still addressed to them: one narrowed away may since say what isn't for them.
+ */
+async function takenOut(context: SignedIn, weekOf: string) {
+  if (mayReview(context.viewer)) return [];
+  const m = t.memoItem;
+  const has = await memoReaches(context, m.audience);
+  const audience: SQL = sql`had.audience`;
+  const had = await memoReaches(context, audience);
+  const rows = await context.db
+    .select({
+      id: m.id,
+      heading: m.heading,
+      removedAt: m.removedAt,
+      told: m.told,
+      still: sql<boolean>`${has ?? sql`true`}`,
+    })
+    .from(m)
+    .where(
+      and(
+        eq(m.weekOf, weekOf),
+        eq(m.status, "published"),
+        ne(m.authorId, context.viewer.id),
+        sql`exists (select 1 from jsonb_array_elements(${m.told}->'had') as had(audience) where ${had ?? sql`true`})`,
+        or(isNotNull(m.removedAt), has ? not(has) : undefined),
+      ),
+    )
+    .orderBy(asc(m.createdAt), asc(m.id));
+  const saw = await sawDay(context);
+  return Promise.all(
+    rows.map(async ({ id, heading, removedAt, told, still }) => {
+      if (!removedAt || !still) return { id };
+      const prior = told?.when ?? told?.was;
+      return {
+        id,
+        ...(!told?.hideHeading && { heading }),
+        ...(prior && (await saw(told?.eventAudience)) && { on: prior.start }),
+      };
+    }),
+  );
+}
 
 export const memo = {
   week: os.memo.week.handler(async ({ context, input }) => {
@@ -358,7 +440,8 @@ export const memo = {
       if (r.removedAt) {
         const taken = r.authorId === viewer.id && r.undo?.by !== viewer.id;
         return (
-          (undos.has(r.id) && (here || current)) ||
+          // A sent one stays on its own week's page, however long ago it went.
+          (undos.has(r.id) && (here || (current && r.status !== "published"))) ||
           (taken && (r.weekOf === weekOf || (current && r.weekOf > weekOf)))
         );
       }
@@ -385,6 +468,8 @@ export const memo = {
       mayContribute: contributor,
       mayReview: mayReview(viewer),
       thisWeek: mondayOf(context.today),
+      today: context.today,
+      takenOut: await takenOut(context, weekOf),
       gradeLevels: grades.map((g) => g.level),
       ...(contributor && { schedule: await scheduleOf(db, weekOf, await stamp(db)) }),
     };
@@ -436,8 +521,10 @@ export const memo = {
       await lockMemo(tx);
       const inTx = { ...context, db: tx };
       // Read under the lock: a memo going out may just have sent or moved it.
-      const row = await found(inTx, input.id);
-      if (!reviewer && row.authorId !== viewer.id) throw new ORPCError("NOT_FOUND");
+      const read = await found(inTx, input.id);
+      if (!reviewer && read.authorId !== viewer.id) throw new ORPCError("NOT_FOUND");
+      // What readers saw before this change, for an item sent before that was recorded.
+      const [row = read] = await initTold(tx, [read]);
       const needed = needsChange(row, await heldOf(tx, [row]));
       // Once approved, only a reviewer changes it, so nothing reaches readers unreviewed, unless it
       // is held and so can't go anywhere; where the school checks nothing, its author changes it
@@ -458,6 +545,11 @@ export const memo = {
       }
       await groupMustExist(inTx, input.audience, row.audience);
       await eventMustExist(inTx, input.when, row.when ?? undefined);
+      const was = formOf(row);
+      const is = formOf(input);
+      const changed = (["heading", "text", "audience", "date", "button"] as const).filter(
+        (_, i) => JSON.stringify(was[i]) !== JSON.stringify(is[i]),
+      );
       const change = {
         heading: input.heading,
         body: input.body,
@@ -466,17 +558,27 @@ export const memo = {
         button: input.button ?? null,
         // The author's change goes back into the queue; a published item shows "Updated".
         ...(!reviewer && { status: "submitted" as const, note: null }),
-        ...(row.status === "published" && { editedAt: await stamp(tx) }),
+        ...(row.status === "published" && changed.length && { editedAt: await stamp(tx) }),
       };
       const unsent = row.status !== "published";
       // A checker's change can be undone; the writer's own clears what could undo an earlier one.
       const undo = reviewer && unsent ? undoOf(row, viewer.id, await stamp(tx)) : null;
-      const [changed] = await tx
+      const [saved] = await tx
         .update(t.memoItem)
         .set({ ...change, ...(unsent && (await settle(tx, row))), undo })
         .where(eq(t.memoItem.id, row.id))
         .returning();
-      return changed;
+      if (!unsent && changed.length)
+        await audit.record(tx, {
+          schoolId: context.schoolId,
+          actorId: viewer.id,
+          subjectId: row.id,
+          action: "memo.itemChanged",
+          weekOf: row.weekOf,
+          heading: input.heading,
+          changed,
+        });
+      return saved;
     });
     return one(context, updated);
   }),
@@ -519,13 +621,19 @@ export const memo = {
     const updated = await db.transaction(async (tx) => {
       // With sending's lock: a removed item never goes out, and one that went isn't removed.
       await lockMemo(tx);
-      const row = await found({ ...context, db: tx }, input.id);
-      if (!mayReview(viewer) && row.authorId !== viewer.id) throw new ORPCError("NOT_FOUND");
-      if (row.status === "published") throw new ORPCError("FORBIDDEN");
+      const read = await found({ ...context, db: tx }, input.id);
+      if (!mayReview(viewer) && read.authorId !== viewer.id) throw new ORPCError("NOT_FOUND");
+      // Families have read a sent one: only a checker takes it out.
+      if (read.status === "published" && !mayReview(viewer)) throw new ORPCError("FORBIDDEN");
+      const [row = read] = await initTold(tx, [read]);
       const at = await stamp(tx);
       const [changed] = await tx
         .update(t.memoItem)
-        .set({ removedAt: at, undo: undoOf(row, viewer.id, at) })
+        .set({
+          removedAt: at,
+          undo: undoOf(row, viewer.id, at),
+          ...(row.told && { told: { ...row.told, hideHeading: input.hideHeading } }),
+        })
         .where(eq(t.memoItem.id, row.id))
         .returning();
       await audit.record(tx, {
@@ -547,7 +655,7 @@ export const memo = {
       const row = await found({ ...context, db: tx }, input.id, true);
       if (!mayReview(viewer) && row.authorId !== viewer.id) throw new ORPCError("NOT_FOUND");
       // Somebody changed it since, or its memo went out.
-      if (row.undo?.token !== input.token || row.status === "published")
+      if (row.undo?.token !== input.token || (row.status === "published" && !row.removedAt))
         throw new ORPCError("CONFLICT");
       if (!mayReview(viewer) && row.undo.by !== viewer.id) throw new ORPCError("FORBIDDEN");
       if (!(await undoable(tx, [row], viewer)).has(row.id)) throw new ORPCError("CONFLICT");
@@ -770,5 +878,6 @@ async function scheduleOf(db: SchoolDb, weekOf: string, at: string) {
     // Only a time still to come: a past one is never offered as when it goes out.
     ...(on && !passed && { sendsAt: due, addBy: addByAt(weekOf, s) }),
     noSchool: s.skipNoSchool && (await noSchool(db, weekOf)),
+    changeWait: s.changeWait,
   };
 }

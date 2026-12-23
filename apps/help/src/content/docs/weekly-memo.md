@@ -14,7 +14,7 @@ The memo has two parts. **Dates** lists what happens on a day, soonest first. **
 
 Some items have a button, such as **Order lunch** or **Pick your times**. It opens that page. You see it only if you can use that page. An item for one grade or one staff group says which, under its heading. If you write or check items, you see who every item is for, and the name of a button you can’t use yourself.
 
-An item marked **Updated** changed after the memo went out.
+An item marked **Changed today**, or **Changed** with a date, was changed after the memo went out. A line saying an item was **taken out** means you had it and no longer do.
 
 ## Add to the memo
 
@@ -63,7 +63,17 @@ To send it earlier, tap **Send it now**. It says who gets it before anything goe
 
 Where the school turns **Items are checked first** off, items from people whose role has **Add items to the weekly memo**, and from those who check, go out as written. An item from anyone else, added while items were checked, is not sent until someone who checks the memo puts it in. It stays under **To check**, and Home keeps counting it.
 
-You can still change an item after it goes out. Readers see it marked **Updated**.
+## Change what went out
+
+Only someone who checks the memo can change, take out or put back an item after the memo went out.
+
+1. Under **Published**, tap **Change** on the item, make the change and tap **Save**. Readers see it marked changed.
+2. To take it out, tap **Change**, then **Take it out**. Turn off **Say which item it was** if its heading is wrong or private. Readers see that an item was taken out, without its text.
+3. To bring it back, tap **Put back** under **Removed or moved**.
+
+People get a notice only when the day or time of an item changes, or an item with a day still to come is taken out, put back or no longer for them. The notice says the old and the new day. It waits until nothing more has changed for 10 minutes, so several changes make one notice, and a change you take back in that time sends nothing. An item linked to a calendar event follows the event: move the event and the item moves with it, with one notice. Delete the event and readers are told the item is no longer on that day. Nothing is sent when the old and the new day are both over.
+
+Someone newly added to an item's audience sees it but gets no notice. Someone no longer in it is told an item was taken out, without its name.
 
 ## Choose when it goes out
 
@@ -74,6 +84,7 @@ The principal, or a person who may change school settings, opens **School settin
 - whether items are checked first
 - whether all staff can add items, or only people whose role has **Add items to the weekly memo** (and those who check)
 - whether a week with no school is skipped
+- how long a notice about a new day waits for more changes (10 minutes unless you change it)
 
 Sending by itself starts with the week you turn it on. Items from earlier weeks stay where they are and are not sent.
 

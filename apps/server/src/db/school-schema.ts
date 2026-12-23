@@ -1458,6 +1458,26 @@ export const announcementRead = pgTable(
   (t) => [primaryKey({ columns: [t.announcementId, t.personId] })],
 );
 
+/** A memo part's day or time on the school's clock, linked or typed. */
+export type MemoTiming = { start: string; end: string; allDay: boolean };
+
+/** What a sent memo part's readers were last told (issue 859). */
+export type MemoTold = {
+  heading: string;
+  /** Every audience that has had it; the last is who has it as told. */
+  had: MemoAudience[];
+  when: MemoTiming | null;
+  /** The linked event's own audience: others never saw its day. */
+  eventAudience?: Audience | undefined;
+  removed?: boolean | undefined;
+  /** Whoever took it out chose not to name it to readers. */
+  hideHeading?: boolean | undefined;
+  /** The day it was on, once it has none. */
+  was?: MemoTiming | undefined;
+  /** A change not told yet, and when it last changed. */
+  next?: { key: string; since: string } | undefined;
+};
+
 /** One item of a week's memo (issue 481): its author writes it, a reviewer approves and publishes it. */
 /** What an item was before a checking action or removal, and what takes it back. */
 export type MemoUndo = {
@@ -1511,6 +1531,8 @@ export const memoItem = pgTable(
     removedAt: text("removed_at"),
     /** Cleared by any later change, so undoing never overwrites one. */
     undo: jsonb().$type<MemoUndo>(),
+    /** Once it has gone out: what its readers were last told (memo-changes.ts). */
+    told: jsonb().$type<MemoTold>(),
   },
   (t) => [index().on(t.weekOf)],
 );

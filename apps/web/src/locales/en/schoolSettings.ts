@@ -15,6 +15,12 @@ export const schoolSettings = {
   },
   memo: {
     title: "Weekly memo",
+    changeWait: "Wait before a notice about a new day",
+    changeWaitHelp:
+      "When the day or time of an item changes after the memo went out, the people it is for get one notice, once nothing more has changed for this long.",
+    minutes_zero: "No wait",
+    minutes_one: "{{count}} minute",
+    minutes_other: "{{count}} minutes",
     auto: "Goes out by itself",
     autoHelp:
       "At the day and time you set, with only the checked items. When this is off, someone who checks the memo sends it.",

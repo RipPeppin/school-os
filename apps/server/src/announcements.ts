@@ -242,7 +242,10 @@ async function reachArgs(context: SignedIn, studentId?: PersonId) {
   };
 }
 
-export function reachFilter(a: Column, f: Awaited<ReturnType<typeof reachArgs>>): SQL | undefined {
+export function reachFilter(
+  a: Column | SQL,
+  f: Awaited<ReturnType<typeof reachArgs>>,
+): SQL | undefined {
   return f.everything
     ? undefined
     : or(
@@ -268,7 +271,7 @@ export function reachFilter(a: Column, f: Awaited<ReturnType<typeof reachArgs>>)
  * Which rows of an audience column reach the viewer, or one of their students: the same rule as
  * audienceIncludes, in SQL, so the database returns only what this person gets. Undefined: all of them.
  */
-export const reachedBy = async (context: SignedIn, a: Column, studentId?: PersonId) =>
+export const reachedBy = async (context: SignedIn, a: Column | SQL, studentId?: PersonId) =>
   reachFilter(a, await reachArgs(context, studentId));
 
 /** The newest announcements in reach that also meet `also`, applied before the limit. */
