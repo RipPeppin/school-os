@@ -134,7 +134,7 @@ export const quizzesProcedures = {
           .max(100),
       }),
     )
-    /** `result` is the student's result with it; null when marking left it alone (a typed score, excused). */
+    /** `result` is the student's result with it; null when marking left it alone (a typed score, excused, part of the points in a closed quarter). */
     .output(QuizAttempt.extend({ result: Result.nullable() })),
   stats: api
     .route({

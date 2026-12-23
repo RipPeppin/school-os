@@ -1611,6 +1611,187 @@ describePostgres("closed grading periods on PostgreSQL", () => {
     expect(await average(id, "q1")).toBe(100);
   });
 
+  /** A posted quiz of two five-point essays, and what each reader says of it. */
+  async function twoEssays(due: string, quarter: "q1" | "q2") {
+    const id = await newClass();
+    const { lineItem } = await teacher.assignments.save({
+      sectionId: id,
+      categoryId: (await rules(id)).categories[1]!.id,
+      title: "Two essays",
+      kind: "quiz",
+      description: "",
+      dueAt: due,
+      pointsPossible: 10,
+      submission: "quiz",
+      attachments: [],
+    });
+    const assignmentId = lineItem.id;
+    await teacher.quizzes.save({
+      assignmentId,
+      questions: ["a", "b"].map((q) => ({ kind: "essay", id: q, prompt: "Why?", points: 5 })),
+      attempts: 3,
+      accommodations: [],
+    });
+    await teacher.assignments.setPosted({ assignmentId, posted: true });
+    const isIt = (x: { lineItem: { id: string } }) => x.lineItem.id === assignmentId;
+    const result = async () =>
+      (await book(id, quarter)).results.find((r) => r.lineItemId === assignmentId);
+    return {
+      result,
+      take: async () => {
+        await student.quizzes.start({ assignmentId });
+        const answer = { kind: "essay" as const, text: "So." };
+        await student.quizzes.submit({ assignmentId, answers: [answer, answer] });
+      },
+      points: (attempt: number, points: Record<string, number>) =>
+        principal.quizzes.mark({
+          assignmentId,
+          studentId,
+          attempt,
+          points: Object.entries(points).map(([questionId, n]) => ({ questionId, points: n })),
+        }),
+      set: (score: number | null, status?: "missing" | "excused" | "late") =>
+        principal.gradebook.setResult({ lineItemId: assignmentId, studentId, score, status }),
+      says: async () => {
+        const grades = await parent.gradebook.studentGrades({
+          studentId,
+          gradingPeriodId: quarter,
+        });
+        const family = grades.find((g) => g.section.id === id);
+        return {
+          averages: [await average(id, quarter), family?.percent],
+          missing: family?.missingCount,
+          toGrade: (await teacher.assignments.toGrade()).find(isIt)?.waiting ?? 0,
+          todo: (await student.assignments.todo({ studentId })).some(isIt),
+          status: (await result())?.status,
+        };
+      },
+    };
+  }
+
+  it("part of an essay quiz's points moves no closed grade: the score does, once every essay has points", async () => {
+    const quiz = await twoEssays(Q1_DUE, "q1");
+    await quiz.set(null, "missing");
+    await choose({ scores: "chosen" });
+    const owed = { averages: [0, 0], missing: 1, toGrade: 0, todo: true, status: "missing" };
+    expect(await quiz.says()).toEqual(owed);
+    await quiz.take();
+    const waiting = { ...owed, toGrade: 1, todo: false };
+    expect(await quiz.says()).toEqual(waiting);
+    const before = await quiz.result();
+    expect(before?.handedInSince).toBe(true);
+    // The page is told that the result is as it was.
+    expect(await quiz.points(0, { a: 4 })).toMatchObject({ score: null, result: null });
+    expect(await quiz.result()).toEqual(before);
+    expect(await quiz.says()).toEqual(waiting);
+    await quiz.points(0, { b: 4 });
+    const done = { averages: [80, 80], missing: 0, toGrade: 0, todo: false, status: "late" };
+    expect(await quiz.says()).toEqual(done);
+  });
+
+  it("only a score or a mark someone saves changes a closed quiz's grade, whatever came before", async () => {
+    type Quiz = Awaited<ReturnType<typeof twoEssays>>;
+    const full = (a: number) => ({ a, b: 4 });
+    /** `before` sets the grade up, `part` may not move it, `score` may. */
+    const cases: Record<
+      string,
+      {
+        before: (q: Quiz) => Promise<unknown>;
+        part: (q: Quiz) => Promise<unknown>;
+        score: (q: Quiz) => Promise<unknown>;
+        then: { score: number | null; status: string };
+      }
+    > = {
+      "a second attempt handed in, the first still without all its points": {
+        before: async (q) => [
+          await q.set(null, "missing"),
+          await q.take(),
+          await q.points(0, { a: 4 }),
+        ],
+        part: async (q) => [await q.take(), await q.points(1, { a: 5 })],
+        score: (q) => q.points(1, { b: 5 }),
+        then: { score: 10, status: "late" },
+      },
+      "one attempt scored, another in part": {
+        before: async (q) => [await q.take(), await q.points(0, full(4))],
+        part: async (q) => [await q.take(), await q.points(1, { a: 5 })],
+        score: (q) => q.points(1, { b: 5 }),
+        then: { score: 10, status: "late" },
+      },
+      "marked missing over a scored attempt": {
+        before: async (q) => [
+          await q.take(),
+          await q.points(0, full(4)),
+          await q.set(null, "missing"),
+        ],
+        part: async (q) => [await q.take(), await q.points(1, { a: 5 })],
+        score: (q) => q.points(1, { b: 5 }),
+        then: { score: 10, status: "late" },
+      },
+      "a score cleared, over a scored attempt": {
+        // Handing in again puts it on the to-grade list: still no score, so still no grade.
+        before: async (q) => {
+          await q.take();
+          await q.points(0, full(4));
+          await q.set(null);
+          expect((await q.says()).averages).toEqual([null, null]);
+          await q.take();
+          expect(await q.says()).toMatchObject({ averages: [null, null], missing: 0, toGrade: 1 });
+        },
+        part: (q) => q.points(1, { a: 5 }),
+        score: (q) => q.points(1, { b: 5 }),
+        then: { score: 10, status: "late" },
+      },
+      "a late mark without a score": {
+        before: async (q) => [await q.take(), await q.set(null, "late")],
+        part: (q) => q.points(0, { a: 4 }),
+        score: (q) => q.points(0, { b: 4 }),
+        then: { score: 8, status: "late" },
+      },
+      "a score typed over the quiz's": {
+        before: async (q) => [await q.take(), await q.points(0, full(4)), await q.set(3)],
+        part: async (q) => [await q.take(), await q.points(1, { a: 5 })],
+        score: (q) => q.points(1, { b: 5 }),
+        then: { score: 3, status: "graded" },
+      },
+      excused: {
+        before: async (q) => [await q.set(null, "excused"), await q.take()],
+        part: (q) => q.points(0, { a: 4 }),
+        score: (q) => q.points(0, { b: 4 }),
+        then: { score: null, status: "excused" },
+      },
+      // Points can be lowered, never emptied, so a marked attempt keeps a score.
+      "points lowered after they were complete": {
+        before: async (q) => [await q.take(), await q.points(0, full(4))],
+        part: (q) => q.take(),
+        score: (q) => q.points(0, { a: 0 }),
+        then: { score: 4, status: "late" },
+      },
+    };
+    const grade = async (q: Quiz) => {
+      const { averages, missing } = await q.says();
+      const r = await q.result();
+      return { averages, missing, score: r?.score, status: r?.status, gradedAt: r?.gradedAt };
+    };
+    for (const [name, c] of Object.entries(cases)) {
+      const quiz = await twoEssays(Q1_DUE, "q1");
+      await c.before(quiz);
+      const before = await grade(quiz);
+      await c.part(quiz);
+      expect.soft(await grade(quiz), name).toEqual(before);
+      await c.score(quiz);
+      expect.soft(await quiz.result(), name).toMatchObject(c.then);
+    }
+  }, 120_000);
+
+  it("in an open quarter, part of the points still puts missing work back to waiting", async () => {
+    const quiz = await twoEssays(Q2_DUE, "q2");
+    await quiz.take();
+    await quiz.set(null, "missing");
+    await quiz.points(0, { a: 4 });
+    expect(await quiz.result()).toMatchObject({ score: null, status: "submitted" });
+  });
+
   it("families never get the score a file brought, held or posted after a correction", async () => {
     const id = await newClass();
     const item = await scored(id, (await rules(id)).categories[0]!.id, Q2_DUE, 5);

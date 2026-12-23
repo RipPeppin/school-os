@@ -726,8 +726,9 @@ export async function recordHandIn(
  * score other than `placed` (the one the quiz put there last) was typed in the gradebook, and stays as it is,
  * with the time of the attempt it corrected: another attempt's lateness isn't its own. Without a score
  * yet the result is handed in. Once the grading period has closed, a student's own hand-in never puts a
- * score there or moves one; a teacher the school lets change it (`grader`) does. Null when nothing
- * changes; `placed` is the quiz's score on the result after.
+ * score there or moves one; a teacher the school lets change it (`grader`) does, once the attempt they
+ * mark has its score: points for part of it change nothing. Null when nothing changes; `placed` is the
+ * quiz's score on the result after.
  */
 export async function recordQuizScore(
   tx: SchoolDb,
@@ -742,9 +743,13 @@ export async function recordQuizScore(
     gradingPeriodId: string;
     /** Who marked it; null when the student handed it in. */
     grader: Grader | null;
+    /** Whether the attempt they marked has points for every answer, and so a score. */
+    complete: boolean;
   },
 ) {
-  const closed = !input.grader && (await anyClosed(tx, [input.gradingPeriodId]));
+  const periodOver = await anyClosed(tx, [input.gradingPeriodId]);
+  if (periodOver && input.grader && !input.complete) return null;
+  const closed = periodOver && !input.grader;
   const prev = (await lockResults(tx, input.schoolId, [input])).get(cellOf(input));
   if (prev && !input.grader)
     await tx.update(t.result).set({ handedInSince: true }).where(eq(t.result.id, prev.id));

@@ -147,13 +147,14 @@ async function typedScore(db: SchoolDb, lineItemId: string, studentId: PersonId)
  * Puts the best marked attempt on the student's result through the gradebook, late after the time
  * limit or their own due date (an accommodation's first). The time is that attempt's too: a worse one
  * later doesn't make it late. Runs in the caller's transaction, after lockTaker. `grader` marked it, or
- * is null when the student handed it in.
+ * is null when the student handed it in; `complete` is whether that gave the attempt its score.
  */
 async function scoreResult(
   tx: SchoolDb,
   found: LineItemRow,
   studentId: PersonId,
   grader: Grader | null,
+  complete = false,
 ) {
   const row = await lockWork(tx, found.id, grader);
   const attempts = (await attemptsOf(tx, row.id, studentId)).filter(handedIn);
@@ -172,6 +173,7 @@ async function scoreResult(
     placed,
     gradingPeriodId: row.gradingPeriodId,
     grader,
+    complete,
   });
   if (done && done.placed !== null && done.placed !== placed)
     await tx
@@ -372,7 +374,7 @@ export const quizzes = {
         .where(eq(t.quizAttempt.id, attempt.id))
         .returning();
       if (!done || !handedIn(done)) throw new ORPCError("INTERNAL_SERVER_ERROR");
-      const scored = await scoreResult(tx, row, input.studentId, grader);
+      const scored = await scoreResult(tx, row, input.studentId, grader, done.score !== null);
       // The score a mark puts in the gradebook is a teacher's grade change (ADR 0007).
       const before = scored?.before ?? null;
       const after = scored?.after;
