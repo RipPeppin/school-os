@@ -69,6 +69,7 @@ describe("menus by role (#26)", () => {
     expect(menu(person("admin", ["principal"]))).toEqual([
       "home",
       "memo",
+      "students",
       "groups",
       "messages",
       "staffHub",
@@ -89,6 +90,7 @@ describe("menus by role (#26)", () => {
     expect(menu(person("admin", ["office"]))).toEqual([
       "home",
       "memo",
+      "students",
       "groups",
       "messages",
       "staffHub",

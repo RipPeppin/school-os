@@ -17,14 +17,25 @@ import { BackLink, EnterHint, LabeledSelect, useEnterSends, usePersonName } from
 type Errors = Partial<Record<"sectionId" | "to" | "subject" | "body", string | undefined>>;
 
 /** New message: pick a class, then students. Each family gets its own conversation. */
-export function Compose({ classes }: { classes: RecipientClass[] }) {
+export function Compose({
+  classes,
+  family,
+}: {
+  classes: RecipientClass[];
+  family?: { section: string; student: string } | undefined;
+}) {
   const { t } = useTranslation();
   const name = usePersonName();
   const navigate = useNavigate();
   const start = useStart();
   const enterSends = useEnterSends();
-  const [sectionId, setSectionId] = useState("");
-  const [to, setTo] = useState<Set<string>>(new Set());
+  // Preselected only if the server offers that family.
+  const offered = classes.find(
+    (c) =>
+      c.section.id === family?.section && c.students.some((s) => s.student.id === family.student),
+  );
+  const [sectionId, setSectionId] = useState<string>(offered?.section.id ?? "");
+  const [to, setTo] = useState<Set<string>>(new Set(offered && family ? [family.student] : []));
   const [filter, setFilter] = useState("");
   const [subject, setSubject] = useDraft("compose:subject");
   const [body, setBody] = useDraft("compose:body");

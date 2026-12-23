@@ -56,6 +56,7 @@ import { groups } from "./groups.ts";
 import { alerts } from "./alerts.ts";
 import { links } from "./links.ts";
 import { drills } from "./drills.ts";
+import { students } from "./students.ts";
 import { webhooks } from "./webhooks.ts";
 import { standards } from "./standards.ts";
 import { rubrics } from "./rubrics.ts";
@@ -113,6 +114,7 @@ export const router = {
   groups,
   alerts,
   drills,
+  students,
   webhooks,
   home,
   links,

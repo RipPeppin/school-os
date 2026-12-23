@@ -44,6 +44,8 @@ Check a remembered phrase in a permitted announcement, conversation, memo, unit 
 
 | Route | Screen | Allowed | Blocked | Check |
 | --- | --- | --- | --- | --- |
+| `/students` | Students | `staff-office`, `staff-principal` | `staff-math`, `staff-billing`, `guardian-demo-1` | Needs `managePeople`. "Find a student" matches a student's or a parent's name, in English or Arabic; grade chips narrow the list; "Left the school" (`?view=left`) lists who left, newest first, and search finds them marked "Left". Back from a student keeps the search. Blocked: "Only staff who manage people can open this page." and no menu entry |
+| `/students/$studentId` | One student | `staff-office`, `staff-principal` | `staff-math`, `guardian-demo-1` | Use `student-demo-7`. Grade, parents (parents who live apart in separate lists; phone and email only for who also sees them on the absence list), brothers and sisters, classes with teachers, and "Message family" only for who may write to them. Unknown ID: "Student not found." |
 | `/import` | Import | `staff-principal`, `staff-office` | `staff-billing`, `guardian-demo-1` | Students, staff and classes from a spreadsheet. A teacher (`staff-math`) gets only "Import from Google Classroom". Blocked: "Only the office and the principal can import." |
 | `/exports` | Data exports | `staff-principal` | `staff-office`, `staff-math`, `guardian-demo-1` | Blocked: "Only the principal can export data" |
 | `/permissions` | Staff permissions | `staff-principal` | `staff-office`, `staff-math`, `guardian-demo-1` | Blocked: "Only the principal can change staff permissions." |
