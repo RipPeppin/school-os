@@ -18,7 +18,7 @@ import { shortDate } from "@school-os/ui/lib/format";
 
 import { useFiles, usePractice } from "../hooks.ts";
 
-const row = "flex items-center @max-[15em]:flex-wrap gap-2 rounded-lg border bg-card px-3 py-2";
+const row = "flex items-center @max-[13em]:flex-wrap gap-2 rounded-lg border bg-card px-3 py-2";
 const link =
   "text-primary underline-offset-4 hover:underline focus-visible:ring-2 focus-visible:ring-ring";
 
@@ -87,7 +87,7 @@ function Item({
   if (item.kind === "page")
     return (
       <details className="group @container rounded-lg border bg-card px-3 py-2">
-        <summary className="flex cursor-pointer items-center gap-2 font-medium @max-[15em]:flex-wrap">
+        <summary className="flex cursor-pointer items-center gap-2 font-medium @max-[13em]:flex-wrap">
           <FileTextIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
           <span dir="auto">{item.title}</span>
         </summary>
@@ -97,7 +97,7 @@ function Item({
   if (item.kind === "practice")
     return (
       <details className="group @container rounded-lg border bg-card px-3 py-2">
-        <summary className="flex cursor-pointer items-center gap-2 font-medium @max-[15em]:flex-wrap">
+        <summary className="flex cursor-pointer items-center gap-2 font-medium @max-[13em]:flex-wrap">
           <ListChecksIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
           <span dir="auto">{item.title}</span>
           <span className="ms-auto text-sm font-normal text-muted-foreground">

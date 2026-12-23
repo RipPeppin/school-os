@@ -102,7 +102,7 @@ function ClassDetails({
                   <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-secondary font-semibold text-secondary-foreground">
                     {g.letter ?? "–"}
                   </span>
-                  <span className="flex min-w-24 flex-1 flex-col">
+                  <span className="flex max-w-full flex-1 flex-col">
                     <span className="truncate font-medium">{g.section.courseName}</span>
                     <span className="text-sm text-muted-foreground">
                       {g.percent === null ? t("classes.grades.noneYet") : percent(g.percent)}
