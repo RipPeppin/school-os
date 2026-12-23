@@ -131,7 +131,7 @@ createRoot(root, {
         <ApiProvider client={client} files={files} pending={pendingChanges}>
           <QueryClientProvider client={queryClient}>
             {/* Leave room for the chat's reply controls without subscribing the app root to navigation. */}
-            <Toaster className="[body:has([data-staff-hub])_&]:bottom-[min(21rem,45dvh)]">
+            <Toaster className="bottom-[calc(var(--phone-bar,0px)+var(--phone-dock,0px)+1rem)] [body:has([data-staff-hub])_&]:bottom-[calc(min(21rem,45dvh)+var(--phone-bar,0px))]">
               <RouterProvider router={router} />
             </Toaster>
           </QueryClientProvider>

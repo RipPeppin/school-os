@@ -133,6 +133,13 @@ const memoRoute = createRoute({
   }),
 });
 
+// The places a phone's bottom menu has no room for (issue 840).
+const moreRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/more",
+  component: lazy(() => import("./components/more-page.tsx"), "MorePage"),
+});
+
 const classesRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/classes",
@@ -429,6 +436,7 @@ const routeTree = rootRoute.addChildren([
   homeRoute,
   workRoute,
   memoRoute,
+  moreRoute,
   classesRoute,
   calendarRoute,
   conferencesRoute,

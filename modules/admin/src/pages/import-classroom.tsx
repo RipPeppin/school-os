@@ -197,7 +197,7 @@ export function ClassroomImport({ initialSection }: { initialSection?: string | 
                 </ul>
               </PageSection>
             )}
-            <div className="sticky bottom-0 flex flex-col gap-3 border-t bg-background py-4">
+            <div className="sticky bottom-[var(--phone-bar,0px)] flex flex-col gap-3 border-t bg-background py-4">
               <p className="text-sm text-muted-foreground">{t("import.classroom.noMessages")}</p>
               {plan.undecided > 0 && (
                 <p className="text-sm">

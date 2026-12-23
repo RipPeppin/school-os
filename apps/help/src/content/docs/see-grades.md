@@ -2,7 +2,7 @@
 title: "How do I see my child's grades?"
 ---
 
-1. Open **Grades** in the menu.
+1. Open **Grades** in the menu. On a phone, tap **Classes** at the bottom of the screen.
 2. If you have more than one child, choose the child at the top.
 3. Look at each class. It shows the grade so far this quarter and any missing work.
 4. Tap a class to see its recent grades and how the grade changed. It also shows what to do to raise the grade.

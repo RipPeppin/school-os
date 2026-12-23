@@ -79,18 +79,31 @@ test("View as switcher works by keyboard, and Escape returns focus", async ({ pa
   await expect(page.getByRole("menu")).toBeHidden();
 });
 
-test("phone menu sheet opens and closes by keyboard, focus returns", async ({ page }) => {
+test("phone account sheet opens and closes by keyboard, focus returns", async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 800 });
   await open(page, teacher);
-  const menu = page.getByRole("button", { name: "Menu" });
-  await tabTo(page, menu);
+  const button = page.getByRole("button", { name: "Account and theme" });
+  await tabTo(page, button);
   await page.keyboard.press("Enter");
   const sheet = page.getByRole("dialog");
   await expect(sheet).toBeVisible();
-  await expect(sheet.getByRole("link", { name: "Classes", exact: true })).toBeVisible();
+  await expect(sheet.getByRole("group", { name: "Colour theme" })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(sheet).toBeHidden();
-  await expect(menu).toBeFocused();
+  await expect(button).toBeFocused();
+});
+
+test("phone bottom menu goes to a place by keyboard", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await open(page, teacher);
+  const menu = page.getByRole("navigation", { name: "Menu" });
+  await tabTo(page, menu.getByRole("link", { name: "Classes" }), 200);
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("heading", { name: "Your classes" })).toBeVisible();
+  await expect(menu.locator('[aria-current="page"]')).toHaveText("Classes");
+  // Text at twice the size still fits the screen.
+  await page.addStyleTag({ content: "html { font-size: 200% }" });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
 /** The gradebook of the teacher's first class. */

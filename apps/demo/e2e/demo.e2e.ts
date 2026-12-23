@@ -97,7 +97,8 @@ test("a page the app reloads itself stays in the frame, and there is no sign-out
   await expect(appIn(page).getByRole("main").getByRole("heading").first()).toBeVisible();
   await expect(appIn(page).getByRole("button", { name: "Start over" })).toHaveCount(0);
   const account = appIn(page).getByRole("button", { name: /Khadija/ });
-  if (!(await account.isVisible())) await appIn(page).getByRole("button", { name: "Menu" }).click();
+  if (!(await account.isVisible()))
+    await appIn(page).getByRole("button", { name: "Account and theme" }).click();
   await account.click();
   await expect(appIn(page).getByRole("menuitemradio").first()).toBeVisible();
   await expect(appIn(page).getByRole("menuitem", { name: "Sign out" })).toHaveCount(0);
@@ -157,11 +158,9 @@ test("a saved lunch choice leaves the demo answering other screens", async ({ pa
   // In-app navigation only: a reload would restart the demo's server and hide a stuck one.
   const open = async (name: string | RegExp) => {
     const link = app.getByRole("link", { name });
-    // On a phone the sidebar is a sheet: open it, and let it close before the next screen.
-    const inSheet = !(await link.isVisible());
-    if (inSheet) await app.getByRole("button", { name: "Menu", exact: true }).click();
+    // On a phone the places that don't fit on the bottom menu are behind More.
+    if (!(await link.isVisible())) await app.getByRole("link", { name: "More" }).click();
     await link.click();
-    if (inSheet) await expect(link).toBeHidden();
   };
   const meal = app.getByRole("main").getByRole("radio").first();
   await expect(meal).not.toBeChecked();

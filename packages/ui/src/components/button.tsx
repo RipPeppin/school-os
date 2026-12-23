@@ -63,6 +63,7 @@ function Button({
   }) {
   return (
     <ButtonPrimitive
+      data-variant={variant}
       data-loading={loading ? "" : undefined}
       aria-disabled={loading || undefined}
       disabled={loading || !!disabled}

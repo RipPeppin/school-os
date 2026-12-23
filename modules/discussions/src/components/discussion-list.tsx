@@ -28,6 +28,7 @@ export function DiscussionList({ place }: { place: Place }) {
 
   return (
     <PageSection
+      mainAction
       title={t("classes.tabs.discussions")}
       className="max-w-3xl"
       actions={

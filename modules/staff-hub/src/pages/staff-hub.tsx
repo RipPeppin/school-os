@@ -550,10 +550,13 @@ function Hub({ topic, message, channel, view, person }: Route) {
             d.canConfigure && { label: t("policy"), run: () => set({ kind: "policy" }) },
           ]}
         />
-        <Button className="min-h-9" onClick={compose}>
-          <SquarePenIcon aria-hidden data-icon="inline-start" />
-          {t("newMessage")}
-        </Button>
+        {/* On a phone's list it sits above the bottom menu; with a topic open this header is away. */}
+        <div data-dock={expanded ? undefined : ""}>
+          <Button className="min-h-9 max-md:h-12 max-md:w-full" onClick={compose}>
+            <SquarePenIcon aria-hidden data-icon="inline-start" />
+            {t("newMessage")}
+          </Button>
+        </div>
         {due}
       </header>
       {waiting && showPending && (

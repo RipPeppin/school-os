@@ -17,6 +17,7 @@ export const manifest = {
     {
       to: "/grades",
       labelKey: "nav.grades",
+      hintKey: "navHint.grades",
       icon: classToolIcon.grades,
       helpSlug: "see-grades",
       visible: (p) => hasRole(p, "parent") || hasRole(p, "student"),

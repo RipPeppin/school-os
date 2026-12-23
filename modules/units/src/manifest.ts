@@ -16,6 +16,7 @@ export const manifest = {
     {
       to: "/units",
       labelKey: "nav.units",
+      hintKey: "navHint.units",
       icon: BookOpenIcon,
       helpSlug: "units",
       visible: (p) => hasRole(p, "parent") || hasRole(p, "student"),
