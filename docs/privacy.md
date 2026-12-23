@@ -64,7 +64,7 @@ From then on, one rule (`atSchool` in `apps/server/src/access.ts`) applies to ev
 - A parent or guardian keeps all of it for a child who is still at the school. With none left, they also get no school-wide news. Staff keep their staff news whatever happens to their children.
 - The parent still reads the records of the child who left: grades, work, attendance and reports.
 - Personal messages between the school and the family still work, and a conference already booked stays on both calendars.
-- With no child left, pages also hide school, grade and class news posted before the child left. A disabled account has no date to tell them apart.
+- Pages also hide older news they got only through that child, such as the old grade's announcements, and school-wide news once no child is left. A disabled account has no date to tell old from new.
 
 ### Enforced now
 
