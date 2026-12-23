@@ -11,3 +11,5 @@ title: "How do I see my child's grades?"
 **No grades yet** means the teacher has not graded anything yet. It is not a zero.
 
 Missing work counts as zero until your child turns it in.
+
+A teacher can change how much tests or homework count. That changes the grade in the open quarter, not in a quarter that has ended.

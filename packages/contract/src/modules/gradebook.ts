@@ -26,6 +26,15 @@ export const CategoryShare = z.object({
   weight: z.number().min(0).max(1),
 });
 
+/**
+ * All that decides how a class's scores count. A closed grading period keeps a copy of the ones it had
+ * once they change (issue 897).
+ */
+export const ClassRules = GradingRules.extend({
+  categories: z.array(CategoryShare.extend({ id: Id, dropLowest: z.number().int() })),
+});
+export type ClassRules = z.infer<typeof ClassRules>;
+
 /** Two categories with one name can't be told apart in a list or matched by an import. */
 export const sameCategoryName = (a: string, b: string) =>
   a.trim().toLowerCase() === b.trim().toLowerCase();
@@ -175,11 +184,9 @@ export const ClassPage = z.object({
 export type ClassPage = z.infer<typeof ClassPage>;
 
 /** What the Grading rules editor opens with. */
-export const ClassGradingRules = GradingRules.extend({
+export const ClassGradingRules = ClassRules.extend({
   categories: z.array(
-    CategoryShare.extend({
-      id: Id,
-      dropLowest: z.number().int(),
+    ClassRules.shape.categories.element.extend({
       /** How many assignments it has, in every grading period: one with any can't be removed. */
       work: z.number().int(),
     }),
@@ -223,8 +230,11 @@ export const gradebookProcedures = {
     .output(
       z.object({
         section: Section,
+        /** With the weights and dropped scores this period counts by; one added after it closed weighs 0. */
         categories: z.array(Category),
         rules: GradingRules,
+        /** The rules a closed period keeps, when the class's have changed since (issue 897); else null. */
+        keptRules: ClassRules.nullable(),
         lineItems: z.array(LineItem),
         students: z.array(Person),
         results: z.array(Result),
@@ -268,7 +278,7 @@ export const gradebookProcedures = {
       method: "PUT",
       path: "/sections/{sectionId}/grading-rules",
       summary:
-        "Set a class's late and missing rules and its whole list of categories: one left out is removed, unless it has assignments. The class's teachers and the principal only, and the school can keep category changes from teachers; refused if the rules changed since `version`; audited",
+        "Set a class's late and missing rules and its whole list of categories, for open and later grading periods; closed ones keep theirs. A category left out is removed, unless it has assignments. The class's teachers and the principal only, and the school can keep category changes from teachers; refused if the rules changed since `version`; audited",
     })
     .errors({ FORBIDDEN: {}, NOT_FOUND: {}, BAD_REQUEST: apiErrors.BAD_REQUEST })
     .input(

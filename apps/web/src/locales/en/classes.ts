@@ -97,10 +97,14 @@ export const classes = {
     importedFrom: { csv: "Import: CSV", classroom: "Import: Classroom" },
     importedScore: "imported as {{score}}",
     importClassroom: "Import from Classroom",
+    keptRules:
+      "{{period}} is closed and keeps the rules it had: {{categories}}. Late work: {{late}}% off per day. Missing work: {{missing}}%.",
     rules: {
       open: "Grading rules",
       title: "Grading rules",
       description: "These change every student's grade in this class, in every quarter.",
+      descriptionClosed:
+        "These change every student's grade in this class, in open and later quarters. Closed quarters keep their grades: {{periods}}.",
       late: "Late work: percent off per day",
       lateHelp: "Taken off the points possible for each day late. A part day counts as a day.",
       missing: "Missing work: percent given",
@@ -109,7 +113,7 @@ export const classes = {
         "Each piece of work counts in one category. You can also leave out each student's lowest scores in a category; one always counts.",
       schoolSets: "Your school sets the categories and their weights, so they can't change here.",
       averagesChange:
-        "You changed a weight. When you save, students' averages change in every quarter, closed ones too, and families see the new averages at once. Final grades you typed in stay.",
+        "You changed a weight. When you save, students' averages change in every quarter that is still open, and families see the new averages at once. Final grades you typed in stay.",
       drop: "Drop lowest scores",
       dropHelp:
         "How many of each student's lowest scores in a category don't count. One always counts.",
@@ -130,6 +134,7 @@ export const classes = {
       remove: "Remove {{name}}",
       unnamed: "the new category",
       nameAndWeight: "{{name}} ({{weight}}%)",
+      nameWeightDrop: "{{name}} ({{weight}}%, lowest dropped: {{drop}})",
       total: "Total: {{total}}%",
       notHundred:
         "The weights don't add up to 100%. That still works: each category counts for its share of the total.",

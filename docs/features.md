@@ -239,7 +239,7 @@ Modules are listed in the order the [roadmap](roadmap.md) proposes to build them
 | Enter each grade once | One grade feeds the class gradebook and the parent view, and later the report card. | T | new | pilot | Working |
 | Weighted categories | Each category, for example tests or homework, counts for a set share of the grade. A new class starts with the school's list, and its teachers can change their copy unless the school turns that off. | T, A | Canvas, School Pro, Classroom | pilot | Working |
 | Grading scale | The school sets its letter grades and their cut-offs. | A | Canvas, School Pro, Classroom (paid) | pilot | Planned |
-| Grades by quarter | Grades add up separately for each grading period. | T, A | Canvas, School Pro, Classroom (paid) | pilot | Working |
+| Grades by quarter | Grades add up separately for each grading period. A closed one keeps the grading rules it had when its class's rules change later. | T, A | Canvas, School Pro, Classroom (paid) | pilot | Working |
 | Missing, late and excused | The teacher marks work missing, late or excused. | T | Canvas, Classroom | pilot | Working |
 | Post when ready | The teacher holds grades until they choose to show them. | T | Canvas | pilot | Working |
 | Live grades for families | Parents and students in grades 6–12 see grades as soon as they are posted. | P, 612 | Canvas, School Pro | pilot | Working |

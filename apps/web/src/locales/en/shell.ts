@@ -259,6 +259,8 @@ export const shell = {
       "This topic was merged. Review your reply in the combined conversation before sending.",
     standardUnavailable:
       "A standard you ticked can't be picked any more: it was retired, or its set changed or was turned off. Untick it and save again.",
+    categoryNotInPeriod:
+      "Nothing was saved: work due in a closed quarter is in a category added after that quarter closed, so it wouldn't count. Pick a category the quarter had, or a later due date.",
     categoryInUse:
       "Nothing was saved: a category you removed has assignments. Close this and open it again to see how many, and move them to another category first.",
     recordChanged:

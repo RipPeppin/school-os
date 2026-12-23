@@ -204,7 +204,15 @@ export function ClassroomImport({ initialSection }: { initialSection?: string | 
                   {t("import.classroom.undecided", { count: plan.undecided })}
                 </p>
               )}
-              {commit.isError && <ErrorText>{t("import.failed")}</ErrorText>}
+              {commit.isError && (
+                <ErrorText>
+                  {t(
+                    errorKind(commit.error) === "categoryNotInPeriod"
+                      ? "errors.categoryNotInPeriod"
+                      : "import.failed",
+                  )}
+                </ErrorText>
+              )}
               <div>
                 <Button
                   disabled={
