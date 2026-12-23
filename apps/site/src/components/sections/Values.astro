@@ -45,10 +45,10 @@ const commitments = [
 
 <Section id="values" title="Made by Muslims. Open to every school.">
   <p class="mt-6 max-w-[36rem] text-lg sm:text-xl">{ourValues}</p>
-  <ul class="mt-10 divide-y border-t-2 border-paper-foreground">
+  <ul class="mt-10 divide-y wrap-anywhere border-t-2 border-paper-foreground">
     {
       commitments.map((item) => (
-        <li class="grid gap-x-10 gap-y-2 py-6 md:grid-cols-[2fr_3fr]">
+        <li class="grid gap-x-10 gap-y-2 py-6 @3xl/page:grid-cols-[2fr_3fr]">
           <h3 class="text-2xl leading-tight tracking-[-0.02em]">{item.title}</h3>
           <div class="max-w-[36rem]">
             <p class="text-pretty text-muted-foreground">{item.text}</p>

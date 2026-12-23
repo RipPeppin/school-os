@@ -62,3 +62,24 @@ test("a keyboard user can dismiss the phone menu and follow a link on a short sc
   await menu.click();
   await expect(nav.getByRole("link", { name: "Plans" })).toHaveAttribute("aria-current", "page");
 });
+
+test("enlarged text keeps navigation and school information in reach", async ({ page }) => {
+  await page.goto("/");
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = "200%";
+  });
+  const header = page.getByRole("banner");
+  const sections = page.locator(
+    "header, #roles, #values, #problem, #features, #status, #privacy, footer",
+  );
+  for (const width of [320, 375, 640, 768, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect(header.getByRole("img", { name: "school-os home" })).toBeInViewport({ ratio: 1 });
+    await expect(header.locator("summary")).toBeInViewport({ ratio: 1 });
+    await expect(header.getByRole("group", { name: "Colour theme" })).toBeInViewport({ ratio: 1 });
+    const overflow = await sections.evaluateAll((items) =>
+      items.filter((el) => el.scrollWidth > el.clientWidth).map((el) => el.id || el.tagName),
+    );
+    expect(overflow, `sections wider than ${width}px with doubled text`).toEqual([]);
+  }
+});

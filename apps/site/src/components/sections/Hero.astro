@@ -4,24 +4,24 @@ import { MeadowPetals } from "@school-os/ui/components/meadow";
 import { cn } from "@school-os/ui/lib/utils";
 import { site } from "@/data/site";
 
-const action = "min-h-11 h-auto px-5 py-2 text-center text-base whitespace-normal";
+const action = "min-h-11 h-auto max-w-full px-5 py-2 text-center text-base whitespace-normal";
 ---
 
-<section aria-labelledby="hero-title" class="relative isolate overflow-hidden">
+<section aria-labelledby="hero-title" class="relative isolate overflow-hidden wrap-anywhere">
   {/* Brand petals may bleed off an edge (brand/README.md). */}
   <MeadowPetals className="-end-28 -top-28 size-72 opacity-15 sm:-end-16 sm:opacity-10 sm:-top-20 sm:size-[28rem]" />
   <div class="mx-auto max-w-6xl px-5 pt-6 pb-6 sm:px-8 sm:pt-12 lg:pt-8 lg:pb-4">
     <h1
       id="hero-title"
-      class="max-w-4xl text-[clamp(2.5rem,1rem+8vw,6rem)] leading-[1.02] tracking-[-0.035em]"
+      class="max-w-4xl text-[clamp(2.125rem,0.375rem+8.75vw,6rem)] leading-[1.02] tracking-[-0.035em]"
     >
       One place for the <span class="text-primary">whole school day.</span>
     </h1>
-    <p class="mt-5 max-w-[36rem] text-lg text-muted-foreground sm:mt-6 sm:text-xl">
+    <p class="mt-5 max-w-[36rem] text-lg text-pretty text-muted-foreground sm:mt-6 sm:text-xl">
       One login from morning attendance to checking grades after dinner. Free to run yourself
       and designed for low-cost Chromebooks, phones and slow Wi-Fi.
     </p>
-    <div class="mt-7 flex flex-col gap-3 sm:flex-row">
+    <div class="mt-7 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
       <a href={site.demoUrl} class={cn(buttonVariants({ size: "lg" }), action)}>Try the demo</a>
       <a
         href="/how-it-works/"

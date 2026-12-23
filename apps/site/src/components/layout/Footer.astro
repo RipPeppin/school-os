@@ -23,17 +23,17 @@ const groups = [
 ];
 ---
 
-<footer class="border-t">
+<footer class="@container border-t">
   <div
-    class="mx-auto flex max-w-6xl flex-col gap-10 px-5 py-12 text-sm text-muted-foreground sm:px-8 lg:flex-row lg:justify-between"
+    class="mx-auto flex max-w-6xl flex-col gap-10 px-5 py-12 text-sm text-muted-foreground sm:px-8 @min-[64rem]:flex-row @min-[64rem]:justify-between"
   >
-    <p class="max-w-prose text-pretty lg:max-w-xs">
+    <p class="max-w-prose text-pretty @min-[64rem]:max-w-xs">
       school-os is free and open source under the <a
         href={site.licenseUrl}
         class="underline underline-offset-4 hover:text-foreground">AGPL-3.0 licence</a
       >. It is in alpha, and every screen on this site shows a made-up school.
     </p>
-    <nav aria-label="Footer" class="grid grid-cols-2 gap-6 sm:grid-cols-3 sm:gap-10 lg:gap-14">
+    <nav aria-label="Footer" class="grid gap-6 @min-[20rem]:grid-cols-2 @min-[40rem]:grid-cols-3 @min-[64rem]:gap-14">
       {
         groups.map(({ title, links }) => (
           <div>

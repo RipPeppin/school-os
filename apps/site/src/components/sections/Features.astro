@@ -28,7 +28,7 @@ const dot = "inline-block size-2 shrink-0 rounded-full bg-primary";
 ---
 
 <Section id="features" title="What the pilot covers">
-  <table class="mt-10 hidden w-full border-collapse text-start sm:table">
+  <table class="mt-10 hidden w-full border-collapse text-start @2xl/page:table">
     <caption class="sr-only">Pilot features and what each role does with them</caption>
     <thead>
       <tr class="border-b-2 border-paper-foreground">
@@ -67,7 +67,7 @@ const dot = "inline-block size-2 shrink-0 rounded-full bg-primary";
     </tbody>
   </table>
 
-  <ul class="mt-8 sm:hidden">
+  <ul class="mt-8 wrap-anywhere @2xl/page:hidden">
     {
       pilot.map((row) => (
         <li class="border-t py-4">
@@ -75,7 +75,7 @@ const dot = "inline-block size-2 shrink-0 rounded-full bg-primary";
             <IconTile icon={row.icon} tone="medium" />
             {row.name}
           </h3>
-          <dl class="mt-3 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5">
+          <dl class="mt-3 grid gap-x-4 gap-y-1.5 @min-[20rem]/page:grid-cols-[auto_1fr]">
             {row.does.map((what, r) =>
               what ? (
                 <>
@@ -98,7 +98,7 @@ const dot = "inline-block size-2 shrink-0 rounded-full bg-primary";
   </p>
   <a
     href="/features/"
-    class={cn(buttonVariants({ variant: "outline", size: "lg" }), "mt-6 h-11 px-5 text-base")}
+    class={cn(buttonVariants({ variant: "outline", size: "lg" }), "mt-6 h-auto min-h-11 max-w-full px-5 py-2 text-center text-base whitespace-normal")}
   >
     See every feature
   </a>

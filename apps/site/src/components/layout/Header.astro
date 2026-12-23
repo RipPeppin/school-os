@@ -13,23 +13,23 @@ const links = nav.map(({ href, label }) => ({
 const link = "inline-flex min-h-11 items-center rounded-lg px-3 text-sm font-medium underline-offset-4 hover:bg-muted aria-[current=page]:underline md:px-2 lg:px-3";
 ---
 
-<header class="relative mx-auto flex w-full max-w-6xl items-center justify-between gap-2 px-4 py-4 sm:px-8">
+<header class="@container relative mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-2 px-4 py-4 sm:px-8">
   <a
     href="/"
     aria-current={Astro.url.pathname === "/" ? "page" : undefined}
-    class="-m-2 flex min-h-11 min-w-0 items-center rounded-lg p-2"
+    class="-m-2 flex min-h-11 w-[min(9rem,43cqi)] items-center rounded-lg p-2"
   >
     {/* The logo keeps its own colours: white lettering on dark (brand/README.md). */}
     <img src={logoLight.src} {...logo} class="h-auto w-30 sm:w-32 dark:hidden" /><!-- design-system-allow: swaps logo files, never recolours them -->
     <img src={logoDark.src} {...logo} class="hidden h-auto w-30 sm:w-32 dark:block" /><!-- design-system-allow: swaps logo files, never recolours them -->
   </a>
-  <div class="flex shrink-0 items-center gap-1 sm:gap-3">
-    <nav aria-label="Main" class="hidden md:block">
+  <div class="flex items-center gap-1 @max-[18rem]:contents @sm:gap-3">
+    <nav aria-label="Main" class="hidden @min-[44rem]:block">
       <ul class="flex items-center gap-1">
         {links.map((item) => <li><a href={item.href} aria-current={item.current} class={link}>{item.label}</a></li>)}
       </ul>
     </nav>
-    <details id="site-menu" class="md:hidden">
+    <details id="site-menu" class="@min-[44rem]:hidden">
       <summary
         class="inline-flex size-11 cursor-pointer list-none items-center justify-center rounded-lg hover:bg-muted [&::-webkit-details-marker]:hidden"
       >
@@ -47,7 +47,9 @@ const link = "inline-flex min-h-11 items-center rounded-lg px-3 text-sm font-med
         </ul>
       </nav>
     </details>
-    <ThemeToggle client:idle />
+    <div class="@max-[18rem]:flex @max-[18rem]:w-full @max-[18rem]:justify-end">
+      <ThemeToggle client:idle />
+    </div>
   </div>
 </header>
 
