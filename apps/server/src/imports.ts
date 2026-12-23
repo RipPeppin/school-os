@@ -240,7 +240,7 @@ async function runOps(
   // Grades too, so each one is audited.
   await gradeMany(
     tx,
-    { schoolId, actorId, importedFrom: source },
+    { schoolId, actorId, importedFrom: source, mayChangeClosed: w.mayChangeClosed },
     of("grade").map((o) => {
       const lineItemId = itemIds.get(o.lineItemSourceId);
       if (!lineItemId) throw new ORPCError("INTERNAL_SERVER_ERROR");

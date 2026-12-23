@@ -182,9 +182,17 @@ export const QueueEntry = z.object({
   result: Result.nullable(),
 });
 
-/** What students and parents see of a result while it is held: no score, no comment. */
-export const heldResult = (r: z.infer<typeof Result>): z.infer<typeof Result> => {
-  const { comment: _comment, ...rest } = r;
+/**
+ * A result as its student and their parents get it. While it is held: no score, no comment. Never the
+ * score an import brought: a teacher may have changed it before anyone else saw it.
+ */
+export const familyResult = (
+  r: z.infer<typeof Result>,
+  posted: boolean,
+): z.infer<typeof Result> => {
+  const { imported: _imported, ...shown } = r;
+  if (posted) return shown;
+  const { comment: _comment, ...rest } = shown;
   return { ...rest, score: null, status: r.status === "graded" ? "submitted" : r.status };
 };
 

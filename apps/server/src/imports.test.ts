@@ -584,7 +584,12 @@ describePostgres("import on PostgreSQL", () => {
         await tx.insert(t.lineItem).values(items);
         await gradeMany(
           tx,
-          { schoolId: item!.schoolId, actorId: DEMO.principal, importedFrom: "csv" },
+          {
+            schoolId: item!.schoolId,
+            actorId: DEMO.principal,
+            importedFrom: "csv",
+            mayChangeClosed: () => true,
+          },
           grades,
         );
         const { rows } = await tx.execute<{ locks: number }>(

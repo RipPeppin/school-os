@@ -4,6 +4,7 @@
 // scores belong to the gradebook: they change through gradebook.ts, in the attempt's transaction.
 import { ORPCError } from "@orpc/server";
 import {
+  countedAttempt,
   dueAtFor,
   inQuizOrder,
   isScheduled,
@@ -31,6 +32,7 @@ import {
   type Grader,
   graderIn,
   lineItemFor,
+  lockWork,
   recordQuizScore,
   resultOf,
   setLineItemPoints,
@@ -142,19 +144,20 @@ async function typedScore(db: SchoolDb, lineItemId: string, studentId: PersonId)
 
 /**
  * Puts the best marked attempt on the student's result through the gradebook, late after the time
- * limit or their own due date (an accommodation's first). Runs in the caller's transaction. `grader`
- * marked it, or is null when the student handed it in.
+ * limit or their own due date (an accommodation's first). The time is that attempt's too: a worse one
+ * later doesn't make it late. Runs in the caller's transaction, after lockTaker. `grader` marked it, or
+ * is null when the student handed it in.
  */
 async function scoreResult(
   tx: SchoolDb,
-  row: LineItemRow,
+  found: LineItemRow,
   studentId: PersonId,
   grader: Grader | null,
 ) {
+  const row = await lockWork(tx, found.id, grader);
   const attempts = (await attemptsOf(tx, row.id, studentId)).filter(handedIn);
-  const last = attempts.at(-1);
-  if (!last) return null;
-  const scores = attempts.flatMap((a) => (a.score === null ? [] : [a.score]));
+  const counts = countedAttempt(attempts);
+  if (!counts) return null;
   const quiz = await quizOf(tx, row.id);
   const own = ownDueDates(await dueDatesOf(tx, row.id, studentId), quiz ? [quiz] : []);
   const placed = await placedScore(tx, row.id, studentId);
@@ -162,9 +165,9 @@ async function scoreResult(
     schoolId: row.schoolId,
     lineItemId: row.id,
     studentId,
-    submittedAt: last.submittedAt,
-    score: scores.length > 0 ? Math.max(...scores) : null,
-    late: last.late || last.submittedAt > dueAtFor(row, studentId, own),
+    submittedAt: counts.submittedAt,
+    score: counts.score,
+    late: counts.late || counts.submittedAt > dueAtFor(row, studentId, own),
     placed,
     gradingPeriodId: row.gradingPeriodId,
     grader,
@@ -378,10 +381,13 @@ export const quizzes = {
       const before = scored?.before ?? null;
       const after = scored?.after;
       const statusChanged = after !== undefined && (before?.status ?? null) !== after.status;
+      const [wasIn, isIn] = [before?.submittedAt ?? null, after?.submittedAt ?? null];
+      const timeChanged = isIn !== null && wasIn !== isIn;
       return {
         result: attemptView(done, true, true),
         audit:
-          after !== undefined && (statusChanged || (before?.score ?? null) !== after.score)
+          after !== undefined &&
+          (statusChanged || timeChanged || (before?.score ?? null) !== after.score)
             ? {
                 schoolId,
                 actorId: viewer.id,
@@ -393,6 +399,7 @@ export const quizzes = {
                 ...(statusChanged && {
                   status: { before: before?.status ?? null, after: after.status },
                 }),
+                ...(timeChanged && { submittedAt: { before: wasIn, after: isIn } }),
               }
             : null,
       };

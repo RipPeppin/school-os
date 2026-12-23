@@ -40,7 +40,7 @@ import { personName, shortDate } from "@school-os/ui/lib/format";
 import { useScreenCommand } from "@school-os/ui/lib/shortcuts";
 import { gradeCommands } from "../manifest.ts";
 import { cn } from "@school-os/ui/lib/utils";
-import { QuizMarking } from "@school-os/module-quizzes";
+import { QuizMarking, QuizTaken } from "@school-os/module-quizzes";
 import { RubricGrading } from "@school-os/module-rubrics";
 import { StandardsDetails } from "@school-os/module-standards";
 
@@ -401,7 +401,7 @@ function GradeForm({
   /** Who was just saved, or undefined while a save is under way. */
   onSaved: (name: string | undefined) => void;
   readOnly: boolean;
-  closed: { period: string } | undefined;
+  closed: { period: string; endsOn: string } | undefined;
 }) {
   const { t } = useTranslation();
   const grade = useGrade();
@@ -487,15 +487,15 @@ function GradeForm({
           </>
         ) : (
           <p className="text-muted-foreground">
-            {mode === "online"
-              ? t("work.noWork")
-              : mode === "discussion"
-                ? t("work.noReply")
-                : mode !== "quiz"
-                  ? t("work.onPaper")
-                  : result?.submittedAt
-                    ? t("work.quizTaken", { date: shortDate(result.submittedAt) })
-                    : t("work.quizNotTaken")}
+            {mode === "online" ? (
+              t("work.noWork")
+            ) : mode === "discussion" ? (
+              t("work.noReply")
+            ) : mode === "quiz" ? (
+              <QuizTaken assignmentId={assignmentId} studentId={student.id} />
+            ) : (
+              t("work.onPaper")
+            )}
           </p>
         )}
       </div>

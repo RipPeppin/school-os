@@ -305,6 +305,8 @@ export const gradebookProcedures = {
           }),
         ),
         version: z.string(),
+        /** What the person was told happens to closed grading periods: refused, as `version` is, if the school has changed it. */
+        closedRules: ClosedGrades.shape.rules,
       }),
     )
     .output(z.void()),

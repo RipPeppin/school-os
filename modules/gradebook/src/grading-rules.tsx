@@ -73,6 +73,15 @@ function RulesEditor({ sectionId, onSaved }: { sectionId: string; onSaved: () =>
     ) : (
       <ListSkeleton rows={4} />
     );
+  const { closedRules } = rules.data;
+  const effect = closed.length
+    ? t(
+        closedRules === "keep"
+          ? "classes.gradebook.rules.descriptionClosed"
+          : "classes.gradebook.rules.descriptionClosedChange",
+        { periods: new Intl.ListFormat(i18n.language).format(closed) },
+      )
+    : t("classes.gradebook.rules.description");
   return (
     <div
       key={round}
@@ -80,17 +89,15 @@ function RulesEditor({ sectionId, onSaved }: { sectionId: string; onSaved: () =>
       ref={round ? focus : undefined}
       className="flex flex-col gap-4 outline-none"
     >
-      <DialogDescription>
-        {closed.length
-          ? t(
-              rules.data.closedRules === "keep"
-                ? "classes.gradebook.rules.descriptionClosed"
-                : "classes.gradebook.rules.descriptionClosedChange",
-              { periods: new Intl.ListFormat(i18n.language).format(closed) },
-            )
-          : t("classes.gradebook.rules.description")}
-      </DialogDescription>
-      <RulesForm sectionId={sectionId} opened={rules.data} onSaved={onSaved} theirs={theirs} />
+      <DialogDescription>{effect}</DialogDescription>
+      <RulesForm
+        sectionId={sectionId}
+        opened={rules.data}
+        closedRules={closedRules}
+        effect={effect}
+        onSaved={onSaved}
+        theirs={theirs}
+      />
     </div>
   );
 }
@@ -98,18 +105,24 @@ function RulesEditor({ sectionId, onSaved }: { sectionId: string; onSaved: () =>
 function RulesForm({
   sectionId,
   opened,
+  closedRules,
+  effect,
   onSaved,
   theirs,
 }: {
   sectionId: string;
   opened: ClassGradingRules;
+  /** The school's choice as the dialog says it now, which a save is refused without (issue 893). */
+  closedRules: ClassGradingRules["closedRules"];
+  /** The dialog's words for what a save changes. */
+  effect: string;
   onSaved: () => void;
   theirs: { load: () => void; pending: boolean; failed: boolean };
 }) {
   const { t } = useTranslation();
   const ids = useId();
   // What the form started from: a later refresh doesn't change it under the person's hands.
-  const [{ mayChangeCategories, closedRules, version, ...start }] = useState(opened);
+  const [{ mayChangeCategories, closedRules: first, version, ...start }] = useState(opened);
   const [late, setLate] = useState(String(start.latePercentPerDay));
   const [missing, setMissing] = useState(String(start.missingPercent));
   const [categories, setCategories] = useState(() => draftCategories(start.categories));
@@ -133,6 +146,7 @@ function RulesForm({
         missingPercent: Number(missing) || 0,
         categories: categoriesToSave(categories),
         version: over,
+        closedRules,
       },
       {
         onSuccess: () => {
@@ -251,6 +265,7 @@ function RulesForm({
                 ? "classes.gradebook.rules.notAllowed"
                 : "classes.gradebook.rules.failed",
           )}
+          note={closedRules !== first && effect}
           theirs={theirs}
           onSaveMine={() => changed !== undefined && send(changed)}
         />

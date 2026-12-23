@@ -9,7 +9,7 @@ import * as audit from "./audit.ts";
 import {
   type Assignment,
   dueAtFor,
-  heldResult,
+  familyResult,
   holds,
   workView,
   isScheduled,
@@ -41,9 +41,9 @@ import {
   categoryOrder,
   grade,
   graderIn,
-  guardClosed,
   handedInTooLate,
   lineItemFor,
+  lockWork,
   missingWork,
   recordHandIn,
   seenResultOf,
@@ -121,11 +121,12 @@ export const studentDueDates = batched(async (db: SchoolDb, ids: PersonId[]) =>
  */
 export async function handIn(
   tx: SchoolDb,
-  row: LineItemRow,
+  found: LineItemRow,
   studentId: PersonId,
   work: Pick<Submission, "text" | "attachments">,
   submittedAt?: string,
 ) {
+  const row = await lockWork(tx, found.id, null);
   const at = submittedAt ?? (await schoolNow(tx));
   const dueAt = dueAtFor(row, studentId, await dueDatesOf(tx, row.id, studentId));
   const submission = {
@@ -225,7 +226,7 @@ export async function todoFor(context: SignedIn, input: { studentId: PersonId })
     const due = item.dueAt.slice(0, 10);
     const result = r && toResult(r.row);
     const state = todoState(result, due, today);
-    const shown = !result || view.seesHeld || r?.posted ? result : heldResult(result);
+    const shown = !result || view.seesHeld ? result : familyResult(result, !!r?.posted);
     return { gradingPeriodId: row.gradingPeriodId, item, result: shown, state, due };
   });
   const tooLate = await handedInTooLate(db, found);
@@ -311,9 +312,20 @@ export const assignments = {
         .select({ id: t.result.lineItemId, n: sql<number>`count(*)::int` })
         .from(t.result)
         .innerJoin(t.lineItem, eq(t.lineItem.id, t.result.lineItemId))
+        .innerJoin(t.gradingPeriod, eq(t.gradingPeriod.id, t.lineItem.gradingPeriodId))
         .innerJoin(t.sectionMember, and(eq(t.sectionMember.personId, t.result.studentId), enrolled))
         .where(
-          and(eq(t.lineItem.sectionId, input.sectionId), inArray(t.result.status, [...TURNED_IN])),
+          and(
+            eq(t.lineItem.sectionId, input.sectionId),
+            or(
+              inArray(t.result.status, [...TURNED_IN]),
+              // As `handedInTooLate`: it still counts as missing, but it came in (issue 893).
+              and(
+                eq(t.result.status, "missing"),
+                sql`left(${t.result.submittedAt}, 10) > ${t.gradingPeriod.endsOn}::text`,
+              ),
+            ),
+          ),
         )
         .groupBy(t.result.lineItemId),
     ]);
@@ -358,7 +370,7 @@ export const assignments = {
       assignment: { ...assignment, lineItem: { ...assignment.lineItem, dueAt } },
       section: shownClass,
       submission: await submissionOf(db, row.id, studentId),
-      result: result && !view.seesHeld && !seen?.posted ? heldResult(result) : result,
+      result: result && !view.seesHeld ? familyResult(result, !!seen?.posted) : result,
       standards: (await standardsOn(db, [row]))(row),
     };
   }),
@@ -416,7 +428,7 @@ export const assignments = {
     );
     const seen = await seenResultOf(db, row.id, viewing.id);
     if (!seen) throw new ORPCError("INTERNAL_SERVER_ERROR");
-    return { submission, result: seen.posted ? seen.result : heldResult(seen.result) };
+    return { submission, result: familyResult(seen.result, seen.posted) };
   }),
 
   queue: os.assignments.queue.handler(async ({ context, input }) => {
@@ -472,11 +484,12 @@ export const assignments = {
     const row = await lineItemFor(db, input.assignmentId);
     await can.gradeWork(context, row.sectionId, input.studentId);
     if (!(await wasStudentOf(db, row.sectionId, input.studentId))) throw new ORPCError("NOT_FOUND");
-    // It moves the late penalty, and so a closed grading period's average.
-    await guardClosed(db, await graderIn(context, row.sectionId), row.gradingPeriodId);
+    const grader = await graderIn(context, row.sectionId);
     const { studentId, dueAt } = input;
     const key = and(eq(t.dueDate.lineItemId, row.id), eq(t.dueDate.studentId, studentId));
     return audit.change(db, async (tx) => {
+      // It moves the late penalty, and so a closed grading period's average.
+      await lockWork(tx, row.id, grader);
       // Changes to one student's date take turns, even before a row exists, so `before` is never stale.
       await tx.execute(
         sql`select pg_advisory_xact_lock(hashtext(${`due:${row.id}:${studentId}`}))`,

@@ -2,6 +2,7 @@ import { createTanstackQueryUtils } from "@orpc/tanstack-query";
 import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createContext, use, useMemo, useSyncExternalStore, type ReactNode } from "react";
 import { mayInClass } from "./abilities.ts";
+import { errorKind } from "./errors.ts";
 import { type QueryScope, refreshConfirmed } from "./freshness.ts";
 import { periodClosed } from "./grading.ts";
 import type { ApiClient } from "./index.ts";
@@ -110,7 +111,8 @@ export function usePendingChanges(path: string): readonly unknown[] {
 /**
  * For module data hooks and the screens that show a class's grades: undefined while the grading period
  * is open. Once it has closed, whether this person may still change its grades, and the staff who may
- * (issue 893). `names` is undefined until the server has answered; the grades show locked until then.
+ * (issue 893). `names` is undefined until the server has answered; the grades show locked until then,
+ * and `failed` says why it didn't.
  */
 export function useClosedGrades(sectionId: string, gradingPeriodId: string | undefined) {
   const api = useApi();
@@ -122,8 +124,13 @@ export function useClosedGrades(sectionId: string, gradingPeriodId: string | und
     enabled: closed,
   });
   if (!closed) return undefined;
+  const period = periods.find((p) => p.id === gradingPeriodId);
   return {
-    period: periods.find((p) => p.id === gradingPeriodId)?.name ?? "",
+    period: period?.name ?? "",
+    endsOn: period?.endsOn ?? "",
+    failed: access.isLoadingError
+      ? { kind: errorKind(access.error), onRetry: access.refetch }
+      : undefined,
     mayChange: access.data?.mayChange ?? false,
     names: access.data?.names,
   };

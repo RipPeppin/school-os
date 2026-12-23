@@ -2,7 +2,13 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useApi, type ApiCache } from "@school-os/contract/react";
-import { type ErrorKind, errorKind, periodOn, type ApiClient } from "@school-os/contract";
+import {
+  changedVersion,
+  type ErrorKind,
+  errorKind,
+  periodOn,
+  type ApiClient,
+} from "@school-os/contract";
 
 export { useClosedGrades } from "@school-os/contract/react";
 
@@ -118,6 +124,13 @@ export function useSetGradingRules() {
   const queryClient = useQueryClient();
   return useMutation(
     api.gradebook.setGradingRules.mutationOptions({
+      // Before the refusal shows: what a save does to closed quarters may be what changed (issue 893).
+      onError: (error, { sectionId }) =>
+        changedVersion(error) === undefined
+          ? undefined
+          : queryClient.invalidateQueries({
+              queryKey: api.gradebook.gradingRules.key({ input: { sectionId } }),
+            }),
       onSuccess: () => {
         void queryClient.invalidateQueries({ queryKey: api.gradebook.key() });
         void queryClient.invalidateQueries({ queryKey: api.assignments.key() });

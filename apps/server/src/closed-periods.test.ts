@@ -131,11 +131,12 @@ describePostgres("closed grading periods on PostgreSQL", () => {
    * work is then 10/10 and (5 - 2)/10: (1 x 60 + 0.3 x 20) / 80 = 82.5%.
    */
   async function changeRules(sectionId: SectionId, c: ApiClient = teacher) {
-    const { version, categories } = await rules(sectionId);
+    const { version, categories, closedRules } = await rules(sectionId);
     const [homework, quizzes, tests] = categories;
     await c.gradebook.setGradingRules({
       sectionId,
       version,
+      closedRules,
       latePercentPerDay: 10,
       missingPercent: 50,
       categories: [
@@ -798,7 +799,8 @@ describePostgres("closed grading periods on PostgreSQL", () => {
     const scores = await db
       .select()
       .from(t.auditEntry)
-      .where(sql`${t.auditEntry.details}->>'assignmentId' = ${item.id}`);
+      .where(sql`${t.auditEntry.details}->>'assignmentId' = ${item.id}`)
+      .orderBy(t.auditEntry.at);
     expect(
       scores.filter((e) => e.actorId === person.id).map((e) => [e.action, e.details["after"]]),
     ).toEqual([
@@ -861,14 +863,18 @@ describePostgres("closed grading periods on PostgreSQL", () => {
       await teacher.gradebook.setResult({ ...missing, lineItemId });
     await student.assignments.submit({ assignmentId: again, text: "one", attachments: [] });
     await teacher.gradebook.setResult({ studentId, lineItemId: again, score: 8 });
+    // Handed in, then marked missing by the teacher: that still counts as not turned in.
+    const undone = await make("Undone", "online");
+    await student.assignments.submit({ assignmentId: undone, text: "", attachments: [] });
+    await teacher.gradebook.setResult({ ...missing, lineItemId: undone });
     clock.setNow(FAKE_SCHOOL_NOW);
     await choose({ scores: "chosen" });
     const todo = async () =>
       (await student.assignments.todo({ studentId })).map((x) => x.lineItem.id);
     expect(await todo()).toEqual(expect.arrayContaining([essay, quiz]));
     const before = await average(id, "q1");
-    // Homework (0 + 8) / 20 and Quizzes 0: the missing work counts as 0.
-    expect(before).toBe(20);
+    // Homework (0 + 8 + 0) / 30 and Quizzes 0: the missing work counts as 0.
+    expect(before).toBe(13.3);
 
     for (const assignmentId of [essay, again, never])
       await student.assignments.submit({ assignmentId, text: "late", attachments: [] });
@@ -893,6 +899,11 @@ describePostgres("closed grading periods on PostgreSQL", () => {
     expect(taken.attempts).toHaveLength(1);
     expect(await todo()).not.toEqual(expect.arrayContaining([essay]));
     expect(await todo()).not.toEqual(expect.arrayContaining([quiz]));
+    const { assignments } = await teacher.assignments.list({ sectionId: id });
+    const turnedIn = Object.fromEntries(
+      assignments.map((a) => [a.assignment.lineItem.id, a.turnedIn]),
+    );
+    expect(turnedIn).toEqual({ [essay]: 1, [again]: 1, [never]: 1, [quiz]: 1, [undone]: 0 });
     // The people the school picked can still count it.
     await principal.gradebook.setResult({ studentId, lineItemId: essay, score: 9 });
     expect(await average(id, "q1")).toBeGreaterThan(before!);
@@ -952,14 +963,14 @@ describePostgres("closed grading periods on PostgreSQL", () => {
     expect(await average(id, "q1")).toBe(50);
     expect((await rules(id)).closedRules).toBe("change");
     // An editor opened before the switch said closed quarters keep theirs: it is told to look again.
-    expect(
-      await teacher.gradebook
-        .setGradingRules({ ...opened, sectionId: id, latePercentPerDay: 5 })
-        .then(
-          () => "ok",
-          (e: unknown) => (changedVersion(e) ? "changed" : "failed"),
-        ),
-    ).toBe("changed");
+    const late = { ...opened, sectionId: id, latePercentPerDay: 5 };
+    const refusal = async (input: typeof late) =>
+      teacher.gradebook.setGradingRules(input).then(() => undefined, changedVersion);
+    const version = await refusal(late);
+    expect(version).toBeDefined();
+    // With the version it was given too, until it says what the person now sees.
+    expect(await refusal({ ...late, version: version! })).toBeDefined();
+    expect(await average(id, "q1")).toBe(50);
     // Homework 1 and Tests 0.3 at 20 and 80: 44%, by today's rules in the closed quarter too.
     await reweigh(id, [0.2, 0, 0.8]);
     expect(await average(id, "q1")).toBe(44);
@@ -968,6 +979,256 @@ describePostgres("closed grading periods on PostgreSQL", () => {
     expect(await average(id, "q1")).toBe(44);
     await reweigh(id, [0.6, 0.2, 0.2]);
     expect(await average(id, "q1")).toBe(44);
+  });
+
+  /** An online quiz with one essay, due in Quarter 2 unless `dueAt` says otherwise, posted. */
+  async function essayQuiz(id: SectionId, dueAt = Q2_DUE) {
+    const { lineItem } = await teacher.assignments.save({
+      sectionId: id,
+      categoryId: (await rules(id)).categories[1]!.id,
+      title: "Essay quiz",
+      kind: "quiz",
+      description: "",
+      dueAt,
+      pointsPossible: 10,
+      submission: "quiz",
+      attachments: [],
+    });
+    const assignmentId = lineItem.id;
+    await teacher.quizzes.save({
+      assignmentId,
+      questions: [{ kind: "essay", id: "q1", prompt: "Why?", points: 10 }],
+      attempts: 3,
+      accommodations: [],
+    });
+    await teacher.assignments.setPosted({ assignmentId, posted: true });
+    const take = async () => {
+      await student.quizzes.start({ assignmentId });
+      await student.quizzes.submit({ assignmentId, answers: [{ kind: "essay", text: "So." }] });
+    };
+    const mark = (c: ApiClient, attempt: number, points: number) =>
+      c.quizzes.mark({
+        assignmentId,
+        studentId,
+        attempt,
+        points: [{ questionId: "q1", points }],
+      });
+    const result = async (period: string) =>
+      (await book(id, period)).results.find((r) => r.lineItemId === assignmentId);
+    return { assignmentId, take, mark, result };
+  }
+
+  it("a grade saved while its work moves into a closed quarter is refused, every way", async () => {
+    const id = await newClass();
+    await fill(id, Q1_DUE);
+    const item = await scored(id, (await rules(id)).categories[0]!.id, Q2_DUE, 9);
+    const work = { studentId, assignmentId: item.id };
+    await teacher.rubrics.save({
+      assignmentId: item.id,
+      criteria: [{ title: "Neat", levels: [{ title: "Yes", points: 10 }] }],
+    });
+    const quiz = await essayQuiz(id);
+    await quiz.take();
+    await choose({ scores: "chosen" });
+    const { gradeMany } = await import("./gradebook.ts");
+    const ways: [string, string, () => Promise<unknown>][] = [
+      [
+        item.id,
+        "score",
+        () => teacher.gradebook.setResult({ ...work, lineItemId: item.id, score: 3 }),
+      ],
+      [item.id, "grading page", () => teacher.assignments.grade({ ...work, score: 4 })],
+      [
+        item.id,
+        "own due date",
+        () => teacher.assignments.setDueDate({ ...work, dueAt: "2026-12-09T15:00:00" }),
+      ],
+      [item.id, "rubric picks", () => teacher.rubrics.assess({ ...work, picks: [0] })],
+      [
+        item.id,
+        "import",
+        () =>
+          db.transaction((tx) =>
+            gradeMany(
+              tx,
+              {
+                schoolId,
+                actorId: DEMO.teacher,
+                importedFrom: "csv",
+                mayChangeClosed: () => false,
+              },
+              [{ lineItemId: item.id, studentId, edit: { score: 2 } }],
+            ),
+          ),
+      ],
+      [quiz.assignmentId, "quiz marks", () => quiz.mark(teacher, 0, 1)],
+    ];
+    const where = (lineItemId: string) => eq(t.lineItem.id, lineItemId);
+    const said: Record<string, string> = {};
+    for (const [lineItemId, name, way] of ways) {
+      let saving: Promise<string> | undefined;
+      let settled = false;
+      await db.transaction(async (tx) => {
+        await tx.update(t.lineItem).set({ gradingPeriodId: "q1" }).where(where(lineItemId));
+        saving = kind(way()).finally(() => (settled = true));
+        // Until the save waits for this move, or is done without waiting.
+        await expect
+          .poll(async () => {
+            const { rows } = await db.execute<{ n: number }>(
+              sql`select count(*)::int as n from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`,
+            );
+            return settled || rows[0]!.n > 0;
+          })
+          .toBe(true);
+      });
+      said[name] = await saving!;
+      await db.update(t.lineItem).set({ gradingPeriodId: "q2" }).where(where(lineItemId));
+    }
+    expect(said).toEqual(Object.fromEntries(ways.map(([, name]) => [name, "periodClosed"])));
+    const [stored] = await db.select().from(t.result).where(eq(t.result.lineItemId, item.id));
+    expect(stored?.score).toBe(9);
+    expect((await quiz.result("q2"))?.score).toBeNull();
+  });
+
+  it("grades and changes to the same work at the same moment all go through, whatever their order", async () => {
+    const id = await newClass();
+    const categories = (await rules(id)).categories;
+    const item = await scored(id, categories[0]!.id, Q2_DUE, 9);
+    const quiz = await essayQuiz(id);
+    await quiz.take();
+    const work = { studentId, assignmentId: item.id };
+    const criteria = [{ title: "Neat", levels: [{ title: "Yes", points: 10 }] }];
+    await teacher.rubrics.save({ assignmentId: item.id, criteria });
+    const saveWork = (c: ApiClient, n: number) =>
+      c.assignments.save({
+        id: item.id,
+        sectionId: id,
+        categoryId: categories[n % 2]!.id,
+        title: "Fractions",
+        kind: "homework",
+        description: "",
+        dueAt: n % 3 ? Q2_DUE : Q1_DUE,
+        pointsPossible: 10,
+        submission: "paper",
+        attachments: [],
+      });
+    const said: string[] = [];
+    for (let n = 0; n < 12; n++)
+      said.push(
+        ...(await Promise.all(
+          [
+            saveWork(principal, n),
+            saveWork(teacher, n + 1),
+            teacher.gradebook.setResult({ studentId, lineItemId: item.id, score: n }),
+            principal.assignments.grade({ ...work, score: n }),
+            principal.assignments.setDueDate({ ...work, dueAt: n % 2 ? Q2_DUE : null }),
+            teacher.assignments.setPosted({ assignmentId: item.id, posted: n % 2 === 0 }),
+            teacher.rubrics.save({ assignmentId: item.id, criteria }),
+            principal.rubrics.assess({ ...work, picks: [0] }),
+            quiz.mark(teacher, 0, (n % 10) + 1),
+            teacher.assignments.setPosted({ assignmentId: quiz.assignmentId, posted: n % 2 === 0 }),
+          ].map(kind),
+        )),
+      );
+    expect(new Set(said)).toEqual(new Set(["ok"]));
+  });
+
+  it("a worse attempt later leaves the grade and its hand-in time, and a mark that moves the time is audited", async () => {
+    const id = await newClass();
+    await changeRules(id);
+    clock.setNow("2026-12-08T17:00:00Z");
+    const quiz = await essayQuiz(id);
+    await quiz.take();
+    await quiz.mark(teacher, 0, 8);
+    expect(await average(id, "q2")).toBe(80);
+    const first = (await quiz.result("q2"))!.submittedAt!;
+    // A day late, which takes 10% off.
+    clock.setNow("2026-12-09T17:00:00Z");
+    await quiz.take();
+    await quiz.mark(teacher, 1, 2);
+    expect(await quiz.result("q2")).toMatchObject({
+      score: 8,
+      status: "graded",
+      submittedAt: first,
+    });
+    expect(await average(id, "q2")).toBe(80);
+    const logged = async () =>
+      (
+        await db
+          .select({ details: t.auditEntry.details })
+          .from(t.auditEntry)
+          .where(sql`${t.auditEntry.details}->>'assignmentId' = ${quiz.assignmentId}`)
+          .orderBy(t.auditEntry.at)
+      ).map((e) => e.details);
+    expect(await logged()).toHaveLength(1);
+    // Now the second counts, and the time its penalty is worked out from comes with it.
+    await quiz.mark(teacher, 1, 10);
+    const later = (await quiz.result("q2"))!.submittedAt!;
+    expect(later > first).toBe(true);
+    expect(await average(id, "q2")).toBe(90);
+    expect((await logged()).at(-1)).toMatchObject({
+      before: 8,
+      after: 10,
+      submittedAt: { before: first, after: later },
+    });
+    // The same score from the earlier attempt: only the time changes, and that is audited too.
+    await quiz.mark(teacher, 0, 10);
+    expect(await average(id, "q2")).toBe(100);
+    expect((await logged()).at(-1)).toMatchObject({
+      before: 10,
+      after: 10,
+      submittedAt: { before: later, after: first },
+    });
+  });
+
+  it("an attempt after the quarter closed, marked worse, moves nothing", async () => {
+    const id = await newClass();
+    await changeRules(id);
+    clock.setNow("2026-10-20T16:00:00Z");
+    const quiz = await essayQuiz(id, Q1_DUE);
+    await quiz.take();
+    await quiz.mark(teacher, 0, 10);
+    clock.setNow(FAKE_SCHOOL_NOW);
+    await choose({ scores: "chosen" });
+    const before = await quiz.result("q1");
+    expect(await average(id, "q1")).toBe(100);
+    await quiz.take();
+    await quiz.mark(principal, 1, 2);
+    expect(await quiz.result("q1")).toMatchObject({ score: 10, submittedAt: before?.submittedAt });
+    expect(await average(id, "q1")).toBe(100);
+  });
+
+  it("families never get the score a file brought, held or posted after a correction", async () => {
+    const id = await newClass();
+    const item = await scored(id, (await rules(id)).categories[0]!.id, Q2_DUE, 5);
+    const assignmentId = item.id;
+    await db
+      .update(t.result)
+      .set({ importSource: "csv", importedScore: 5 })
+      .where(eq(t.result.lineItemId, item.id));
+    await teacher.assignments.setPosted({ assignmentId, posted: false });
+    await teacher.gradebook.setResult({ studentId, lineItemId: item.id, score: 8 });
+    const answers = async (c: ApiClient) => {
+      const got = await c.assignments.get({ assignmentId, studentId });
+      const grades = await c.gradebook.studentGrades({ studentId });
+      const page = await c.gradebook.classPage({ studentId, sectionId: id });
+      const home = c === student && (await c.home.student({ studentId }));
+      const todo = await c.assignments.todo({ studentId });
+      return { result: got.result, all: JSON.stringify([got, grades, page, home, todo]) };
+    };
+    for (const posted of [false, true]) {
+      await teacher.assignments.setPosted({ assignmentId, posted });
+      for (const c of [student, parent]) {
+        const { result, all } = await answers(c);
+        expect(result?.score).toBe(posted ? 8 : null);
+        expect(all).not.toContain('"imported"');
+      }
+    }
+    // The class's staff still see where it came from.
+    expect((await teacher.assignments.get({ assignmentId, studentId })).result?.imported).toEqual({
+      source: "csv",
+      score: 5,
+    });
   });
 
   it("the upgrade of a filled school moves no average", async () => {

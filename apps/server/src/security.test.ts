@@ -289,6 +289,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
         missingPercent: 0,
         categories: [{ name: "Homework", weight: 1, dropLowest: 0 }],
         version: "",
+        closedRules: "keep",
       }),
     "gradebook.gradingRules": (c) => c.gradebook.gradingRules({ sectionId: A.section }),
     "gradebook.standardCategories": (c) => c.gradebook.standardCategories(),
@@ -1812,6 +1813,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
           missingPercent: 0,
           categories: [{ name: "Homework", weight: 1, dropLowest: 0 }],
           version: "",
+          closedRules: "keep",
         }),
     ],
     "gradebook.gradingRules": [

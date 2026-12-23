@@ -59,7 +59,7 @@ test("the principal lets teachers correct a closed quarter and lets it follow ne
   await expect(toast(principal, "Saved")).toBeVisible();
   await expect(save).toBeDisabled();
 
-  const teacher = await as(teacherId);
+  const teacher = await as(teacherId, { refused: 400 });
   const row = teacher.getByRole("row").filter({ hasText: fileId });
   const score = teacher.getByRole("textbox", { name: "Colour test one" });
   const openQuarter = async (page: Page) => {
@@ -87,12 +87,23 @@ test("the principal lets teachers correct a closed quarter and lets it follow ne
   await expect(toast(teacher, "Grading rules saved")).toBeVisible();
   await expect(row).toContainText("97.5%");
 
-  // Back to how the school starts: no grade moves, and her closed quarter is locked again.
+  // Back to how the school starts: no grade moves, and her closed quarter is locked again. She had the
+  // rules open, still saying that closed quarters change: her save is held until she has read the new effect.
+  await teacher.getByRole("button", { name: "Grading rules" }).click();
+  await expect(rules.getByText(/closed quarters change too: Quarter 1/)).toBeVisible();
   await pick("Closed quarters keep their grades").check();
   await pick("People the school picks").check();
   await expect(section.getByRole("status")).toContainText("keep the averages they show now");
   await save.click();
   await expect(save).toBeDisabled();
+  for (const [n, weight] of ["20", "20", "60"].entries())
+    await rules.getByRole("listitem").nth(n).getByLabel("Weight (%)").fill(weight);
+  await rules.getByRole("button", { name: "Save rules" }).click();
+  const asked = rules.getByRole("group", { name: /This changed after you opened it/ });
+  await expect(asked).toContainText("Closed quarters keep their grades: Quarter 1.");
+  await expect(rules.getByText(/closed quarters change too/)).toHaveCount(0);
+  await asked.getByRole("button", { name: "Save mine in place of the other version" }).click();
+  await expect(toast(teacher, "Grading rules saved")).toBeVisible();
   await openQuarter(teacher);
   await expect(teacher.getByText(/^Quarter 1 is closed, so its grades are locked/)).toBeVisible();
   await expect(row).toContainText("97.5%");

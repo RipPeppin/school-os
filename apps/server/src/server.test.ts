@@ -351,6 +351,7 @@ describePostgres("server on PostgreSQL", () => {
         missingPercent: 100,
         categories: categories.map((c, i) => ({ ...c, dropLowest: i === 0 ? 1 : 0 })),
         version,
+        closedRules: rules.closedRules,
       });
       const after = await teacher.gradebook.section({ sectionId });
       expect(after.rules).toEqual({ latePercentPerDay: 0, missingPercent: 100 });
@@ -1672,8 +1673,8 @@ describePostgres("server on PostgreSQL", () => {
       expect((await mark(0, [{ questionId: "why", points: 3 }])).score).toBe(5);
       const result = async () =>
         (await teacher.assignments.get({ assignmentId, studentId: layla })).result;
-      // Her last attempt was over time, so the score counts late.
-      expect([(await result())?.score, (await result())?.status]).toEqual([5, "late"]);
+      // Her last attempt was over time, but the first is the one that counts.
+      expect([(await result())?.score, (await result())?.status]).toEqual([5, "graded"]);
 
       // A score the teacher typed stays through later marks, and only staff are told.
       await teacher.assignments.grade({ assignmentId, studentId: layla, score: 4 });

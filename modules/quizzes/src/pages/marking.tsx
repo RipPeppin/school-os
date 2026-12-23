@@ -1,6 +1,13 @@
-import { errorKind, PersonId, type QuizAttempt, type QuizQuestion } from "@school-os/contract";
+import {
+  countedAttempt,
+  errorKind,
+  PersonId,
+  type QuizAttempt,
+  type QuizQuestion,
+} from "@school-os/contract";
 import { useId, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
+import { shortDate } from "@school-os/ui/lib/format";
 import { statusIcon } from "@school-os/ui/lib/icons";
 import { Button } from "@school-os/ui/components/button";
 import { ErrorText } from "@school-os/ui/components/error-text";
@@ -8,6 +15,22 @@ import { Field, FieldLabel } from "@school-os/ui/components/field";
 import { Input } from "@school-os/ui/components/input";
 
 import { useMarkQuiz, useQuiz, useQuizAttempts } from "../hooks.ts";
+
+/** Whether the student took the quiz, and when. The attempts know: a score can be typed or cleared without one. */
+export function QuizTaken({
+  assignmentId,
+  studentId,
+}: {
+  assignmentId: string;
+  studentId: string;
+}) {
+  const { t } = useTranslation();
+  const attempts = useQuizAttempts(assignmentId, studentId).data?.attempts;
+  // `QuizMarking` says when they don't load.
+  if (!attempts) return null;
+  const last = attempts.at(-1);
+  return last ? t("work.quizTaken", { date: shortDate(last.submittedAt) }) : t("work.quizNotTaken");
+}
 
 /**
  * Essay answers in the grading view (issue 199): the teacher gives each one points, and the
@@ -26,7 +49,7 @@ export function QuizMarking({
   /** For staff who see the work but don't grade it. */
   readOnly: boolean;
   /** Its grading period, once closed, and the score in the grade: a quiz handed in after that isn't in it (issue 893). */
-  closed: { period: string; score: number | null } | undefined;
+  closed: { period: string; endsOn: string; score: number | null } | undefined;
   onScore: (score: number) => void;
 }) {
   const { t } = useTranslation();
@@ -43,13 +66,17 @@ export function QuizMarking({
         ? [{ questionId, i, q: questions.find((q) => q.id === questionId) }]
         : [],
     );
-  const marked = attempts.flatMap((a) => (a.score === null ? [] : [a.score]));
-  const top = marked.length ? Math.max(...marked) : null;
-  const late = closed && typed === null && top !== null && top !== closed.score && (
-    <p className="text-sm">
-      {t("quizzes.scoredAfterClose", { score: top, period: closed.period })}
-    </p>
-  );
+  const counts = countedAttempt(attempts);
+  const late = closed &&
+    typed === null &&
+    counts &&
+    counts.score !== null &&
+    counts.submittedAt.slice(0, 10) > closed.endsOn &&
+    counts.score !== closed.score && (
+      <p className="text-sm">
+        {t("quizzes.scoredAfterClose", { score: counts.score, period: closed.period })}
+      </p>
+    );
   if (attempts.every((a) => essaysOf(a).length === 0)) return late || null;
   const best = (n: number, score: number | null) =>
     Math.max(...attempts.map((a, k) => (k === n ? score : a.score) ?? 0));

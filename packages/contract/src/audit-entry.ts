@@ -129,6 +129,8 @@ export const AuditEntry = z.discriminatedUnion("action", [
     status: z.object({ before: ResultStatus.nullable(), after: ResultStatus }).optional(),
     /** Present when the teacher's comment changed. */
     comment: z.object({ before: z.string().nullable(), after: z.string().nullable() }).optional(),
+    /** Present when marking a quiz changed which attempt counts, and so the hand-in a late penalty counts from. */
+    submittedAt: z.object({ before: IsoDateTime.nullable(), after: IsoDateTime }).optional(),
   }),
   /** A teacher's final grade replaced the calculated one; `subjectId` is the student (issue 203). */
   AuditBase.extend({
