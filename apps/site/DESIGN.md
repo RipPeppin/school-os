@@ -218,8 +218,8 @@ All buttons and the theme switch are the app's own components from `@school-os/u
 ### Navigation
 
 - **Header:** the Meadow logo (light and dark files, never recoloured), the nav links from 48rem, and the theme switch. Nav links are 44px tall, 0.875rem at 500, with a hover wash.
-- **Phone:** a `<details>` menu button opens a floating panel with a hairline border, the menu lift shadow and full-width links. No JavaScript.
-- **Footer:** a hairline top rule, the licence sentence in muted ink, and 44px links that turn to ink on hover.
+- **Phone:** a native `<details>` menu opens a scrollable panel below the header. It works without JavaScript. A small script closes it on Escape or when focus moves to another control.
+- **Footer:** a hairline top rule, the licence sentence in muted ink, and 44px links grouped for schools, project information and open source. Both menus underline the current page.
 
 ### Form fields
 

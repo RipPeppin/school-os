@@ -1,8 +1,63 @@
 ---
 import Section from "@/components/ui/Section.astro";
+import { inlineLink } from "@/components/ui/link";
 import { ourValues } from "@/data/values";
+
+const commitments = [
+  {
+    title: "Keep school software affordable",
+    text: "Run the open-source software for free on your own server. If you’d like us to host it, you can check the yearly price before you apply.",
+    href: "/plans/",
+    link: "Compare plans",
+  },
+  {
+    title: "Use the devices you already own",
+    text: "Our goal is for a teacher to open the register quickly, even when a whole class signs in at once. We still need to test that on school hardware.",
+    href: "/how-its-built/#performance",
+    link: "See how we test speed",
+  },
+  {
+    title: "Bring the school day together",
+    text: "Teachers post assignments, students see what’s due and parents check grades in English or Arabic. Teachers can discuss a schedule change in Staff Hub. The office can print the lunch hand-out list.",
+    href: "/features/",
+    link: "See what works today",
+  },
+  {
+    title: "Let schools choose",
+    text: "You decide who can take attendance. We plan to add daily lesson plans and let schools switch modules on or off. A school that doesn’t serve lunch could hide Lunch for everyone.",
+    href: "/how-its-built/",
+    link: "How the parts fit together",
+  },
+  {
+    title: "Keep the tools that work for you",
+    text: "Teachers can import assignments and grades from Google Classroom into an existing class. Automatic updates and a Google Drive connection are planned.",
+    href: "/integrations/",
+    link: "Explore integrations",
+  },
+  {
+    title: "Your data belongs to you",
+    text: "Each school has its own database. You can inspect the source code, export your records and take them with you if you leave.",
+    href: "/privacy/",
+    link: "How we protect school records",
+  },
+];
 ---
 
 <Section id="values" title="Made by Muslims. Open to every school.">
   <p class="mt-6 max-w-[36rem] text-lg sm:text-xl">{ourValues}</p>
+  <ul class="mt-10 divide-y border-t-2 border-paper-foreground">
+    {
+      commitments.map((item) => (
+        <li class="grid gap-x-10 gap-y-2 py-6 md:grid-cols-[2fr_3fr]">
+          <h3 class="text-2xl leading-tight tracking-[-0.02em]">{item.title}</h3>
+          <div class="max-w-[36rem]">
+            <p class="text-pretty text-muted-foreground">{item.text}</p>
+            <a href={item.href} class:list={[inlineLink, "inline-flex min-h-11 items-center"]}>
+              {item.link}
+            </a>
+          </div>
+        </li>
+      ))
+    }
+  </ul>
 </Section>
