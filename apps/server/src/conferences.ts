@@ -16,6 +16,7 @@ import {
   can,
   childrenOf,
   inForceOn,
+  isAtSchool,
   mustExist,
   type SignedIn,
   type Viewing,
@@ -98,7 +99,10 @@ const lock = (tx: Pick<SchoolDb, "execute">, key: string) =>
  */
 async function visibleSlots(v: SignedIn, slotId?: string): Promise<ConferenceSlot[]> {
   const { db, viewer: me, today } = v;
-  const kids = (await childrenOf(db, me.id)).map((k) => k.id);
+  const children = await childrenOf(db, me.id);
+  const kids = children.map((k) => k.id);
+  // No new times through a child who left (issue 925); bookings already made stay.
+  const here = new Set(children.filter((k) => isAtSchool(k, today)).map((k) => k.id));
   const m = t.sectionMember;
   const enrolled = kids.length
     ? await db
@@ -150,9 +154,9 @@ async function visibleSlots(v: SignedIn, slotId?: string): Promise<ConferenceSlo
   const name = await namesIn(db, rows);
   return rows.flatMap((r): ConferenceSlot[] => {
     const own = r.teacherId === me.id;
-    const taught = own ? [] : taughtBy(r.teacherId);
+    const taught = own ? [] : taughtBy(r.teacherId).filter((k) => here.has(k));
     const ours = r.studentId !== null && (own || kids.includes(r.studentId));
-    if (!own && (!taught.length || (r.studentId !== null && !ours))) return [];
+    if (!own && (r.studentId === null ? !taught.length : !ours)) return [];
     return [
       {
         id: r.id,
@@ -164,7 +168,11 @@ async function visibleSlots(v: SignedIn, slotId?: string): Promise<ConferenceSlo
         ...(ours && r.studentId
           ? { booking: { studentId: r.studentId, studentName: name(r.studentId) } }
           : {}),
-        studentIds: taught,
+        // The child of a booking stays listed after they leave, so it can still be seen and cancelled.
+        studentIds:
+          ours && !own && r.studentId && !taught.includes(r.studentId)
+            ? [...taught, r.studentId]
+            : taught,
       },
     ];
   });
@@ -301,6 +309,8 @@ async function tellFamily(
     .from(t.person)
     .where(inArray(t.person.id, [slot.studentId, ...guardianIds]));
   const child = mustExist(people.find((p) => p.id === slot.studentId));
+  // No new times for a child who left (issue 925), so the message asks for none.
+  const here = isAtSchool(child, sentAt.slice(0, 10));
   const time = slot.startsAt.slice(11, 16);
   const day = (locale: string) =>
     new Date(`${slot.startsAt}Z`).toLocaleDateString(locale, {
@@ -312,11 +322,11 @@ async function tellFamily(
   const text = {
     en: {
       subject: `Conference cancelled: ${child.givenName} with ${teacher.givenName} ${teacher.familyName}`,
-      body: `I've cancelled ${child.givenName}'s conference on ${day("en-US")} at ${time}. Book another time on the Conferences page, or reply here.`,
+      body: `I've cancelled ${child.givenName}'s conference on ${day("en-US")} at ${time}.${here ? " Book another time on the Conferences page, or reply here." : ""}`,
     },
     ar: {
       subject: `أُلغي لقاء ${child.arabicGivenName || child.givenName} مع ${teacher.arabicName || `${teacher.givenName} ${teacher.familyName}`}`,
-      body: `ألغيتُ لقاء ${child.arabicGivenName || child.givenName} يوم ${day("ar-u-nu-latn")} الساعة ${time}. احجز موعدًا آخر من صفحة لقاءات أولياء الأمور، أو ردّ هنا.`,
+      body: `ألغيتُ لقاء ${child.arabicGivenName || child.givenName} يوم ${day("ar-u-nu-latn")} الساعة ${time}.${here ? " احجز موعدًا آخر من صفحة لقاءات أولياء الأمور، أو ردّ هنا." : ""}`,
     },
   };
   const started = await startThreads(

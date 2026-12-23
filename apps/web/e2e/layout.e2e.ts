@@ -419,6 +419,75 @@ test("large text keeps the date and time readable in the add event form", async 
   expect(seen.filter((width) => width < 220)).toEqual([]);
 });
 
+// Android Chrome: index.html's `text-scale` tag makes the root font follow the phone's own text size.
+// Chromium can stand in for that setting; without the tag the root stays 16px.
+test("the phone's own text size turns large text on", async ({ page }) => {
+  await page.setViewportSize({ width: 411, height: 789 });
+  const phone = await page.context().newCDPSession(page);
+  await open(page, parent, "/", "en");
+  await expect(page.locator("html")).toHaveCSS("font-size", "16px");
+  await expect(page.locator("html")).not.toHaveAttribute("data-large-text");
+  await phone.send("Emulation.setEmulatedOSTextScale", { scale: 2 });
+  await expect(page.locator("html")).toHaveCSS("font-size", "32px");
+  await expect(page.locator("html")).toHaveAttribute("data-large-text", "");
+});
+
+// The phone's text size moves the CSS breakpoints, so what JavaScript asks must move with them, or a
+// tablet gets neither the sidebar nor the bottom menu.
+for (const [width, height, scale] of [
+  [800, 1280, 1.3],
+  [1180, 820, 2],
+  [700, 400, 0.82],
+] as const) {
+  test(`there is a menu at ${width}x${height} with the phone's text at ${scale}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height });
+    const phone = await page.context().newCDPSession(page);
+    await phone.send("Emulation.setEmulatedOSTextScale", { scale });
+    await open(page, teacher, "/", "en");
+    const menu = page.locator('[data-phone-bar], [data-slot="sidebar-container"]');
+    await expect(menu.filter({ visible: true })).toHaveCount(1);
+    if (await page.locator("[data-phone-bar]").isVisible()) {
+      await page.locator('[data-sidebar="trigger"]').click();
+      await expect(page.locator('[data-mobile="true"]')).toBeVisible();
+    }
+  });
+}
+
+// At large text a toast's message has a row of its own, a few lines at least, and Close stays on screen:
+// a long one, and a short one.
+for (const [kind, width, height] of [
+  ["long", 320, 640],
+  ["long", 568, 320],
+  ["short", 320, 640],
+] as const) {
+  test(`large text keeps a ${kind} toast readable at ${width}x${height}`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await open(page, principal, "/school-settings", "en");
+    await page.addStyleTag({ content: "html { font-size: 200% }" });
+    await expect(page.locator("html")).toHaveAttribute("data-large-text", "");
+    // Neither request arrives, so the app says what didn't happen.
+    await page.route(/sign-out|\/rpc\//, (route) => route.abort());
+    if (kind === "long") {
+      await page.getByRole("button", { name: "Account and theme" }).click();
+      await page.getByRole("button", { name: /Khadija/ }).click();
+      await page.getByRole("menuitem", { name: "Sign out" }).click();
+    } else {
+      await page.getByRole("checkbox", { name: /confidential/ }).click();
+    }
+    const toast = page.locator('[data-slot="toast"]');
+    const close = toast.getByRole("button", { name: "Close" });
+    await expect(close).toBeInViewport({ ratio: 1 });
+    await expect(toast).toBeInViewport({ ratio: 1 });
+    const message = await toast.locator('[data-slot="toast-content"] > div').boundingBox();
+    const button = await close.boundingBox();
+    expect(message?.width).toBeGreaterThan(150);
+    expect(message?.height).toBeGreaterThanOrEqual(70);
+    expect(message?.y).toBeGreaterThanOrEqual((button?.y ?? 0) + (button?.height ?? 0));
+  });
+}
+
 // A button that cuts a long name short must still do so, at normal size and at large text.
 for (const size of [100, 200]) {
   test(`a long name is cut short inside its button at ${size}% text`, async ({ page }) => {
@@ -492,8 +561,10 @@ for (const language of languages) {
       page.getByRole("textbox", { name: ar ? "الرسالة" : "Message", exact: true }),
     ).toBeVisible();
     await check(start);
+    // On a phone these tools are under "+", and delivery is there as "Schedule send".
+    if (ar) await action("المزيد من خيارات الإرسال").press("Enter");
     for (const label of ar ? ["التسليم", "إنشاء استطلاع"] : ["Delivery", "Create a poll"]) {
-      const trigger = action(label);
+      const trigger = action(label === "التسليم" ? "جدولة الإرسال" : label);
       await trigger.press("Enter");
       await check(label);
       if (label === (ar ? "إنشاء استطلاع" : "Create a poll")) {

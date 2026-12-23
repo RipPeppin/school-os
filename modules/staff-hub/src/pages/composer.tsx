@@ -36,6 +36,7 @@ import { Field, FieldLabel } from "@school-os/ui/components/field";
 import { Input } from "@school-os/ui/components/input";
 import { Textarea } from "@school-os/ui/components/textarea";
 import { toast } from "@school-os/ui/components/toast";
+import { useIsMobile } from "@school-os/ui/hooks/use-mobile";
 import { isSendKey, useTouchKeyboard } from "@school-os/ui/lib/send-keys";
 import { cn } from "@school-os/ui/lib/utils";
 import { useComposerDraft } from "../draft.ts";
@@ -48,7 +49,7 @@ import {
   useTemporaryQuoteChanged,
   useMe,
 } from "../hooks.ts";
-import { Media, MediaTools, useTransfers } from "./media.tsx";
+import { FileTools, Media, Recorder, useTransfers } from "./media.tsx";
 import { InsertLink } from "./insert-link.tsx";
 import { schoolLink } from "./rich-text.tsx";
 import { EmojiPicker } from "./emoji.tsx";
@@ -127,6 +128,7 @@ export function Composer({
   const fieldId = useId();
   const { enterToSend } = useMe();
   const touch = useTouchKeyboard();
+  const phone = useIsMobile();
   const enterSends = enterToSend && !touch;
   const area = useRef<HTMLTextAreaElement>(null);
   const draft = useComposerDraft(target, requestedTopic);
@@ -456,6 +458,115 @@ export function Composer({
       ))}
     </div>
   );
+  const plus = (
+    <Button
+      variant="ghost"
+      size="icon"
+      aria-expanded={expanded}
+      aria-label={t("quickSettings")}
+      title={t("quickSettings")}
+      onClick={() => expand(!expanded)}
+    >
+      <PlusIcon
+        className={cn(
+          "transition-transform motion-reduce:transition-none",
+          expanded && "rotate-45",
+        )}
+        aria-hidden
+      />
+    </Button>
+  );
+  /** Above the box on a phone, between the box and its buttons on a computer. */
+  const tools = (
+    <>
+      {(formatting || hasSelection) && (
+        <div className="flex flex-wrap items-center gap-1 md:basis-full">
+          {(
+            [
+              ["**", BoldIcon, "bold"],
+              ["_", ItalicIcon, "italic"],
+              ["++", UnderlineIcon, "underline"],
+              ["~~", StrikethroughIcon, "strike"],
+              ["`", CodeIcon, "code"],
+              ["```", BracesIcon, "codeBlock"],
+              ["> ", QuoteIcon, "blockQuote"],
+              ["- ", ListIcon, "bullets"],
+              ["1. ", ListOrderedIcon, "numbered"],
+            ] as const
+          ).map(([marker, Icon, description]) => (
+            <Button
+              key={marker}
+              variant="ghost"
+              size="icon"
+              title={t(description)}
+              aria-label={t(description)}
+              onClick={() => wrap(marker)}
+            >
+              <Icon aria-hidden />
+            </Button>
+          ))}
+          <Button
+            size="icon"
+            variant="ghost"
+            aria-label={t("insertLink")}
+            title={t("insertLink")}
+            onClick={() => link()}
+          >
+            <LinkIcon aria-hidden />
+          </Button>
+        </div>
+      )}
+      {expanded && (
+        <div className="flex flex-wrap items-center gap-1 md:basis-full max-md:grid max-md:grid-cols-2 max-md:[&>button]:h-auto max-md:[&>button]:justify-start max-md:[&>button]:text-start max-md:[&>button]:whitespace-normal">
+          {phone && (
+            <>
+              <FileTools
+                named
+                attach={(files) => {
+                  area.current?.focus();
+                  uploads.attach(files);
+                }}
+              />
+              <Button variant="ghost" size="sm" onClick={() => ask("@")}>
+                <AtSignIcon aria-hidden data-icon="inline-start" />
+                {t("mention")}
+              </Button>
+              <Button variant="ghost" size="sm" onClick={() => show("poll")}>
+                <ChartNoAxesColumnIcon aria-hidden data-icon="inline-start" />
+                {t("createPoll")}
+              </Button>
+            </>
+          )}
+          <Button variant="ghost" size="sm" onClick={() => show("emoji")}>
+            <SmilePlusIcon aria-hidden data-icon="inline-start" />
+            {t("insertEmoji")}
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              format(!formatting);
+            }}
+          >
+            <TypeIcon aria-hidden data-icon="inline-start" />
+            {t("format")}
+          </Button>
+          <Button variant="ghost" size="sm" onClick={() => ask("#")}>
+            <HashIcon aria-hidden data-icon="inline-start" />
+            {t("addTopic")}
+          </Button>
+          <Button variant="ghost" size="sm" onClick={() => ask("$")}>
+            <LinkIcon aria-hidden data-icon="inline-start" />
+            {t("recordLink")}
+          </Button>
+          <Button variant="ghost" size="sm" onClick={() => show("delivery")}>
+            <ClockIcon aria-hidden data-icon="inline-start" />
+            {t("schedule")}
+          </Button>
+        </div>
+      )}
+    </>
+  );
   const to = target.kind === "topic" ? t("replying", { name: label }) : t("message");
   return (
     <div
@@ -511,7 +622,7 @@ export function Composer({
       )}
       <fieldset
         disabled={send.isPending}
-        className="flex min-w-0 flex-col gap-1 rounded-xl border bg-background p-2 focus-within:border-ring"
+        className="flex min-w-0 flex-col gap-1 rounded-xl border bg-background p-2 max-md:p-1 focus-within:border-ring"
       >
         {v.quote && (
           <div className="flex items-center gap-2 rounded-md bg-muted px-2 py-1 text-sm">
@@ -586,137 +697,76 @@ export function Composer({
           {uploads.status}
         </section>
         {options}
-        <Textarea
-          id={fieldId}
-          ref={area}
-          dir="auto"
-          aria-label={to}
-          aria-describedby={fieldId + "-help"}
-          placeholder={target.kind === "topic" ? to : t("write")}
-          className="max-h-[clamp(2.25rem,50dvh-8rem,11rem)] min-h-12 resize-none rounded-none border-0 p-1 shadow-none focus-visible:ring-0 [@media(max-height:400px)]:min-h-9"
-          maxLength={8000}
-          value={v.body}
-          onSelect={(e) =>
-            selected(e.currentTarget.selectionStart !== e.currentTarget.selectionEnd)
-          }
-          onPaste={(e) => {
-            if (e.clipboardData.files.length) {
-              e.preventDefault();
-              uploads.attach(e.clipboardData.files);
-              return;
+        {phone && tools}
+        <div className={cn("flex flex-wrap items-center", phone ? "items-end" : "gap-0.5")}>
+          {phone && !recording && plus}
+          <Textarea
+            id={fieldId}
+            ref={area}
+            dir="auto"
+            aria-label={to}
+            aria-describedby={fieldId + "-help"}
+            // A long title would wrap, and the empty box would not be one line.
+            placeholder={target.kind === "topic" && !phone ? to : t("write")}
+            onFocus={() => phone && expand(false)}
+            className={cn(
+              "resize-none rounded-none border-0 p-1 shadow-none focus-visible:ring-0 bg-transparent!",
+              phone
+                ? "max-h-[min(35dvh,11rem)] min-h-11 min-w-0 flex-1 py-2.5"
+                : "max-h-[clamp(2.25rem,50dvh-8rem,11rem)] min-h-12 basis-full [@media(max-height:400px)]:min-h-9",
+              phone && recording && "hidden",
+            )}
+            maxLength={8000}
+            value={v.body}
+            onSelect={(e) =>
+              selected(e.currentTarget.selectionStart !== e.currentTarget.selectionEnd)
             }
-            const text = e.clipboardData.getData("text/plain").trim();
-            const path = schoolLink(text);
-            if (path) {
-              e.preventDefault();
-              link(new URL(path, location.origin).href);
-            }
-          }}
-          onKeyDown={keyDown}
-          onBlur={() => type(false)}
-          onChange={(e) => {
-            const { value: body, selectionStart: end } = e.currentTarget;
-            const match = /(?:^|\s)([@#$/])([^\s@#$/]{0,50})$/u.exec(body.slice(0, end));
-            const symbol = match?.[1],
-              query = match?.[2] ?? "";
-            complete(symbol ? { symbol, query, end, start: end - query.length - 1 } : null);
-            highlight(0);
-            change({
-              body,
-              mentions: v.mentions.filter((i) => body.includes("@" + name(i))),
-              everyone: v.everyone && body.includes("@" + t("everyone")),
-            });
-            type(!!body);
-          }}
-        />
-        {(formatting || hasSelection) && (
-          <div className="flex flex-wrap items-center gap-1">
-            {(
-              [
-                ["**", BoldIcon, "bold"],
-                ["_", ItalicIcon, "italic"],
-                ["++", UnderlineIcon, "underline"],
-                ["~~", StrikethroughIcon, "strike"],
-                ["`", CodeIcon, "code"],
-                ["```", BracesIcon, "codeBlock"],
-                ["> ", QuoteIcon, "blockQuote"],
-                ["- ", ListIcon, "bullets"],
-                ["1. ", ListOrderedIcon, "numbered"],
-              ] as const
-            ).map(([marker, Icon, description]) => (
-              <Button
-                key={marker}
-                variant="ghost"
-                size="icon"
-                title={t(description)}
-                aria-label={t(description)}
-                onClick={() => wrap(marker)}
-              >
-                <Icon aria-hidden />
-              </Button>
-            ))}
-            <Button
-              size="icon"
-              variant="ghost"
-              aria-label={t("insertLink")}
-              title={t("insertLink")}
-              onClick={() => link()}
-            >
-              <LinkIcon aria-hidden />
-            </Button>
-          </div>
-        )}
-        {expanded && (
-          <div className="flex flex-wrap items-center gap-1">
-            <Button variant="ghost" size="sm" onClick={() => show("emoji")}>
-              <SmilePlusIcon aria-hidden data-icon="inline-start" />
-              {t("insertEmoji")}
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => {
-                format(!formatting);
-              }}
-            >
-              <TypeIcon aria-hidden data-icon="inline-start" />
-              {t("format")}
-            </Button>
-            <Button variant="ghost" size="sm" onClick={() => ask("#")}>
-              <HashIcon aria-hidden data-icon="inline-start" />
-              {t("addTopic")}
-            </Button>
-            <Button variant="ghost" size="sm" onClick={() => ask("$")}>
-              <LinkIcon aria-hidden data-icon="inline-start" />
-              {t("recordLink")}
-            </Button>
-            <Button variant="ghost" size="sm" onClick={() => show("delivery")}>
-              <ClockIcon aria-hidden data-icon="inline-start" />
-              {t("schedule")}
-            </Button>
-          </div>
-        )}
-        <div className="flex flex-wrap items-center gap-0.5">
-          {!recording && (
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-expanded={expanded}
-              aria-label={t("quickSettings")}
-              title={t("quickSettings")}
-              onClick={() => expand(!expanded)}
-            >
-              <PlusIcon
-                className={cn(
-                  "transition-transform motion-reduce:transition-none",
-                  expanded && "rotate-45",
-                )}
-                aria-hidden
-              />
-            </Button>
+            onPaste={(e) => {
+              if (e.clipboardData.files.length) {
+                e.preventDefault();
+                uploads.attach(e.clipboardData.files);
+                return;
+              }
+              const text = e.clipboardData.getData("text/plain").trim();
+              const path = schoolLink(text);
+              if (path) {
+                e.preventDefault();
+                link(new URL(path, location.origin).href);
+              }
+            }}
+            onKeyDown={keyDown}
+            onBlur={() => type(false)}
+            onChange={(e) => {
+              const { value: body, selectionStart: end } = e.currentTarget;
+              const match = /(?:^|\s)([@#$/])([^\s@#$/]{0,50})$/u.exec(body.slice(0, end));
+              const symbol = match?.[1],
+                query = match?.[2] ?? "";
+              complete(symbol ? { symbol, query, end, start: end - query.length - 1 } : null);
+              highlight(0);
+              change({
+                body,
+                mentions: v.mentions.filter((i) => body.includes("@" + name(i))),
+                everyone: v.everyone && body.includes("@" + t("everyone")),
+              });
+              type(!!body);
+            }}
+          />
+          {!phone && (
+            <>
+              {tools}
+              {!recording && (
+                <>
+                  {plus}
+                  <FileTools attach={uploads.attach} named={false} />
+                </>
+              )}
+            </>
           )}
-          <MediaTools attach={uploads.attach} recording={recording} setRecording={record} />
-          {!recording && (
+          {/* On a phone Send takes the microphone's place once there is something to send. */}
+          {(!phone || empty || recording) && (
+            <Recorder attach={uploads.attach} recording={recording} setRecording={record} />
+          )}
+          {!phone && !recording && (
             <>
               <Button
                 size="icon"
@@ -745,20 +795,20 @@ export function Composer({
               >
                 {v.silent ? <BellOffIcon aria-hidden /> : <ClockIcon aria-hidden />}
               </Button>
-              <Button
-                className="ms-auto min-h-9"
-                aria-label={
-                  send.isPending ? t("sending") : v.scheduledAt ? t("schedule") : t("send")
-                }
-                disabled={disabled}
-                onClick={() => submit()}
-              >
-                <span className="hidden sm:inline">
-                  {send.isPending ? t("sending") : v.scheduledAt ? t("schedule") : t("send")}
-                </span>
-                <SendIcon aria-hidden className="rtl:-scale-x-100" />
-              </Button>
             </>
+          )}
+          {!recording && (!phone || !empty) && (
+            <Button
+              className="ms-auto min-h-9 max-md:size-11"
+              aria-label={send.isPending ? t("sending") : v.scheduledAt ? t("schedule") : t("send")}
+              disabled={disabled}
+              onClick={() => submit()}
+            >
+              <span className="max-md:hidden">
+                {send.isPending ? t("sending") : v.scheduledAt ? t("schedule") : t("send")}
+              </span>
+              <SendIcon aria-hidden className="rtl:-scale-x-100" />
+            </Button>
           )}
         </div>
         {(v.scheduledAt || v.silent) && (

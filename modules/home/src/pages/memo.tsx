@@ -13,7 +13,7 @@ import {
 } from "@school-os/contract";
 import { Link } from "@tanstack/react-router";
 import { ChevronLeftIcon, ChevronRightIcon, PlusIcon } from "lucide-react";
-import { useCallback, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Badge } from "@school-os/ui/components/badge";
 import { Button, buttonVariants } from "@school-os/ui/components/button";
@@ -999,16 +999,26 @@ function PublishedMemo({
         ))}
         {takenOut.length > 0 && (
           <ul className="flex flex-col divide-y rounded-xl border bg-card text-sm wrap-anywhere">
-            {takenOut.map(({ id, heading, on }) => (
-              <li key={id} className="p-4">
-                {[
-                  heading ? t("memo.takenOutNamed", { heading }) : t("memo.takenOutItem"),
-                  on && t("memo.wasOn", { date: longDate(on) }),
-                ]
-                  .filter(Boolean)
-                  .join(" ")}
-              </li>
-            ))}
+            {takenOut.map(({ id, heading, on }) => {
+              // Split around the heading so its own direction doesn't reorder the sentence.
+              const [before, after] = t("memo.takenOutNamed", { heading: "\u0000" }).split(
+                "\u0000",
+              );
+              return (
+                <li key={id} className="p-4">
+                  {heading ? (
+                    <>
+                      {before}
+                      <bdi>{heading}</bdi>
+                      {after}
+                    </>
+                  ) : (
+                    t("memo.takenOutItem")
+                  )}
+                  {on && ` ${t("memo.wasOn", { date: longDate(on) })}`}
+                </li>
+              );
+            })}
           </ul>
         )}
       </div>
@@ -1652,8 +1662,12 @@ function TakeOut({
   const [named, setNamed] = useState(true);
   // A refusal, not a lost connection: trying again can't work.
   const refused = remove.isError && !unsureSave(errorKind(remove.error));
-  // Focus lands on the safe choice, once.
-  const start = useCallback((el: HTMLButtonElement | null) => el?.focus(), []);
+  // Focus lands on the safe choice, once, and returns to it when trying again can't work.
+  const cancel = useRef<HTMLButtonElement>(null);
+  useEffect(() => cancel.current?.focus(), []);
+  useEffect(() => {
+    if (refused) cancel.current?.focus();
+  }, [refused]);
   return (
     <>
       <DialogHeader>
@@ -1686,7 +1700,7 @@ function TakeOut({
           </ErrorText>
         )}
         <Button
-          ref={start}
+          ref={cancel}
           variant="ghost"
           type="button"
           disabled={remove.isPending}
@@ -1697,6 +1711,9 @@ function TakeOut({
         <Button
           variant="destructive"
           type="button"
+          // Stays focusable while it saves, so focus never leaves the pop-up.
+          focusableWhenDisabled
+          className="aria-disabled:opacity-50"
           disabled={remove.isPending || refused}
           onClick={() =>
             remove.mutate(

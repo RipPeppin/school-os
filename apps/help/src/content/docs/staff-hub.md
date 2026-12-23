@@ -19,7 +19,7 @@ For a family, use [Messages](/messages/). Families and students cannot open Staf
 ## Reply to the right person
 
 1. Open the message from **Needs you**, or open its channel. Check the channel and topic above the message.
-2. Write in the box at the bottom. To quote a message, point at it and select **Quote**. On a phone, swipe it, or open its **…** menu and select **Quote selection**.
+2. Write in the box at the bottom. On a phone, select **+** to attach a file, take a photo, mention someone, create a poll or schedule the message. To quote a message, point at it and select **Quote**. On a phone, swipe it, or open its **…** menu and select **Quote selection**.
 3. Type **@** and select a name to notify that person. Check the names beside **Notify**.
 4. Select **Send**. On a computer, **Enter** also sends and **Shift + Enter** adds a line; you can change this under **Send with Enter** under **Staff Hub settings**. The same choice applies to [Messages](/messages/). On a phone or tablet, **Enter** adds a line.
 

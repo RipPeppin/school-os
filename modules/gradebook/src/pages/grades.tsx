@@ -73,6 +73,8 @@ function ClassDetails({
   const grades = useStudentGrades(studentId);
   const trend = useGradeTrend(studentId);
   const todo = useTodo(studentId);
+  // Missing work stays on a left child's record, but nothing asks for it (issue 925).
+  const left = me.students.find((s) => s.id === studentId)?.left;
   if (!grades.data)
     return grades.isError ? (
       <QueryError kind={errorKind(grades.error)} onRetry={grades.refetch} />
@@ -157,21 +159,23 @@ function ClassDetails({
               <p className="text-sm text-muted-foreground">{t("classes.grades.trendSoon")}</p>
             )}
           </PageSection>
-          <PageSection
-            title={t("classes.grades.toRaise")}
-            description={t("classes.grades.toRaiseDetail")}
-          >
-            {todo.data ? (
-              <TodoList
-                items={todo.data.filter((x) => x.section.id === current.section.id)}
-                today={me.today}
-              />
-            ) : todo.isError ? (
-              <QueryError kind={errorKind(todo.error)} onRetry={todo.refetch} />
-            ) : (
-              <ListSkeleton rows={2} />
-            )}
-          </PageSection>
+          {!left && (
+            <PageSection
+              title={t("classes.grades.toRaise")}
+              description={t("classes.grades.toRaiseDetail")}
+            >
+              {todo.data ? (
+                <TodoList
+                  items={todo.data.filter((x) => x.section.id === current.section.id)}
+                  today={me.today}
+                />
+              ) : todo.isError ? (
+                <QueryError kind={errorKind(todo.error)} onRetry={todo.refetch} />
+              ) : (
+                <ListSkeleton rows={2} />
+              )}
+            </PageSection>
+          )}
           <PageSection title={t("classes.grades.recent")}>
             {current.recent.length === 0 ? (
               <p className="text-sm text-muted-foreground">{t("classes.grades.noneYet")}</p>

@@ -1,5 +1,5 @@
 {
-  "id": "f78659a7-b8a1-4602-abf6-52acbc0c1dd5",
+  "id": "7bdd8fe8-e7a9-4f43-8e92-55c50c3cc262",
   "prevId": "975b761e-e9a2-4aee-8050-23a708e5b54e",
   "version": "7",
   "dialect": "postgresql",
@@ -5374,12 +5374,6 @@
           "type": "jsonb",
           "primaryKey": false,
           "notNull": false
-        },
-        "told": {
-          "name": "told",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
         }
       },
       "indexes": {
@@ -6121,6 +6115,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
+        },
+        "left_on": {
+          "name": "left_on",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
         },
         "updated_at": {
           "name": "updated_at",
@@ -7197,7 +7197,7 @@
           "type": "jsonb",
           "primaryKey": false,
           "notNull": true,
-          "default": "'{\"auto\":true,\"day\":5,\"time\":\"16:00\",\"addByDay\":4,\"addByTime\":\"15:00\",\"check\":true,\"allStaff\":true,\"skipNoSchool\":true,\"changeWait\":10}'::jsonb"
+          "default": "'{\"auto\":true,\"day\":5,\"time\":\"16:00\",\"addByDay\":4,\"addByTime\":\"15:00\",\"check\":true,\"allStaff\":true,\"skipNoSchool\":true}'::jsonb"
         },
         "grade_categories": {
           "name": "grade_categories",

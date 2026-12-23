@@ -12,9 +12,9 @@ export const memo = {
   editPublishedHint_zero:
     "Readers see that it changed. If its day or time changes, they also get a notice.",
   editPublishedHint_one:
-    "Readers see that it changed. If its day or time changes, they get a notice after {{count}} minute without more changes.",
+    "Readers see that it changed. If its day or time changes, they get a notice after {{count}} minute without more changes (never more than 10 minutes for something on today).",
   editPublishedHint_other:
-    "Readers see that it changed. If its day or time changes, they get a notice after {{count}} minutes without more changes.",
+    "Readers see that it changed. If its day or time changes, they get a notice after {{count}} minutes without more changes (never more than 10 minutes for something on today).",
   heading: "Heading",
   text: "Text",
   for: "For",

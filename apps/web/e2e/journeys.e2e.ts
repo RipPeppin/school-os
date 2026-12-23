@@ -4,7 +4,7 @@ import { ThreadWithPeople } from "@school-os/contract";
 import { signIn } from "./sign-in.ts";
 
 // The toast and the screen-reader announcer both show the text; strict mode needs just the toast.
-const toast = (page: Page, text: string) =>
+const toast = (page: Page, text: string | RegExp) =>
   page.getByRole("region", { name: "Notifications" }).getByText(text);
 
 // Multi-step journeys across roles on the built app and the server's seeded school (issue 321).
@@ -221,6 +221,257 @@ test("attendance loop: teacher marks absent, office gives the reason, the parent
   await go(page, "/?student=student-demo-7");
   await expect(page.getByRole("region", { name: "Abdur-Rahman's work due soon" })).toBeVisible();
   await expect(absentNotice).toHaveCount(0);
+});
+
+/** One server call as whoever is signed in on `page`, for what no screen shows. */
+async function call(page: Page, procedure: string, input?: unknown) {
+  const res = await page.request.post(`/rpc/${procedure}`, {
+    data: input === undefined ? {} : { json: input },
+    headers: { origin: new URL(page.url()).origin },
+  });
+  expect(res.status(), await res.text()).toBe(200);
+  return (await res.json()).json;
+}
+
+// Math 5 and Math K: no other journey takes these registers.
+test("offline attendance: an absence corrected before it is sent tells nobody, a real one tells the family once (issue 907)", async ({
+  page,
+  browser,
+}) => {
+  await start(page, "staff-homeroom-5");
+  await go(page, "/classes/section-26/attendance");
+  const mark = (name: string, status: string) =>
+    page.getByRole("group", { name }).getByRole("button", { name: status });
+  const save = (name: string) => page.getByRole("button", { name });
+  const onDevice = page.getByText(/^Saved on this device\./).first();
+
+  // Offline: two children marked absent and saved, then one of them corrected and saved again.
+  await page.context().setOffline(true);
+  await mark("Inaya Aziz", "Absent").click();
+  await mark("Tariq Barakat", "Absent").click();
+  await save("Save: 2 not present").click();
+  await expect(onDevice).toBeVisible();
+  await mark("Tariq Barakat", "Present").click();
+  await save("Save: 1 not present").click();
+  await expect(page.getByText("You're offline")).toBeVisible();
+  const waiting = () => page.evaluate(() => localStorage.getItem("school-os:queue"));
+  await expect.poll(async () => JSON.parse((await waiting()) ?? "[]").length).toBe(2);
+
+  // Back online, both are sent, and the register opened afresh shows the corrected marks.
+  await page.context().setOffline(false);
+  await expect.poll(waiting).toBeNull();
+  await page.reload();
+  await settled(page);
+  await expect(mark("Inaya Aziz", "Absent")).toHaveAttribute("aria-pressed", "true");
+  await expect(mark("Tariq Barakat", "Present")).toHaveAttribute("aria-pressed", "true");
+
+  for (const [guardian, child, told] of [
+    ["guardian-6", "Inaya", 1],
+    ["guardian-61", "Tariq", 0],
+  ] as const) {
+    const home = await browser.newPage();
+    await start(home, guardian);
+    const inbox: { title: string }[] = await call(home, "core/inbox");
+    expect(inbox.filter((n) => n.title.startsWith(`${child} was marked absent`))).toHaveLength(
+      told,
+    );
+    const { students }: { students: { id: string; givenName: string }[] } = await call(
+      home,
+      "core/me",
+    );
+    await go(home, `/?student=${students.find((s) => s.givenName === child)?.id}`);
+    await expect(home.getByText(`${child} was marked absent today`)).toHaveCount(told);
+    await home.close();
+  }
+});
+
+test("offline attendance: an absence and its correction stored by an older version tell nobody (issue 907)", async ({
+  page,
+  browser,
+}) => {
+  await start(page, "staff-homeroom-1");
+  const sectionId = "section-6"; // Math 1
+  const { date, entries } = await call(page, "attendance/sectionToday", { sectionId });
+  const { id: studentId, givenName } = entries[0].student;
+  // What the version before issue 907 left in storage when the page closed offline.
+  await page.evaluate(
+    ([section, day, child]) => {
+      const save = (key: string, status: string) => ({
+        key,
+        path: "attendance.take",
+        personId: "staff-homeroom-1",
+        input: { sectionId: section, date: day, entries: [{ studentId: child, status }] },
+      });
+      const both = [save(crypto.randomUUID(), "absent"), save(crypto.randomUUID(), "present")];
+      localStorage.setItem("school-os:queue", JSON.stringify(both));
+    },
+    [sectionId, date, studentId],
+  );
+  await page.reload();
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("school-os:queue"))).toBeNull();
+  const saved = await call(page, "attendance/sectionToday", { sectionId });
+  expect(saved.entries[0].status).toBe("present");
+
+  const classes: {
+    students: { student: { id: string }; guardians: { id: string }[] }[];
+  }[] = await call(page, "messaging/recipients");
+  const guardian = classes.flatMap((c) => c.students).find((s) => s.student.id === studentId)
+    ?.guardians[0]?.id;
+  const home = await browser.newPage();
+  await start(home, guardian ?? "");
+  const inbox: { title: string }[] = await call(home, "core/inbox");
+  expect(inbox.filter((n) => n.title.startsWith(`${givenName} was marked absent`))).toEqual([]);
+  await home.close();
+});
+
+test("offline attendance: a corrected absence stays gone when the device is full and the page closes (issue 907)", async ({
+  page,
+}) => {
+  await start(page, "staff-homeroom-0");
+  await go(page, "/classes/section-0/attendance");
+  const before = await call(page, "attendance/sectionToday", { sectionId: "section-0" });
+  const { id: studentId, givenName, familyName } = before.entries[0].student;
+  const group = page.getByRole("group", { name: `${givenName} ${familyName}` });
+  await page.context().setOffline(true);
+  await group.getByRole("button", { name: "Absent" }).click();
+  await page.getByRole("button", { name: "Save: 1 not present" }).click();
+  await expect(toast(page, "Saved on this device. It will be sent")).toBeVisible();
+
+  // Fill what is left of the browser's storage, to the last character.
+  await page.evaluate(() => {
+    let filler = "";
+    for (let size = 4_000_000; size >= 1; size = Math.floor(size / 2))
+      for (;;)
+        try {
+          localStorage.setItem("filler", filler + "x".repeat(size));
+          filler += "x".repeat(size);
+        } catch {
+          break;
+        }
+  });
+  await group.getByRole("button", { name: "Present" }).click();
+  await page.getByRole("button", { name: "Save: everyone present" }).click();
+  await expect(page.getByText("Not sent yet — this device couldn't store it")).toBeVisible();
+  await expect(toast(page, "Keep this page open until the connection comes back.")).toBeVisible();
+
+  // The page closes before the connection is back, and the teacher opens the school again.
+  const context = page.context();
+  await page.close();
+  await context.setOffline(false);
+  const reopened = await context.newPage();
+  await reopened.goto("/");
+  await settled(reopened);
+  await expect
+    .poll(() => reopened.evaluate(() => localStorage.getItem("school-os:queue")))
+    .toBeNull();
+  const { entries }: { entries: { student: { id: string }; status: string | null }[] } = await call(
+    reopened,
+    "attendance/sectionToday",
+    { sectionId: "section-0" },
+  );
+  expect(entries.find((e) => e.student.id === studentId)?.status).toBeNull();
+  expect(entries.filter((e) => e.status === "absent")).toEqual([]);
+});
+
+test("offline attendance: a save that another tab sends shows as saved in the first tab too", async ({
+  page,
+}) => {
+  await start(page, "staff-homeroom-2");
+  await go(page, "/classes/section-11/attendance");
+  const { entries } = await call(page, "attendance/sectionToday", { sectionId: "section-11" });
+  const { givenName, familyName } = entries[0].student;
+  const excused = page
+    .getByRole("group", { name: `${givenName} ${familyName}` })
+    .getByRole("button", { name: "Excused" });
+  await page.route("**/rpc/attendance/take", (route) => route.fulfill({ status: 503 }));
+  await excused.click();
+  await page.getByRole("button", { name: "Save: 1 not present" }).click();
+  await expect(toast(page, /^Saved on this device\./)).toBeVisible();
+
+  // Only the second tab reaches the school; the first still can't send.
+  const reads: string[] = [];
+  page.on("request", (r) => {
+    if (r.url().includes("/rpc/attendance/sectionToday")) reads.push(r.url());
+  });
+  const second = await page.context().newPage();
+  const sent = second.waitForResponse("**/rpc/attendance/take");
+  await second.goto("/");
+  expect((await sent).status()).toBe(200);
+  await expect
+    .poll(() => second.evaluate(() => localStorage.getItem("school-os:queue")))
+    .toBeNull();
+
+  await page.bringToFront();
+  await expect(page.getByText("Not sent yet")).toHaveCount(0);
+  await expect.poll(() => reads.length).toBeGreaterThan(0);
+  await expect(page.getByRole("main").getByRole("button", { name: "Try again" })).toHaveCount(0);
+  // Every row shows the mark the school has.
+  await expect(page.getByRole("main").locator('[aria-pressed="true"]')).toHaveCount(entries.length);
+  await expect(excused).toHaveAttribute("aria-pressed", "true");
+  await second.close();
+});
+
+test("attendance that can't reload after a save says so, and the teacher can still change a mark", async ({
+  page,
+}) => {
+  await start(page, "staff-homeroom-0");
+  await go(page, "/classes/section-1/attendance");
+  const register = () => call(page, "attendance/sectionToday", { sectionId: "section-1" });
+  const { date, entries } = await register();
+  const { id: studentId, givenName, familyName } = entries[0].student;
+  const child = page.getByRole("group", { name: `${givenName} ${familyName}` });
+  await expect(child).toBeVisible();
+
+  // Someone else marks the first child absent, and this register can't be loaded again.
+  await call(page, "attendance/take", {
+    sectionId: "section-1",
+    date,
+    entries: [{ studentId, status: "absent" }],
+  });
+  await page.route("**/rpc/attendance/sectionToday*", (route) => route.fulfill({ status: 500 }));
+  await page.getByRole("button", { name: "Save: everyone present" }).click();
+  const retry = page.getByRole("main").getByRole("button", { name: "Try again" });
+  await expect(retry).toBeVisible({ timeout: 30_000 });
+
+  const present = child.getByRole("button", { name: "Present" });
+  const unchecked = async () => {
+    await expect(present).toHaveAttribute("aria-pressed", "false");
+    await expect(child).toHaveAccessibleDescription(/^Couldn't check the saved mark/);
+    await expect(retry).toBeVisible();
+  };
+  await unchecked();
+  await expect(toast(page, "Attendance saved")).toHaveCount(0);
+
+  // Another child's mark has to wait on the device: the first child's is still unknown.
+  const second = entries[1].student;
+  await page.route("**/rpc/attendance/take", (route) => route.fulfill({ status: 503 }));
+  await page
+    .getByRole("group", { name: `${second.givenName} ${second.familyName}` })
+    .getByRole("button", { name: "Late" })
+    .click();
+  await page.getByRole("button", { name: "Save chosen marks" }).click();
+  await expect(toast(page, /^Saved on this device\./)).toBeVisible();
+  await unchecked();
+  await page.unroute("**/rpc/attendance/take");
+
+  // The child is here after all: the teacher's own choice reaches the school.
+  await present.click();
+  await expect(present).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "Save chosen marks" }).click();
+  await expect
+    .poll(async () =>
+      (await register()).entries.map((e: { status: string }) => e.status).slice(0, 2),
+    )
+    .toEqual(["present", "tardy"]);
+
+  await page.unroute("**/rpc/attendance/sectionToday*");
+  await page.reload();
+  await settled(page);
+  await expect(retry).toHaveCount(0);
+  await expect(child.getByRole("button", { name: "Present" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
 });
 
 test("group attendance: the principal allows it, the coach switches it on and takes the register", async ({
@@ -1714,7 +1965,10 @@ test.describe("Staff Hub", () => {
         .poll(() => page.evaluate(() => document.documentElement.scrollHeight))
         .toBe(height);
       await expect(reply).toBeInViewport({ ratio: 1 });
-      await expect(button(page, "Send")).toBeInViewport({ ratio: 1 });
+      // With nothing written, a narrow screen has the microphone where Send comes.
+      await expect(button(page, width < 768 ? "Record a voice message" : "Send")).toBeInViewport({
+        ratio: 1,
+      });
     }
     await button(page, "Dismiss").click();
     await expect(recovered).toHaveCount(0);

@@ -141,7 +141,10 @@ export function AppShell({
           <SidebarRail />
         </Sidebar>
         <SidebarInset className="min-w-0">
-          <header className="sticky top-0 z-10 flex h-14 shrink-0 items-center gap-2 border-b bg-background px-4 max-sm:gap-1">
+          <header
+            data-app-bar=""
+            className="sticky top-0 z-10 flex h-14 shrink-0 items-center gap-2 border-b bg-background px-4 max-sm:gap-1"
+          >
             <SidebarTrigger
               className="-ms-1 max-md:size-11"
               label={mobile ? accountLabel : menuLabel}

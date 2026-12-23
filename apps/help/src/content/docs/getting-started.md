@@ -11,6 +11,12 @@ Your home page shows what needs you today. Start at the top.
 
 You see only what your role needs. A parent sees their own children. A teacher sees their own classes.
 
+## If a student leaves the school
+
+From the day a student leaves, the student gets no more notices. Their parent gets no more school, grade or class news about that child. A parent with another child at the school keeps getting that child's news.
+
+The parent can still open the grades, work and attendance of the child who left, and can still exchange messages with the school. **Home** says that the child has left and shows no work to do, and **Units** closes for that child. A conference you already booked stays on **Conferences**, where you can cancel it. To record that a student is leaving, ask the person who runs the school's server.
+
 ## Get help
 
 - To see how a page works, tap **Help** at the top of that page.

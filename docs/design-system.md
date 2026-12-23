@@ -88,7 +88,7 @@ Messages and Staff Hub keep the list beside the open conversation on a computer.
 
 Everything pressable is at least 44px tall on a phone.
 
-**Phone menu**: on a phone, the menu is a bar at the bottom of the screen, where a thumb reaches, with an icon and a word for each place. It has five places at most, and the last one is More, which opens a page with the rest. Computers keep the side menu. The bar goes away while a full-screen dialog is open and while the keyboard is up. Tabs inside a page (Today, Work, Grades) stay under the page title, because they change that page and don't take people somewhere else. Two bars at the bottom would look like one menu. The button left at the top holds only the school, the colour theme and the account.
+**Phone menu**: on a phone, the menu is a bar at the bottom of the screen, where a thumb reaches, with an icon and a word for each place. It has five places at most, and the last one is More, which opens a page with the rest. Computers keep the side menu. The bar goes away while a full-screen dialog is open and while the keyboard is up. An open Staff Hub conversation also takes its place and the top bar's, until Back. Tabs inside a page (Today, Work, Grades) stay under the page title, because they change that page and don't take people somewhere else. Two bars at the bottom would look like one menu. The button left at the top holds only the school, the colour theme and the account.
 
 ### Things that inform
 
@@ -201,7 +201,11 @@ Follow the shadcn rules: `gap-*` not `space-*`, full Card composition, `FieldGro
 
 Use it for a change that only large text needs, such as a title on its own line, a wrapping button or a stacked form. At normal size the layout stays as it was, so write the normal classes first and add `large-text:` ones. In a row that wraps, give the text column a minimum width (`large-text:min-w-24`), or it can shrink to nothing.
 
-The limit: it follows the browser's default font size. It does not follow page zoom (the media queries handle that) or Firefox's "zoom text only". From documentation, not tested on a device, it also does not follow the text size set in Android or iOS.
+It follows the browser's default font size and, on Android Chrome 146 or later, the text size set on the phone, through `<meta name="text-scale" content="scale">` in [`index.html`](../apps/web/index.html). Chrome on the emulator stopped at 200% (a 32px root) however much larger the phone was set. A phone set smaller than usual gets smaller text too (a 14px root at 0.82). There is no floor on purpose: a media query's rem would ignore it, so the breakpoints and the layout would disagree. Never set a font size in px or `%` on `html`: it would override the phone's setting. Write a breakpoint that JavaScript reads in rem, as Tailwind's do. Android Chrome reloads the page when the setting changes, with or without the tag.
+
+On Windows the tag changes what Windows' "Text size" setting does in Chrome (and probably Edge): instead of scaling the whole page, it scales only sizes in rem.
+
+The limits: page zoom goes further (300%) and the media queries handle that, not `large-text:`. It does not follow Firefox's "zoom text only". iOS Safari ignores the tag; that and Android were not tried on a real phone.
 
 ## Keyboard shortcuts
 

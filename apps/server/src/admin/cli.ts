@@ -20,7 +20,7 @@ import {
   setup,
   upgrade,
 } from "./lifecycle.ts";
-import { addPrincipal, grantPrincipal, setPersonDisabled } from "./people.ts";
+import { addPrincipal, grantPrincipal, setLeavingDate, setPersonDisabled } from "./people.ts";
 
 type Values = Record<string, string | boolean | undefined>;
 const str = (v: Values, flag: string) => (typeof v[flag] === "string" ? v[flag] : undefined);
@@ -172,9 +172,22 @@ const COMMANDS: Record<
         disabled: true,
       }),
   },
+  "admin set-leaving-date": {
+    usage: "--school --person --on --reason",
+    summary: "The day a student leaves: no news to them or through them from then (logged).",
+    example:
+      'school-os admin set-leaving-date --school oak --person p-1 --on 2027-06-30 --reason "moving"',
+    run: (v) =>
+      setLeavingDate({
+        school: need(v, "school"),
+        person: need(v, "person"),
+        on: need(v, "on"),
+        reason: need(v, "reason"),
+      }),
+  },
   "admin enable-person": {
     usage: "--school --person --reason",
-    summary: "Let a disabled person sign in again (logged).",
+    summary: "Let a person back: sign-in works again and a leaving date is cleared (logged).",
     example: 'school-os admin enable-person --school oak --person p-1 --reason "returned"',
     run: (v) =>
       setPersonDisabled({
@@ -300,6 +313,7 @@ export async function main(argv: string[], print: (line: string) => void = conso
         name: { type: "string" },
         "database-url": { type: "string" },
         person: { type: "string" },
+        on: { type: "string" },
         email: { type: "string" },
         "given-name": { type: "string" },
         "family-name": { type: "string" },

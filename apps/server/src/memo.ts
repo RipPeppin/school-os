@@ -256,6 +256,36 @@ async function pastOf(db: SchoolDb, reader: Reader, ids: string[]) {
   return past;
 }
 
+/**
+ * Whether this reader already had each part before its last edit, and before the last told move of
+ * its linked event: someone only just added sees nothing as changed. Writers had every one.
+ */
+async function hadBefore(db: SchoolDb, reader: Reader, ids: string[]) {
+  if (!ids.length) return new Map<string, { edit: boolean; move: boolean }>();
+  const m = t.memoItem;
+  const [edit, move] = await Promise.all([
+    reader.reaches(sql`(${m.told}->'editedFrom')`),
+    reader.reaches(sql`(${m.told}->'movedFor')`),
+  ]);
+  const rows = await db
+    .select({
+      id: m.id,
+      authorId: m.authorId,
+      // No edit noted: changed before this was kept, so for everyone who has it.
+      edit: sql<boolean>`coalesce(${m.told}->'editedFrom' is null or ${edit ?? sql`true`}, false)`,
+      move: sql<boolean>`coalesce(${move ?? sql`true`}, false)`,
+    })
+    .from(m)
+    .where(inArray(m.id, ids));
+  const writer = (authorId: PersonId) => mayReview(reader.viewer) || authorId === reader.viewer.id;
+  return new Map(
+    rows.map((r) => [
+      r.id,
+      writer(r.authorId) ? { edit: true, move: true } : { edit: r.edit, move: r.move },
+    ]),
+  );
+}
+
 /** Rows as one person gets them: a linked event and a button only when they may use them. */
 async function items(
   context: SignedIn,
@@ -287,6 +317,11 @@ async function items(
     reader,
     rows.map((r) => r.id),
   );
+  const had = await hadBefore(
+    db,
+    reader,
+    rows.map((r) => r.id),
+  );
   return Promise.all(
     rows.map(async ({ note, editedAt, movedFrom, when, button, removedAt, undo, told, ...r }) => {
       const author = mustExist(authors.get(r.authorId));
@@ -309,7 +344,11 @@ async function items(
       const dated = when?.kind === "day" || Boolean(event);
       const notOn = dated ? undefined : past.get(r.id)?.day?.start;
       // A told move of the linked event marks it changed, for those who see either of its days.
-      const changedAt = [editedAt, dated || notOn ? told?.movedAt : undefined]
+      const before = had.get(r.id);
+      const changedAt = [
+        before?.edit ? editedAt : undefined,
+        before?.move && (dated || notOn) ? told?.movedAt : undefined,
+      ]
         .flatMap((at) => at ?? [])
         .toSorted()
         .at(-1);
@@ -599,7 +638,11 @@ export const memo = {
         button: input.button ?? null,
         // The author's change goes back into the queue; a published item shows "Updated".
         ...(!reviewer && { status: "submitted" as const, note: null }),
-        ...(row.status === "published" && changed.length && { editedAt: await stamp(tx) }),
+        ...(row.status === "published" &&
+          changed.length && {
+            editedAt: await stamp(tx),
+            ...(row.told && { told: { ...row.told, editedFrom: row.audience } }),
+          }),
       };
       const unsent = row.status !== "published";
       // A checker's change can be undone; the writer's own clears what could undo an earlier one.

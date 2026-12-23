@@ -26,6 +26,7 @@ import {
   inForceOn,
   isOwnChild,
   mustExist,
+  atSchool,
   authed,
   type SignedIn,
 } from "./access.ts";
@@ -422,7 +423,11 @@ export const attendance = {
       return { saved: entries.length, toAlert: alerts.map((e) => e.studentId) };
     });
     if (toAlert.length > 0) {
-      const people = await db.select().from(t.person).where(inArray(t.person.id, toAlert));
+      // No absence notice about a student who has left the school (issue 925).
+      const people = await db
+        .select()
+        .from(t.person)
+        .where(and(inArray(t.person.id, toAlert), atSchool(context.today)));
       // Each guardian who receives notices hears in their own language (issue 130).
       const guardians = await db
         .select({
@@ -469,7 +474,7 @@ export const attendance = {
       .select({ mark: m, person: t.person })
       .from(m)
       .innerJoin(t.person, eq(t.person.id, m.studentId))
-      .where(and(eq(m.date, today), isNull(m.groupId)));
+      .where(and(eq(m.date, today), isNull(m.groupId), atSchool(today)));
     // Unexcused absences only: late and excused students are in school or accounted for (issue 130).
     const away = rows.filter((r) => r.mark.sectionId === null && r.mark.status === "absent");
     const listed = new Set(away.map((r) => r.person.id));

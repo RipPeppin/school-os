@@ -6,7 +6,6 @@ import { PersonId, type Audience, type MemoAudience, type MemoWhen } from "@scho
 import { DEMO } from "@school-os/fake-data";
 import { and, eq, inArray } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
-import { addDays } from "./clock.ts";
 import { describePostgres } from "./testing.ts";
 import { FAKE_SCHOOL_NOW, serverAs, suiteDatabases } from "./test-databases.ts";
 
@@ -413,9 +412,9 @@ describePostgres("changes to a memo that went out, on PostgreSQL", () => {
     const insiders = await inside();
     const cases = [...Object.entries(changes), ...Object.entries(narrowed)];
     for (const [index_, [name, act]] of cases.entries()) {
-      const monday = addDays("2027-02-01", 7 * index_);
-      const publicDay = addDays(monday, 2);
-      const secret = addDays(monday, 3);
+      const monday = clock.addDays("2027-02-01", 7 * index_);
+      const publicDay = clock.addDays(monday, 2);
+      const secret = clock.addDays(monday, 3);
       const later = name.startsWith("narrowed");
       at(monday, "12:00");
       const made = await event(later ? publicDay : secret, later ? { scope: "school" } : GRADE11);
@@ -474,15 +473,15 @@ describePostgres("changes to a memo that went out, on PostgreSQL", () => {
     ];
     for (const [week, audience, expected] of audiences) {
       at(week, "12:00");
-      const made = await event(addDays(week, 2), audience);
+      const made = await event(clock.addDays(week, 2), audience);
       await sent(week, "Class day", link(made.id), { scope: "staff" });
       at(week, "13:00");
-      await event(addDays(week, 3), audience, made.id);
+      await event(clock.addDays(week, 3), audience, made.id);
       await settle(week, "14");
       const heard = await Promise.all(
         staff.map(async (id) => ({
           id,
-          page: (await metOn(id, week, addDays(week, 3))).includes("page"),
+          page: (await metOn(id, week, clock.addDays(week, 3))).includes("page"),
           notice: (await notices(id, week)).length > 0,
         })),
       );
@@ -580,11 +579,10 @@ describePostgres("changes to a memo that went out, on PostgreSQL", () => {
     await change(all.id, "All staff", day("2027-11-19"), { scope: "staff" });
     await settle(week, "14");
     const parent = await notices(DEMO.parent, week);
-    // Two children, two grades: one notice with both lines. The parent of the child who left still
-    // hears of that grade, as with every school notice (announcements.ts `recipients`).
+    // One child left and one stayed: the notice has the item of the one who stayed alone.
     expect(parent).toHaveLength(1);
     expect(parent[0]).toContain("“Old” moved");
-    expect(parent[0]).toContain("“Young” moved");
+    expect(parent[0]).not.toContain("“Young”");
     expect(parent[0]).not.toContain("All staff");
     expect(await notices((await inside()).guardian, week)).toEqual([]);
     expect(await notices(DEMO.student612, week)).toEqual([]);
@@ -598,6 +596,14 @@ describePostgres("changes to a memo that went out, on PostgreSQL", () => {
     await settle(week, "16");
     expect(await notices(DEMO.studentHigh, week)).toHaveLength(1);
     await set(DEMO.studentHigh, { gradeLevel: 10 });
+    // The taken-out lines follow the same rule: only the child who stayed brings them.
+    await set(DEMO.student612, { disabled: true });
+    await principal.memo.remove({ id: young.id });
+    await principal.memo.remove({ id: old.id });
+    const lines = (await as(DEMO.parent).memo.week({ weekOf: week })).takenOut;
+    expect(lines.map((l) => l.id)).toEqual([old.id]);
+    await settle(week, "17");
+    await set(DEMO.student612, { disabled: false });
   });
 
   it("sends nothing early for a longer event already under way, unless today's part changes", async () => {
@@ -641,6 +647,80 @@ describePostgres("changes to a memo that went out, on PostgreSQL", () => {
       await runMemo();
     }
     expect(await notices(DEMO.parent, week)).toHaveLength(1);
+  });
+
+  it("keeps a correction to something today ten minutes at most, whatever the school chose", async () => {
+    await as(DEMO.principal).memo.setSettings({ changeWait: 60 });
+    const week = "2028-01-10";
+    const part = await sent(week, "Room change", day(week));
+    const told = async () => (await notices(DEMO.parent, week)).length;
+    const sweep = async (time: string) => {
+      at(week, time);
+      await runMemo();
+    };
+    at(week, "13:00");
+    await change(part.id, "Room change", day("2028-01-11"));
+    await sweep("13:03");
+    expect(await told()).toBe(1);
+    at(week, "13:05");
+    await change(part.id, "Room change", day(week));
+    await sweep("13:14");
+    expect(await told()).toBe(1);
+    await sweep("13:16");
+    expect(await told()).toBe(2);
+    // An evening event today, its time changed every three minutes for half an hour: a notice now
+    // and then, not one per edit.
+    const later = "2028-01-31";
+    const made = await event(later, { scope: "school" }, undefined, ["18:00", "19:00"]);
+    await sent(later, "Evening", link(made.id));
+    const evening = async () => (await notices(DEMO.parent, later)).length;
+    for (let minute = 20; minute <= 50; minute += 1) {
+      at(later, `13:${minute}`);
+      if (minute % 3 === 2)
+        await event(later, { scope: "school" }, made.id, [`18:${minute}`, "19:00"]);
+      await runMemo();
+    }
+    expect(await evening()).toBeGreaterThan(2);
+    expect(await evening()).toBeLessThanOrEqual(4);
+    await as(DEMO.principal).memo.setSettings({ changeWait: 10 });
+  });
+
+  it("marks a part changed only for someone who had it before the change", async () => {
+    const week = "2028-01-17";
+    const marked = async (id: string, heading: string) =>
+      (await item(id, week, heading))?.editedAt !== undefined;
+    const made = await event("2028-01-20", { scope: "school" });
+    const typed = await sent(week, "Typed", day("2028-01-20"), { scope: "staff" });
+    at(week, "12:00");
+    const linked = await as(DEMO.principal).memo.add({
+      weekOf: "2028-01-24",
+      heading: "Linked",
+      body: "Text.",
+      audience: { scope: "staff" },
+      when: link(made.id),
+    });
+    await as(DEMO.principal).memo.publish({ weekOf: "2028-01-24" });
+    at(week, "13:00");
+    await change(typed.id, "Typed", day("2028-01-21"), SCHOOL);
+    expect(await marked(DEMO.parent, "Typed")).toBe(false);
+    expect(await marked(DEMO.teacher, "Typed")).toBe(true);
+    await settle(week, "14");
+    expect(await marked(DEMO.parent, "Typed")).toBe(false);
+    // Once they have it, the next change is marked for them too.
+    at(week, "15:00");
+    await change(typed.id, "Typed", day("2028-01-21"), SCHOOL, "Room 2.");
+    expect(await marked(DEMO.parent, "Typed")).toBe(true);
+
+    // The same for a linked event that moved before they were added.
+    at(week, "16:00");
+    await event("2028-01-21", { scope: "school" }, made.id);
+    await settle(week, "16");
+    at(week, "17:00");
+    await change(linked.id, "Linked", link(made.id), SCHOOL);
+    const seen = async (id: string) =>
+      (await as(id).memo.week({ weekOf: "2028-01-24" })).items[0]?.editedAt;
+    expect(await seen(DEMO.parent)).toBeUndefined();
+    expect(await seen(DEMO.teacher)).toBe("2028-01-17T17:00:00");
   });
 
   it("previews the taken-out line a reader gets", async () => {
@@ -709,13 +789,13 @@ describePostgres("changes to a memo that went out, on PostgreSQL", () => {
   /** Who has a part for each audience, and who sees each kind of day on it: asked of the page. */
   async function probe() {
     const week = "2027-12-27";
-    const monday = addDays(week, 7);
+    const monday = clock.addDays(week, 7);
     at(monday, "12:00");
     const principal = as(DEMO.principal);
     const kinds = ["typed", "school", "grade11"] as const;
     const events = {
-      school: await event(addDays(monday, 2), EVENTS.school),
-      grade11: await event(addDays(monday, 2), EVENTS.grade11),
+      school: await event(clock.addDays(monday, 2), EVENTS.school),
+      grade11: await event(clock.addDays(monday, 2), EVENTS.grade11),
     };
     for (const [to, audience] of Object.entries(AUDIENCES))
       for (const kind of kinds)
@@ -724,7 +804,7 @@ describePostgres("changes to a memo that went out, on PostgreSQL", () => {
           heading: `${to} ${kind};`,
           body: "Text.",
           audience,
-          when: kind === "typed" ? day(addDays(monday, 2)) : link(events[kind].id),
+          when: kind === "typed" ? day(clock.addDays(monday, 2)) : link(events[kind].id),
         });
     await principal.memo.publish({ weekOf: monday });
     const sees = new Map<string, { has: boolean; day: boolean }>();
@@ -757,7 +837,7 @@ describePostgres("changes to a memo that went out, on PostgreSQL", () => {
     tick(0);
     let used = 8;
     let renamed = 0;
-    const nextDay = () => addDays(monday, ++used);
+    const nextDay = () => clock.addDays(monday, ++used);
     const nextName = () => `${label} n${++renamed};`;
     const days: string[] = [];
     const names: string[] = [];
@@ -929,7 +1009,12 @@ describePostgres("changes to a memo that went out, on PostgreSQL", () => {
       for (const action of actions)
         for (const kind of ["typed", "school"] as const) {
           const label = `${from} ${rest.join(" ")} ${action} ${kind}`;
-          const run = await followed(addDays("2028-02-07", 7 * week++), `c${week}`, from, kind);
+          const run = await followed(
+            clock.addDays("2028-02-07", 7 * week++),
+            `c${week}`,
+            from,
+            kind,
+          );
           for (const to of rest) {
             if (action === "cleared") await run.steps.both(to, "clear");
             else if (action === "changed") await run.steps.both(to, "change");
@@ -969,7 +1054,7 @@ describePostgres("changes to a memo that went out, on PostgreSQL", () => {
       };
       const pick = <T>(list: readonly T[]) => list[roll(list.length)]!;
       const run = await followed(
-        addDays("2029-01-01", 7 * seed),
+        clock.addDays("2029-01-01", 7 * seed),
         `s${seed}`,
         pick(tos),
         pick(["typed", "school", "grade11"] as const),

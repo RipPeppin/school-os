@@ -64,6 +64,7 @@ function ToastContent({ className, ...props }: React.ComponentProps<"div">) {
       data-slot="toast-content"
       className={cn(
         "flex h-full items-center gap-3 overflow-hidden p-4 transition-opacity duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] group-not-data-front/toast:opacity-0 group-data-expanded/toast:opacity-100",
+        "large-text:flex-wrap",
         className,
       )}
       {...props}
@@ -112,7 +113,7 @@ function ToastClose({
       aria-label={t("toast.close")}
       render={render}
       className={cn(
-        "relative shrink-0 text-muted-foreground after:absolute after:-inset-2 after:content-[''] hover:text-foreground",
+        "relative shrink-0 text-muted-foreground large-text:ms-auto after:absolute after:-inset-2 after:content-[''] hover:text-foreground",
         className,
       )}
       {...props}
@@ -268,7 +269,8 @@ function Toaster({
           >
             <ToastContent>
               <ToastIcon type={toastItem.type} />
-              <div className="flex min-w-0 flex-1 flex-col gap-1">
+              {/* Large text: the message gets a row of its own and scrolls if it must. */}
+              <div className="flex min-w-0 flex-1 flex-col gap-1 large-text:order-last large-text:max-h-[max(3lh,calc(100dvh-10rem))] large-text:basis-full large-text:overflow-y-auto">
                 <ToastTitle />
                 <ToastDescription />
               </div>

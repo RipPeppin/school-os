@@ -122,17 +122,9 @@ export async function reachOfParts(db: SchoolDb, rows: Pick<Row, "audience">[], 
 async function readers(db: SchoolDb, audience: MemoAudience, today: string) {
   const reach = await reachOfParts(db, [{ audience }], today);
   const links = await guardianLinks(db, reach.guardiansOf);
-  // A student who left the school is still listed in their grade; they get no more news themselves.
-  const left = reach.students.length
-    ? await db
-        .select({ id: t.person.id })
-        .from(t.person)
-        .where(and(inArray(t.person.id, reach.students), eq(t.person.disabled, true)))
-    : [];
-  const gone = new Set(left.map((p) => p.id));
   return new Set<PersonId>([
     ...reach.staff,
-    ...reach.students.filter((id) => !gone.has(id)),
+    ...reach.students,
     ...links.filter((l) => l.receivesNotices).map((l) => l.id),
   ]);
 }
@@ -317,6 +309,8 @@ const LONGEST_WAIT = 60;
 /** A day or time this close doesn't wait out the school's time, only long enough to bundle. */
 const SOON_HOURS = 2;
 const URGENT_WAIT = 2;
+/** Today's part never waits longer than this, whatever the school chose. */
+const TODAY_WAIT = 10;
 
 /** The share of `when` that falls on `date`, to see whether a change touches it. */
 function onDate(when: MemoTiming | null, date: string) {
@@ -346,7 +340,8 @@ function urgent({ told, now, next }: Pending, at: string, recent: boolean) {
 
 /**
  * Which waiting changes go now. All of them once nothing has changed for `wait` minutes, or the
- * oldest has waited an hour. Before that, only the urgent ones.
+ * oldest has waited an hour. Before that, only those on today that have had their short wait, and the
+ * urgent ones.
  */
 function due(pending: Pending[], wait: number, at: string) {
   const elapsed = (instant: string) => (instantNow().getTime() - Date.parse(instant)) / 60_000;
@@ -355,10 +350,16 @@ function due(pending: Pending[], wait: number, at: string) {
     pending.some((p) => elapsed(p.next.first) >= Math.max(wait, LONGEST_WAIT))
   )
     return pending;
+  const date = at.slice(0, 10);
+  // Measured from the first change too, so edit after edit sends one notice each time, not none.
+  const today = (p: Pending) =>
+    [toldAs(p.told).when, p.now.when].some((w) => onDate(w, date)) &&
+    (elapsed(p.next.since) >= Math.min(wait, TODAY_WAIT) || elapsed(p.next.first) >= TODAY_WAIT);
   return pending.filter(
     (p) =>
-      elapsed(p.next.since) >= Math.min(wait, URGENT_WAIT) &&
-      urgent(p, at, Boolean(p.told.toldAt) && elapsed(p.told.toldAt ?? "") < LONGEST_WAIT),
+      today(p) ||
+      (elapsed(p.next.since) >= Math.min(wait, URGENT_WAIT) &&
+        urgent(p, at, Boolean(p.told.toldAt) && elapsed(p.told.toldAt ?? "") < LONGEST_WAIT)),
   );
 }
 
@@ -406,6 +407,8 @@ export async function tellChanges(
       removed: now.removed,
       hideHeading: told.hideHeading,
       movedAt: moved ? waiting.on : told.movedAt,
+      movedFor: moved ? last?.audience : told.movedFor,
+      editedFrom: told.editedFrom,
       toldAt: lines.size ? instantNow().toISOString() : told.toldAt,
     };
     // oxlint-disable-next-line no-await-in-loop -- only items that changed

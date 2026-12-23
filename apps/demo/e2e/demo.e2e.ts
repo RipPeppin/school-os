@@ -59,6 +59,19 @@ test("a teacher's change reaches the student, survives a refresh, and goes with 
   expect(outside).toEqual([]);
 });
 
+test("large text leaves the app most of a small phone's screen", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await openDemo(page);
+  await page.addStyleTag({ content: "html { font-size: 200% }" });
+  await expect(page.locator("html")).toHaveAttribute("data-large-text", "");
+  await expect(page.getByText("Nothing is really sent")).toBeInViewport();
+  await expect(page.getByRole("button", { name: "Start over" })).toBeInViewport({ ratio: 1 });
+  await expect(page.getByRole("link", { name: "Talk to us" })).toBeInViewport({ ratio: 1 });
+  await expect
+    .poll(async () => (await page.locator("iframe").boundingBox())?.height)
+    .toBeGreaterThan(420);
+});
+
 test("a link opens the demo as its role, and the principal and parent have their own home", async ({
   page,
 }) => {

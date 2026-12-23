@@ -12,6 +12,9 @@ const base = new URL(
 const database = (name: string) => Object.assign(new URL(base), { pathname: `/${name}` }).href;
 const origin = `http://localhost:${port}`;
 const newSchool = "127.0.0.1";
+// Journeys that act as the host (the command line) reach the run's own control database by this.
+const control = database("school_os_e2e_control");
+process.env["E2E_CONTROL_DATABASE_URL"] = control;
 
 const staffing = /@staffing/;
 const allStaff = "all-staff.check.ts";
@@ -84,7 +87,7 @@ export default defineConfig({
     ].join(" && "),
     url: `${origin}/health`,
     env: {
-      CONTROL_DATABASE_URL: database("school_os_e2e_control"),
+      CONTROL_DATABASE_URL: control,
       SEED_DATABASE_URL: database("school_os_e2e"),
       SEED_HOSTNAME: "localhost",
       // The fake school's day, so its seeded records are today's (apps/server/src/clock.ts).

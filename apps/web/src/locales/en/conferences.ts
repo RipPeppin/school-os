@@ -9,6 +9,8 @@ export const conferences = {
     title: "Book a time",
     none: "No conference times yet",
     noneHint: "When your child's teachers offer times, they show here.",
+    noneLeft: "No times to book",
+    noneLeftHint: "No child of yours is at the school now, so there are no new conference times.",
     about: "{{child}} with {{teacher}}",
     pick: "Pick a time to book it.",
     bookAt: "Book {{day}} at {{time}}",

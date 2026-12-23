@@ -35,7 +35,7 @@ import { Conversation } from "./conversation.tsx";
 import { Activity, SearchFilters, Topics } from "./inbox.tsx";
 import { MessageMenu } from "./message.tsx";
 import { NewMessage } from "./quick-message.tsx";
-import { Failure, Loading, Modal, StaffOnly, useHub, useText } from "./parts.tsx";
+import { Failure, Loading, Modal, StaffOnly, touchSizes, useHub, useText } from "./parts.tsx";
 import { Front, Places } from "./places.tsx";
 import type { Panel } from "./settings.tsx";
 
@@ -472,7 +472,10 @@ function Hub({ topic, message, channel, view, person }: Route) {
       </div>
     );
   return (
-    <div data-staff-hub="" className="flex min-h-48 min-w-0 flex-1 flex-col">
+    <div
+      data-staff-hub={expanded ? "conversation" : ""}
+      className={cn("flex min-h-48 min-w-0 flex-1 flex-col", touchSizes)}
+    >
       <header
         className={cn(
           "flex min-w-0 flex-wrap items-center gap-1 border-b px-3 py-3 sm:gap-2 sm:px-5",

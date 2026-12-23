@@ -936,8 +936,10 @@ test("weekly memo: a checker moves a sent item's day and takes it out, and a tea
     await held;
     await route.continue();
   });
-  await theirs.getByRole("button", { name: "Take it out" }).click();
+  await theirs.getByRole("button", { name: "Take it out" }).press("Enter");
   await expect(theirs.getByRole("button", { name: "Cancel" })).toBeDisabled();
+  // Focus stays in the pop-up while it saves.
+  await expect(theirs.getByRole("button", { name: "Take it out" })).toBeFocused();
   await other.keyboard.press("Escape");
   await expect(theirs).toBeVisible();
   release();
@@ -945,8 +947,9 @@ test("weekly memo: a checker moves a sent item's day and takes it out, and a tea
   await other.close();
 
   // The other checker is told what happened, not to try again.
-  await taking.getByRole("button", { name: "Take it out" }).click();
+  await taking.getByRole("button", { name: "Take it out" }).press("Enter");
   await expect(taking).toContainText("Someone else has already taken it out");
+  await expect(taking.getByRole("button", { name: "Cancel" })).toBeFocused();
   await expect(taking.getByRole("button", { name: "Take it out" })).toBeDisabled();
   await taking.getByRole("button", { name: "Cancel" }).click();
   await expect(changing).toContainText("removed");

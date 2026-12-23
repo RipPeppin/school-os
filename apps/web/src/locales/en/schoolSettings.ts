@@ -17,7 +17,7 @@ export const schoolSettings = {
     title: "Weekly memo",
     changeWait: "Wait before a notice about a new day",
     changeWaitHelp:
-      "When the day or time of an item changes after the memo went out, the people it is for get one notice, once nothing more has changed for this long.",
+      "When the day or time of an item changes after the memo went out, the people it is for get one notice, once nothing more has changed for this long. For something on today, never longer than 10 minutes.",
     minutes_zero: "No wait",
     minutes_one: "{{count}} minute",
     minutes_other: "{{count}} minutes",

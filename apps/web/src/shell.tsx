@@ -43,6 +43,7 @@ import {
   setQueueOwner,
   useRefusedChanges,
   useUnsentCount,
+  useUnsentKept,
 } from "./lib/device.ts";
 import type { RefusedChange } from "./lib/offline-queue.ts";
 import i18next, { storedLanguage } from "./lib/i18n.ts";
@@ -269,7 +270,7 @@ function Menu({ me }: { me: ReturnType<typeof useMe> }) {
       <div
         className={
           pathname === "/staff-hub"
-            ? "flex h-[calc(100dvh-3.5rem-var(--phone-bar,0px)-var(--phone-dock,0px))] flex-col"
+            ? "flex h-[calc(100dvh-var(--app-bar,3.5rem)-var(--phone-bar,0px)-var(--phone-dock,0px))] flex-col"
             : "mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 lg:py-8"
         }
       >
@@ -311,12 +312,15 @@ function Menu({ me }: { me: ReturnType<typeof useMe> }) {
 function UnsentBanner() {
   const { t } = useTranslation();
   const count = useUnsentCount();
+  const kept = useUnsentKept();
   if (!count) return null;
   return (
     <Alert className="mb-4">
       <CloudOffIcon aria-hidden />
-      <AlertTitle>{t("offline.title")}</AlertTitle>
-      <AlertDescription>{t("offline.description", { count })}</AlertDescription>
+      <AlertTitle>{t(kept ? "offline.title" : "offline.notKeptTitle")}</AlertTitle>
+      <AlertDescription>
+        {kept ? t("offline.description", { count }) : t("offline.notKept")}
+      </AlertDescription>
     </Alert>
   );
 }

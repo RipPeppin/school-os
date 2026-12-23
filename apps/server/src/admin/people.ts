@@ -3,6 +3,7 @@
 import { randomUUID } from "node:crypto";
 import { PersonId } from "@school-os/contract";
 import { and, eq, inArray, sql } from "drizzle-orm";
+import * as z from "zod";
 import { isStaffAdmin } from "../access.ts";
 import { record } from "../audit.ts";
 import { schoolSchema, type SchoolDb } from "../db/index.ts";
@@ -112,6 +113,47 @@ export async function grantPrincipal(opts: { school: string; person: string; rea
 }
 
 /**
+ * Records the day a student leaves (issue 925): from that day, the school's, neither they nor
+ * anyone through them gets news. It doesn't sign anyone out; `disable-person` does, and
+ * `enable-person` clears the date.
+ */
+export async function setLeavingDate(opts: {
+  school: string;
+  person: string;
+  on: string;
+  reason: string;
+}) {
+  const on = z.iso.date().safeParse(opts.on);
+  if (!on.success)
+    throw new AdminError("bad_date", `Not a date: ${opts.on}.`, "Write it as YYYY-MM-DD.");
+  const { db, schoolId } = await connect(opts.school);
+  const personId = PersonId.parse(opts.person);
+  await db.transaction(async (tx) => {
+    const [row] = await tx
+      .update(schoolSchema.person)
+      .set({ leftOn: on.data })
+      .where(
+        and(
+          eq(schoolSchema.person.id, personId),
+          sql`'student' = any(${schoolSchema.person.roles})`,
+        ),
+      )
+      .returning({ id: schoolSchema.person.id });
+    if (!row)
+      throw new AdminError(
+        "unknown_student",
+        `No student ${opts.person} in ${schoolId}.`,
+        "Only a student has a leaving date; lock anyone else out with disable-person.",
+      );
+    await logHostAccess(tx, schoolId, `set-leaving-date ${on.data}: ${opts.reason}`);
+  });
+  return {
+    message: `${opts.person} leaves ${schoolId} on ${on.data}: no news from that day.`,
+    person: { id: personId, leftOn: on.data },
+  };
+}
+
+/**
  * Locks out a person who left the school, or lets them back in. Their records stay; a disabled
  * person can't sign in, and their sessions and calendar feed links end now (privacy.md).
  */
@@ -126,7 +168,8 @@ export async function setPersonDisabled(opts: {
   await db.transaction(async (tx) => {
     const [row] = await tx
       .update(schoolSchema.person)
-      .set({ disabled: opts.disabled })
+      // Coming back also ends a dated departure.
+      .set({ disabled: opts.disabled, ...(!opts.disabled && { leftOn: null }) })
       .where(eq(schoolSchema.person.id, personId))
       .returning({ id: schoolSchema.person.id });
     if (!row)
