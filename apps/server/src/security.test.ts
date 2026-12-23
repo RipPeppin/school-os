@@ -1460,7 +1460,17 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     discussion: string;
     /** A quiz in notTaught, set by the principal. */
     quiz: string;
+    /** A survey only staff were asked. */
+    survey: string;
+    /** A drill the principal recorded. */
+    drill: string;
+    /** Another teacher's open conference time. */
+    slot: string;
+    /** A school event the principal added. */
+    event: string;
   };
+  /** A day per fixture: a teacher's times never overlap. */
+  let offered = 0;
   const fixture = async (): Promise<Fixture> => {
     const sections = await sectionsOf();
     const principal = as(DEMO.principal);
@@ -1518,6 +1528,35 @@ describePostgres("forbidden calls on PostgreSQL", () => {
       postFirst: false,
       graded: null,
     });
+    const survey = await principal.surveys.create({
+      title: "Map check",
+      audience: { kind: "staff" },
+      questions: [{ kind: "short", text: "x" }],
+      closesOn: "2030-01-01",
+    });
+    const [slot] = await as(DEMO.homeroomTeacher).conferences.offer({
+      date: `2030-02-${String(++offered).padStart(2, "0")}`,
+      time: "09:00",
+      minutes: 15,
+      count: 1,
+    });
+    const event = await principal.calendar.saveSchoolEvent({
+      title: "Map check",
+      kind: "event",
+      startsAt: "2026-12-01T09:00:00",
+      endsAt: "2026-12-01T10:00:00",
+      allDay: false,
+      audience: { scope: "school" },
+    });
+    await principal.drills.setSelfMark({ allowed: true });
+    const drill = await principal.drills.record({
+      kind: "fire",
+      heldOn: "2026-12-01",
+      startsAt: "10:00",
+      ledBy: "x",
+      minutes: 5,
+      notes: "",
+    });
     return {
       notTaught: { id: notTaught.id, student, assignment: item!.id },
       announcement: announcement.id,
@@ -1526,511 +1565,991 @@ describePostgres("forbidden calls on PostgreSQL", () => {
       unit: unit.id,
       discussion: discussion.id,
       quiz: quizWork.lineItem.id,
+      survey: survey.id,
+      drill: drill.id,
+      slot: slot!.id,
+      event: event.id,
     };
   };
 
-  // One forbidden case per served procedure, or "self-scoped" for one that only ever acts on the
-  // viewer's own records (or "public" for View as's list). A procedure added to the router without an
-  // entry here fails the test: give it a viewer it must refuse.
+  /** Who the table below asks as. The signed out and another school's Principal have their own tests. */
+  const VIEWERS = {
+    parent: DEMO.parent,
+    student: DEMO.student612,
+    teacher: DEMO.teacher,
+    office: DEMO.office,
+    billing: DEMO.billing,
+    noRole: DEMO.newStaff,
+  };
+  type Viewer = keyof typeof VIEWERS;
+  /** Refused, told there is no such record, or past the access check (whatever the input then does). */
+  type Answers = Record<Viewer, "no" | "hidden" | "yes">;
+  const nobody: Answers = {
+    parent: "no",
+    student: "no",
+    teacher: "no",
+    office: "no",
+    billing: "no",
+    noRole: "no",
+  };
+  const officeOnly: Answers = { ...nobody, office: "yes" };
+  const staff: Answers = { ...officeOnly, teacher: "yes", billing: "yes" };
+  /** For what only ever acts on the viewer's own records. Staff with no role yet still get nothing. */
+  const everyone: Answers = { ...staff, parent: "yes", student: "yes" };
+
+  // What each person gets from each served procedure, asking for a record that isn't theirs: another
+  // family's child, a class they don't teach, a conversation they aren't in (issue 875). Compare a new
+  // row with the table in docs/privacy.md. A procedure added to the router without a row here fails
+  // the test; one without a call of its own is asked with the call in `unauthenticated`.
   const authorization: Record<
     string,
-    ((f: Fixture) => Promise<unknown>) | "self-scoped" | "public"
+    [Answers, ((c: ApiClient, f: Fixture) => Promise<unknown>)?] | "public"
   > = {
-    "core.me": "self-scoped",
+    "core.me": [{ ...everyone, noRole: "yes" }],
     "core.viewers": "public",
-    "core.setLanguage": "self-scoped",
-    "core.setSingleKeyShortcuts": "self-scoped",
-    "core.setEnterToSend": "self-scoped",
+    "core.setLanguage": [{ ...everyone, noRole: "yes" }],
+    "core.setSingleKeyShortcuts": [everyone],
+    "core.setEnterToSend": [everyone],
     // School settings (issue 672): the Principal and whoever the school gives changeSchoolSettings.
-    "core.setPrintSettings": () =>
-      as(DEMO.office).core.setPrintSettings({ paperSize: "a4", confidentialLine: false }),
-    "core.setStaffAlerts": () => as(DEMO.office).core.setStaffAlerts({ on: false }),
-    "core.sections": (f) => as(DEMO.parent).core.sections({ studentId: f.notTaught.student }),
-    "core.roster": (f) => as(DEMO.parent).core.roster({ sectionId: f.notTaught.id }),
-    "core.grantCover": (f) => as(DEMO.teacher).core.grantCover(cover(f.notTaught.id)),
-    "core.covers": () => as(DEMO.teacher).core.covers(),
-    "core.takeCoverBack": () => as(DEMO.teacher).core.takeCoverBack({ id: "cover-none" }),
-    "core.permissions": () => as(DEMO.teacher).core.permissions(),
-    "core.saveRole": () =>
-      as(DEMO.office).core.saveRole({ name: "Mine", abilities: ["changeGrades"], confirmed: true }),
-    "core.saveGroup": () =>
-      as(DEMO.office).core.saveGroup({ name: "Mine", members: { kind: "teachers" }, roles: [] }),
-    "core.deleteGroup": () => as(DEMO.office).core.deleteGroup({ groupId: "group-none" }),
-    "core.deleteRole": () => as(DEMO.office).core.deleteRole({ roleId: "role-billing" }),
-    "core.giveRole": () =>
-      as(DEMO.office).core.giveRole({
-        roleId: "role-principal",
-        personId: DEMO.office,
-        scope: { kind: "school" },
-      }),
-    "core.takeRole": () =>
-      as(DEMO.office).core.takeRole({ roleId: "role-billing", personId: DEMO.billing }),
-    "core.setTeacher": () =>
-      as(DEMO.office).core.setTeacher({ personId: DEMO.newStaff, teacher: true }),
-    "core.teachers": () => as(DEMO.teacher).core.teachers(),
-    "core.inbox": "self-scoped",
-    "core.savePushSubscription": "self-scoped",
+    "core.setPrintSettings": [
+      nobody,
+      (c) => c.core.setPrintSettings({ paperSize: "a4", confidentialLine: false }),
+    ],
+    "core.setStaffAlerts": [nobody, (c) => c.core.setStaffAlerts({ on: false })],
+    "core.sections": [officeOnly, (c, f) => c.core.sections({ studentId: f.notTaught.student })],
+    "core.roster": [officeOnly, (c, f) => c.core.roster({ sectionId: f.notTaught.id })],
+    "core.grantCover": [officeOnly, (c, f) => c.core.grantCover(cover(f.notTaught.id))],
+    "core.covers": [officeOnly, (c) => c.core.covers()],
+    "core.takeCoverBack": [officeOnly, (c) => c.core.takeCoverBack({ id: "cover-none" })],
+    "core.permissions": [nobody, (c) => c.core.permissions()],
+    "core.saveRole": [
+      nobody,
+      (c) => c.core.saveRole({ name: "Mine", abilities: ["changeGrades"], confirmed: true }),
+    ],
+    "core.saveGroup": [
+      nobody,
+      (c) => c.core.saveGroup({ name: "Mine", members: { kind: "teachers" }, roles: [] }),
+    ],
+    "core.deleteGroup": [nobody, (c) => c.core.deleteGroup({ groupId: "group-none" })],
+    "core.deleteRole": [nobody, (c) => c.core.deleteRole({ roleId: "role-billing" })],
+    "core.giveRole": [
+      nobody,
+      (c) =>
+        c.core.giveRole({
+          roleId: "role-principal",
+          personId: DEMO.office,
+          scope: { kind: "school" },
+        }),
+    ],
+    "core.takeRole": [
+      nobody,
+      (c) => c.core.takeRole({ roleId: "role-billing", personId: DEMO.billing }),
+    ],
+    "core.setTeacher": [
+      nobody,
+      (c) => c.core.setTeacher({ personId: DEMO.newStaff, teacher: true }),
+    ],
+    "core.teachers": [officeOnly, (c) => c.core.teachers()],
+    "core.inbox": [everyone],
+    "core.savePushSubscription": [everyone],
     // Filtered to who the viewer may open (search.test.ts); staff with no role are refused.
-    "core.search": () => as(DEMO.newStaff).core.search({ query: "Ma" }),
-    "core.find": () => as(DEMO.newStaff).core.find({ query: "Ma" }),
-    "core.answer": () => as(DEMO.newStaff).core.answer({ query: "Who teaches Geometry?" }),
-    "core.names": () => as(DEMO.parent).core.names({ kind: "person", id: DEMO.teacher }),
-    "core.changeName": () =>
-      as(DEMO.parent).core.changeName({
-        kind: "add",
-        name: "Test",
-        target: { kind: "person", id: DEMO.teacher },
-      }),
-    "assignments.todo": (f) => as(DEMO.parent).assignments.todo({ studentId: f.notTaught.student }),
-    "assignments.toGrade": "self-scoped",
-    "assignments.list": (f) => as(DEMO.parent).assignments.list({ sectionId: f.notTaught.id }),
-    "assignments.get": (f) =>
-      as(DEMO.teacher).assignments.get({
-        assignmentId: f.notTaught.assignment,
-        studentId: f.notTaught.student,
-      }),
-    "assignments.save": (f) =>
-      as(DEMO.teacher).assignments.save({
-        sectionId: f.notTaught.id,
-        categoryId: "any",
-        title: "x",
-        kind: "homework",
-        description: "",
-        dueAt: "2026-12-01T23:59:00",
-        pointsPossible: 1,
-        submission: "online",
-        attachments: [],
-      }),
-    "assignments.submit": (f) =>
-      as(DEMO.parent).assignments.submit({
-        assignmentId: f.notTaught.assignment,
-        text: "x",
-        attachments: [],
-      }),
-    "assignments.queue": (f) =>
-      as(DEMO.teacher).assignments.queue({ assignmentId: f.notTaught.assignment }),
-    "assignments.grade": (f) =>
-      as(DEMO.teacher).assignments.grade({
-        assignmentId: f.notTaught.assignment,
-        studentId: f.notTaught.student,
-        score: 1,
-      }),
-    "assignments.setPosted": (f) =>
-      as(DEMO.teacher).assignments.setPosted({
-        assignmentId: f.notTaught.assignment,
-        posted: true,
-      }),
-    "assignments.setDueDate": (f) =>
-      as(DEMO.teacher).assignments.setDueDate({
-        assignmentId: f.notTaught.assignment,
-        studentId: f.notTaught.student,
-        dueAt: "2026-12-20T23:59:00",
-      }),
-    "assignments.copy": (f) =>
-      as(DEMO.teacher).assignments.copy({
-        assignmentId: f.notTaught.assignment,
-        sectionId: f.notTaught.id,
-      }),
-    "attendance.forStudent": (f) =>
-      as(DEMO.parent).attendance.forStudent({ studentId: f.notTaught.student }),
-    "attendance.sectionToday": (f) =>
-      as(DEMO.teacher).attendance.sectionToday({ sectionId: f.notTaught.id }),
-    "attendance.take": (f) =>
-      as(DEMO.teacher).attendance.take({
-        sectionId: f.notTaught.id,
-        entries: [],
-        date: "2026-12-09",
-      }),
-    "attendance.absencesToday": () => as(DEMO.teacher).attendance.absencesToday(),
-    "attendance.correct": (f) =>
-      as(DEMO.teacher).attendance.correct({
-        studentId: f.notTaught.student,
-        date: "2026-12-01",
-        sectionId: null,
-        status: "present",
-        reason: "x",
-      }),
-    "attendance.register": () =>
-      as(DEMO.teacher).attendance.register({ from: "2026-12-01", to: "2026-12-01" }),
-    "gradebook.studentGrades": (f) =>
-      as(DEMO.parent).gradebook.studentGrades({ studentId: f.notTaught.student }),
-    "gradebook.classPage": (f) =>
-      as(DEMO.parent).gradebook.classPage({
-        studentId: f.notTaught.student,
-        sectionId: f.notTaught.id,
-      }),
-    "gradebook.section": (f) => as(DEMO.teacher).gradebook.section({ sectionId: f.notTaught.id }),
-    "gradebook.setFinalGrade": (f) =>
-      as(DEMO.teacher).gradebook.setFinalGrade({
-        sectionId: f.notTaught.id,
-        studentId: f.notTaught.student,
-        percent: 1,
-      }),
-    "gradebook.setGradingRules": (f) =>
-      as(DEMO.teacher).gradebook.setGradingRules({
-        sectionId: f.notTaught.id,
-        latePercentPerDay: 10,
-        missingPercent: 0,
-        categories: [{ name: "Homework", weight: 1, dropLowest: 0 }],
-        version: "",
-      }),
-    "gradebook.gradingRules": (f) =>
-      as(DEMO.teacher).gradebook.gradingRules({ sectionId: f.notTaught.id }),
+    "core.search": [everyone, (c) => c.core.search({ query: "Ma" })],
+    "core.find": [everyone, (c) => c.core.find({ query: "Ma" })],
+    "core.answer": [everyone, (c) => c.core.answer({ query: "Who teaches Geometry?" })],
+    "core.names": [
+      { ...officeOnly, teacher: "yes" },
+      (c) => c.core.names({ kind: "person", id: DEMO.teacher }),
+    ],
+    "core.changeName": [
+      { ...officeOnly, teacher: "yes" },
+      (c) =>
+        c.core.changeName({
+          kind: "add",
+          name: "Test",
+          target: { kind: "person", id: DEMO.teacher },
+        }),
+    ],
+    "assignments.todo": [
+      officeOnly,
+      (c, f) => c.assignments.todo({ studentId: f.notTaught.student }),
+    ],
+    "assignments.toGrade": [everyone],
+    "assignments.list": [officeOnly, (c, f) => c.assignments.list({ sectionId: f.notTaught.id })],
+    "assignments.get": [
+      officeOnly,
+      (c, f) =>
+        c.assignments.get({
+          assignmentId: f.notTaught.assignment,
+          studentId: f.notTaught.student,
+        }),
+    ],
+    "assignments.save": [
+      nobody,
+      (c, f) =>
+        c.assignments.save({
+          sectionId: f.notTaught.id,
+          categoryId: "any",
+          title: "x",
+          kind: "homework",
+          description: "",
+          dueAt: "2026-12-01T23:59:00",
+          pointsPossible: 1,
+          submission: "online",
+          attachments: [],
+        }),
+    ],
+    "assignments.submit": [
+      nobody,
+      (c, f) =>
+        c.assignments.submit({
+          assignmentId: f.notTaught.assignment,
+          text: "x",
+          attachments: [],
+        }),
+    ],
+    "assignments.queue": [
+      officeOnly,
+      (c, f) => c.assignments.queue({ assignmentId: f.notTaught.assignment }),
+    ],
+    "assignments.grade": [
+      nobody,
+      (c, f) =>
+        c.assignments.grade({
+          assignmentId: f.notTaught.assignment,
+          studentId: f.notTaught.student,
+          score: 1,
+        }),
+    ],
+    "assignments.setPosted": [
+      nobody,
+      (c, f) =>
+        c.assignments.setPosted({
+          assignmentId: f.notTaught.assignment,
+          posted: true,
+        }),
+    ],
+    "assignments.setDueDate": [
+      nobody,
+      (c, f) =>
+        c.assignments.setDueDate({
+          assignmentId: f.notTaught.assignment,
+          studentId: f.notTaught.student,
+          dueAt: "2026-12-20T23:59:00",
+        }),
+    ],
+    "assignments.copy": [
+      nobody,
+      (c, f) =>
+        c.assignments.copy({
+          assignmentId: f.notTaught.assignment,
+          sectionId: f.notTaught.id,
+        }),
+    ],
+    "attendance.forStudent": [
+      officeOnly,
+      (c, f) => c.attendance.forStudent({ studentId: f.notTaught.student }),
+    ],
+    "attendance.sectionToday": [
+      officeOnly,
+      (c, f) => c.attendance.sectionToday({ sectionId: f.notTaught.id }),
+    ],
+    "attendance.take": [
+      officeOnly,
+      (c, f) =>
+        c.attendance.take({
+          sectionId: f.notTaught.id,
+          entries: [],
+          date: "2026-12-09",
+        }),
+    ],
+    "attendance.absencesToday": [officeOnly, (c) => c.attendance.absencesToday()],
+    "attendance.correct": [
+      officeOnly,
+      (c, f) =>
+        c.attendance.correct({
+          studentId: f.notTaught.student,
+          date: "2026-12-01",
+          sectionId: null,
+          status: "present",
+          reason: "x",
+        }),
+    ],
+    "attendance.register": [
+      officeOnly,
+      (c) => c.attendance.register({ from: "2026-12-01", to: "2026-12-01" }),
+    ],
+    "gradebook.studentGrades": [
+      officeOnly,
+      (c, f) => c.gradebook.studentGrades({ studentId: f.notTaught.student }),
+    ],
+    "gradebook.classPage": [
+      officeOnly,
+      (c, f) =>
+        c.gradebook.classPage({
+          studentId: f.notTaught.student,
+          sectionId: f.notTaught.id,
+        }),
+    ],
+    "gradebook.section": [officeOnly, (c, f) => c.gradebook.section({ sectionId: f.notTaught.id })],
+    "gradebook.setFinalGrade": [
+      nobody,
+      (c, f) =>
+        c.gradebook.setFinalGrade({
+          sectionId: f.notTaught.id,
+          studentId: f.notTaught.student,
+          percent: 1,
+        }),
+    ],
+    "gradebook.setGradingRules": [
+      nobody,
+      (c, f) =>
+        c.gradebook.setGradingRules({
+          sectionId: f.notTaught.id,
+          latePercentPerDay: 10,
+          missingPercent: 0,
+          categories: [{ name: "Homework", weight: 1, dropLowest: 0 }],
+          version: "",
+        }),
+    ],
+    "gradebook.gradingRules": [
+      nobody,
+      (c, f) => c.gradebook.gradingRules({ sectionId: f.notTaught.id }),
+    ],
     // The school's grade categories (issue 861) are school settings.
-    "gradebook.standardCategories": () => as(DEMO.teacher).gradebook.standardCategories(),
-    "gradebook.setStandardCategories": () =>
-      as(DEMO.office).gradebook.setStandardCategories({
-        categories: [{ name: "x", weight: 1 }],
-        version: "",
-      }),
-    "gradebook.setTeachersChangeCategories": () =>
-      as(DEMO.office).gradebook.setTeachersChangeCategories({ on: false }),
-    "gradebook.setResult": (f) =>
-      as(DEMO.teacher).gradebook.setResult({
-        lineItemId: f.notTaught.assignment,
-        studentId: f.notTaught.student,
-        score: 1,
-      }),
-    "gradebook.trend": (f) => as(DEMO.parent).gradebook.trend({ studentId: f.notTaught.student }),
-    "gradebook.glance": (f) => as(DEMO.teacher).gradebook.glance({ sectionId: f.notTaught.id }),
-    "announcements.list": "self-scoped",
-    "announcements.reach": () =>
-      as(DEMO.parent).announcements.reach({ audience: { scope: "school" } }),
-    "announcements.staffGroups": () => as(DEMO.teacher).announcements.staffGroups(),
-    "announcements.groups": () => as(DEMO.teacher).announcements.groups(),
-    "announcements.create": () =>
-      as(DEMO.parent).announcements.create({
-        title: "x",
-        body: "y",
-        audience: { scope: "school" },
-      }),
-    "announcements.update": (f) =>
-      as(DEMO.teacher).announcements.update({ id: f.announcement, title: "x", body: "y" }),
-    "announcements.delete": (f) => as(DEMO.teacher).announcements.delete({ id: f.announcement }),
+    "gradebook.standardCategories": [nobody, (c) => c.gradebook.standardCategories()],
+    "gradebook.setStandardCategories": [
+      nobody,
+      (c) =>
+        c.gradebook.setStandardCategories({
+          categories: [{ name: "x", weight: 1 }],
+          version: "",
+        }),
+    ],
+    "gradebook.setTeachersChangeCategories": [
+      nobody,
+      (c) => c.gradebook.setTeachersChangeCategories({ on: false }),
+    ],
+    "gradebook.setResult": [
+      nobody,
+      (c, f) =>
+        c.gradebook.setResult({
+          lineItemId: f.notTaught.assignment,
+          studentId: f.notTaught.student,
+          score: 1,
+        }),
+    ],
+    "gradebook.trend": [
+      officeOnly,
+      (c, f) => c.gradebook.trend({ studentId: f.notTaught.student }),
+    ],
+    "gradebook.glance": [officeOnly, (c, f) => c.gradebook.glance({ sectionId: f.notTaught.id })],
+    "announcements.list": [everyone],
+    "announcements.reach": [
+      officeOnly,
+      (c) => c.announcements.reach({ audience: { scope: "school" } }),
+    ],
+    "announcements.staffGroups": [officeOnly, (c) => c.announcements.staffGroups()],
+    "announcements.groups": [officeOnly, (c) => c.announcements.groups()],
+    "announcements.create": [
+      officeOnly,
+      (c) =>
+        c.announcements.create({
+          title: "x",
+          body: "y",
+          audience: { scope: "school" },
+        }),
+    ],
+    "announcements.update": [
+      nobody,
+      (c, f) => c.announcements.update({ id: f.announcement, title: "x", body: "y" }),
+    ],
+    "announcements.delete": [nobody, (c, f) => c.announcements.delete({ id: f.announcement })],
     // The fixture's notice is for families, so it keeps no read marks for anyone.
-    "announcements.markRead": (f) => as(DEMO.parent).announcements.markRead({ id: f.announcement }),
-    "announcements.readers": (f) => as(DEMO.teacher).announcements.readers({ id: f.announcement }),
-    "announcements.remind": (f) => as(DEMO.teacher).announcements.remind({ id: f.announcement }),
-    "memo.week": "self-scoped",
-    "memo.add": () =>
-      as(DEMO.teacher).memo.add({
-        weekOf: "2026-12-07",
-        heading: "x",
-        body: "y",
-        audience: { scope: "school" as const, to: "both" as const },
-      }),
-    "memo.edit": (f) =>
-      as(DEMO.teacher).memo.edit({
-        id: f.memoItem,
-        heading: "x",
-        body: "y",
-        audience: { scope: "school" as const, to: "both" as const },
-      }),
-    "memo.review": (f) =>
-      as(DEMO.teacher).memo.review({ id: f.memoItem, decision: { kind: "approve" } }),
-    "memo.publish": () => as(DEMO.teacher).memo.publish({ weekOf: "2026-12-07" }),
-    "memo.sendPlan": () => as(DEMO.teacher).memo.sendPlan({ weekOf: "2026-12-07" }),
-    "memo.preview": () => as(DEMO.teacher).memo.preview({ weekOf: "2026-12-07", reader: "parent" }),
-    "memo.settings": () => as(DEMO.office).memo.settings(),
-    "memo.setSettings": () => as(DEMO.office).memo.setSettings({ auto: false }),
-    "calendar.events": "self-scoped",
-    "calendar.sections": "self-scoped",
-    "calendar.otherSections": () => as(DEMO.parent).calendar.otherSections(),
-    "calendar.createPersonal": "self-scoped",
-    "calendar.saveSchoolEvent": () =>
-      as(DEMO.teacher).calendar.saveSchoolEvent({
-        title: "x",
-        kind: "event",
-        startsAt: "2026-12-01T09:00:00",
-        endsAt: "2026-12-01T10:00:00",
-        allDay: false,
-        audience: { scope: "school" },
-      }),
-    "calendar.deleteSchoolEvent": () =>
-      as(DEMO.billing).calendar.deleteSchoolEvent({ id: "event-science-fair" }),
-    "calendar.feed": (f) =>
-      as(DEMO.parent).calendar.feed({ scope: "section", sectionId: f.notTaught.id }),
-    "calendar.feedLink": (f) => as(DEMO.parent).calendar.feedLink({ sectionId: f.notTaught.id }),
-    "calendar.resetFeed": (f) => as(DEMO.parent).calendar.resetFeed({ sectionId: f.notTaught.id }),
-    "calendar.feedSettings": () => as(DEMO.teacher).calendar.feedSettings(),
-    "calendar.setFeedSettings": () =>
-      as(DEMO.teacher).calendar.setFeedSettings({
-        enabled: true,
-        offForRoles: [],
-        publicFeed: true,
-      }),
-    "messaging.threads": "self-scoped",
-    "messaging.inbox": "self-scoped",
-    "messaging.history": (f) => as(DEMO.office).messaging.history({ threadId: f.thread }),
-    ...Object.fromEntries(
-      Object.entries(staffCalls).map(([path, call]) => [path, () => call(as(DEMO.parent))]),
-    ),
-    "messaging.recipients": "self-scoped",
-    "messaging.start": (f) =>
-      as(DEMO.teacher).messaging.start({
-        sectionId: f.notTaught.id,
-        studentIds: [f.notTaught.student],
-        subject: "x",
-        body: "y",
-      }),
-    "messaging.send": (f) => as(DEMO.office).messaging.send({ threadId: f.thread, body: "y" }),
-    "messaging.update": (f) =>
-      as(DEMO.office).messaging.update({ threadId: f.thread, starred: true }),
-    "messaging.oversee": (f) =>
-      as(DEMO.teacher).messaging.oversee({ threadId: f.thread, reason: "check" }),
-    "imports.preview": () => as(DEMO.teacher).imports.preview({ csv: "x" }),
-    "imports.commit": () => as(DEMO.teacher).imports.commit({ csv: "x", decisions: {} }),
+    "announcements.markRead": [
+      {
+        ...nobody,
+        parent: "hidden",
+        student: "hidden",
+        teacher: "hidden",
+        office: "hidden",
+        billing: "hidden",
+      },
+      (c, f) => c.announcements.markRead({ id: f.announcement }),
+    ],
+    "announcements.readers": [nobody, (c, f) => c.announcements.readers({ id: f.announcement })],
+    "announcements.remind": [nobody, (c, f) => c.announcements.remind({ id: f.announcement })],
+    "memo.week": [everyone],
+    "memo.add": [
+      nobody,
+      (c) =>
+        c.memo.add({
+          weekOf: "2026-12-07",
+          heading: "x",
+          body: "y",
+          audience: { scope: "school" as const, to: "both" as const },
+        }),
+    ],
+    "memo.edit": [
+      {
+        ...nobody,
+        parent: "hidden",
+        student: "hidden",
+        teacher: "hidden",
+        office: "hidden",
+        billing: "hidden",
+      },
+      (c, f) =>
+        c.memo.edit({
+          id: f.memoItem,
+          heading: "x",
+          body: "y",
+          audience: { scope: "school" as const, to: "both" as const },
+        }),
+    ],
+    "memo.review": [
+      {
+        ...nobody,
+        parent: "hidden",
+        student: "hidden",
+        teacher: "hidden",
+        office: "hidden",
+        billing: "hidden",
+      },
+      (c, f) => c.memo.review({ id: f.memoItem, decision: { kind: "approve" } }),
+    ],
+    "memo.publish": [nobody, (c) => c.memo.publish({ weekOf: "2026-12-07" })],
+    "memo.sendPlan": [nobody],
+    "memo.preview": [nobody],
+    "memo.settings": [nobody],
+    "memo.setSettings": [nobody],
+    "calendar.events": [everyone],
+    "calendar.sections": [everyone],
+    "calendar.otherSections": [{ ...nobody, teacher: "yes" }, (c) => c.calendar.otherSections()],
+    "calendar.createPersonal": [everyone],
+    "calendar.saveSchoolEvent": [
+      officeOnly,
+      (c) =>
+        c.calendar.saveSchoolEvent({
+          title: "x",
+          kind: "event",
+          startsAt: "2026-12-01T09:00:00",
+          endsAt: "2026-12-01T10:00:00",
+          allDay: false,
+          audience: { scope: "school" },
+        }),
+    ],
+    "calendar.deleteSchoolEvent": [
+      officeOnly,
+      (c, f) => c.calendar.deleteSchoolEvent({ id: f.event }),
+    ],
+    "calendar.feed": [
+      nobody,
+      (c, f) => c.calendar.feed({ scope: "section", sectionId: f.notTaught.id }),
+    ],
+    "calendar.feedLink": [nobody, (c, f) => c.calendar.feedLink({ sectionId: f.notTaught.id })],
+    "calendar.resetFeed": [nobody, (c, f) => c.calendar.resetFeed({ sectionId: f.notTaught.id })],
+    "calendar.feedSettings": [nobody, (c) => c.calendar.feedSettings()],
+    "calendar.setFeedSettings": [
+      nobody,
+      (c) =>
+        c.calendar.setFeedSettings({
+          enabled: true,
+          offForRoles: [],
+          publicFeed: true,
+        }),
+    ],
+    "messaging.threads": [everyone],
+    "messaging.inbox": [everyone],
+    "messaging.history": [
+      { ...staff, parent: "hidden", student: "hidden", office: "hidden", billing: "hidden" },
+      (c, f) => c.messaging.history({ threadId: f.thread }),
+    ],
+    "staffHub.directory": [staff],
+    "staffHub.policy": [nobody],
+    "staffHub.preferences": [staff],
+    "staffHub.channel": [nobody],
+    "staffHub.inbox": [staff],
+    "staffHub.front": [staff],
+    "staffHub.activity": [staff],
+    "staffHub.destinations": [staff],
+    "staffHub.history": [{ ...staff, office: "hidden", billing: "hidden" }],
+    "staffHub.resolutions": [staff],
+    "staffHub.send": [{ ...nobody, teacher: "yes" }],
+    "staffHub.organise": [{ ...staff, office: "hidden", billing: "hidden" }],
+    "staffHub.act": [{ ...staff, office: "hidden", billing: "hidden" }],
+    "staffHub.state": [{ ...staff, office: "hidden", billing: "hidden" }],
+    "staffHub.forward": [nobody],
+    "staffHub.scheduled": [staff],
+    "staffHub.reschedule": [{ ...nobody, teacher: "hidden", office: "hidden", billing: "hidden" }],
+    "staffHub.reports": [officeOnly],
+    "staffHub.inspect": [{ ...nobody, office: "hidden" }],
+    "staffHub.review": [{ ...nobody, office: "hidden" }],
+    "staffHub.pulse": [staff],
+    "messaging.recipients": [everyone],
+    "messaging.start": [
+      officeOnly,
+      (c, f) =>
+        c.messaging.start({
+          sectionId: f.notTaught.id,
+          studentIds: [f.notTaught.student],
+          subject: "x",
+          body: "y",
+        }),
+    ],
+    "messaging.send": [
+      { ...staff, parent: "hidden", student: "hidden", office: "hidden", billing: "hidden" },
+      (c, f) => c.messaging.send({ threadId: f.thread, body: "y" }),
+    ],
+    "messaging.update": [
+      { ...staff, parent: "hidden", student: "hidden", office: "hidden", billing: "hidden" },
+      (c, f) => c.messaging.update({ threadId: f.thread, starred: true }),
+    ],
+    "messaging.oversee": [
+      officeOnly,
+      (c, f) => c.messaging.oversee({ threadId: f.thread, reason: "check" }),
+    ],
+    "imports.preview": [officeOnly, (c) => c.imports.preview({ csv: "x" })],
+    "imports.commit": [officeOnly, (c) => c.imports.commit({ csv: "x", decisions: {} })],
     // Office imports everything but grades (owner, 2026-12-10).
-    "imports.previewRecords": () =>
-      as(DEMO.office).imports.previewRecords({ kind: "grades", csv: "x" }),
-    "imports.commitRecords": () =>
-      as(DEMO.office).imports.commitRecords({ kind: "grades", csv: "x" }),
+    "imports.previewRecords": [
+      nobody,
+      (c) => c.imports.previewRecords({ kind: "grades", csv: "x" }),
+    ],
+    "imports.commitRecords": [nobody, (c) => c.imports.commitRecords({ kind: "grades", csv: "x" })],
     // The teacher's own Classroom classes and access: theirs alone.
-    "imports.classroomCourses": () => as(DEMO.parent).imports.classroomCourses(),
-    "imports.classroomConnect": "self-scoped",
+    "imports.classroomCourses": [
+      { ...nobody, teacher: "yes" },
+      (c) => c.imports.classroomCourses(),
+    ],
+    "imports.classroomConnect": [everyone],
     // A teacher imports their Classroom class only into a section they teach.
-    "imports.previewClassroom": (f) =>
-      as(DEMO.teacher).imports.previewClassroom({
-        courseId: `gc-${f.notTaught.id}`,
-        sectionId: SectionId.parse(f.notTaught.id),
-      }),
-    "imports.commitClassroom": (f) =>
-      as(DEMO.teacher).imports.commitClassroom({
-        courseId: `gc-${f.notTaught.id}`,
-        sectionId: SectionId.parse(f.notTaught.id),
-      }),
-    "exports.oneRoster": () => as(DEMO.teacher).exports.oneRoster({ email: false, parents: false }),
-    "exports.full": () => as(DEMO.office).exports.full(),
-    "feedback.send": "self-scoped",
-    "feedback.list": () => as(DEMO.teacher).feedback.list(),
-    "feedback.setStatus": () =>
-      as(DEMO.teacher).feedback.setStatus({ id: "x", status: "resolved" }),
-    "incidents.reportClient": "self-scoped",
-    "home.student": "self-scoped",
-    "home.teacher": "self-scoped",
-    "units.list": (f) => as(DEMO.parent).units.list({ sectionId: f.notTaught.id }),
-    "units.save": (f) =>
-      as(DEMO.teacher).units.save({
-        sectionId: f.notTaught.id,
-        title: "x",
-        hidden: false,
-        items: [],
-      }),
-    "units.move": (f) => as(DEMO.teacher).units.move({ id: f.unit, direction: "up" }),
-    "units.delete": (f) => as(DEMO.office).units.delete({ id: f.unit }),
-    "units.practice": (f) =>
-      as(DEMO.parent).units.practice({ id: f.unit, item: "any", questionIds: [], answers: [] }),
-    "units.syllabus": (f) => as(DEMO.parent).units.syllabus({ sectionId: f.notTaught.id }),
-    "units.saveSyllabus": (f) =>
-      as(DEMO.office).units.saveSyllabus({ sectionId: f.notTaught.id, body: { type: "doc" } }),
-    "rubrics.get": (f) =>
-      as(DEMO.parent).rubrics.get({
-        assignmentId: f.notTaught.assignment,
-        studentId: PersonId.parse(f.notTaught.student),
-      }),
-    "rubrics.save": (f) =>
-      as(DEMO.teacher).rubrics.save({ assignmentId: f.notTaught.assignment, criteria: [] }),
-    "rubrics.assess": (f) =>
-      as(DEMO.office).rubrics.assess({
-        assignmentId: f.notTaught.assignment,
-        studentId: PersonId.parse(f.notTaught.student),
-        picks: [],
-      }),
-    "discussions.list": (f) => as(DEMO.parent).discussions.list({ sectionId: f.notTaught.id }),
-    "discussions.get": (f) => as(DEMO.teacher).discussions.get({ id: f.discussion }),
-    "discussions.create": (f) =>
-      as(DEMO.teacher).discussions.create({
-        sectionId: f.notTaught.id,
-        title: "x",
-        prompt: { type: "doc" },
-        minWords: 0,
-        postFirst: false,
-        graded: null,
-      }),
-    "discussions.reply": (f) =>
-      as(DEMO.parent).discussions.reply({
-        id: f.discussion,
-        body: { type: "doc", content: [{ type: "text", text: "Hello" }] },
-        attachments: [],
-      }),
-    "quizzes.get": (f) => as(DEMO.teacher).quizzes.get({ assignmentId: f.quiz }),
-    "quizzes.save": (f) => as(DEMO.office).quizzes.save(quizDraft(f.quiz)),
-    "quizzes.take": (f) =>
-      as(DEMO.parent).quizzes.take({
-        assignmentId: f.quiz,
-        studentId: PersonId.parse(f.notTaught.student),
-      }),
-    "quizzes.start": (f) => as(DEMO.student612).quizzes.start({ assignmentId: f.quiz }),
-    "quizzes.submit": (f) =>
-      as(DEMO.student612).quizzes.submit({ assignmentId: f.quiz, answers: [] }),
-    "quizzes.log": (f) =>
-      as(DEMO.studentHigh).quizzes.log({ assignmentId: f.quiz, events: [leftTab] }),
-    "quizzes.mark": (f) =>
-      as(DEMO.office).quizzes.mark(essayMark(f.quiz, PersonId.parse(f.notTaught.student))),
-    "quizzes.stats": (f) => as(DEMO.parent).quizzes.stats({ assignmentId: f.quiz }),
+    "imports.previewClassroom": [
+      nobody,
+      (c, f) =>
+        c.imports.previewClassroom({
+          courseId: `gc-${f.notTaught.id}`,
+          sectionId: SectionId.parse(f.notTaught.id),
+        }),
+    ],
+    "imports.commitClassroom": [
+      nobody,
+      (c, f) =>
+        c.imports.commitClassroom({
+          courseId: `gc-${f.notTaught.id}`,
+          sectionId: SectionId.parse(f.notTaught.id),
+        }),
+    ],
+    "exports.oneRoster": [nobody, (c) => c.exports.oneRoster({ email: false, parents: false })],
+    "exports.full": [nobody, (c) => c.exports.full()],
+    "feedback.send": [everyone],
+    "feedback.list": [nobody, (c) => c.feedback.list()],
+    "feedback.setStatus": [nobody, (c) => c.feedback.setStatus({ id: "x", status: "resolved" })],
+    "incidents.reportClient": [everyone],
+    "home.student": [{ ...officeOnly, student: "yes" }],
+    "home.teacher": [everyone],
+    "units.list": [officeOnly, (c, f) => c.units.list({ sectionId: f.notTaught.id })],
+    "units.save": [
+      nobody,
+      (c, f) =>
+        c.units.save({
+          sectionId: f.notTaught.id,
+          title: "x",
+          hidden: false,
+          items: [],
+        }),
+    ],
+    "units.move": [nobody, (c, f) => c.units.move({ id: f.unit, direction: "up" })],
+    "units.delete": [nobody, (c, f) => c.units.delete({ id: f.unit })],
+    "units.practice": [
+      { ...nobody, office: "hidden" },
+      (c, f) => c.units.practice({ id: f.unit, item: "any", questionIds: [], answers: [] }),
+    ],
+    "units.syllabus": [officeOnly, (c, f) => c.units.syllabus({ sectionId: f.notTaught.id })],
+    "units.saveSyllabus": [
+      nobody,
+      (c, f) => c.units.saveSyllabus({ sectionId: f.notTaught.id, body: { type: "doc" } }),
+    ],
+    "rubrics.get": [
+      officeOnly,
+      (c, f) =>
+        c.rubrics.get({
+          assignmentId: f.notTaught.assignment,
+          studentId: PersonId.parse(f.notTaught.student),
+        }),
+    ],
+    "rubrics.save": [
+      nobody,
+      (c, f) => c.rubrics.save({ assignmentId: f.notTaught.assignment, criteria: [] }),
+    ],
+    "rubrics.assess": [
+      nobody,
+      (c, f) =>
+        c.rubrics.assess({
+          assignmentId: f.notTaught.assignment,
+          studentId: PersonId.parse(f.notTaught.student),
+          picks: [],
+        }),
+    ],
+    "discussions.list": [officeOnly, (c, f) => c.discussions.list({ sectionId: f.notTaught.id })],
+    "discussions.get": [officeOnly, (c, f) => c.discussions.get({ id: f.discussion })],
+    "discussions.create": [
+      nobody,
+      (c, f) =>
+        c.discussions.create({
+          sectionId: f.notTaught.id,
+          title: "x",
+          prompt: { type: "doc" },
+          minWords: 0,
+          postFirst: false,
+          graded: null,
+        }),
+    ],
+    // The office reads a class's discussions, as it does the class's other work, and never posts.
+    "discussions.reply": [
+      nobody,
+      (c, f) =>
+        c.discussions.reply({
+          id: f.discussion,
+          body: { type: "doc", content: [{ type: "text", text: "Hello" }] },
+          attachments: [],
+        }),
+    ],
+    "quizzes.get": [officeOnly, (c, f) => c.quizzes.get({ assignmentId: f.quiz })],
+    "quizzes.save": [nobody, (c, f) => c.quizzes.save(quizDraft(f.quiz))],
+    "quizzes.take": [
+      officeOnly,
+      (c, f) =>
+        c.quizzes.take({
+          assignmentId: f.quiz,
+          studentId: PersonId.parse(f.notTaught.student),
+        }),
+    ],
+    "quizzes.start": [nobody, (c, f) => c.quizzes.start({ assignmentId: f.quiz })],
+    "quizzes.submit": [nobody, (c, f) => c.quizzes.submit({ assignmentId: f.quiz, answers: [] })],
+    "quizzes.log": [nobody, (c, f) => c.quizzes.log({ assignmentId: f.quiz, events: [leftTab] })],
+    "quizzes.mark": [
+      nobody,
+      (c, f) => c.quizzes.mark(essayMark(f.quiz, PersonId.parse(f.notTaught.student))),
+    ],
+    "quizzes.stats": [officeOnly, (c, f) => c.quizzes.stats({ assignmentId: f.quiz })],
     // A parent sees and books only their own children's teachers' slots, and only for them.
-    "conferences.list": "self-scoped",
-    "conferences.offer": () =>
-      as(DEMO.parent).conferences.offer({
-        date: "2030-01-01",
-        time: "09:00",
-        minutes: 15,
-        count: 1,
-      }),
-    "conferences.book": (f) =>
-      as(DEMO.parent).conferences.book({
-        slotId: "conference-1",
-        studentId: PersonId.parse(f.notTaught.student),
-      }),
-    "conferences.cancel": () => as(DEMO.office).conferences.cancel({ slotId: "conference-1" }),
+    "conferences.list": [everyone],
+    "conferences.offer": [
+      { ...nobody, teacher: "yes" },
+      (c) =>
+        c.conferences.offer({
+          date: "2030-01-01",
+          time: "09:00",
+          minutes: 15,
+          count: 1,
+        }),
+    ],
+    "conferences.book": [
+      { ...nobody, student: "hidden", office: "hidden", billing: "hidden" },
+      (c, f) =>
+        c.conferences.book({
+          slotId: "conference-1",
+          studentId: PersonId.parse(f.notTaught.student),
+        }),
+    ],
+    "conferences.cancel": [
+      {
+        ...nobody,
+        parent: "hidden",
+        student: "hidden",
+        teacher: "hidden",
+        office: "hidden",
+        billing: "hidden",
+      },
+      (c, f) => c.conferences.cancel({ slotId: f.slot }),
+    ],
     // Lunch: families and staff order only for their own; only people who manage lunch set it up.
-    "lunch.menus": "self-scoped",
-    "lunch.order": (f) =>
-      as(DEMO.parent).lunch.order({
-        personId: PersonId.parse(f.notTaught.student),
-        date: "2026-12-14",
-        optionId: "lunch-1-1",
-      }),
-    "lunch.saveWeek": () =>
-      as(DEMO.teacher).lunch.saveWeek({
-        startsOn: "2030-01-07",
-        deadline: "2030-01-04T12:00",
-        options: [],
-      }),
-    "lunch.list": () => as(DEMO.billing).lunch.list({ startsOn: "2026-12-14" }),
-    "lunch.settings": () => as(DEMO.parent).lunch.settings(),
-    "lunch.saveSettings": () => as(DEMO.teacher).lunch.saveSettings({ orderers: [] }),
+    "lunch.menus": [everyone],
+    "lunch.order": [
+      nobody,
+      (c, f) =>
+        c.lunch.order({
+          personId: PersonId.parse(f.notTaught.student),
+          date: "2026-12-14",
+          optionId: "lunch-1-1",
+        }),
+    ],
+    "lunch.saveWeek": [
+      officeOnly,
+      (c) =>
+        c.lunch.saveWeek({
+          startsOn: "2030-01-07",
+          deadline: "2030-01-04T12:00",
+          options: [],
+        }),
+    ],
+    "lunch.list": [officeOnly, (c) => c.lunch.list({ startsOn: "2026-12-14" })],
+    "lunch.settings": [officeOnly, (c) => c.lunch.settings()],
+    "lunch.saveSettings": [officeOnly, (c) => c.lunch.saveSettings({ orderers: [] })],
     // Projects are staff work; only the owner, helpers and Principal edit one, owner and Principal delete.
-    "projects.list": () => as(DEMO.parent).projects.list(),
-    "projects.delete": () => as(DEMO.teacher).projects.delete({ id: "project-winter-concert" }),
-    "projects.create": () =>
-      as(DEMO.student612).projects.create({ title: "x", ownerId: DEMO.teacher }),
-    "projects.update": () =>
-      as(DEMO.office).projects.update({ id: "project-science-fair", title: "x" }),
-    "projects.move": () =>
-      as(DEMO.office).projects.move({ id: "project-science-fair", stage: "done" }),
-    "projects.comment": () =>
-      as(DEMO.parent).projects.comment({ id: "project-science-fair", body: "x" }),
+    "projects.list": [staff, (c) => c.projects.list()],
+    "projects.delete": [nobody, (c) => c.projects.delete({ id: "project-winter-concert" })],
+    "projects.create": [staff, (c) => c.projects.create({ title: "x", ownerId: DEMO.teacher })],
+    "projects.update": [
+      { ...nobody, teacher: "yes" },
+      (c) => c.projects.update({ id: "project-science-fair", title: "x" }),
+    ],
+    "projects.move": [
+      { ...nobody, teacher: "yes" },
+      (c) => c.projects.move({ id: "project-science-fair", stage: "done" }),
+    ],
+    "projects.comment": [
+      staff,
+      (c) => c.projects.comment({ id: "project-science-fair", body: "x" }),
+    ],
     // Groups that aren't classes: whoever holds manageGroups, by default only the Principal (issue 483).
-    "groups.list": "self-scoped",
-    "groups.save": () =>
-      as(DEMO.office).groups.save({
-        name: "x",
-        kindId: "activity",
-        ownerId: DEMO.teacher,
-        studentIds: [],
-        staffIds: [],
-        schedule: null,
-      }),
-    "groups.delete": () => as(DEMO.teacher).groups.delete({ id: "group-reading" }),
-    "groups.saveKinds": () =>
-      as(DEMO.office).groups.saveKinds({ kinds: [{ id: "x", name: "x", private: true }] }),
+    "groups.list": [everyone],
+    "groups.save": [
+      nobody,
+      (c) =>
+        c.groups.save({
+          name: "x",
+          kindId: "activity",
+          ownerId: DEMO.teacher,
+          studentIds: [],
+          staffIds: [],
+          schedule: null,
+        }),
+    ],
+    "groups.delete": [nobody, (c) => c.groups.delete({ id: "group-reading" })],
+    "groups.saveKinds": [
+      nobody,
+      (c) => c.groups.saveKinds({ kinds: [{ id: "x", name: "x", private: true }] }),
+    ],
     // Attendance in groups (issue 511): the school by managers, a group by its owner too, and the
     // register by the group's own staff only.
-    "groups.allowAttendance": () => as(DEMO.office).groups.allowAttendance({ allowed: true }),
-    "groups.setAttendance": () =>
-      as(DEMO.teacher).groups.setAttendance({ id: "group-reading", on: false }),
-    "attendance.groupToday": () =>
-      as(DEMO.principal).attendance.groupToday({ groupId: "group-soccer" }),
-    "attendance.takeGroup": () =>
-      as(DEMO.office).attendance.takeGroup({
-        groupId: "group-soccer",
-        entries: [],
-        date: "2026-12-09",
-      }),
+    "groups.allowAttendance": [nobody, (c) => c.groups.allowAttendance({ allowed: true })],
+    "groups.setAttendance": [
+      nobody,
+      (c) => c.groups.setAttendance({ id: "group-reading", on: false }),
+    ],
+    "attendance.groupToday": [
+      { ...nobody, teacher: "hidden" },
+      (c) => c.attendance.groupToday({ groupId: "group-soccer" }),
+    ],
+    "attendance.takeGroup": [
+      { ...nobody, teacher: "hidden" },
+      (c) =>
+        c.attendance.takeGroup({
+          groupId: "group-soccer",
+          entries: [],
+          date: "2026-12-09",
+        }),
+    ],
     // Alerts and webhooks: Principal only.
-    "alerts.audience": () => as(DEMO.office).alerts.audience(),
-    "alerts.send": () =>
-      as(DEMO.office).alerts.send({ template: "custom", message: "x", test: false }),
-    "alerts.latest": () => as(DEMO.teacher).alerts.latest(),
-    "drills.list": () => as(DEMO.office).drills.list(),
-    "drills.record": () =>
-      as(DEMO.teacher).drills.record({
-        kind: "fire",
-        heldOn: "2026-12-01",
-        startsAt: "10:00",
-        ledBy: "x",
-        minutes: 5,
-        notes: "",
-      }),
+    "alerts.audience": [nobody, (c) => c.alerts.audience()],
+    "alerts.send": [
+      nobody,
+      (c) => c.alerts.send({ template: "custom", message: "x", test: false }),
+    ],
+    "alerts.latest": [nobody, (c) => c.alerts.latest()],
+    "drills.list": [nobody, (c) => c.drills.list()],
+    "drills.record": [
+      nobody,
+      (c) =>
+        c.drills.record({
+          kind: "fire",
+          heldOn: "2026-12-01",
+          startsAt: "10:00",
+          ledBy: "x",
+          minutes: 5,
+          notes: "",
+        }),
+    ],
     // Drill attendance (issue 541): staff only; marking someone else and the setting need recordDrills.
-    "drills.mine": () => as(DEMO.parent).drills.mine(),
-    "drills.mark": () =>
-      as(DEMO.teacher).drills.mark({ drillId: "drill-none", personId: DEMO.office, present: true }),
-    "drills.followUp": () =>
-      as(DEMO.parent).drills.followUp({ drillId: "drill-none", followUp: "x" }),
-    "drills.setSelfMark": () => as(DEMO.office).drills.setSelfMark({ allowed: false }),
+    "drills.mine": [staff, (c) => c.drills.mine()],
+    "drills.mark": [
+      officeOnly,
+      (c, f) => c.drills.mark({ drillId: f.drill, personId: DEMO.office, present: true }),
+    ],
+    "drills.followUp": [staff, (c, f) => c.drills.followUp({ drillId: f.drill, followUp: "x" })],
+    "drills.setSelfMark": [nobody, (c) => c.drills.setSelfMark({ allowed: false })],
     // Fixing or removing a drill and its kinds need recordDrills.
-    "drills.change": () =>
-      as(DEMO.teacher).drills.change({
-        kind: "fire",
-        heldOn: "2026-12-01",
-        startsAt: "10:00",
-        ledBy: "x",
-        minutes: 5,
-        notes: "",
-        drillId: "drill-none",
-      }),
-    "drills.remove": () => as(DEMO.office).drills.remove({ drillId: "drill-none" }),
-    "drills.renameKind": () => as(DEMO.teacher).drills.renameKind({ kind: "fire", to: "x" }),
-    "drills.removeKind": () => as(DEMO.office).drills.removeKind({ kind: "fire" }),
+    "drills.change": [
+      nobody,
+      (c) =>
+        c.drills.change({
+          kind: "fire",
+          heldOn: "2026-12-01",
+          startsAt: "10:00",
+          ledBy: "x",
+          minutes: 5,
+          notes: "",
+          drillId: "drill-none",
+        }),
+    ],
+    "drills.remove": [nobody, (c) => c.drills.remove({ drillId: "drill-none" })],
+    "drills.renameKind": [nobody, (c) => c.drills.renameKind({ kind: "fire", to: "x" })],
+    "drills.removeKind": [nobody, (c) => c.drills.removeKind({ kind: "fire" })],
     // Curriculum standard sets (issue 606): the Principal and whoever the school gives manageStandards.
-    "standards.sets": () => as(DEMO.teacher).standards.sets(),
-    "standards.list": () => as(DEMO.office).standards.list({ setId: "standards-math" }),
-    "standards.preview": () =>
-      as(DEMO.teacher).standards.preview({ source: { kind: "case", file: "{}" } }),
-    "standards.import": () =>
-      as(DEMO.parent).standards.import({ source: { kind: "case", file: "{}" }, fingerprint: "x" }),
-    "standards.setActive": () =>
-      as(DEMO.office).standards.setActive({ setId: "standards-math", active: false }),
-    "standards.choices": (f) => as(DEMO.teacher).standards.choices({ sectionId: f.notTaught.id }),
-    "standards.coverage": (f) => as(DEMO.teacher).standards.coverage({ sectionId: f.notTaught.id }),
-    "webhooks.list": () => as(DEMO.office).webhooks.list(),
-    "webhooks.create": () =>
-      as(DEMO.office).webhooks.create({
-        url: "https://example.com/hook",
-        events: ["alert.sent"],
-        allowPrivate: false,
-      }),
-    "webhooks.setPaused": () => as(DEMO.office).webhooks.setPaused({ id: "any", paused: true }),
-    "webhooks.delete": () => as(DEMO.office).webhooks.delete({ id: "any" }),
-    "webhooks.test": () => as(DEMO.office).webhooks.test({ id: "any" }),
-    "webhooks.resend": () => as(DEMO.office).webhooks.resend({ deliveryId: "any" }),
+    "standards.sets": [nobody, (c) => c.standards.sets()],
+    "standards.list": [nobody, (c) => c.standards.list({ setId: "standards-math" })],
+    "standards.preview": [
+      nobody,
+      (c) => c.standards.preview({ source: { kind: "case", file: "{}" } }),
+    ],
+    "standards.import": [
+      nobody,
+      (c) => c.standards.import({ source: { kind: "case", file: "{}" }, fingerprint: "x" }),
+    ],
+    "standards.setActive": [
+      nobody,
+      (c) => c.standards.setActive({ setId: "standards-math", active: false }),
+    ],
+    "standards.choices": [nobody, (c, f) => c.standards.choices({ sectionId: f.notTaught.id })],
+    "standards.coverage": [
+      officeOnly,
+      (c, f) => c.standards.coverage({ sectionId: f.notTaught.id }),
+    ],
+    "webhooks.list": [nobody, (c) => c.webhooks.list()],
+    "webhooks.create": [
+      nobody,
+      (c) =>
+        c.webhooks.create({
+          url: "https://example.com/hook",
+          events: ["alert.sent"],
+          allowPrivate: false,
+        }),
+    ],
+    "webhooks.setPaused": [nobody, (c) => c.webhooks.setPaused({ id: "any", paused: true })],
+    "webhooks.delete": [nobody, (c) => c.webhooks.delete({ id: "any" })],
+    "webhooks.test": [nobody, (c) => c.webhooks.test({ id: "any" })],
+    "webhooks.resend": [nobody, (c) => c.webhooks.resend({ deliveryId: "any" })],
     // Staff links are for staff; the Principal and Office add and remove them (issue 486).
-    "links.list": () => as(DEMO.parent).links.list(),
-    "links.create": () => as(DEMO.teacher).links.create({ title: "x", url: "https://example.com" }),
-    "links.delete": () => as(DEMO.teacher).links.delete({ id: "link-lunch" }),
-    "links.pin": () => as(DEMO.student612).links.pin({ id: "link-lunch", pinned: true }),
+    "links.list": [staff, (c) => c.links.list()],
+    "links.create": [officeOnly, (c) => c.links.create({ title: "x", url: "https://example.com" })],
+    "links.delete": [officeOnly, (c) => c.links.delete({ id: "link-lunch" })],
+    "links.pin": [staff, (c) => c.links.pin({ id: "link-handbook", pinned: true })],
     // Each person sees only the surveys they were asked; a survey they weren't asked is NOT_FOUND.
-    "surveys.list": "self-scoped",
-    "surveys.create": () =>
-      as(DEMO.teacher).surveys.create({
-        title: "x",
-        audience: { kind: "staff" },
-        questions: [{ kind: "short", text: "x" }],
-        closesOn: "2030-01-01",
-      }),
-    "surveys.answer": () => as(DEMO.teacher).surveys.answer({ id: "any", answers: [] }),
-    "surveys.close": () => as(DEMO.office).surveys.close({ id: "any" }),
-    "surveys.results": () => as(DEMO.teacher).surveys.results({ id: "any" }),
-    "surveys.setRules": () =>
-      as(DEMO.office).surveys.setRules({ youngestGrade: null, minGroup: 5 }),
+    "surveys.list": [everyone],
+    "surveys.create": [
+      nobody,
+      (c) =>
+        c.surveys.create({
+          title: "x",
+          audience: { kind: "staff" },
+          questions: [{ kind: "short", text: "x" }],
+          closesOn: "2030-01-01",
+        }),
+    ],
+    "surveys.answer": [
+      { ...staff, parent: "hidden", student: "hidden" },
+      (c, f) => c.surveys.answer({ id: f.survey, answers: ["x"] }),
+    ],
+    "surveys.close": [nobody, (c) => c.surveys.close({ id: "any" })],
+    "surveys.results": [nobody, (c) => c.surveys.results({ id: "any" })],
+    "surveys.setRules": [nobody, (c) => c.surveys.setRules({ youngestGrade: null, minGroup: 5 })],
   };
 
-  it("every served procedure declares a viewer it refuses, or that it is self-scoped", async () => {
+  /** What a call's code says about access: a bad or clashing input got past the check. */
+  const OUTCOME: Record<string, string> = {
+    FORBIDDEN: "no",
+    NOT_FOUND: "hidden",
+    ok: "yes",
+    BAD_REQUEST: "yes",
+    CONFLICT: "yes",
+  };
+
+  it("every served procedure answers each person as the table says (issue 875)", async () => {
     expect(servedProcedures().toSorted()).toEqual(Object.keys(authorization).toSorted());
     const f = await fixture();
+    const sections = await sectionsOf();
+    const everyStudent = new Set(sections.flatMap((s) => s.studentIds));
+    const inClassesOf = (id: PersonId) =>
+      sections.filter((s) => [...s.teacherIds, ...s.studentIds].includes(id));
+    // Whose IDs may appear in what each person gets back; the office may see everyone's.
+    const { groups, kinds } = await as(DEMO.principal).groups.list();
+    const openKinds = new Set(kinds.filter((k) => !k.private).map((k) => k.id));
+    const maySee: Partial<Record<Viewer, PersonId[]>> = {
+      parent: (await as(DEMO.parent).core.me()).students.map((s) => s.id),
+      student: inClassesOf(DEMO.student612).flatMap((s) => s.studentIds),
+      teacher: [
+        ...inClassesOf(DEMO.teacher).flatMap((s) => s.studentIds),
+        ...groups.filter((g) => openKinds.has(g.kindId)).flatMap((g) => g.studentIds),
+      ],
+      billing: [],
+      noRole: [],
+    };
+    const wrong: string[] = [];
+    const ask = async (who: Viewer, past: boolean) => {
+      // Its own address, so the table doesn't spend the other tests' calls for the minute.
+      const c = on[A_HOST]!(VIEWERS[who], { "x-forwarded-for": `table-${who}` });
+      for (const [path, entry] of Object.entries(authorization)) {
+        if (entry === "public" || (entry[0][who] === "yes") !== past) continue;
+        const listed = unauthenticated[path];
+        const call = entry[1] ?? (typeof listed === "function" ? listed : undefined);
+        if (!call) throw new Error(`${path} has no call`);
+        let answer = "";
+        // One at a time, as one person's screens would: a later call can depend on an earlier one.
+        const result = await code(
+          call(c, f).then((value) => {
+            answer = JSON.stringify(value) ?? "";
+          }),
+        );
+        const got = OUTCOME[result] ?? result;
+        if (got !== entry[0][who])
+          wrong.push(`${path} as ${who}: ${got} (${result}), not ${entry[0][who]}`);
+        const allowed = maySee[who];
+        for (const id of allowed ? everyStudent : [])
+          if (!allowed?.includes(id) && answer.includes(JSON.stringify(id)))
+            wrong.push(`${path} as ${who}: names ${id}`);
+      }
+    };
+    const viewers: Viewer[] = ["parent", "student", "teacher", "office", "billing", "noRole"];
     const before = await auditIds();
-    const allowed: string[] = [];
-    for (const [path, call] of Object.entries(authorization)) {
-      if (typeof call === "string") continue;
-      // A record the viewer may not know of is NOT_FOUND rather than FORBIDDEN (docs/privacy.md).
-      const answer = await code(call(f));
-      if (answer !== "FORBIDDEN" && answer !== "NOT_FOUND") allowed.push(`${path}: ${answer}`);
-    }
-    expect(allowed).toEqual([]);
+    // Refusals first and together: they change nothing, so they can't disturb each other.
+    await Promise.all(viewers.map((who) => ask(who, false)));
+    expect(wrong).toEqual([]);
     // A refused call leaves no entry: no change happened, and a refused read discloses nothing.
     expect([...(await auditIds())].filter((id) => !before.has(id))).toEqual([]);
+    for (const who of viewers) await ask(who, true);
+    expect(wrong).toEqual([]);
+    // Over a thousand calls: about 5 s on CI, which is the default limit.
+  }, 60_000);
+
+  it("another family's child and another teacher's class stay closed for each kind of record (issue 875)", async () => {
+    const { notTaught } = await fixture();
+    const sectionId = SectionId.parse(notTaught.id);
+    const studentId = PersonId.parse(notTaught.student);
+    const principal = as(DEMO.principal);
+    const section = (await sectionsOf()).find((s) => s.id === sectionId)!;
+    const itsTeacher = section.teacherIds[0]!;
+    const db = index.schoolDb(dbUrl("a"));
+    const t = index.schoolSchema;
+    const [guardian] = await db
+      .select()
+      .from(t.guardianship)
+      .where(and(eq(t.guardianship.studentId, studentId), eq(t.guardianship.seesGrades, true)));
+
+    // Another family's conversation, the class's own file and the child's handed-in file.
+    const [thread] = await as(itsTeacher).messaging.start({
+      sectionId,
+      studentIds: [studentId],
+      subject: "Reading at home",
+      body: "x",
+    });
+    const threadId = thread!.id;
+    const upload = async () => {
+      const res = await app.fetch(
+        new Request(`http://${A_HOST}/files`, {
+          method: "POST",
+          headers: { "content-type": "text/plain", cookie: await on[A_HOST]!.cookie(itsTeacher) },
+          body: "hello",
+        }),
+      );
+      const { key } = z.object({ key: z.string() }).parse(await res.json());
+      return { kind: "file" as const, key, name: "work.txt", type: "text/plain" };
+    };
+    const [classFile, workFile] = [await upload(), await upload()];
+    await db
+      .update(t.lineItem)
+      .set({ attachments: [classFile] })
+      .where(eq(t.lineItem.id, notTaught.assignment));
+    await db
+      .insert(t.submission)
+      .values({
+        schoolId: schoolA,
+        lineItemId: notTaught.assignment,
+        studentId,
+        text: "x",
+        attachments: [workFile],
+        submittedAt: "2026-12-08T09:00:00",
+      })
+      .onConflictDoUpdate({
+        target: [t.submission.lineItemId, t.submission.studentId],
+        set: { attachments: [workFile] },
+      });
+    const download = async (who: string, key: string, host = A_HOST) => {
+      const cookie = await on[A_HOST]!.cookie(who);
+      return (await app.fetch(new Request(`http://${host}/files/${key}`, { headers: { cookie } })))
+        .status;
+    };
+
+    const range = { from: "2026-12-01", to: "2026-12-31" };
+    const kinds: Record<string, (c: ApiClient) => Promise<unknown>> = {
+      classes: (c) => c.core.sections({ studentId }),
+      grades: (c) => c.gradebook.studentGrades({ studentId }),
+      "grade trend": (c) => c.gradebook.trend({ studentId }),
+      "class page": (c) => c.gradebook.classPage({ studentId, sectionId }),
+      work: (c) => c.assignments.get({ assignmentId: notTaught.assignment, studentId }),
+      "to-do list": (c) => c.assignments.todo({ studentId }),
+      attendance: (c) => c.attendance.forStudent({ studentId }),
+      messages: (c) => c.messaging.history({ threadId }),
+      reply: (c) => c.messaging.send({ threadId, body: "x" }),
+      calendar: (c) => c.calendar.events({ ...range, studentId }),
+      announcements: (c) => c.announcements.list({ studentId }),
+      "calendar link": (c) => c.calendar.feedLink({ sectionId }),
+    };
+    const exported: typeof kinds = {
+      OneRoster: (c) => c.exports.oneRoster({ email: false, parents: false }),
+      "full export": (c) => c.exports.full(),
+      "class calendar file": (c) => c.calendar.feed({ scope: "section", sectionId }),
+      "attendance register": (c) => c.attendance.register(range),
+    };
+    const refused = ["FORBIDDEN", "NOT_FOUND"];
+    for (const who of [DEMO.parent, DEMO.student612, DEMO.teacher, DEMO.billing]) {
+      for (const [kind, call] of Object.entries({ ...kinds, ...exported }))
+        expect([who, kind, refused.includes(await code(call(as(who))))]).toEqual([who, kind, true]);
+      for (const { key } of [classFile, workFile])
+        expect([who, await download(who, key)]).toEqual([who, 404]);
+    }
+    // The records are real: the child's own guardian reads each of them.
+    const own = guardian!.guardianId;
+    for (const [kind, call] of Object.entries(kinds))
+      expect([kind, await code(call(as(own)))]).toEqual([kind, "ok"]);
+    for (const { key } of [classFile, workFile]) expect(await download(own, key)).toBe(200);
+
+    // On the other school's address, the session, the file links and the calendar link do nothing.
+    const bPrincipal = (await signIn(B_PRINCIPAL, B_HOST)).cookie;
+    const { url } = await as(own).calendar.feedLink();
+    const feed = async (host: string) => {
+      const address = new URL(url);
+      address.host = host;
+      const headers = { "x-forwarded-for": "203.0.113.9" };
+      return (await app.fetch(new Request(address, { headers }))).status;
+    };
+    expect([await feed(A_HOST), await feed(B_HOST)]).toEqual([200, 404]);
+    expect(await code(clientOn(B_HOST, await on[A_HOST]!.cookie(own)).core.me())).toBe(
+      "UNAUTHORIZED",
+    );
+    for (const { key } of [classFile, workFile]) {
+      expect(await download(own, key, B_HOST)).toBe(401);
+      const asB = new Request(`http://${B_HOST}/files/${key}`, { headers: { cookie: bPrincipal } });
+      expect((await app.fetch(asB)).status).toBe(404);
+    }
+    expect((await principal.core.me()).school.id).toBe(schoolA);
+  });
+
+  it("a parent's or other teacher's view of a class never lists its students (issue 875)", async () => {
+    const parent = as(DEMO.parent);
+    const kids = (await parent.core.me()).students.map((s) => s.id);
+    const studentId = DEMO.student612;
+    const listed = async (c: ApiClient) => {
+      const classes = await c.core.sections({ studentId });
+      const grades = await c.gradebook.studentGrades({ studentId });
+      const todo = await c.assignments.todo({ studentId });
+      const work = await Promise.all(
+        todo.map((x) => c.assignments.get({ assignmentId: x.lineItem.id, studentId })),
+      );
+      expect([classes.length, grades.length, todo.length].every((n) => n > 0)).toBe(true);
+      return [classes, ...[grades, todo, work].map((rows) => rows.map((r) => r.section))].flat();
+    };
+    for (const s of await listed(parent))
+      expect(s.studentIds.filter((id) => !kids.includes(id))).toEqual([]);
+    // A teacher of one of the child's classes: that class whole, the others only the child.
+    const seen = await listed(as(DEMO.teacher));
+    const others = seen.filter((s) => !s.teacherIds.includes(DEMO.teacher));
+    expect(others.length).toBeGreaterThan(0);
+    for (const s of others) expect(s.studentIds).toEqual([studentId]);
+    expect(seen.some((s) => s.studentIds.length > 1)).toBe(true);
+    // A student's own classes keep their classmates, and the office sees every list.
+    const office = await as(DEMO.office).core.sections({ studentId });
+    expect(await as(studentId).core.sections({ studentId })).toEqual(office);
   });
 
   // What each served procedure leaves in the audit log: the entry it writes with audit.change, "read"
@@ -2834,7 +3353,8 @@ describePostgres("forbidden calls on PostgreSQL", () => {
       );
     for (let i = 0; i < FEED_FETCHES_PER_MINUTE; i++) expect((await feed()).status).toBe(404);
     expect((await feed()).status).toBe(429);
-    const send = () => code(fresh(DEMO.billing).feedback.send({ page: "/", note: `Loop ${run}` }));
+    const send = () =>
+      code(fresh(DEMO.homeroomTeacher).feedback.send({ page: "/", note: `Loop ${run}` }));
     for (let i = 0; i < FEEDBACK_NOTES_PER_HOUR; i++) expect(await send()).toBe("ok");
     expect(await send()).toBe("TOO_MANY_REQUESTS");
   });
