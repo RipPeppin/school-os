@@ -1008,11 +1008,11 @@ export const gradebook = {
     return audit.change(db, async (tx) => {
       await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`rules:${sectionId}`}))`);
       const before = await rulesOf(tx, sectionId);
-      // Without IDs: a new category has none until it is saved, and its reply can be lost.
-      const contents = (r: GradingRules, list: Omit<(typeof categories)[number], "id">[]) => [
+      // A new category is sent without an ID and its reply can be lost, so it takes the one in its place.
+      const contents = (r: GradingRules, list: typeof categories) => [
         r.latePercentPerDay,
         r.missingPercent,
-        list.map((c) => [c.name, c.weight, c.dropLowest]),
+        list.map((c, i) => [c.id ?? before.categories[i]?.id, c.name, c.weight, c.dropLowest]),
       ];
       refuseStaleList(
         { version: JSON.stringify(before), contents: contents(before, before.categories) },

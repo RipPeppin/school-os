@@ -21,7 +21,7 @@ export const GradingSettings = GradingRules.extend({
 });
 
 /** A grade category's name and its share of the grade, 0–1. */
-const CategoryShare = z.object({
+export const CategoryShare = z.object({
   name: z.string().trim().min(1).max(100),
   weight: z.number().min(0).max(1),
 });

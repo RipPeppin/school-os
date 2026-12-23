@@ -1,4 +1,4 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 import { importClassWithTeacher } from "./import-files.ts";
 import { open, test, toast } from "./people.ts";
 
@@ -127,4 +127,54 @@ test("two people change one class's categories: the older editor is told and loa
   await row(teacher, 1).getByLabel("Weight (%)").fill("10");
   await teacher.getByRole("button", { name: "Save rules" }).click();
   await expect(toast(teacher, "Grading rules saved")).toBeVisible();
+});
+
+/** Types while the app asks again in the background, as after coming back to its tab half a minute later. */
+async function typeThroughRefresh(page: Page, call: RegExp, box: Locator) {
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => (answer = resolve));
+  await page.route(call, async (route) => {
+    await held;
+    await route.continue();
+  });
+  await box.fill("Prac");
+  const asked = page.waitForRequest(call);
+  const answered = page.waitForResponse(call);
+  await page.clock.setFixedTime(Date.now() + 60 * 60_000);
+  await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+  await asked;
+  await page.keyboard.type("ti", { delay: 100 });
+  answer();
+  await answered;
+  await page.keyboard.type("ce", { delay: 100 });
+  await expect(box).toHaveValue("Practice");
+  await expect(box).toBeFocused();
+}
+
+test("a refresh in the background leaves what someone is typing in either list alone", async ({
+  as,
+}) => {
+  const principal = await as("staff-principal");
+  const { sectionId, teacherId } = await importClassWithTeacher(
+    await as("staff-office"),
+    principal,
+  );
+  const teacher = await as(teacherId);
+  await open(teacher, `/classes/${sectionId}/grades`);
+  await teacher.getByRole("button", { name: "Grading rules" }).click();
+  const rules = teacher.getByRole("dialog", { name: "Grading rules" });
+  await typeThroughRefresh(
+    teacher,
+    /gradebook\/gradingRules/,
+    rules.getByRole("textbox", { name: "Category" }).first(),
+  );
+
+  // The school's list: typed, never saved, so other journeys keep theirs.
+  await open(principal, "/school-settings");
+  const list = principal.getByRole("region", { name: "Grade categories" });
+  await typeThroughRefresh(
+    principal,
+    /gradebook\/standardCategories/,
+    list.getByRole("textbox", { name: "Category" }).first(),
+  );
 });

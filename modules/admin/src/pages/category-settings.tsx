@@ -4,6 +4,7 @@ import {
   categoriesProblem,
   categoriesToSave,
   draftCategories,
+  useLoadTheirs,
 } from "@school-os/module-gradebook";
 import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
@@ -27,8 +28,7 @@ export function CategorySection() {
   const { t } = useTranslation();
   const standard = useStandardCategories();
   const allow = useSetTeachersChangeCategories();
-  // Loading someone else's version starts the form again from it.
-  const [round, setRound] = useState(0);
+  const { round, theirs } = useLoadTheirs(standard.refetch);
   return (
     <PageSection title={t("schoolSettings.categories.title")}>
       {standard.data ? (
@@ -49,15 +49,7 @@ export function CategorySection() {
             }
           />
           <div key={round} tabIndex={-1} ref={round ? focus : undefined} className="outline-none">
-            <StandardList
-              opened={standard.data}
-              theirs={{
-                load: () =>
-                  void standard.refetch().then((now) => now.isSuccess && setRound((n) => n + 1)),
-                pending: standard.isRefetching,
-                failed: standard.isRefetchError,
-              }}
-            />
+            <StandardList opened={standard.data} theirs={theirs} />
           </div>
         </div>
       ) : standard.isError ? (

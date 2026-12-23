@@ -269,6 +269,36 @@ describePostgres("grade categories on PostgreSQL", () => {
     expect((await rules(id)).latePercentPerDay).toBe(0);
   });
 
+  it("refuses an older editor whose list looks the same but swaps two categories' work", async () => {
+    const id = await importClass();
+    const [a, b] = (await rules(id)).categories;
+    const ab = [
+      { id: a!.id, name: "A", weight: 0.6, dropLowest: 0 },
+      { id: b!.id, name: "B", weight: 0.2, dropLowest: 0 },
+    ];
+    const save = async (c: ApiClient, categories: typeof ab, version?: string) =>
+      c.gradebook.setGradingRules({
+        sectionId: id,
+        latePercentPerDay: 0,
+        missingPercent: 0,
+        categories,
+        version: version ?? (await rules(id)).version,
+      });
+    await save(teacher, ab);
+    const { version } = await rules(id);
+    await save(principal, ab.toReversed());
+    const stored = await rules(id);
+    const swapped = [
+      { ...ab[1]!, id: a!.id },
+      { ...ab[0]!, id: b!.id },
+    ];
+    const older = save(teacher, swapped, version);
+    expect(changedVersion(await older.catch((e: unknown) => e))).toBe(stored.version);
+    expect(await rules(id)).toEqual(stored);
+    // The same list with the right IDs is a save whose reply was lost.
+    await save(principal, ab.toReversed(), version);
+  });
+
   it("never takes another class's category, and refuses a list that can't work", async () => {
     const [id, other] = [await importClass(), await importClass()];
     const opened = await rules(id);

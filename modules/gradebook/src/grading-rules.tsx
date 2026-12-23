@@ -36,7 +36,7 @@ import {
   percentOf,
   weightsChanged,
 } from "./categories-field.tsx";
-import { useGradingRules, useSetGradingRules } from "./hooks.ts";
+import { useGradingRules, useLoadTheirs, useSetGradingRules } from "./hooks.ts";
 
 /** A class's categories (issue 861) and its late, missing and drop-lowest rules (issue 204). */
 export function GradingRulesDialog({ sectionId }: { sectionId: string }) {
@@ -64,8 +64,7 @@ const focus = (el: HTMLElement | null) => el?.focus();
 /** Loads the rules afresh each time the dialog opens. */
 function RulesEditor({ sectionId, onSaved }: { sectionId: string; onSaved: () => void }) {
   const rules = useGradingRules(sectionId);
-  // Loading someone else's version starts the form again from it.
-  const [round, setRound] = useState(0);
+  const { round, theirs } = useLoadTheirs(rules.refetch);
   if (!rules.data)
     return rules.isError ? (
       <QueryError kind={errorKind(rules.error)} onRetry={rules.refetch} />
@@ -74,16 +73,7 @@ function RulesEditor({ sectionId, onSaved }: { sectionId: string; onSaved: () =>
     );
   return (
     <div key={round} tabIndex={-1} ref={round ? focus : undefined} className="outline-none">
-      <RulesForm
-        sectionId={sectionId}
-        opened={rules.data}
-        onSaved={onSaved}
-        theirs={{
-          load: () => void rules.refetch().then((now) => now.isSuccess && setRound((n) => n + 1)),
-          pending: rules.isRefetching,
-          failed: rules.isRefetchError,
-        }}
-      />
+      <RulesForm sectionId={sectionId} opened={rules.data} onSaved={onSaved} theirs={theirs} />
     </div>
   );
 }

@@ -3,7 +3,14 @@
 // through the CSV import first; this file only enrols them. Re-running the same file changes nothing, and
 // a file with any problem writes nothing.
 import { randomUUID } from "node:crypto";
-import { AdminPermission, PersonId, SectionId, STARTER_ROLES } from "@school-os/contract";
+import {
+  AdminPermission,
+  CategoryShare,
+  PersonId,
+  sameCategoryName,
+  SectionId,
+  STARTER_ROLES,
+} from "@school-os/contract";
 import { eq } from "drizzle-orm";
 import * as z from "zod";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
@@ -59,7 +66,12 @@ const SchoolSetup = z.strictObject({
         teachers: z.array(email).min(1),
         /** Weights are percentages of the grade and add up to 100; stored as fractions (0–1). */
         categories: z
-          .array(z.strictObject({ name, weight: z.number().positive().max(100) }))
+          .array(
+            z.strictObject({
+              name: CategoryShare.shape.name,
+              weight: z.number().positive().max(100),
+            }),
+          )
           .default([]),
         /** Students already in school-os (from the CSV import), matched by name and grade. */
         students: z
@@ -116,6 +128,11 @@ export async function setupSchool(db: SchoolDb, schoolId: string, raw: unknown) 
         problems.push(
           `sections.${s.id}: category weights add up to ${total}; they must add up to 100.`,
         );
+      for (const [i, c] of s.categories.entries())
+        if (s.categories.findIndex((o) => sameCategoryName(o.name, c.name)) !== i)
+          problems.push(
+            `sections.${s.id}: category ${c.name} is listed more than once; capital letters don't make a different name.`,
+          );
       for (const e of s.teachers)
         if (
           !file.staff.some((x) => x.email === e && x.roles.includes("teacher")) &&

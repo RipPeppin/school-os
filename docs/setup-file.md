@@ -46,7 +46,7 @@ Bring students and families in first, through the **Import** screen. Setup doesn
   - `startsAt` and `endsAt`: 24-hour school time.
   - `days`: 1 is Monday and 7 is Sunday.
   - `teachers`: emails of people with the teacher role, in this file or already in the school.
-  - `categories`: the gradebook's weighted categories. Each `weight` is a percentage of the grade, and a class's weights must add up to 100. A category with the same name gets the new weight, so running the file again undoes a teacher's change to it. Leave `categories` out and a class without any gets the school's own list (School settings, Grade categories).
+  - `categories`: the gradebook's weighted categories. Each `weight` is a percentage of the grade, and a class's weights must add up to 100. A category with the same name gets the new weight, so running the file again undoes a teacher's change to it, and adds back a category a teacher renamed or removed. A name has at most 100 characters, and a class can't have the same name twice, ignoring case. Leave `categories` out and a class without any gets the school's own list (School settings, Grade categories). If you add `categories` to the file later, they join that list; the ones the class already has stay until its teacher removes them.
   - `students`: matched by given name, family name and grade, ignoring case. Exactly one student must match each line.
   - `startsOn`: the enrolments' first day. It defaults to the earliest grading period in the file.
 

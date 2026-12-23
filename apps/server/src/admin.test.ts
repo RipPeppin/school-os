@@ -649,7 +649,25 @@ describePostgres("admin command line on PostgreSQL", () => {
     expect(out.message).toContain("Zaid Nobody");
     expect(out.message).toContain("huda@example.org is listed more than once");
     expect(out.message).toContain("category weights add up to 40");
+    // Names the gradebook would refuse (issue 861).
+    const twice = structuredClone(good);
+    twice.sections[0]!.categories = [
+      { name: "Homework", weight: 40 },
+      { name: "homework", weight: 60 },
+    ];
+    const long = structuredClone(good);
+    long.sections[0]!.categories = [{ name: "x".repeat(101), weight: 100 }];
+    for (const [content, problem] of [
+      [twice, "category homework is listed more than once"],
+      [long, "sections.0.categories.0.name"],
+    ] as const) {
+      await writeFile(file, JSON.stringify(content));
+      const refused = await cli("setup", "--school", c, "--file", file, "--json");
+      expect(refused.code).toBe(1);
+      expect(JSON.parse(refused.out).message).toContain(problem);
+    }
     expect(await conn.db.select().from(t.section)).toHaveLength(2);
+    expect(await conn.db.select().from(t.category)).toHaveLength(5);
   });
 
   it("backs nothing up on a start with no migrations to apply", async () => {
