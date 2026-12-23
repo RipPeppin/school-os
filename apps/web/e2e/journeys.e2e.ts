@@ -1844,9 +1844,18 @@ test.describe("Staff Hub", () => {
   test("a formatted reply stays safe, supports keyboard and pointer actions, and quotes across formatting", async ({
     page,
   }) => {
+    // A slow device draws late: keys typed right after a format button must replace what it selected.
+    await page.addInitScript(() => {
+      window.requestAnimationFrame = (f) => window.setTimeout(() => f(performance.now()), 150);
+    });
     await start(page, "staff-math");
     await go(page, "/staff-hub?topic=demo-cover");
     const entry = box(page, "Reply to Lunch duty");
+    await entry.fill("Gate");
+    await entry.press("Control+a");
+    await button(page, "Bold").click();
+    await page.keyboard.type("Door");
+    await expect(entry).toHaveValue("**Door**");
     await entry.fill("Lunch schedule");
     await entry.press("Control+a");
     await expect(button(page, "Bold")).toBeVisible();
