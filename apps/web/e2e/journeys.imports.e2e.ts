@@ -37,7 +37,7 @@ async function rowsLeftOut(page: Page, name: string) {
   return readFile(await file.path(), "utf8");
 }
 
-test("the office imports students, a teacher, a class and its list, and fixes each row that is refused", async ({
+test("the office imports students, a teacher, a class and its list, and fixes each row that is refused @staffing", async ({
   as,
 }) => {
   const f = family();

@@ -58,7 +58,7 @@ async function viewAs(page: Page, givenName: string) {
   await settled(page);
 }
 
-test("weekly memo: a contributor adds parts, the principal sends one back, approves, publishes and corrects, a parent and a student see only theirs, and buttons open their pages", async ({
+test("weekly memo: a contributor adds parts, the principal sends one back, approves, publishes and corrects, a parent and a student see only theirs, and buttons open their pages @staffing", async ({
   page,
 }) => {
   const forFamilies = "Journey: grade 7 uniforms";

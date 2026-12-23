@@ -8,7 +8,7 @@ test.describe.configure({ timeout: 180_000 });
 
 const row = (page: Page, n: number) => page.getByRole("dialog").getByRole("listitem").nth(n);
 
-test("the office imports a class, its teacher sets work in it at once, then adjusts its categories, on a phone in Arabic too", async ({
+test("the office imports a class, its teacher sets work in it at once, then adjusts its categories, on a phone in Arabic too @staffing", async ({
   as,
 }) => {
   const office = await as("staff-office");
@@ -96,7 +96,7 @@ test("the office imports a class, its teacher sets work in it at once, then adju
   await expect(office.getByRole("button", { name: "Grading rules" })).toHaveCount(0);
 });
 
-test("two people change one class's categories: the older editor is told and loads the other's", async ({
+test("two people change one class's categories: the older editor is told and loads the other's @staffing", async ({
   as,
 }) => {
   const principal = await as("staff-principal");
@@ -151,7 +151,7 @@ async function typeThroughRefresh(page: Page, call: RegExp, box: Locator) {
   await expect(box).toBeFocused();
 }
 
-test("a refresh in the background leaves what someone is typing in either list alone", async ({
+test("a refresh in the background leaves what someone is typing in either list alone @staffing", async ({
   as,
 }) => {
   const principal = await as("staff-principal");
