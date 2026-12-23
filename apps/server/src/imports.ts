@@ -9,6 +9,7 @@ import {
   type FamilyLinks,
   planClassroom,
   type RecordOp,
+  type RecordsPlan,
   importPlanFor,
   importRefsFor,
   PersonId,
@@ -21,13 +22,27 @@ import {
   SectionId,
 } from "@school-os/contract";
 import { and, eq, inArray, sql } from "drizzle-orm";
-import { authed, can, sectionOf, type SignedIn, type Viewer } from "./access.ts";
+import {
+  authed,
+  can,
+  lockClosedAccess,
+  sectionOf,
+  type SignedIn,
+  type Viewer,
+  viewingNow,
+} from "./access.ts";
 import { classroomFor } from "./classroom.ts";
 import * as audit from "./audit.ts";
 import { excluded, inBatches, schoolSchema as t, type SchoolDb } from "./db/index.ts";
 import { byId } from "./db/share.ts";
 import { sectionsWhere, toPerson } from "./core.ts";
-import { addStandardCategories, gradeMany, gradebookRecords, saveLineItem } from "./gradebook.ts";
+import {
+  addStandardCategories,
+  type Grader,
+  gradeMany,
+  gradebookRecords,
+  saveLineItem,
+} from "./gradebook.ts";
 
 const os = authed;
 
@@ -120,14 +135,55 @@ async function runImport(
   schoolId: string,
   actor: Viewer,
   mayChangeClosed: (sectionId: SectionId) => boolean,
-  ops: RecordOp[],
+  plan: RecordsPlan,
   source: "csv" | "classroom",
 ) {
   const checked = holds(actor, "manageRoles") && !hasFullAccess(actor);
   const before = checked ? await teaching(tx, actor.id) : [];
-  await runOps(tx, { schoolId, actorId: actor.id, mayChangeClosed }, ops, source);
+  const grader = {
+    id: actor.id,
+    mayChangeClosed: async (_: SchoolDb, id: SectionId) => mayChangeClosed(id),
+  };
+  const kept = await runOps(tx, { schoolId, grader }, plan.ops, source);
   if (checked && (await teaching(tx, actor.id)).some((s) => !before.includes(s)))
     throw new ORPCError("FORBIDDEN");
+  return reportOf(plan, kept);
+}
+
+/**
+ * What a run did. `kept` is why each of the plan's grades was left alone after all: a teacher saved it, or its
+ * work moved into a closed grading period, while the run waited. The plan lists a grade and its change
+ * together, so they are in the same order.
+ */
+function reportOf(plan: RecordsPlan, kept: Awaited<ReturnType<typeof gradeMany>>) {
+  const rowsSkipped = [...plan.rowsSkipped];
+  let grade = 0;
+  const done = plan.changes.filter((c) => {
+    if (c.action === "skip") {
+      if (c.reason === "editedHere")
+        rowsSkipped.push({ line: c.line, code: "editedHere", detail: c.name });
+      return false;
+    }
+    const reason = c.record === "result" ? kept[grade++]?.reason : undefined;
+    if (reason && reason !== "unchanged")
+      rowsSkipped.push({ line: c.line, code: reason, detail: c.name });
+    return !reason;
+  });
+  return {
+    created: done.filter((c) => c.action === "create").length,
+    updated: done.filter((c) => c.action === "update").length,
+    rowsSkipped: rowsSkipped.sort((a, b) => a.line - b.line),
+  };
+}
+
+/**
+ * What a run compares a file with, read once no one can change the school's choice or a role under it: whether
+ * this person may correct closed grades is one answer for the whole run (issue 893).
+ */
+async function lockImport(tx: SchoolDb, context: SignedIn) {
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtext('school-os:import'))`);
+  await lockClosedAccess(tx);
+  return can.mayChangeClosedGrades(await viewingNow(tx, context));
 }
 
 /**
@@ -137,15 +193,11 @@ async function runImport(
  */
 async function runOps(
   tx: SchoolDb,
-  w: {
-    schoolId: string;
-    actorId: PersonId;
-    mayChangeClosed: (sectionId: SectionId) => boolean;
-  },
+  w: { schoolId: string; grader: Grader },
   ops: RecordOp[],
   source: "csv" | "classroom",
 ) {
-  const { schoolId, actorId } = w;
+  const { schoolId, grader } = w;
   const of = <K extends RecordOp["op"]>(op: K) =>
     ops.filter((o): o is Extract<RecordOp, { op: K }> => o.op === op);
   const refs: (typeof t.importRef.$inferInsert)[] = [];
@@ -226,7 +278,7 @@ async function runOps(
     const row = await saveLineItem(
       tx,
       schoolId,
-      { id: actorId, changesClosed: w.mayChangeClosed(o.item.sectionId) },
+      grader,
       { ...o.item, ...(o.id ? { id: o.id } : {}), kind: "homework" },
       { assignedAt: `${o.item.dueAt.slice(0, 10)}T08:00:00`, source: "import", posted: true },
     );
@@ -238,9 +290,9 @@ async function runOps(
   /* oxlint-enable no-await-in-loop */
   await inBatches(refs, (batch) => tx.insert(t.importRef).values(batch));
   // Grades too, so each one is audited.
-  await gradeMany(
+  return gradeMany(
     tx,
-    { schoolId, actorId, importedFrom: source, mayChangeClosed: w.mayChangeClosed },
+    { schoolId, grader, importedFrom: source },
     of("grade").map((o) => {
       const lineItemId = itemIds.get(o.lineItemSourceId);
       if (!lineItemId) throw new ORPCError("INTERNAL_SERVER_ERROR");
@@ -309,9 +361,8 @@ export const imports = {
       return problemOf(e);
     }
     const { db, schoolId, viewer } = context;
-    const mayChangeClosed = await can.mayChangeClosedGrades(context);
     return audit.change(db, async (tx) => {
-      await tx.execute(sql`select pg_advisory_xact_lock(hashtext('school-os:import'))`);
+      const mayChangeClosed = await lockImport(tx, context);
       const plan = planClassroom(
         cls,
         input.sectionId,
@@ -323,13 +374,9 @@ export const imports = {
         throw new ORPCError("BAD_REQUEST", {
           message: `${plan.undecided} students or categories still need a decision.`,
         });
-      await runImport(tx, schoolId, viewer, mayChangeClosed, plan.ops, "classroom");
-      const report = {
-        created: plan.changes.filter((c) => c.action === "create").length,
-        updated: plan.changes.filter((c) => c.action === "update").length,
-      };
+      const report = await runImport(tx, schoolId, viewer, mayChangeClosed, plan, "classroom");
       return {
-        result: { kind: "ok" as const, report: { ...report, rowsSkipped: plan.rowsSkipped } },
+        result: { kind: "ok" as const, report },
         audit: {
           schoolId,
           actorId: viewer.id,
@@ -339,7 +386,7 @@ export const imports = {
           source: "classroom",
           courseId: input.courseId,
           ...report,
-          rowsSkipped: plan.rowsSkipped.length,
+          rowsSkipped: report.rowsSkipped.length,
         },
       };
     });
@@ -360,24 +407,14 @@ export const imports = {
     const actor = context.viewer;
     await can.importRecords(context, input.kind);
     const { db, schoolId } = context;
-    const mayChangeClosed = await can.mayChangeClosedGrades(context);
     return audit.change(db, async (tx) => {
-      await tx.execute(sql`select pg_advisory_xact_lock(hashtext('school-os:import'))`);
-      const { ops, changes, rowsSkipped, fileProblem } = await planFile(
-        tx,
-        context.today,
-        mayChangeClosed,
-        input,
-      );
-      if (fileProblem)
+      const mayChangeClosed = await lockImport(tx, context);
+      const plan = await planFile(tx, context.today, mayChangeClosed, input);
+      if (plan.fileProblem)
         throw new ORPCError("BAD_REQUEST", { message: "This file can't be imported." });
-      await runImport(tx, schoolId, actor, mayChangeClosed, ops, "csv");
-      const report = {
-        created: changes.filter((c) => c.action === "create").length,
-        updated: changes.filter((c) => c.action === "update").length,
-      };
+      const report = await runImport(tx, schoolId, actor, mayChangeClosed, plan, "csv");
       return {
-        result: { ...report, rowsSkipped },
+        result: report,
         audit: {
           schoolId,
           actorId: actor.id,
@@ -387,7 +424,7 @@ export const imports = {
           source: "csv",
           ...(input.fileName ? { fileName: input.fileName } : {}),
           ...report,
-          rowsSkipped: rowsSkipped.length,
+          rowsSkipped: report.rowsSkipped.length,
         },
       };
     });

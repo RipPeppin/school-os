@@ -57,6 +57,7 @@ export const IMPORT_PROBLEMS = [
   "badDate",
   "outsideYear",
   "readOnly",
+  "editedHere",
   "badScore",
   "emailTaken",
   "ungraded",

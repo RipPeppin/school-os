@@ -63,6 +63,7 @@ export const work = {
   discussionNoteFamily: "يُسلَّم هذا العمل بالرد في نقاش الصف.",
   onPaper: "يُسلَّم ورقيًا، إن سُلِّم.",
   quizTaken: "حلّ الاختبار في {{date}}. أفضل محاولة هي الدرجة.",
+  quizTakenOnly: "حلّ الاختبار في {{date}}.",
   quizNotTaken: "لم يحل الاختبار بعد.",
   score: "الدرجة",
   outOf: "من {{points}}",

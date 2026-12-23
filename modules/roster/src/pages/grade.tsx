@@ -492,7 +492,7 @@ function GradeForm({
             ) : mode === "discussion" ? (
               t("work.noReply")
             ) : mode === "quiz" ? (
-              <QuizTaken assignmentId={assignmentId} studentId={student.id} />
+              <QuizTaken assignmentId={assignmentId} studentId={student.id} result={result} />
             ) : (
               t("work.onPaper")
             )}

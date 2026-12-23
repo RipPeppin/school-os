@@ -13,9 +13,15 @@ import {
 } from "@school-os/contract";
 import { DEMO } from "@school-os/fake-data";
 import { and, eq, sql } from "drizzle-orm";
-import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { FAKE_SCHOOL_NOW, serverAs, suiteDatabases } from "./test-databases.ts";
 import { describePostgres } from "./testing.ts";
+
+// One teacher makes more calls here than a person may in a minute; request-guards.test.ts checks the limit.
+vi.mock("./request-guards.ts", async (original) => ({
+  ...(await original<typeof import("./request-guards.ts")>()),
+  rateLimit: () => () => true,
+}));
 
 describePostgres("closed grading periods on PostgreSQL", () => {
   let app: typeof import("./app.ts").app;
@@ -675,7 +681,7 @@ describePostgres("closed grading periods on PostgreSQL", () => {
       finals: await db.select().from(t.finalGrade).where(eq(t.finalGrade.sectionId, id)),
       rubrics: await db.select().from(t.rubric).where(eq(t.rubric.lineItemId, item!.id)),
     });
-    return { id, item: item!, paper, cell, files, tryAll, every, rows };
+    return { id, item: item!, paper, cell, files, ways, tryAll, every, rows };
   }
 
   it("the people the school picks change closed grades every way, and a class's teacher none", async () => {
@@ -1018,6 +1024,128 @@ describePostgres("closed grading periods on PostgreSQL", () => {
     return { assignmentId, take, mark, result };
   }
 
+  /** Runs `starts` while `change` is made but not saved yet: each one waits for it, or is done without waiting. */
+  async function during<T>(
+    change: (tx: import("./db/index.ts").SchoolDb) => Promise<unknown>,
+    ...starts: ((over: () => boolean) => Promise<T>)[]
+  ) {
+    let settled = 0;
+    let over = false;
+    let started: Promise<T>[] = [];
+    await db.transaction(async (tx) => {
+      await change(tx);
+      started = starts.map((start) => start(() => over).finally(() => settled++));
+      await expect
+        .poll(async () => {
+          const { rows } = await db.execute<{ n: number }>(
+            sql`select count(*)::int as n from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`,
+          );
+          return settled + rows[0]!.n;
+        })
+        .toBeGreaterThanOrEqual(starts.length);
+      over = true;
+    });
+    return Promise.all(started);
+  }
+
+  it("whatever waits while the school chooses no one, or takes a role away, is refused", async () => {
+    const c = await closedClass();
+    const { lockClosedAccessToChange } = await import("./access.ts");
+    const before = await c.rows();
+    const names = Object.keys(c.ways);
+    const chooseNoOne = async (tx: import("./db/index.ts").SchoolDb) => {
+      await lockClosedAccessToChange(tx);
+      await tx.update(t.school).set({ closedGrades: { rules: "keep", scores: "noOne" } });
+    };
+    const said: Record<string, string> = {};
+    for (let i = 0; i < names.length; i += 4) {
+      const some = names.slice(i, i + 4);
+      const answers = await during(
+        chooseNoOne,
+        ...some.map((n) => () => kind(c.ways[n]!(principal))),
+      );
+      some.forEach((n, k) => (said[n] = answers[k]!));
+      await choose({ scores: "teachers" });
+    }
+    expect(said).toEqual(c.every("periodClosed"));
+    const [report] = await during(chooseNoOne, () => principal.imports.commitRecords(c.files));
+    expect(report?.rowsSkipped).toMatchObject([{ line: 2, code: "readOnly" }]);
+    expect(await c.rows()).toEqual(before);
+
+    // The same for someone whose role goes while their save waits.
+    await choose({ scores: "chosen" });
+    const role = await principal.core.saveRole({
+      name: "Corrector",
+      abilities: withNeeded(["changeClosedGrades"]),
+      confirmed: true,
+    });
+    const grant = { roleId: role.id, personId: DEMO.homeroomTeacher };
+    await principal.core.giveRole({ ...grant, scope: { kind: "school" } });
+    const corrector = as(DEMO.homeroomTeacher);
+    const [answer] = await during(
+      async (tx) => {
+        await lockClosedAccessToChange(tx);
+        await tx.delete(t.roleGrant).where(eq(t.roleGrant.roleId, role.id));
+      },
+      () => kind(corrector.gradebook.setResult({ ...c.cell, score: 1 })),
+    );
+    expect(answer).toBe("periodClosed");
+    expect(await c.rows()).toEqual(before);
+  });
+
+  it("the choice and the roles wait for a grade being saved, but not for a student handing in", async () => {
+    const c = await closedClass();
+    const { closedAccessLock } = await import("./access.ts");
+    const { lockWork } = await import("./gradebook.ts");
+    const saving = (tx: import("./db/index.ts").SchoolDb) =>
+      tx.execute(sql`select ${closedAccessLock}`);
+    const reader = { name: "Reader", abilities: withNeeded(["viewWork"]), confirmed: true };
+    // Each is done only once the save is over.
+    const calls = [() => choose({ scores: "noOne" }), () => principal.core.saveRole(reader)];
+    for (const call of calls)
+      expect(await during(saving, (over) => call().then(over))).toEqual([true]);
+    await db.transaction(async (tx) => {
+      await lockWork(tx, c.item.id, null);
+      await choose({ scores: "teachers" });
+    });
+  });
+
+  it("an import that waited for a teacher's correction keeps it and says so", async () => {
+    const c = await closedClass();
+    const [category] = (await rules(c.id)).categories;
+    const file = (score: number) => ({
+      kind: "grades" as const,
+      csv: [
+        "section_id,student_id,assignment_id,assignment_title,category,points_possible,due_date,score",
+        `${c.id},${studentId},raced,Raced,${category!.name},10,2026-12-08,${score}`,
+      ].join("\n"),
+    });
+    await db
+      .insert(t.importRef)
+      .values({ schoolId, kind: "person", source: "csv", sourceId: studentId, recordId: studentId })
+      .onConflictDoNothing();
+    expect((await principal.imports.commitRecords(file(10))).rowsSkipped).toEqual([]);
+    const [item] = (await book(c.id, "q2")).lineItems.filter((li) => li.title === "Raced");
+    const cell = eq(t.result.lineItemId, item!.id);
+    const [report] = await during(
+      (tx) => tx.update(t.result).set({ score: 7 }).where(cell),
+      () => principal.imports.commitRecords(file(4)),
+    );
+    expect(report).toMatchObject({
+      created: 0,
+      updated: 0,
+      rowsSkipped: [{ line: 2, code: "editedHere" }],
+    });
+    expect((await db.select().from(t.result).where(cell))[0]).toMatchObject({
+      score: 7,
+      importedScore: 10,
+    });
+    // The same answer when the correction came first.
+    expect((await principal.imports.commitRecords(file(4))).rowsSkipped).toMatchObject([
+      { line: 2, code: "editedHere" },
+    ]);
+  });
+
   it("a grade saved while its work moves into a closed quarter is refused, every way", async () => {
     const id = await newClass();
     await fill(id, Q1_DUE);
@@ -1048,29 +1176,33 @@ describePostgres("closed grading periods on PostgreSQL", () => {
         item.id,
         "import",
         () =>
-          db.transaction((tx) =>
-            gradeMany(
-              tx,
-              {
-                schoolId,
-                actorId: DEMO.teacher,
-                importedFrom: "csv",
-                mayChangeClosed: () => false,
-              },
-              [{ lineItemId: item.id, studentId, edit: { score: 2 } }],
-            ),
-          ),
+          db
+            .transaction((tx) =>
+              gradeMany(
+                tx,
+                {
+                  schoolId,
+                  grader: { id: DEMO.teacher, mayChangeClosed: async () => false },
+                  importedFrom: "csv",
+                },
+                [{ lineItemId: item.id, studentId, edit: { score: 2 } }],
+              ),
+            )
+            // An import leaves the grade out and says so; the rest of the file goes in.
+            .then((left) => left.map((x) => x?.reason).join()),
       ],
       [quiz.assignmentId, "quiz marks", () => quiz.mark(teacher, 0, 1)],
     ];
     const where = (lineItemId: string) => eq(t.lineItem.id, lineItemId);
-    const said: Record<string, string> = {};
+    const said: Record<string, unknown> = {};
     for (const [lineItemId, name, way] of ways) {
-      let saving: Promise<string> | undefined;
+      let saving: Promise<unknown> | undefined;
       let settled = false;
       await db.transaction(async (tx) => {
         await tx.update(t.lineItem).set({ gradingPeriodId: "q1" }).where(where(lineItemId));
-        saving = kind(way()).finally(() => (settled = true));
+        saving = way()
+          .catch(errorKind)
+          .finally(() => (settled = true));
         // Until the save waits for this move, or is done without waiting.
         await expect
           .poll(async () => {
@@ -1081,10 +1213,13 @@ describePostgres("closed grading periods on PostgreSQL", () => {
           })
           .toBe(true);
       });
-      said[name] = await saving!;
+      said[name] = await saving;
       await db.update(t.lineItem).set({ gradingPeriodId: "q2" }).where(where(lineItemId));
     }
-    expect(said).toEqual(Object.fromEntries(ways.map(([, name]) => [name, "periodClosed"])));
+    expect(said).toEqual({
+      ...Object.fromEntries(ways.map(([, name]) => [name, "periodClosed"])),
+      import: "readOnly",
+    });
     const [stored] = await db.select().from(t.result).where(eq(t.result.lineItemId, item.id));
     expect(stored?.score).toBe(9);
     expect((await quiz.result("q2"))?.score).toBeNull();

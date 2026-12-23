@@ -586,9 +586,8 @@ describePostgres("import on PostgreSQL", () => {
           tx,
           {
             schoolId: item!.schoolId,
-            actorId: DEMO.principal,
+            grader: { id: DEMO.principal, mayChangeClosed: async () => true },
             importedFrom: "csv",
-            mayChangeClosed: () => true,
           },
           grades,
         );
@@ -602,7 +601,7 @@ describePostgres("import on PostgreSQL", () => {
           const edits = students.map(({ id }) => id).slice(0, 5);
           for (const studentId of edits) {
             await grade(other, {
-              grader: { id: DEMO.principal, changesClosed: true },
+              grader: { id: DEMO.principal, mayChangeClosed: async () => true },
               item: item!,
               studentId,
               edit: { score: 1 },
@@ -629,7 +628,7 @@ describePostgres("import on PostgreSQL", () => {
     await Promise.all(
       scores.map((score) =>
         grade(schoolDb, {
-          grader: { id: DEMO.principal, changesClosed: true },
+          grader: { id: DEMO.principal, mayChangeClosed: async () => true },
           item: raced,
           studentId: student!.id,
           edit: { score },

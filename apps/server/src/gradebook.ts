@@ -8,8 +8,7 @@ import {
   classGlance,
   type ClassRules,
   ClosedGrades,
-  countedScore,
-  counts,
+  daysLate,
   dueAtFor,
   familyResult,
   gradeChange,
@@ -22,6 +21,7 @@ import {
   handsInOnline,
   holds,
   isScheduled,
+  keptScore,
   type LineItem,
   LineItem as LineItemSchema,
   letterFor,
@@ -32,6 +32,7 @@ import {
   recentGrades,
   sameCategoryName,
   type Result,
+  scoreAsCounted,
   type SectionId,
   type StandardCategories,
   weightedPercent,
@@ -42,8 +43,12 @@ import {
   type Viewing,
   authed,
   can,
+  closedAccessLock,
+  lockClosedAccess,
+  lockClosedAccessToChange,
   mustExist,
   sectionIdsOf,
+  viewingNow,
   withAccess,
 } from "./access.ts";
 import * as audit from "./audit.ts";
@@ -59,6 +64,7 @@ import {
 } from "./core.ts";
 import { batched, both, byId, shared } from "./db/share.ts";
 import { excluded, inBatches, schoolSchema as t, type SchoolDb } from "./db/index.ts";
+import { handedInSinceMissing } from "./hand-ins.ts";
 import { lineItemForm, refuseStale, refuseStaleList } from "./versions.ts";
 
 const os = authed;
@@ -96,16 +102,22 @@ export const toResult = ({
 // ---- Closed grading periods (issue 893). Every function here that writes a grade, or anything a grade is
 // worked out from, takes the `Grader` and calls `guardClosed`, so no way to change one can miss it.
 //
-// Locks are taken in one order, so two writes can't wait for each other: a quiz taker's own lock, the
-// line items (`lockWork`), then everything else (categories, due dates, results).
+// Locks are taken in one order, so two writes can't wait for each other: a quiz taker's own lock or the
+// import's, the school's choice (`lockClosedAccess`), the line items (`lockWork`), then everything else
+// (categories, due dates, results).
 
 /** Who is changing a class's grades, and whether the school lets them once a grading period has closed. */
-export type Grader = { id: PersonId; changesClosed: boolean };
+export type Grader = {
+  id: PersonId;
+  /** Asked in the write's own transaction, after its locks: before, the answer could change while it waits. */
+  mayChangeClosed: (tx: SchoolDb, sectionId: SectionId) => Promise<boolean>;
+};
 
 /** Ask `can.gradeWork` first: this says only what more it takes in a closed grading period. */
-export const graderIn = async (v: Viewing, sectionId: SectionId): Promise<Grader> => ({
+export const graderOf = (v: Viewing): Grader => ({
   id: v.viewer.id,
-  changesClosed: (await can.mayChangeClosedGrades(v))(sectionId),
+  mayChangeClosed: async (tx, sectionId) =>
+    (await can.mayChangeClosedGrades(await viewingNow(tx, v)))(sectionId),
 });
 
 async function anyClosed(db: SchoolDb, periodIds: (string | undefined)[]) {
@@ -115,12 +127,13 @@ async function anyClosed(db: SchoolDb, periodIds: (string | undefined)[]) {
 
 /** Refuses a change to a closed grading period the school doesn't let this person make. Is one of them closed? */
 export async function guardClosed(
-  db: SchoolDb,
+  tx: SchoolDb,
   grader: Grader,
+  sectionId: SectionId,
   ...periodIds: (string | undefined)[]
 ) {
-  const closed = await anyClosed(db, periodIds);
-  if (closed && !grader.changesClosed)
+  const closed = await anyClosed(tx, periodIds);
+  if (closed && !(await grader.mayChangeClosed(tx, sectionId)))
     throw new ORPCError("FORBIDDEN", {
       message: "This grading period is closed.",
       data: { reason: "periodClosed" },
@@ -131,21 +144,34 @@ export async function guardClosed(
 /**
  * The first thing every grade write does in its transaction: line items as they are now, which stay so
  * until it ends. Read before, one could move to a closed grading period while the write waits. Grade
- * writes share the lock; a change to the line item itself (`change`) waits for them, and they for it.
+ * writes share the lock; a change to the line item itself (`change`) waits for them, and they for it. Staff
+ * take `closedAccessLock` in the same query: PostgreSQL works that out before it reads, and so locks, a row.
  */
-const lockItems = (tx: SchoolDb, ids: string[], change = false) =>
+const lockItems = (tx: SchoolDb, ids: string[], by: "student" | "grader" | "change") =>
   tx
     .select()
     .from(t.lineItem)
-    .where(inArray(t.lineItem.id, ids))
+    .where(
+      and(
+        inArray(t.lineItem.id, ids),
+        by === "student" ? undefined : sql`(select ${closedAccessLock}) is not null`,
+      ),
+    )
     .orderBy(asc(t.lineItem.id))
-    .for(change ? "update" : "share");
+    .for(by === "change" ? "update" : "share");
 
 /** `lockItems` for one, refused to a `grader` who may not change its closed period. Null: a student handing in. */
 export async function lockWork(tx: SchoolDb, id: string, grader: Grader | null) {
-  const [row] = await lockItems(tx, [id]);
+  const [row] = await lockItems(tx, [id], grader ? "grader" : "student");
   if (!row) throw new ORPCError("NOT_FOUND");
-  if (grader) await guardClosed(tx, grader, row.gradingPeriodId);
+  if (grader) await guardClosed(tx, grader, row.sectionId, row.gradingPeriodId);
+  return row;
+}
+
+/** A line item its staff are about to change: such changes take turns, and wait for grades being saved. */
+export async function lockWorkToChange(tx: SchoolDb, id: string) {
+  const [row] = await lockItems(tx, [id], "change");
+  if (!row) throw new ORPCError("NOT_FOUND");
   return row;
 }
 
@@ -317,35 +343,19 @@ export async function seenResultOf(db: SchoolDb, lineItemId: string, studentId: 
   return found ? { result: toResult(found.row), posted: found.posted } : null;
 }
 
-/** The line items a student's results mark as missing. */
-export async function missingWork(db: SchoolDb, studentId: PersonId) {
-  return (await missingRows(db, studentId)).map((r) => r.lineItemId);
-}
-
 /**
- * Handed in after its grading period closed (issue 893): it still counts as missing until someone the
- * school lets decides, but the student has nothing left to do.
+ * The line items a student's results mark as missing. `handedIn`: it came in after that, too late for a closed
+ * grading period (issue 893). It still counts as missing until someone the school lets decides, but the
+ * student has nothing left to do.
  */
-export async function handedInTooLate(
-  db: SchoolDb,
-  work: { gradingPeriodId: string; result: Result | null }[],
-) {
-  const late = work.filter((w) => w.result?.status === "missing" && w.result.submittedAt);
-  if (!late.length) return new Set<Result | null>();
-  const endsOn = new Map((await gradingPeriodRows(db)).map((p) => [p.id, p.endsOn]));
-  return new Set(
-    late
-      .filter(
-        (w) => (w.result?.submittedAt ?? "").slice(0, 10) > (endsOn.get(w.gradingPeriodId) ?? "9"),
-      )
-      .map((w) => w.result),
-  );
-}
-
-const missingRows = batched(async (db: SchoolDb, ids: PersonId[]) =>
+export const missingWork = batched(async (db: SchoolDb, ids: PersonId[]) =>
   byId(
     await db
-      .select({ lineItemId: t.result.lineItemId, studentId: t.result.studentId })
+      .select({
+        lineItemId: t.result.lineItemId,
+        studentId: t.result.studentId,
+        handedIn: handedInSinceMissing,
+      })
       .from(t.result)
       .where(and(inArray(t.result.studentId, ids), eq(t.result.status, "missing"))),
     (r) => r.studentId,
@@ -418,6 +428,14 @@ const commentBy = (
   editor: PersonId | null,
 ) => (comment === null ? null : comment === before?.comment ? before.commentBy : editor);
 
+/** When the work a score is given for came in: its submission, or what the result has already. */
+const submittedNow = ({ lineItemId, studentId }: CellId) =>
+  sql`coalesce(
+    (select s.submitted_at from ${t.submission} s
+      where s.line_item_id = ${lineItemId} and s.student_id = ${studentId}),
+    (select r.submitted_at from ${t.result} r
+      where r.line_item_id = ${lineItemId} and r.student_id = ${studentId}))`;
+
 /**
  * A teacher's grade edit, from the gradebook grid or the grading queue: one rule for status, gradedAt
  * and comment (the contract's gradeChange), and an audit entry for any change to score, status or
@@ -446,6 +464,10 @@ export async function grade(
       ...change,
       commentBy: commentBy(prev, change.comment, w.importedFrom ? null : w.grader.id),
       ...(w.importedFrom && { importSource: w.importedFrom, importedScore: w.edit.score }),
+      // A new score is for the work as it is now, so its late penalty counts from that hand-in. A quiz has
+      // no submission: a typed score keeps the time of the attempt it corrects.
+      ...(w.edit.score !== null &&
+        w.edit.score !== before?.score && { submittedAt: submittedNow(cell) }),
     };
     const [r] = await tx
       .insert(t.result)
@@ -453,11 +475,12 @@ export async function grade(
         id: `${lineItemId}-${w.studentId}`,
         schoolId,
         ...cell,
-        submittedAt: null,
         ...values,
       })
       .onConflictDoUpdate({ target: [t.result.lineItemId, t.result.studentId], set: values })
       .returning();
+    const after = toResult(mustExist(r));
+    const timeChanged = after.submittedAt !== (before?.submittedAt ?? null);
     const old = {
       score: before?.score ?? null,
       status: before?.status ?? null,
@@ -467,7 +490,7 @@ export async function grade(
     const commentChanged = old.comment !== values.comment;
     const changed = old.score !== values.score || statusChanged || commentChanged;
     return {
-      result: toResult(mustExist(r)),
+      result: after,
       audit: changed
         ? {
             schoolId,
@@ -479,6 +502,10 @@ export async function grade(
             after: values.score,
             ...(statusChanged && { status: { before: old.status, after: values.status } }),
             ...(commentChanged && { comment: { before: old.comment, after: values.comment } }),
+            ...(timeChanged &&
+              after.submittedAt && {
+                submittedAt: { before: before?.submittedAt ?? null, after: after.submittedAt },
+              }),
           }
         : null,
     };
@@ -488,34 +515,50 @@ export async function grade(
 /**
  * An import's grades, with `grade`'s rules and audit entries, in a few queries however many there are
  * (issue 554): one lock statement, one read, one upsert and one audit insert. Runs in the caller's
- * transaction. Grades apply in order, so a cell graded twice is audited as two changes. The import's
- * plan already left out the closed grading periods this person may not change; work that moved into one
- * since is refused.
+ * transaction. Grades apply in order, so a cell graded twice is audited as two changes.
+ *
+ * The import's plan left out the scores it must keep, but a teacher may have saved one, or moved work into a
+ * closed grading period, before this got its locks. So `keptScore` is asked again here, and the answer
+ * is each grade's reason to be left alone, or undefined when it was saved.
  */
 export async function gradeMany(
   tx: SchoolDb,
   w: {
     schoolId: string;
-    actorId: PersonId;
+    grader: Grader;
     importedFrom: "csv" | "classroom";
-    mayChangeClosed: (sectionId: SectionId) => boolean;
   },
-  grades: {
+  all: {
     lineItemId: string;
     studentId: PersonId;
-    edit: Omit<GradeInput, "assignmentId" | "studentId">;
+    edit: { score: number; comment?: string };
   }[],
-) {
-  if (grades.length === 0) return;
-  const items = await lockItems(tx, [...new Set(grades.map((g) => g.lineItemId))]);
-  const locked = items.filter((i) => !w.mayChangeClosed(i.sectionId));
-  await guardClosed(
-    tx,
-    { id: w.actorId, changesClosed: false },
-    ...new Set(locked.map((i) => i.gradingPeriodId)),
-  );
+): Promise<ReturnType<typeof keptScore>[]> {
+  if (all.length === 0) return [];
+  const items = await lockItems(tx, [...new Set(all.map((g) => g.lineItemId))], "grader");
+  const [{ timeZone }, periods] = await both(tx, school(tx), gradingPeriodRows(tx));
+  const locked = new Set<string>();
+  /* oxlint-disable no-await-in-loop -- the import's grader answers from memory */
+  for (const i of items)
+    if (
+      periodClosed(periods, i.gradingPeriodId, todayIn(timeZone)) &&
+      !(await w.grader.mayChangeClosed(tx, i.sectionId))
+    )
+      locked.add(i.id);
+  /* oxlint-enable no-await-in-loop */
   const now = await schoolNow(tx);
-  const rows = await lockResults(tx, w.schoolId, grades);
+  const rows = await lockResults(
+    tx,
+    w.schoolId,
+    all.filter((g) => !locked.has(g.lineItemId)),
+  );
+  const kept = all.map((g): ReturnType<typeof keptScore> => {
+    if (locked.has(g.lineItemId)) return { reason: "readOnly" };
+    const row = rows.get(cellOf(g));
+    return row && keptScore(toResult(row), g.edit, false);
+  });
+  const grades = all.filter((_, i) => !kept[i]);
+  if (grades.length === 0) return kept;
   type Cell = Pick<Result, "score" | "status" | "gradedAt"> & {
     comment: string | null;
     commentBy: PersonId | null;
@@ -557,7 +600,7 @@ export async function gradeMany(
     if (old.score !== values.score || statusChanged || commentChanged)
       entries.push({
         schoolId: w.schoolId,
-        actorId: w.actorId,
+        actorId: w.grader.id,
         action: "grade.changed",
         subjectId: g.studentId,
         assignmentId: g.lineItemId,
@@ -597,17 +640,24 @@ export async function gradeMany(
       }),
   );
   await audit.record(tx, ...entries);
+  return kept;
 }
 
 /**
- * What a hand-in may write once the grading period has closed (issue 893): never what the closed
- * average counts. Missing work stays missing and says when it came in; a score keeps the hand-in time
- * its late penalty was worked out from. Undefined when nothing here counts yet, so it is recorded as ever.
+ * What a hand-in changes on a result that counts already. A score keeps the hand-in it was given for, so work
+ * handed in later never costs it a late penalty; the submission or the attempt says when that came in. Once
+ * the grading period has closed (issue 893), missing work stays missing. Undefined: record it as ever.
  */
-const lateHandIn = (prev: ResultRow | undefined, submittedAt: string) =>
-  prev && counts(toResult(prev))
-    ? { submittedAt: prev.score === null ? submittedAt : prev.submittedAt }
-    : undefined;
+function countedHandIn(prev: ResultRow | undefined, submittedAt: string, closed: boolean) {
+  if (!prev) return undefined;
+  const { score, status } = prev;
+  if (score !== null)
+    return {
+      submittedAt: prev.submittedAt,
+      status: status === "missing" && !closed ? ("graded" as const) : status,
+    };
+  return closed && status === "missing" ? { submittedAt, status } : undefined;
+}
 
 /** A student handed work in, with the status handInStatus gives. In the caller's transaction, after `lockWork`. */
 export async function recordHandIn(
@@ -626,10 +676,8 @@ export async function recordHandIn(
   const prev = (await lockResults(tx, input.schoolId, [input])).get(cellOf(input));
   const status = handInStatus(prev?.status, input.submittedAt, input.dueAt);
   const closed = await anyClosed(tx, [input.gradingPeriodId]);
-  const set = (closed && lateHandIn(prev, input.submittedAt)) || {
-    submittedAt: input.submittedAt,
-    status,
-  };
+  const { submittedAt } = input;
+  const set = countedHandIn(prev, submittedAt, closed) ?? { submittedAt, status };
   const [r] = await tx
     .insert(t.result)
     .values({
@@ -639,7 +687,7 @@ export async function recordHandIn(
       studentId: input.studentId,
       status,
       score: null,
-      submittedAt: input.submittedAt,
+      submittedAt,
       gradedAt: null,
     })
     .onConflictDoUpdate({
@@ -654,10 +702,11 @@ export async function recordHandIn(
 /**
  * A quiz's best marked attempt on one result (issues 194, 307), in the caller's transaction after
  * `lockWork`, which checked that `grader` may change a closed grading period. Excused stays excused. A
- * score other than `placed` (the one the quiz put there last) was typed in the gradebook, and stays: only
- * the hand-in time moves. Without a score yet the result is handed in. Once the grading period has
- * closed, a student's own hand-in never puts a score there or moves one; a teacher the school lets
- * change it (`grader`) does. Null when excused; `placed` is the quiz's score on the result after.
+ * score other than `placed` (the one the quiz put there last) was typed in the gradebook, and stays as it is,
+ * with the time of the attempt it corrected: another attempt's lateness isn't its own. Without a score
+ * yet the result is handed in. Once the grading period has closed, a student's own hand-in never puts a
+ * score there or moves one; a teacher the school lets change it (`grader`) does. Null when nothing
+ * changes; `placed` is the quiz's score on the result after.
  */
 export async function recordQuizScore(
   tx: SchoolDb,
@@ -676,23 +725,20 @@ export async function recordQuizScore(
 ) {
   const closed = !input.grader && (await anyClosed(tx, [input.gradingPeriodId]));
   const prev = (await lockResults(tx, input.schoolId, [input])).get(cellOf(input));
-  if (prev?.status === "excused") return null;
+  const typed = prev && prev.score !== null && prev.score !== input.placed;
+  if (typed || prev?.status === "excused") return null;
   const { submittedAt } = input;
-  const late = closed ? lateHandIn(prev, submittedAt) : undefined;
-  const kept = prev !== undefined && prev.score !== null && prev.score !== input.placed;
-  const place = !closed && !kept && input.score !== null;
-  const set = late
-    ? late
-    : kept
-      ? { submittedAt }
-      : !place
-        ? { submittedAt, status: "submitted" as const }
-        : {
-            submittedAt,
-            score: input.score,
-            status: input.late ? ("late" as const) : ("graded" as const),
-            gradedAt: await schoolNow(tx),
-          };
+  const place = !closed && input.score !== null;
+  const set =
+    (closed ? countedHandIn(prev, submittedAt, closed) : undefined) ??
+    (place
+      ? {
+          submittedAt,
+          score: input.score,
+          status: input.late ? ("late" as const) : ("graded" as const),
+          gradedAt: await schoolNow(tx),
+        }
+      : { submittedAt, status: "submitted" as const });
   const [r] = await tx
     .insert(t.result)
     .values({
@@ -700,7 +746,6 @@ export async function recordQuizScore(
       schoolId: input.schoolId,
       lineItemId: input.lineItemId,
       studentId: input.studentId,
-      status: "submitted",
       score: null,
       gradedAt: null,
       ...set,
@@ -747,7 +792,8 @@ async function saveLineItemIn(
   version: string | undefined,
 ) {
   const { id, ...fields } = input;
-  const [existing] = id ? await lockItems(db, [id], true) : [];
+  const [existing] = id ? await lockItems(db, [id], "change") : [];
+  if (!id) await lockClosedAccess(db);
   if (id && existing?.sectionId !== input.sectionId) throw new ORPCError("NOT_FOUND");
   const [category] = await db
     .select()
@@ -777,7 +823,7 @@ async function saveLineItemIn(
     isScheduled({ assignedAt: next.assignedAt ?? existing.assignedAt }, today) !==
       isScheduled(existing, today);
   const closed =
-    moves && (await guardClosed(db, grader, period.id, existing?.gradingPeriodId ?? undefined));
+    moves && (await guardClosed(db, grader, input.sectionId, period.id, existing?.gradingPeriodId));
   if (period.endsOn < today) {
     // A category added after the period closed has no share of its grade, so the score would not count.
     const c = t.closedGradingRules;
@@ -809,7 +855,7 @@ async function changeLineItem(
   row: LineItemRow,
   set: { pointsPossible: number } | { posted: boolean },
 ) {
-  const closed = await guardClosed(tx, grader, row.gradingPeriodId);
+  const closed = await guardClosed(tx, grader, row.sectionId, row.gradingPeriodId);
   const [now] = await tx.update(t.lineItem).set(set).where(eq(t.lineItem.id, row.id)).returning();
   if (!now) throw new ORPCError("NOT_FOUND");
   if (closed) await recordClosedWork(tx, grader, row, now);
@@ -826,10 +872,9 @@ export const setLineItemPoints = (
 
 /** Post or hold a line item's scores, which moves the averages families see. */
 export const setLineItemPosted = (db: SchoolDb, grader: Grader, id: string, posted: boolean) =>
-  db.transaction(async (tx) => {
-    const [row] = await lockItems(tx, [id], true);
-    return changeLineItem(tx, grader, mustExist(row), { posted });
-  });
+  db.transaction(async (tx) =>
+    changeLineItem(tx, grader, await lockWorkToChange(tx, id), { posted }),
+  );
 
 // ---- Loading: what the procedures read. The grade calculations are the contract's (grading.ts).
 
@@ -1042,6 +1087,28 @@ function keptSince(kept: ClassRules, now: ClassRules): ClassRules | null {
   return counted(kept) === counted(now) ? null : kept;
 }
 
+/** One result's score as the average counts it, for a reader who may see `result`. */
+export async function countedFor(
+  db: SchoolDb,
+  row: Pick<LineItemRow, "sectionId" | "gradingPeriodId">,
+  item: LineItem,
+  result: Result,
+) {
+  // The item's date is this student's own already. Without a penalty the rules change nothing, so read none.
+  const given = scoreAsCounted(result, item, noRules, []);
+  if (result.score === null || !daysLate(result, item.dueAt)) return given;
+  const c = t.closedGradingRules;
+  const [closed, [kept], [rules]] = await Promise.all([
+    anyClosed(db, [row.gradingPeriodId]),
+    db
+      .select({ rules: c.rules })
+      .from(c)
+      .where(and(eq(c.sectionId, row.sectionId), eq(c.gradingPeriodId, row.gradingPeriodId))),
+    db.select().from(t.gradingRules).where(eq(t.gradingRules.sectionId, row.sectionId)),
+  ]);
+  return scoreAsCounted(result, item, (closed ? kept?.rules : undefined) ?? rules ?? noRules, []);
+}
+
 const rulesVersion = (rules: ClassRules) => JSON.stringify(rules);
 
 type Book = Awaited<ReturnType<typeof bookOf>>;
@@ -1159,14 +1226,20 @@ export const gradebook = {
       return result ? [{ lineItem, result }] : [];
     });
     const missingIds = work.filter((w) => w.result.status === "missing").map((w) => w.lineItem.id);
+    // How the student can still hand each one in. Null: it came in since, and stays missing until a teacher decides.
     const modes = new Map(
       missingIds.length
         ? (
             await db
-              .select({ id: t.lineItem.id, submission: t.lineItem.submission })
-              .from(t.lineItem)
-              .where(inArray(t.lineItem.id, missingIds))
-          ).map((r) => [r.id, r.submission])
+              .select({
+                id: t.lineItem.id,
+                submission: t.lineItem.submission,
+                handedIn: handedInSinceMissing,
+              })
+              .from(t.result)
+              .innerJoin(t.lineItem, eq(t.lineItem.id, t.result.lineItemId))
+              .where(and(eq(t.result.studentId, studentId), inArray(t.lineItem.id, missingIds)))
+          ).map((r) => [r.id, r.handedIn ? null : r.submission])
         : [],
     );
     // A student who left the class can't hand work in any more.
@@ -1203,10 +1276,7 @@ export const gradebook = {
           return {
             lineItem,
             turnIn:
-              inApp &&
-              // Handed in after the grading period closed: it stays missing until a teacher decides.
-              !(period.closed && result.submittedAt) &&
-              (mode === "online" || mode === "quiz" || mode === "discussion")
+              inApp && (mode === "online" || mode === "quiz" || mode === "discussion")
                 ? ("online" as const)
                 : ("teacher" as const),
             comment: commentOf(result),
@@ -1218,19 +1288,11 @@ export const gradebook = {
             r.status !== "missing" && isPosted(r) && (r.score !== null || r.status === "excused"),
         )
         .reverse()
-        .map(({ lineItem, result }) => {
-          const counted =
-            result.status === "excused"
-              ? null
-              : (countedScore(result, lineItem, rules, dueDates) ?? result.score);
-          return {
-            lineItem,
-            score: counted,
-            beforePenalty: counted !== null && counted !== result.score ? result.score : null,
-            late: result.status === "late",
-            comment: commentOf(result),
-          };
-        }),
+        .map(({ lineItem, result }) => ({
+          lineItem,
+          ...scoreAsCounted(result, lineItem, rules, dueDates),
+          comment: commentOf(result),
+        })),
     };
   }),
 
@@ -1436,6 +1498,7 @@ export const gradebook = {
     const { db, schoolId, viewer } = context;
     can.changeSchoolSettings(viewer);
     return audit.change(db, async (tx) => {
+      await lockClosedAccessToChange(tx);
       const [row] = await tx.select().from(t.school).for("no key update");
       const before = mustExist(row).closedGrades;
       const after = ClosedGrades.parse({ ...before, ...input });
@@ -1459,9 +1522,9 @@ export const gradebook = {
   closedAccess: os.gradebook.closedAccess.handler(async ({ context, input: { sectionId } }) => {
     const { db } = context;
     const { teacherIds } = await readableSection(context, sectionId);
-    const [{ closedGrades }, { changesClosed }, staff] = await Promise.all([
+    const [{ closedGrades }, mayChange, staff] = await Promise.all([
       school(db),
-      graderIn(context, sectionId),
+      can.mayChangeClosedGrades(context),
       db
         .select()
         .from(t.person)
@@ -1476,7 +1539,7 @@ export const gradebook = {
         (closedGrades.scores === "teachers" && teacherIds.includes(p.id)),
     );
     return {
-      mayChange: changesClosed,
+      mayChange: mayChange(sectionId),
       names: allowed.sort(byName).map((p) => `${p.givenName} ${p.familyName}`),
     };
   }),
@@ -1488,17 +1551,18 @@ export const gradebook = {
     if (!(await wasStudentOf(db, sectionId, studentId))) throw new ORPCError("NOT_FOUND");
     const { periodId } = await scaleAndPeriod(db, input.gradingPeriodId);
     if (!periodId) throw new ORPCError("NOT_FOUND");
-    const grader = await graderIn(context, sectionId);
+    const grader = graderOf(context);
     const key = and(
       eq(t.finalGrade.sectionId, sectionId),
       eq(t.finalGrade.studentId, studentId),
       eq(t.finalGrade.gradingPeriodId, periodId),
     );
     return audit.change(db, async (tx) => {
+      await lockClosedAccess(tx);
       await tx.execute(
         sql`select pg_advisory_xact_lock(hashtext(${`final:${sectionId}:${studentId}:${periodId}`}))`,
       );
-      await guardClosed(tx, grader, periodId);
+      await guardClosed(tx, grader, sectionId, periodId);
       const [prev] = await tx.select().from(t.finalGrade).where(key);
       const before = prev?.percent ?? null;
       if (before === percent) return { result: { percent }, audit: null };
@@ -1534,7 +1598,7 @@ export const gradebook = {
     if (!(await wasStudentOf(db, item.sectionId, input.studentId)))
       throw new ORPCError("NOT_FOUND");
     const { lineItemId: _l, studentId, ...edit } = input;
-    return grade(db, { grader: await graderIn(context, item.sectionId), item, studentId, edit });
+    return grade(db, { grader: graderOf(context), item, studentId, edit });
   }),
 
   trend: os.gradebook.trend.handler(async ({ context, input }) => {

@@ -30,9 +30,10 @@ import { studentsOn } from "./core.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
 import {
   type Grader,
-  graderIn,
+  graderOf,
   lineItemFor,
   lockWork,
+  lockWorkToChange,
   recordQuizScore,
   resultOf,
   setLineItemPoints,
@@ -200,15 +201,10 @@ export const quizzes = {
         message: "Accommodations are only for students in this class.",
       });
     const { assignmentId: _a, ...fields } = input;
-    const grader = await graderIn(context, found.sectionId);
+    const grader = graderOf(context);
     return db.transaction(async (tx) => {
       // Saves of one quiz take turns.
-      const [row] = await tx
-        .select()
-        .from(t.lineItem)
-        .where(eq(t.lineItem.id, found.id))
-        .for("update");
-      if (!row) throw new ORPCError("NOT_FOUND");
+      const row = await lockWorkToChange(tx, found.id);
       await setLineItemPoints(tx, grader, row, quizPoints(input.questions));
       await tx
         .insert(t.quiz)
@@ -348,7 +344,7 @@ export const quizzes = {
     const { db, schoolId, viewer } = context;
     const row = await quizWork(db, input.assignmentId);
     await can.gradeWork(context, row.sectionId, input.studentId);
-    const grader = await graderIn(context, row.sectionId);
+    const grader = graderOf(context);
     return audit.change(db, async (tx) => {
       await lockTaker(tx, row.id, input.studentId);
       const attempt = (await attemptsOf(tx, row.id, input.studentId))

@@ -10,6 +10,6 @@ title: "How do I give a quiz?"
 6. Choose how many attempts each student gets.
 7. Choose **Save questions**.
 
-School-os marks each attempt at once. The best attempt counts, with the time that one was handed in, so a worse attempt later doesn't make the grade late. The points of the assignment become the total of its questions.
+School-os marks each attempt at once. The best attempt counts, with the time that one was handed in, so a worse attempt later doesn't make the grade late. If you type your own score in the gradebook, it stays, whatever the student does next. The points of the assignment become the total of its questions.
 
 The score goes to the gradebook like other work. Students and parents see it after you post it: see [How do I enter grades?](/enter-grades/).

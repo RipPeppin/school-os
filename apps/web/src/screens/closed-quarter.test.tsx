@@ -96,14 +96,17 @@ describeServer("a closed quarter on the screens", () => {
     const quizzes: string[] = [];
     try {
       setNow("2026-10-19T15:00:00Z");
-      for (let n = 0; n < 4; n++) quizzes.push(await quiz());
-      const [cleared, excused, late, typed] = quizzes;
+      for (let n = 0; n < 6; n++) quizzes.push(await quiz());
+      const [cleared, excused, late, typed, typedOver, plain] = quizzes;
       await take(cleared!);
       await set({ lineItemId: cleared!, studentId, score: null });
       await set({ lineItemId: excused!, studentId, score: null, status: "excused" });
       await take(excused!);
       await set({ lineItemId: late!, studentId, score: null, status: "missing" });
       await set({ lineItemId: typed!, studentId, score: 7 });
+      await take(typedOver!);
+      await set({ lineItemId: typedOver!, studentId, score: 7 });
+      await take(plain!);
     } finally {
       setNow(NOW);
     }
@@ -125,10 +128,12 @@ describeServer("a closed quarter on the screens", () => {
       said.push([taken.textContent, queryText("It was turned in after Quarter 1 closed")]);
     }
     expect(said).toEqual([
-      ["Took the quiz on Mon, Oct 19. The best attempt is the score.", false],
-      ["Took the quiz on Mon, Oct 19. The best attempt is the score.", false],
-      ["Took the quiz on Wed, Dec 9. The best attempt is the score.", true],
+      ["Took the quiz on Mon, Oct 19.", false],
+      ["Took the quiz on Mon, Oct 19.", false],
+      ["Took the quiz on Wed, Dec 9.", true],
       ["Hasn't taken the quiz yet.", false],
+      ["Took the quiz on Mon, Oct 19.", false],
+      ["Took the quiz on Mon, Oct 19. The best attempt is the score.", false],
     ]);
   });
 

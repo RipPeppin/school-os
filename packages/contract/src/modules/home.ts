@@ -4,7 +4,7 @@ import { Section, SectionId } from "../schemas.ts";
 import { AnnouncementCard } from "./announcements.ts";
 import { TodoItem } from "./assignments.ts";
 import { CalendarEvent } from "./calendar.ts";
-import { LineItem, Result } from "./gradebook.ts";
+import { LineItem, Result, ScoreAsCounted } from "./gradebook.ts";
 
 // One request per home screen, carrying only what the screen shows (issue 445).
 
@@ -15,7 +15,13 @@ export const StudentHomeData = z.object({
   todo: z.array(TodoItem),
   /** The newest graded work across every class. */
   recentGrades: z.array(
-    z.object({ lineItem: LineItem, result: Result, course: z.string(), sectionId: SectionId }),
+    z.object({
+      lineItem: LineItem,
+      result: Result,
+      counted: ScoreAsCounted,
+      course: z.string(),
+      sectionId: SectionId,
+    }),
   ),
   announcements: z.array(AnnouncementCard),
   /** The next three weeks. */

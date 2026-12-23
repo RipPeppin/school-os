@@ -120,6 +120,7 @@ export {
   periodClosed,
   periodOn,
   recentGrades,
+  scoreAsCounted,
   type TodoState,
   todoState,
   trendWithFinal,

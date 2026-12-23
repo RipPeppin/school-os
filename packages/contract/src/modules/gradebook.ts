@@ -160,6 +160,16 @@ export type ClassGrade = z.infer<typeof ClassGrade>;
 /** A posted comment and who wrote it; `by` is null when that isn't known (an import, an older one). */
 const SignedComment = z.object({ text: z.string(), by: z.string().nullable() });
 
+/** A score as the average counts it (`scoreAsCounted`). */
+export const ScoreAsCounted = z.object({
+  /** Null when the work is excused. */
+  score: z.number().nullable(),
+  /** The teacher's score, when a late penalty changed it. */
+  beforePenalty: z.number().nullable(),
+  /** Marked late, or it lost points as late. */
+  late: z.boolean(),
+});
+
 /** One student's page for one class (issue 799): only that student's own results. */
 export const ClassPage = z.object({
   section: Section.pick({ id: true, courseName: true }),
@@ -182,11 +192,7 @@ export const ClassPage = z.object({
   scores: z.array(
     z.object({
       lineItem: LineItem,
-      /** The score as it counts (`countedScore`); null when the work is excused. */
-      score: z.number().nullable(),
-      /** The teacher's score, when a late penalty changed it. */
-      beforePenalty: z.number().nullable(),
-      late: z.boolean(),
+      ...ScoreAsCounted.shape,
       comment: SignedComment.nullable(),
     }),
   ),

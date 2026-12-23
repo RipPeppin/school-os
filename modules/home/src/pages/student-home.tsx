@@ -46,7 +46,7 @@ export function StudentHome() {
           <PageSection title={t("home.student.recentGrades")}>
             {data ? (
               <ul className="flex flex-col divide-y overflow-hidden rounded-xl border bg-card">
-                {data.recentGrades.map(({ lineItem, result, course, sectionId }) => (
+                {data.recentGrades.map(({ lineItem, result, counted, course, sectionId }) => (
                   <li key={result.id}>
                     <Link
                       to="/grades"
@@ -62,11 +62,9 @@ export function StudentHome() {
                         </span>
                       </span>
                       <span className="shrink-0 font-semibold tabular-nums">
-                        {result.score}/{lineItem.pointsPossible}
+                        {counted.score ?? "–"}/{lineItem.pointsPossible}
                       </span>
-                      {result.status === "late" && (
-                        <Badge variant="warning">{t("grades.late")}</Badge>
-                      )}
+                      {counted.late && <Badge variant="warning">{t("grades.late")}</Badge>}
                       <ChevronRightIcon
                         className="size-4 shrink-0 text-muted-foreground rtl:rotate-180"
                         aria-hidden

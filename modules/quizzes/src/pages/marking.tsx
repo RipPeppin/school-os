@@ -4,6 +4,7 @@ import {
   PersonId,
   type QuizAttempt,
   type QuizQuestion,
+  type Result,
 } from "@school-os/contract";
 import { useId, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
@@ -16,20 +17,34 @@ import { Input } from "@school-os/ui/components/input";
 
 import { useMarkQuiz, useQuiz, useQuizAttempts } from "../hooks.ts";
 
-/** Whether the student took the quiz, and when. The attempts know: a score can be typed or cleared without one. */
+/**
+ * Whether the student took the quiz, and when. The attempts know: a score can be typed or cleared without one.
+ * It calls the best attempt the score only when it is: not over a typed score, a missing or excused mark, or
+ * a score a closed quarter kept.
+ */
 export function QuizTaken({
   assignmentId,
   studentId,
+  result,
 }: {
   assignmentId: string;
   studentId: string;
+  result: Result | null;
 }) {
   const { t } = useTranslation();
   const attempts = useQuizAttempts(assignmentId, studentId).data?.attempts;
   // `QuizMarking` says when they don't load.
   if (!attempts) return null;
   const last = attempts.at(-1);
-  return last ? t("work.quizTaken", { date: shortDate(last.submittedAt) }) : t("work.quizNotTaken");
+  if (!last) return t("work.quizNotTaken");
+  const best = countedAttempt(attempts)?.score ?? null;
+  const isScore =
+    result?.status !== "missing" &&
+    result?.status !== "excused" &&
+    (result?.score ?? null) === best;
+  return t(isScore ? "work.quizTaken" : "work.quizTakenOnly", {
+    date: shortDate(last.submittedAt),
+  });
 }
 
 /**

@@ -1,0 +1,445 @@
+// Needs PostgreSQL (docs/development.md). Every state one student's piece of work can be in, in an open and a
+// closed grading period, and what each reader says of it (issue 893): the teacher's "turned in" count, the
+// student's to-do list, the family's pages and the average. Add a state here before you add a rule about one.
+import { DEMO } from "@school-os/fake-data";
+import { SectionId } from "@school-os/contract";
+import { eq } from "drizzle-orm";
+import { afterAll, beforeAll, expect, it } from "vitest";
+import { FAKE_SCHOOL_NOW, serverAs, suiteDatabases } from "./test-databases.ts";
+import { describePostgres } from "./testing.ts";
+
+/** What each reader says about one student's piece of work. */
+type Said = {
+  /** The teacher's "turned in" count, and whether it is on the student's to-do list. */
+  turnedIn: 0 | 1;
+  todo: boolean;
+  /** The family's page for the work: its status, and the score with whether it was late. */
+  status: string | null;
+  score: number | null;
+  late: boolean;
+  /** The average, out of 100, with this as the class's only work: 10% off a day late, missing work 0. */
+  average: number | null;
+};
+const none = { score: null, late: false, average: null };
+const awaiting = { turnedIn: 1, todo: false, status: "submitted", ...none } as const;
+const missing = { turnedIn: 0, todo: true, status: "missing", ...none, average: 0 } as const;
+/** Missing in a closed quarter, but handed in since. */
+const cameIn = { ...missing, turnedIn: 1, todo: false } as const;
+const excused = { turnedIn: 0, todo: false, status: "excused", ...none } as const;
+const graded = (score: number, late = false): Said => ({
+  turnedIn: 1,
+  todo: false,
+  status: "graded",
+  score,
+  late,
+  average: score * 10,
+});
+/** On the due day, one and two days after it, then twice once Quarter 1 has closed. */
+type At = "onTime" | "dayLate" | "twoLate" | "after" | "later";
+type Step =
+  | [At, "handIn" | "missing" | "excused" | "hold"]
+  /** Typed in the gradebook. */
+  | [At, "score", number]
+  /** A quiz's attempt, by its place. */
+  | [At, "mark", number, number];
+type State = { steps: Step[]; open: Said; closed?: Said };
+/** Without `closed`, a closed quarter says the same. */
+const EVERY_KIND: Record<string, State> = {
+  "not handed in": { steps: [], open: { ...missing, todo: false, status: null, average: null } },
+  "on time, not graded": { steps: [["onTime", "handIn"]], open: awaiting },
+  "marked missing, never handed in": { steps: [["dayLate", "missing"]], open: missing },
+  "handed in, then marked missing": {
+    steps: [
+      ["onTime", "handIn"],
+      ["dayLate", "missing"],
+    ],
+    open: missing,
+  },
+  "handed in after the quarter, then marked missing": {
+    steps: [
+      ["after", "handIn"],
+      ["later", "missing"],
+    ],
+    open: missing,
+  },
+  "marked missing twice, handed in between": {
+    steps: [
+      ["dayLate", "missing"],
+      ["after", "handIn"],
+      ["later", "missing"],
+    ],
+    open: missing,
+  },
+  "excused, never handed in": { steps: [["dayLate", "excused"]], open: excused },
+  "handed in, then excused": {
+    steps: [
+      ["onTime", "handIn"],
+      ["dayLate", "excused"],
+    ],
+    open: excused,
+  },
+  "excused, then handed in": {
+    steps: [
+      ["dayLate", "excused"],
+      ["after", "handIn"],
+    ],
+    open: excused,
+  },
+  "typed score, never handed in": { steps: [["dayLate", "score", 9]], open: graded(9) },
+  "typed score, then handed in late": {
+    steps: [
+      ["onTime", "score", 9],
+      ["dayLate", "handIn"],
+    ],
+    open: graded(9),
+  },
+  "typed score, then handed in after the quarter": {
+    steps: [
+      ["onTime", "score", 9],
+      ["after", "handIn"],
+    ],
+    open: graded(9),
+  },
+  "handed in late, then a typed score for it": {
+    steps: [
+      ["dayLate", "handIn"],
+      ["twoLate", "score", 9],
+    ],
+    open: graded(8, true),
+  },
+  "typed score, held": {
+    steps: [
+      ["dayLate", "handIn"],
+      ["twoLate", "score", 9],
+      ["twoLate", "hold"],
+    ],
+    open: { ...awaiting, average: 80 },
+  },
+  "missing, held": {
+    steps: [
+      ["dayLate", "missing"],
+      ["dayLate", "hold"],
+    ],
+    open: missing,
+  },
+  "typed score, then marked missing": {
+    steps: [
+      ["onTime", "handIn"],
+      ["onTime", "score", 9],
+      ["dayLate", "missing"],
+    ],
+    open: missing,
+  },
+};
+const ONLINE: Record<string, State> = {
+  ...EVERY_KIND,
+  "late, not graded": {
+    steps: [["dayLate", "handIn"]],
+    open: { ...awaiting, status: "late", late: false },
+  },
+  "marked missing, then handed in": {
+    steps: [
+      ["dayLate", "missing"],
+      ["after", "handIn"],
+    ],
+    open: { ...awaiting, status: "late" },
+    closed: cameIn,
+  },
+  "graded, then handed in again late": {
+    steps: [
+      ["onTime", "handIn"],
+      ["onTime", "score", 9],
+      ["dayLate", "handIn"],
+    ],
+    open: graded(9),
+  },
+  "graded, handed in again late, then graded again": {
+    steps: [
+      ["onTime", "handIn"],
+      ["onTime", "score", 7],
+      ["dayLate", "handIn"],
+      ["twoLate", "score", 9],
+    ],
+    open: graded(8, true),
+  },
+};
+const QUIZ: Record<string, State> = {
+  ...EVERY_KIND,
+  "late, not marked": { steps: [["dayLate", "handIn"]], open: awaiting },
+  "marked missing, then taken": {
+    steps: [
+      ["dayLate", "missing"],
+      ["after", "handIn"],
+    ],
+    open: awaiting,
+    closed: cameIn,
+  },
+  "marked on time": {
+    steps: [
+      ["onTime", "handIn"],
+      ["dayLate", "mark", 0, 8],
+    ],
+    open: graded(8),
+  },
+  "marked late": {
+    steps: [
+      ["dayLate", "handIn"],
+      ["twoLate", "mark", 0, 8],
+    ],
+    open: { ...graded(7, true), status: "late" },
+  },
+  "a worse attempt later": {
+    steps: [
+      ["onTime", "handIn"],
+      ["dayLate", "mark", 0, 8],
+      ["dayLate", "handIn"],
+      ["twoLate", "mark", 1, 2],
+    ],
+    open: graded(8),
+  },
+  "a better attempt later": {
+    steps: [
+      ["onTime", "handIn"],
+      ["onTime", "mark", 0, 5],
+      ["dayLate", "handIn"],
+      ["twoLate", "mark", 1, 9],
+    ],
+    open: { ...graded(8, true), status: "late" },
+  },
+  "a later attempt not marked yet": {
+    steps: [
+      ["onTime", "handIn"],
+      ["onTime", "mark", 0, 8],
+      ["after", "handIn"],
+    ],
+    open: graded(8),
+  },
+  "marked, marked missing, then taken again": {
+    steps: [
+      ["onTime", "handIn"],
+      ["onTime", "mark", 0, 8],
+      ["dayLate", "missing"],
+      ["after", "handIn"],
+    ],
+    // Its first attempt still has the best score, so in an open quarter it is the grade again.
+    open: graded(8),
+    closed: cameIn,
+  },
+  "marked, marked missing, taken again, marked missing again": {
+    steps: [
+      ["onTime", "handIn"],
+      ["onTime", "mark", 0, 8],
+      ["dayLate", "missing"],
+      ["after", "handIn"],
+      ["later", "missing"],
+    ],
+    open: missing,
+  },
+  "typed over an attempt, then a better one late": {
+    steps: [
+      ["onTime", "handIn"],
+      ["onTime", "mark", 0, 5],
+      ["onTime", "score", 9],
+      ["dayLate", "handIn"],
+      ["twoLate", "mark", 1, 10],
+    ],
+    open: graded(9),
+  },
+  "typed with no attempt, then one marked late": {
+    steps: [
+      ["onTime", "score", 9],
+      ["dayLate", "handIn"],
+      ["twoLate", "mark", 0, 10],
+    ],
+    open: graded(9),
+  },
+  "excused, then taken and marked": {
+    steps: [
+      ["onTime", "excused"],
+      ["dayLate", "handIn"],
+      ["twoLate", "mark", 0, 10],
+    ],
+    open: excused,
+  },
+};
+
+describePostgres("the states of a piece of work on PostgreSQL", () => {
+  let app: typeof import("./app.ts").app;
+  let index: typeof import("./db/index.ts");
+  let clock: typeof import("./clock.ts");
+  let t: typeof import("./db/index.ts").schoolSchema;
+  let db: import("./db/index.ts").SchoolDb;
+  let some: typeof import("./db/index.ts").schoolSchema.section.$inferSelect;
+  const dbs = suiteDatabases("work_states");
+
+  beforeAll(async () => {
+    process.env["CONTROL_DATABASE_URL"] = dbs.url("control");
+    clock = await import("./clock.ts");
+    clock.setNow(FAKE_SCHOOL_NOW);
+    index = await import("./db/index.ts");
+    t = index.schoolSchema;
+    ({ app } = await import("./app.ts"));
+    const { seed } = await import("./db/seed.ts");
+    await seed({ hostname: "localhost", databaseUrl: dbs.url("a") });
+    db = index.schoolDb(dbs.url("a"));
+    some = (await db.select().from(t.section).limit(1))[0]!;
+    // So one teacher can set up closed work as they do open work.
+    await principal.gradebook.setClosedGrades({ rules: "keep", scores: "teachers" });
+  }, 120_000);
+
+  afterAll(async () => {
+    await index.closeAll();
+    await dbs.drop();
+  }, 60_000);
+
+  const as = serverAs(() => app);
+  const teacher = as(DEMO.teacher);
+  const principal = as(DEMO.principal);
+  const student = as(DEMO.student612);
+  const parent = as(DEMO.parent);
+  const studentId = DEMO.student612;
+
+  /** A class of its own, so this work is its whole average. Straight to the tables: the calls are rate limited. */
+  async function classWithRules(name: string) {
+    const { schoolId } = some;
+    const id = SectionId.parse(`states-${name}`);
+    await db.insert(t.section).values({ ...some, id, courseName: name });
+    await db.insert(t.sectionMember).values([
+      { sectionId: id, personId: DEMO.teacher, kind: "teacher" },
+      { sectionId: id, personId: studentId, kind: "student", startsOn: "2026-08-12" },
+    ]);
+    const categoryId = `category-${name}`;
+    await db
+      .insert(t.category)
+      .values({ id: categoryId, schoolId, sectionId: id, name: "Work", weight: 1, position: 0 });
+    // Late work loses 10% a day.
+    await db
+      .insert(t.gradingRules)
+      .values({ schoolId, sectionId: id, latePercentPerDay: 10, missingPercent: 0 });
+    return { id, categoryId };
+  }
+
+  const DAYS = {
+    q1: { due: "2026-10-20T15:00:00", onTime: "10-20", dayLate: "10-21", twoLate: "10-22" },
+    q2: { due: "2026-12-08T15:00:00", onTime: "12-08", dayLate: "12-09", twoLate: "12-10" },
+  };
+  const at = (day: string) => clock.setNow(`2026-${day}T17:00:00Z`);
+
+  /** Takes one student's work through `steps` and asks everyone about it. */
+  async function run(name: string, period: "q1" | "q2", kind: "online" | "quiz", steps: Step[]) {
+    const days = { ...DAYS[period], after: "12-11", later: "12-14" };
+    at(days.onTime);
+    const { id, categoryId } = await classWithRules(name);
+    const { lineItem } = await teacher.assignments.save({
+      sectionId: id,
+      categoryId,
+      title: name,
+      kind: kind === "quiz" ? "quiz" : "homework",
+      description: "",
+      dueAt: days.due,
+      pointsPossible: 10,
+      submission: kind,
+      attachments: [],
+    });
+    const assignmentId = lineItem.id;
+    if (kind === "quiz")
+      await teacher.quizzes.save({
+        assignmentId,
+        questions: [{ kind: "essay", id: "q1", prompt: "Why?", points: 10 }],
+        attempts: 3,
+        accommodations: [],
+      });
+    await teacher.assignments.setPosted({ assignmentId, posted: true });
+    const type = (score: number | null, status?: "missing" | "excused") =>
+      teacher.gradebook.setResult({
+        lineItemId: assignmentId,
+        studentId,
+        score,
+        ...(status && { status }),
+      });
+    for (const step of steps) {
+      at(days[step[0]]);
+      switch (step[1]) {
+        case "handIn":
+          if (kind === "online")
+            await student.assignments.submit({ assignmentId, text: step[0], attachments: [] });
+          else {
+            await student.quizzes.start({ assignmentId });
+            const answers = [{ kind: "essay" as const, text: step[0] }];
+            await student.quizzes.submit({ assignmentId, answers });
+          }
+          break;
+        case "score":
+          await type(step[2]);
+          break;
+        case "mark":
+          await teacher.quizzes.mark({
+            assignmentId,
+            studentId,
+            attempt: step[2],
+            points: [{ questionId: "q1", points: step[3] }],
+          });
+          break;
+        case "hold":
+          await teacher.assignments.setPosted({ assignmentId, posted: false });
+          break;
+        case "missing":
+        case "excused":
+          await type(null, step[1]);
+      }
+    }
+    at("12-15");
+    const { result, counted } = await parent.assignments.get({ assignmentId, studentId });
+    const { assignments } = await principal.assignments.list({ sectionId: id });
+    const todo = await student.assignments.todo({ studentId });
+    const book = await principal.gradebook.section({ sectionId: id, gradingPeriodId: period });
+    const said = {
+      turnedIn: assignments[0]!.turnedIn,
+      todo: todo.some((x) => x.lineItem.id === assignmentId),
+      status: result?.status ?? null,
+      score: counted?.score ?? null,
+      late: counted?.late ?? false,
+      average: book.averages[studentId] ?? null,
+    };
+    // The family's other pages must agree with that one, and with the average.
+    const isMissing = said.status === "missing";
+    const shown = steps.some((x) => x[1] === "hold") ? null : said.average;
+    const grades = (
+      await parent.gradebook.studentGrades({ studentId, gradingPeriodId: period })
+    ).find((g) => g.section.id === id);
+    const pages = [[grades?.percent, grades?.missingCount]];
+    const agreed = [[shown, isMissing ? 1 : 0]];
+    // The class page is about today's grading period.
+    if (period === "q2") {
+      const page = await parent.gradebook.classPage({ studentId, sectionId: id });
+      const listed = said.score !== null || said.status === "excused";
+      pages.push(
+        [page.percent, page.missing.length],
+        page.scores.flatMap((x) => [x.score, x.late ? 1 : 0]),
+      );
+      agreed.push([shown, isMissing ? 1 : 0], listed ? [said.score, said.late ? 1 : 0] : []);
+    }
+    const disagree = JSON.stringify(pages) === JSON.stringify(agreed) ? null : { pages, agreed };
+    await db.delete(t.sectionMember).where(eq(t.sectionMember.sectionId, id));
+    return { ...said, disagree };
+  }
+
+  for (const period of ["q1", "q2"] as const)
+    for (const [kind, states] of [
+      ["online", ONLINE],
+      ["quiz", QUIZ],
+    ] as const)
+      it(`${kind} work in ${period === "q1" ? "a closed" : "an open"} grading period`, async () => {
+        const said: Record<string, unknown> = {};
+        for (const [name, { steps }] of Object.entries(states))
+          said[name] = await run(`${period} ${kind}: ${name}`, period, kind, steps);
+        expect(said).toEqual(
+          Object.fromEntries(
+            Object.entries(states).map(([name, state]) => [
+              name,
+              { ...((period === "q1" && state.closed) || state.open), disagree: null },
+            ]),
+          ),
+        );
+      }, 120_000);
+});

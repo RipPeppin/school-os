@@ -9,7 +9,7 @@ import { handIn } from "./assignments.ts";
 import { schoolNow } from "./clock.ts";
 import { sectionOf, toPerson } from "./core.ts";
 import { schoolSchema as t } from "./db/index.ts";
-import { graderIn, lineItemFor, saveLineItem } from "./gradebook.ts";
+import { graderOf, lineItemFor, saveLineItem } from "./gradebook.ts";
 import { ALLOWED_TYPES, MAX_FILE_BYTES } from "./storage.ts";
 
 import { editorText, recordMatch, rankedText, type SearchTerms } from "./search-query.ts";
@@ -97,7 +97,7 @@ export const discussions = {
     await sectionOf(db, input.sectionId);
     await can.gradeWork(context, input.sectionId);
     const { graded } = input;
-    const grader = await graderIn(context, input.sectionId);
+    const grader = graderOf(context);
     return db.transaction(async (tx) => {
       const createdAt = await schoolNow(tx);
       // A graded discussion is an assignment, handed in by replying; posted from the start: the

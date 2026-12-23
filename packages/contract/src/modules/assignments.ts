@@ -11,7 +11,7 @@ import {
 import { apiErrors } from "../errors.ts";
 import { IsoDateTime } from "../record.ts";
 import { BySection, ByStudent, api, id } from "../procedure.ts";
-import { Category, LineItem, Result } from "./gradebook.ts";
+import { Category, LineItem, Result, ScoreAsCounted } from "./gradebook.ts";
 import { TaggedStandard } from "./standards.ts";
 import { PersonId, Section, SectionId } from "../schemas.ts";
 
@@ -73,6 +73,8 @@ export const assignmentsProcedures = {
         section: Section,
         submission: Submission.nullable(),
         result: Result.nullable(),
+        /** The result's score as the average counts it; null without a score to show. */
+        counted: ScoreAsCounted.nullable(),
         standards: z.array(TaggedStandard),
       }),
     ),

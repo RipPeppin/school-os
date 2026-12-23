@@ -63,6 +63,7 @@ export const work = {
   discussionNoteFamily: "This is handed in by replying in the class discussion.",
   onPaper: "Turned in on paper, if at all.",
   quizTaken: "Took the quiz on {{date}}. The best attempt is the score.",
+  quizTakenOnly: "Took the quiz on {{date}}.",
   quizNotTaken: "Hasn't taken the quiz yet.",
   score: "Score",
   outOf: "out of {{points}}",

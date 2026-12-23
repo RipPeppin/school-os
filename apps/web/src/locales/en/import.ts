@@ -209,6 +209,7 @@ export const importStrings = {
     outsideYear: "{{detail}} isn't in this school year.",
     readOnly:
       "{{detail}}: its quarter is closed, and your school doesn't let you change it, so nothing here changes.",
+    editedHere: "{{detail}}: a teacher changed this score here, so it stays.",
     badScore: "The score “{{detail}}” isn't a number.",
     emailTaken: "Someone else already has the email {{detail}}.",
     ungraded: "{{detail}} has no points in Classroom, so there is no grade to import.",

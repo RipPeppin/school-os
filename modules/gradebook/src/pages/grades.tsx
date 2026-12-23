@@ -1,5 +1,5 @@
 import { Link, useNavigate } from "@tanstack/react-router";
-import { countedScore, errorKind, hasRole, periodOn } from "@school-os/contract";
+import { errorKind, hasRole, periodOn, scoreAsCounted } from "@school-os/contract";
 import { ArrowDownIcon, ArrowUpIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { WorkKindIcon } from "@school-os/ui/components/work-kind";
@@ -179,8 +179,7 @@ function ClassDetails({
               <ul className="flex flex-col divide-y rounded-xl border bg-card">
                 {current.recent.map(({ lineItem, result }) => {
                   // The score as it counts, after the class's late and missing rules (issue 204).
-                  const counted =
-                    countedScore(result, lineItem, current.rules, current.dueDates) ?? result.score;
+                  const counted = scoreAsCounted(result, lineItem, current.rules, current.dueDates);
                   return (
                     <li key={result.id} className="flex items-center gap-3 p-3">
                       <WorkKindIcon kind={lineItem.kind} />
@@ -192,9 +191,8 @@ function ClassDetails({
                           {t(`work.kind.${lineItem.kind}`)}
                           {result.gradedAt && ` · ${shortDate(result.gradedAt)}`}
                           {result.status === "missing" && ` · ${t("classes.grades.missingWork")}`}
-                          {result.score !== null &&
-                            counted !== result.score &&
-                            ` · ${t("classes.grades.latePenalty", { score: result.score })}`}
+                          {counted.beforePenalty !== null &&
+                            ` · ${t("classes.grades.latePenalty", { score: counted.beforePenalty })}`}
                           {result.comment && (
                             <>
                               {" · “"}
@@ -205,7 +203,7 @@ function ClassDetails({
                         </span>
                       </span>
                       <span className="font-semibold tabular-nums">
-                        {counted}/{lineItem.pointsPossible}
+                        {counted.score}/{lineItem.pointsPossible}
                       </span>
                     </li>
                   );

@@ -51,7 +51,7 @@ export function WorkPage({
       <QueryError kind={kind} onRetry={query.refetch} />
     );
   }
-  const { assignment, section, submission, result, standards } = query.data;
+  const { assignment, section, submission, result, counted, standards } = query.data;
   const item = assignment.lineItem;
   const own = hasRole(me.person, "student") && (!studentId || studentId === me.person.id);
   // Late work still reaches the teacher, but a closed quarter's grade doesn't move by itself (issue 893).
@@ -86,8 +86,16 @@ export function WorkPage({
               )}
               {result.status === "excused"
                 ? t("work.status.excused")
-                : t("work.scoreOf", { score: result.score, points: item.pointsPossible })}
+                : t("work.scoreOf", {
+                    score: counted?.score ?? result.score,
+                    points: item.pointsPossible,
+                  })}
             </p>
+            {counted != null && counted.beforePenalty !== null && (
+              <p className="text-sm text-muted-foreground">
+                {t("classes.grades.latePenalty", { score: counted.beforePenalty })}
+              </p>
+            )}
             {result.comment && (
               <p className="whitespace-pre-wrap" dir="auto">
                 {result.comment}

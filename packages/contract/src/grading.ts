@@ -60,6 +60,30 @@ export function countedScore(
 }
 
 /**
+ * One score as people read it, which is as the average counts it: the late penalty taken off, what the teacher
+ * gave before that (null without a penalty), and whether it was late. Null for excused or ungraded work.
+ */
+export function scoreAsCounted(
+  result: Result,
+  item: LineItem,
+  rules: GradingRules,
+  dueDates: readonly DueDate[],
+) {
+  const score = countedScore(result, item, rules, dueDates);
+  const given = result.score;
+  const penalised =
+    score !== null &&
+    given !== null &&
+    score !== given &&
+    daysLate(result, dueAtFor(item, result.studentId, dueDates)) > 0;
+  return {
+    score,
+    beforePenalty: penalised ? given : null,
+    late: result.status === "late" || penalised,
+  };
+}
+
+/**
  * Weighted percent for one student in one section. Each category drops its lowest scores (by percent,
  * always keeping one), then categories with nothing graded yet drop out and the other weights scale
  * up. Null when nothing counts yet.
