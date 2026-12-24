@@ -354,4 +354,77 @@ describeServer("an editor opened before someone else's change", () => {
     await gone();
     expect((await first()).value).toBe("Theirs");
   });
+
+  it("announcement: a draft keeps its version, loads theirs, then saves mine", async () => {
+    const school = fakeSchool(DEMO.teacher);
+    const { announcements } = school.client;
+    const audience = { scope: "section" as const, sectionId };
+    const { id } = await announcements.create({ audience, title: "Trip", body: "Friday" });
+    const stored = async () => (await announcements.list({ announcementId: id }))[0]!;
+    const theirs = (body: string) => announcements.update({ id, title: "Trip", body });
+    const app = await renderApp(`/classes/${sectionId}/announcements`, school);
+    const message = () => findField("Message");
+    const edit = async () => {
+      await click(await findButton(/^Trip/));
+      await press("Edit announcement");
+    };
+
+    await edit();
+    await type(await message(), "Mine");
+    await press("Cancel");
+    await theirs("Monday");
+    await act(() => app.queryClient.invalidateQueries());
+    // Opened again on the newer notice, the draft is still over what it was typed on.
+    await edit();
+    expect((await message()).value).toBe("Mine");
+    await press("Save");
+    await findText(CHANGED);
+    expect((await stored()).body).toBe("Monday");
+    await press(THEIRS);
+    await gone();
+    expect((await message()).value).toBe("Monday");
+    expect(document.activeElement?.contains(await message())).toBe(true);
+
+    await type(await message(), "Mine again");
+    await theirs("Tuesday");
+    await press("Save");
+    await findText(CHANGED);
+    await press(MINE);
+    await eventually(async () => (await stored()).body === "Mine again", "the save");
+  });
+
+  it("staff group: loads theirs, saves mine, and keeps the name when the group is deleted", async () => {
+    const school = fakeSchool(DEMO.principal);
+    const { core } = school.client;
+    const form = { name: "Hall duty", members: { kind: "teachers" as const }, roles: [] };
+    const { id } = await core.saveGroup(form);
+    const stored = async () => (await core.permissions()).groups.find((g) => g.id === id);
+    const app = await renderApp("/permissions", school);
+    const name = () => findField("Group name");
+
+    await press("Edit Hall duty");
+    await type(await name(), "Mine");
+    await core.saveGroup({ ...form, id, name: "Theirs" });
+    await press("Save");
+    await findText(CHANGED);
+    await press(THEIRS);
+    await gone();
+    expect((await name()).value).toBe("Theirs");
+    expect(document.activeElement?.contains(await name())).toBe(true);
+
+    await type(await name(), "Mine");
+    await core.saveGroup({ ...form, id, name: "Third" });
+    await press("Save");
+    await findText(CHANGED);
+    await press(MINE);
+    await eventually(async () => (await stored())?.name === "Mine", "the save");
+
+    await press("Edit Mine");
+    await type(await name(), "Last");
+    await core.deleteGroup({ groupId: id });
+    await act(() => app.queryClient.invalidateQueries());
+    await press("Save");
+    await findText(DELETED);
+    expect((await name()).value).toBe("Last");
+  });
 });
