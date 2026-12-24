@@ -225,6 +225,94 @@ describe("hard deletes", () => {
   });
 });
 
+// Each table has one owner, and only the owner writes to it (ADR 0005). Reads are free. Add a table here
+// when writing it from outside its owner would skip a rule, a lock or an audit entry.
+const GRADEBOOK = "apps/server/src/gradebook.ts";
+const WRITERS: Record<string, string[]> = {
+  lineItem: [GRADEBOOK],
+  result: [GRADEBOOK],
+  finalGrade: [GRADEBOOK],
+  gradingRules: [GRADEBOOK],
+  closedGradingRules: [GRADEBOOK],
+  // The school's setup file adds categories and changes their weights with the rest of the setup.
+  category: [GRADEBOOK, "apps/server/src/setup.ts"],
+};
+/** These fill or repair a whole database, before anyone uses it. */
+const WHOLE_DATABASE = new Set(["apps/server/src/db/seed.ts", "apps/server/src/admin/backup.ts"]);
+
+/** Writes in one server file to a table another file owns, through Drizzle or in raw SQL. */
+const strayWrites = (file: string, source: string): string[] => {
+  if (WHOLE_DATABASE.has(file)) return [];
+  // A comment starts a line or follows a space: the `/*` in a route such as "/rpc/*" is not one.
+  const code = source.replace(/(?<=^|\s)(?:\/\/.*|\/\*[\s\S]*?\*\/)/gm, (m) =>
+    m.replace(/[^\n]/g, " "),
+  );
+  const aliases = [...code.matchAll(/\bconst (\w+) = (?:t|\w*[sS]chema)\.(\w+);/g)];
+  const camel = (name: string) => name.replace(/_(\w)/g, (_, c: string) => c.toUpperCase());
+  const writes = [
+    ...code.matchAll(/\.(?:insert|update|delete)\(\s*((?:\w+\.)?\w+)\s*,?\s*\)/g),
+    ...code.matchAll(
+      /\b(?:insert\s+into|update|delete\s+from)\s+(?:only\s+)?(?:\$\{\s*)?((?:"?\w+"?\.)?"?\w+)/gi,
+    ),
+  ];
+  return writes.flatMap((write) => {
+    const name = (write[1] ?? "").replaceAll('"', "").split(".").at(-1) ?? "";
+    // The nearest alias above the write: two functions may use one short name for two tables.
+    const alias = aliases.findLast((a) => a[1] === name && a.index < write.index);
+    const table = alias?.[2] ?? camel(name);
+    const writers = Object.hasOwn(WRITERS, table) ? WRITERS[table] : undefined;
+    if (!writers || writers.includes(file)) return [];
+    const line = code.slice(0, write.index).split("\n").length;
+    return [
+      `${file}:${line}: writes ${table}, which ${writers[0]} owns. Call or add a function there, ` +
+        "so its rules, locks and audit entries apply (ADR 0005). Reading it is fine.",
+    ];
+  });
+};
+
+describe("table owners", () => {
+  it("only its owner writes a gradebook table", () => {
+    const files = globSync("apps/server/src/**/*.ts", { cwd: root })
+      .map((f) => f.replaceAll("\\", "/"))
+      .filter((f) => !f.endsWith(".test.ts"));
+    expect(files).toEqual(expect.arrayContaining([...new Set(Object.values(WRITERS).flat())]));
+    expect(files.flatMap((f) => strayWrites(f, readFileSync(resolve(root, f), "utf8")))).toEqual(
+      [],
+    );
+  });
+
+  it("refuses a planted write and allows reads", () => {
+    const file = "apps/server/src/quizzes.ts";
+    const refused = [
+      "await tx.update(t.result).set({ score: 1 });",
+      "await db\n  .insert(\n    t.lineItem,\n  )\n  .values(x);",
+      "await db.delete(schoolSchema.finalGrade);",
+      "await tx.insert(result).values(x);",
+      "const r = t.result;\nawait tx.update(r).set(x);",
+      "await tx.execute(sql`update ${t.result} set score = 1`);",
+      "await tx.execute(sql`insert into line_item (id) values (1)`);",
+      'await tx.execute(sql`delete from "result" where id = 1`);',
+      "await tx.execute(sql`update ${t.result} r set score = 1`);",
+      "await tx.execute(sql`insert into ${t.result} select 1`);",
+      "await tx.execute(sql`delete from result r using quiz q where true`);",
+      'await tx.execute(sql`update only "public"."result" set score = 1`);',
+      "const r = t.result;\nawait tx.update(r).set(x);\nconst r = t.quizAttempt;",
+      'app.use("/rpc/*", limited);\nawait tx.update(t.result).set(x);\n/* c */',
+    ];
+    expect(refused.filter((source) => strayWrites(file, source).length !== 1)).toEqual([]);
+    const allowed = [
+      "await db.select().from(t.quiz).innerJoin(t.lineItem, eq(t.lineItem.id, t.quiz.lineItemId));",
+      "await tx.insert(t.quizAttempt).values(x);",
+      "await tx.select().from(t.result).for('update');",
+      "const r = t.result;\nconst r = t.quizAttempt;\nawait tx.update(r).set(x);",
+      "// an update result (see below)",
+      "cache.delete(id);",
+    ];
+    expect(allowed.flatMap((source) => strayWrites(file, source))).toEqual([]);
+    expect(strayWrites(GRADEBOOK, refused.join("\n"))).toEqual([]);
+  });
+});
+
 // A query on the outer database inside its own transaction asks for a second connection while the
 // first is held: the demo, which has one, then answers nothing, and a full pool stalls (issue 745).
 // It reads only the callback's own text, not the helpers that callback calls.

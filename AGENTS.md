@@ -50,7 +50,7 @@ See [ADR 0009](docs/adr/0009-repo-layout-and-tooling.md).
 
 ## Keep the code easy to change
 
-- Keep to the seams already decided. Screens reach the server only through the oRPC contract and each module's data hooks ([ADR 0002](docs/adr/0002-screens-talk-only-to-the-api-contract.md)). Modules reach core and each other only through typed interfaces and events, never through each other's tables ([ADR 0005](docs/adr/0005-small-core-everything-else-a-module.md)). School logic is plain TypeScript, with one adapter for each outside system.
+- Keep to the seams already decided. Screens reach the server only through the oRPC contract and each module's data hooks ([ADR 0002](docs/adr/0002-screens-talk-only-to-the-api-contract.md)). Each table has one owner and only the owner writes to it; another module may read it in a query, but asks the owner for a change or a rule about the data ([ADR 0005](docs/adr/0005-small-core-everything-else-a-module.md)). School logic is plain TypeScript, with one adapter for each outside system.
 - Prefer deep modules: a small interface that hides a lot of behaviour. Before you add a module, wrapper or helper, apply the deletion test: would deleting it put the complexity in one place, or only move it? Add it only if it puts it in one place.
 - Test through a module's interface, so a refactor that keeps behaviour keeps its tests green.
 - After a module has changed in three or more pull requests, it is due for an architecture review. Only the owner can run `/improve-codebase-architecture`, so ask them to run it on the module, or file an issue saying the module is due.
