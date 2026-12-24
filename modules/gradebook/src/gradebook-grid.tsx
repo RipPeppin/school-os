@@ -36,10 +36,13 @@ type Book = {
   dueDates: DueDate[];
 };
 
-// Stays in view while the scores scroll. The scroller's `scroll-ps` is as wide, so what gets the focus
-// stops beside it, not behind it. With large text on a phone it is narrower, to leave the scores room.
+// The names stay in view while the scores scroll, `--names` wide: 10rem, or what a narrow grid with large
+// text leaves beside one score box (6.25rem and the border). Where that is too little to read a name, they
+// scroll away too. The scroller's `scroll-ps` is as wide, so what gets the focus stops beside the names.
+const scroller =
+  "overflow-x-auto rounded-xl border bg-card [--names:min(10rem,100cqi-6.375rem)] scroll-ps-(--names) @max-[10.5em]:[--names:min(10rem,100cqi)] @max-[10.5em]:scroll-ps-0";
 const nameColumn =
-  "sticky start-0 z-10 bg-card p-3 text-start font-medium large-text:max-w-[45vw] large-text:min-w-[45vw] large-text:px-2 large-text:wrap-anywhere";
+  "sticky start-0 z-10 bg-card p-3 text-start font-medium @max-[10.5em]:static large-text:max-w-(--names) large-text:min-w-(--names) large-text:px-2 large-text:wrap-anywhere";
 
 /**
  * Students down the side, newest work first across the top, like the
@@ -79,111 +82,113 @@ export function GradebookGrid({
   }
 
   return (
-    <div className="scroll-ps-40 overflow-x-auto rounded-xl border bg-card large-text:scroll-ps-[45vw]">
-      <table ref={grid} className="w-full border-collapse text-sm">
-        <caption className="sr-only">{t("classes.gradebook.caption")}</caption>
-        <thead>
-          <tr className="border-b">
-            <th scope="col" className={cn(nameColumn, "min-w-40")}>
-              {t("classes.gradebook.student")}
-            </th>
-            <th scope="col" className="min-w-20 p-3 text-end font-medium">
-              {t("classes.gradebook.average")}
-            </th>
-            <th scope="col" className="min-w-24 p-3 text-end font-medium">
-              {t("classes.gradebook.finalGrade")}
-            </th>
-            {items.map((item) => (
-              <th
-                key={item.id}
-                scope="col"
-                className="min-w-28 p-3 text-start align-bottom font-normal"
-              >
-                <WorkKindIcon kind={item.kind} size="sm" className="mb-1.5" />
-                <span className="line-clamp-2 font-medium" dir="auto">
-                  {item.title}
-                </span>
-                <span className="block text-xs text-muted-foreground">
-                  {shortDate(item.dueAt)} · {categoryName.get(item.categoryId)} ·{" "}
-                  {t("classes.gradebook.outOf", { points: item.pointsPossible })}
-                </span>
-                {book.held.includes(item.id) && (
-                  <>
-                    <Badge variant="secondary" className="mt-1.5">
-                      {t("classes.gradebook.held")}
-                    </Badge>
-                    {mayPost && (
-                      <Link
-                        to="/classes/$sectionId/assignments/$assignmentId"
-                        params={{ sectionId: book.section.id, assignmentId: item.id }}
-                        // Chrome doesn't scroll for a link that is partly in view. A press still lands:
-                        // "nearest" only brings in the rest of the link under the pointer.
-                        onFocus={(e) =>
-                          e.currentTarget.scrollIntoView({ inline: "nearest", block: "nearest" })
-                        }
-                        className="flex min-h-6 w-fit items-center rounded-sm font-medium text-primary underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring max-sm:min-h-11"
-                      >
-                        {t("work.post")}
-                      </Link>
-                    )}
-                  </>
-                )}
+    <div className="@container">
+      <div className={scroller}>
+        <table ref={grid} className="w-full border-collapse text-sm">
+          <caption className="sr-only">{t("classes.gradebook.caption")}</caption>
+          <thead>
+            <tr className="border-b">
+              <th scope="col" className={cn(nameColumn, "min-w-40")}>
+                {t("classes.gradebook.student")}
               </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {book.students.map((student, row) => {
-            const average = book.averages[student.id] ?? null;
-            return (
-              <tr key={student.id} className="border-b last:border-0">
-                <th scope="row" className={nameColumn}>
-                  <StudentPreview
-                    student={student}
-                    average={average}
-                    items={items}
-                    rules={book.rules}
-                    dueDates={book.dueDates}
-                    resultOf={(itemId) => byKey.get(`${itemId}:${student.id}`)}
-                  />
-                </th>
-                <td id={`${gridId}-average-${student.id}`} className="p-3 text-end tabular-nums">
-                  {average === null ? (
-                    <span className="text-muted-foreground">{t("classes.grades.noneYet")}</span>
-                  ) : (
-                    percent(average)
+              <th scope="col" className="min-w-20 p-3 text-end font-medium">
+                {t("classes.gradebook.average")}
+              </th>
+              <th scope="col" className="min-w-24 p-3 text-end font-medium">
+                {t("classes.gradebook.finalGrade")}
+              </th>
+              {items.map((item) => (
+                <th
+                  key={item.id}
+                  scope="col"
+                  className="min-w-28 p-3 text-start align-bottom font-normal"
+                >
+                  <WorkKindIcon kind={item.kind} size="sm" className="mb-1.5" />
+                  <span className="line-clamp-2 font-medium" dir="auto">
+                    {item.title}
+                  </span>
+                  <span className="block text-xs text-muted-foreground">
+                    {shortDate(item.dueAt)} · {categoryName.get(item.categoryId)} ·{" "}
+                    {t("classes.gradebook.outOf", { points: item.pointsPossible })}
+                  </span>
+                  {book.held.includes(item.id) && (
+                    <>
+                      <Badge variant="secondary" className="mt-1.5">
+                        {t("classes.gradebook.held")}
+                      </Badge>
+                      {mayPost && (
+                        <Link
+                          to="/classes/$sectionId/assignments/$assignmentId"
+                          params={{ sectionId: book.section.id, assignmentId: item.id }}
+                          // Chrome doesn't scroll for a link that is partly in view. A press still lands:
+                          // "nearest" only brings in the rest of the link under the pointer.
+                          onFocus={(e) =>
+                            e.currentTarget.scrollIntoView({ inline: "nearest", block: "nearest" })
+                          }
+                          className="flex min-h-6 w-fit items-center rounded-sm font-medium text-primary underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring max-sm:min-h-11"
+                        >
+                          {t("work.post")}
+                        </Link>
+                      )}
+                    </>
                   )}
-                </td>
-                <td className="p-1.5">
-                  <FinalGradeCell
-                    student={student}
-                    sectionId={book.section.id}
-                    gradingPeriodId={gradingPeriodId}
-                    saved={book.overrides[student.id]}
-                    average={average}
-                    averageId={`${gridId}-average-${student.id}`}
-                    lockedBy={lockedBy}
-                  />
-                </td>
-                {items.map((item, col) => (
-                  <td key={item.id} className="p-1.5">
-                    <GradeCell
-                      item={item}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {book.students.map((student, row) => {
+              const average = book.averages[student.id] ?? null;
+              return (
+                <tr key={student.id} className="border-b last:border-0">
+                  <th scope="row" className={nameColumn}>
+                    <StudentPreview
                       student={student}
-                      result={byKey.get(`${item.id}:${student.id}`)}
+                      average={average}
+                      items={items}
                       rules={book.rules}
                       dueDates={book.dueDates}
-                      cell={`${row}:${col}`}
+                      resultOf={(itemId) => byKey.get(`${itemId}:${student.id}`)}
+                    />
+                  </th>
+                  <td id={`${gridId}-average-${student.id}`} className="p-3 text-end tabular-nums">
+                    {average === null ? (
+                      <span className="text-muted-foreground">{t("classes.grades.noneYet")}</span>
+                    ) : (
+                      percent(average)
+                    )}
+                  </td>
+                  <td className="p-1.5">
+                    <FinalGradeCell
+                      student={student}
+                      sectionId={book.section.id}
+                      gradingPeriodId={gradingPeriodId}
+                      saved={book.overrides[student.id]}
+                      average={average}
+                      averageId={`${gridId}-average-${student.id}`}
                       lockedBy={lockedBy}
-                      onMove={(step) => move(row, col, step)}
                     />
                   </td>
-                ))}
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
+                  {items.map((item, col) => (
+                    <td key={item.id} className="p-1.5">
+                      <GradeCell
+                        item={item}
+                        student={student}
+                        result={byKey.get(`${item.id}:${student.id}`)}
+                        rules={book.rules}
+                        dueDates={book.dueDates}
+                        cell={`${row}:${col}`}
+                        lockedBy={lockedBy}
+                        onMove={(step) => move(row, col, step)}
+                      />
+                    </td>
+                  ))}
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }

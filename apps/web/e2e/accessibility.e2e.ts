@@ -155,8 +155,13 @@ for (const { name, width, language, text } of [
   { name: "a phone", width: 375, language: "en", text: 100 },
   { name: "a phone in Arabic", width: 375, language: "ar", text: 100 },
   { name: "a phone with large text", width: 375, language: "en", text: 200 },
+  { name: "a phone with large text in Arabic", width: 375, language: "ar", text: 200 },
   { name: "a tablet", width: 800, language: "en", text: 100 },
   { name: "a tablet in Arabic", width: 800, language: "ar", text: 100 },
+  { name: "a tablet with large text", width: 800, language: "en", text: 200 },
+  { name: "a tablet with large text in Arabic", width: 800, language: "ar", text: 200 },
+  { name: "a small computer with large text", width: 1152, language: "en", text: 200 },
+  { name: "a small computer with large text in Arabic", width: 1152, language: "ar", text: 200 },
   { name: "a small computer", width: 1000, language: "en", text: 100 },
   { name: "a computer in Arabic", width: 1280, language: "ar", text: 100 },
 ] as const)
@@ -167,16 +172,27 @@ for (const { name, width, language, text } of [
     await heldGradebook(page, language);
     await page.addStyleTag({ content: `html { font-size: ${text}% }` });
     if (text === 200) await expect(page.locator("html")).toHaveAttribute("data-large-text", "");
-    /** How much of what has the focus is behind the names or past the far edge, in pixels. */
+    // On a computer the menu is open, which leaves the grid the least room.
+    if (width >= 768)
+      await expect(page.locator("[data-slot=sidebar][data-state=expanded]")).toBeVisible();
+    /** How much of what has the focus is behind the names or past an edge, in pixels. */
     const covered = () =>
       page.evaluate(() => {
-        const names = document.querySelector("thead th")?.getBoundingClientRect();
+        const names = document.querySelector("thead th");
         const grid = document.querySelector("table")?.parentElement?.getBoundingClientRect();
         const box = document.activeElement?.getBoundingClientRect();
         if (!names || !grid || !box) throw new Error("no focus, names or grid");
-        return document.dir === "rtl"
-          ? Math.max(box.right - names.left, grid.left - box.left)
-          : Math.max(names.right - box.left, box.right - grid.right);
+        // Where there is no room for both, the names scroll away with the scores.
+        const pinned = getComputedStyle(names).position === "sticky";
+        const { left, right } = pinned
+          ? names.getBoundingClientRect()
+          : { left: grid.right, right: grid.left };
+        const hidden =
+          document.dir === "rtl"
+            ? Math.max(box.right - left, grid.left - box.left)
+            : Math.max(right - box.left, box.right - grid.right);
+        // A box wider than the whole grid can only fill it.
+        return hidden - Math.max(0, box.width - grid.width);
       });
     /** How far down the page has scrolled, in whichever element scrolls. */
     const down = () =>
@@ -191,7 +207,9 @@ for (const { name, width, language, text } of [
       const count = await row.count();
       expect(count).toBeGreaterThan(5);
       await row.first().focus();
-      const top = await down();
+      // The page above the grid takes a moment to settle after the text size changes.
+      let top = -1;
+      await expect.poll(async () => top === (top = await down()), { intervals: [100] }).toBe(true);
       const forward = Array.from({ length: count - 1 }, (_, i) => i + 1);
       const back = forward.map((i) => i - 1).reverse();
       for (const [key, stops] of [
@@ -201,10 +219,7 @@ for (const { name, width, language, text } of [
         for (const i of stops) {
           await page.keyboard.press(key);
           await expect(row.nth(i)).toBeFocused();
-          // With large text a score's box is a little wider than the room beside the names.
-          expect
-            .soft(await covered(), `${key} to column ${i + 1}`)
-            .toBeLessThanOrEqual(text === 200 && row === cells ? 8 : 1);
+          expect.soft(await covered(), `${key} to column ${i + 1}`).toBeLessThanOrEqual(1);
           expect(await down(), `${key} to column ${i + 1}`).toBe(top);
         }
     }
