@@ -1,6 +1,14 @@
-import { PersonId, type QuizAttempt, type QuizQuestion } from "@school-os/contract";
+import {
+  countedAttempt,
+  errorKind,
+  PersonId,
+  type QuizAttempt,
+  type QuizQuestion,
+  type Result,
+} from "@school-os/contract";
 import { useId, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
+import { shortDate } from "@school-os/ui/lib/format";
 import { statusIcon } from "@school-os/ui/lib/icons";
 import { Button } from "@school-os/ui/components/button";
 import { ErrorText } from "@school-os/ui/components/error-text";
@@ -10,21 +18,58 @@ import { Input } from "@school-os/ui/components/input";
 import { useMarkQuiz, useQuiz, useQuizAttempts } from "../hooks.ts";
 
 /**
+ * Whether the student took the quiz, and when. The attempts know: a score can be typed or cleared without one.
+ * It calls the best attempt the score only when it is: not before one is marked, nor over a typed score, a
+ * missing or excused mark, or a score a closed quarter kept.
+ */
+export function QuizTaken({
+  assignmentId,
+  studentId,
+  result,
+}: {
+  assignmentId: string;
+  studentId: string;
+  result: Result | null;
+}) {
+  const { t } = useTranslation();
+  const attempts = useQuizAttempts(assignmentId, studentId).data?.attempts;
+  // `QuizMarking` says when they don't load.
+  if (!attempts) return null;
+  const last = attempts.at(-1);
+  if (!last) return t("work.quizNotTaken");
+  const best = countedAttempt(attempts)?.score ?? null;
+  const isScore =
+    best !== null &&
+    result?.status !== "missing" &&
+    result?.status !== "excused" &&
+    result?.score === best;
+  return t(isScore ? "work.quizTaken" : "work.quizTakenOnly", {
+    date: shortDate(last.submittedAt),
+  });
+}
+
+/**
  * Essay answers in the grading view (issue 199): the teacher gives each one points, and the
- * attempt's score counts once every essay has them. `onScore` gets the best attempt's new score,
- * unless the teacher typed their own score in the gradebook, which marking leaves alone (issue 307).
+ * attempt's score counts once every essay has them. `onScore` gets the best attempt's new score and
+ * `onStatus` what the result says with it, unless the teacher typed their own score in the gradebook
+ * or excused the work, which marking leaves alone (issue 307).
  */
 export function QuizMarking({
   assignmentId,
   studentId,
   readOnly,
+  closed,
   onScore,
+  onStatus,
 }: {
   assignmentId: string;
   studentId: string;
   /** For staff who see the work but don't grade it. */
   readOnly: boolean;
+  /** Its grading period, once closed, and the score in the grade: a quiz handed in after that isn't in it (issue 893). */
+  closed: { period: string; endsOn: string; score: number | null } | undefined;
   onScore: (score: number) => void;
+  onStatus: (status: Result["status"]) => void;
 }) {
   const { t } = useTranslation();
   const quiz = useQuiz(assignmentId);
@@ -40,13 +85,23 @@ export function QuizMarking({
         ? [{ questionId, i, q: questions.find((q) => q.id === questionId) }]
         : [],
     );
-  if (attempts.every((a) => essaysOf(a).length === 0)) return null;
-  const best = (n: number, score: number | null) =>
-    Math.max(...attempts.map((a, k) => (k === n ? score : a.score) ?? 0));
+  const counts = countedAttempt(attempts);
+  const late = closed &&
+    typed === null &&
+    counts &&
+    counts.score !== null &&
+    counts.submittedAt.slice(0, 10) > closed.endsOn &&
+    counts.score !== closed.score && (
+      <p className="text-sm">
+        {t("quizzes.scoredAfterClose", { score: counts.score, period: closed.period })}
+      </p>
+    );
+  if (attempts.every((a) => essaysOf(a).length === 0)) return late || null;
 
   return (
     <section className="flex flex-col gap-3" aria-label={t("quizzes.markEssays")}>
       <h4 className="font-medium">{t("quizzes.markEssays")}</h4>
+      {late}
       {typed !== null && (
         <p className="text-sm text-muted-foreground">
           {t("quizzes.typedScoreKept", { score: typed })}
@@ -62,12 +117,10 @@ export function QuizMarking({
           numbered={attempts.length > 1}
           essays={essaysOf(a)}
           readOnly={readOnly}
-          // Asks again first: the teacher may have typed a score since this page loaded.
-          onMarked={(score) => {
-            if (score === null) return;
-            void taken.refetch().then((fresh) => {
-              if (fresh.data?.typedScore === null) onScore(best(n, score));
-            });
+          onMarked={({ score, result }) => {
+            if (!result) return;
+            if (score !== null && result.score !== null) onScore(result.score);
+            onStatus(result.status);
           }}
         />
       ))}
@@ -93,7 +146,7 @@ function AttemptEssays({
   /** `q` is the question as the quiz has it now; undefined once the teacher deleted it. */
   essays: { questionId: string; i: number; q: QuizQuestion | undefined }[];
   readOnly: boolean;
-  onMarked: (score: number | null) => void;
+  onMarked: (marked: { score: number | null; result: Result | null }) => void;
 }) {
   const { t } = useTranslation();
   const mark = useMarkQuiz();
@@ -113,7 +166,7 @@ function AttemptEssays({
     if (parsed.length === 0) return;
     mark.mutate(
       { assignmentId, studentId: PersonId.parse(studentId), attempt: n, points: parsed },
-      { onSuccess: (marked) => onMarked(marked.score) },
+      { onSuccess: onMarked },
     );
   };
   // Enter saves these marks rather than the grade form around them.
@@ -178,7 +231,11 @@ function AttemptEssays({
           </Button>
           <span aria-live="polite">
             {mark.isError
-              ? t("quizzes.marksFailed")
+              ? t(
+                  errorKind(mark.error) === "periodClosed"
+                    ? "errors.periodClosed"
+                    : "quizzes.marksFailed",
+                )
               : mark.isSuccess && (
                   <>
                     <statusIcon.done

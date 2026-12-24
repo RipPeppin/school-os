@@ -168,7 +168,7 @@ export function useCopyAssignment() {
 }
 
 /** Upload to and link to the school's file storage. */
-export { useFiles } from "@school-os/contract/react";
+export { useClosedGrades, useFiles } from "@school-os/contract/react";
 
 /** Groups that aren't classes, as far as the viewer may see each, with the school's kinds (issue 483). */
 export function useGroups() {

@@ -259,6 +259,13 @@ export const QuizAttempt = z.object({
   logDropped: z.number().int().min(0),
 });
 
+/** The attempt a quiz's score and hand-in time come from: the first with the best score, or the latest until one is marked. */
+export const countedAttempt = <A extends { score: number | null }>(attempts: readonly A[]) =>
+  attempts.reduce<A | undefined>(
+    (best, a) => (a.score !== null && a.score > (best?.score ?? -1) ? a : best),
+    undefined,
+  ) ?? attempts.at(-1);
+
 const normal = (s: string) => s.trim().replace(/\s+/g, " ").toLocaleLowerCase();
 
 /** Marks one auto-marked answer. A missing or mismatched answer is wrong; so is an essay. */

@@ -63,6 +63,7 @@ export const work = {
   discussionNoteFamily: "This is handed in by replying in the class discussion.",
   onPaper: "Turned in on paper, if at all.",
   quizTaken: "Took the quiz on {{date}}. The best attempt is the score.",
+  quizTakenOnly: "Took the quiz on {{date}}.",
   quizNotTaken: "Hasn't taken the quiz yet.",
   score: "Score",
   outOf: "out of {{points}}",
@@ -87,6 +88,8 @@ export const work = {
   left: "Left the school",
   noInstructions: "No instructions.",
   yourWork: "Your work",
+  closedNote:
+    "{{period}} is closed. Your teacher still gets anything you turn in now, but your grade changes only if your school corrects it.",
   answer: "Your answer",
   turnIn: "Turn in",
   turnInAgain: "Turn in again",
@@ -109,6 +112,8 @@ export const work = {
   copyNote:
     "The copy keeps the due date and starts with scores held. Its curriculum standards are copied. Students' own due dates aren't.",
   copied: "Copied to {{course}}",
+  dueClosed:
+    "{{period}} is closed, and your school doesn't let you add work to it. Pick a later date.",
   notCopied: "Couldn't copy. Try again.",
   notCopiedClosed:
     "This work is due in a closed quarter, and its category in that class was added later. Choose another class, or create the work there with a later due date.",

@@ -184,9 +184,17 @@ export const QueueEntry = z.object({
   left: z.literal(true).optional(),
 });
 
-/** What students and parents see of a result while it is held: no score, no comment. */
-export const heldResult = (r: z.infer<typeof Result>): z.infer<typeof Result> => {
-  const { comment: _comment, ...rest } = r;
+/**
+ * A result as its student and their parents get it. While it is held: no score, no comment. Never the
+ * score an import brought: a teacher may have changed it before anyone else saw it.
+ */
+export const familyResult = (
+  r: z.infer<typeof Result>,
+  posted: boolean,
+): z.infer<typeof Result> => {
+  const { imported: _imported, ...shown } = r;
+  if (posted) return shown;
+  const { comment: _comment, ...rest } = shown;
   return { ...rest, score: null, status: r.status === "graded" ? "submitted" : r.status };
 };
 
@@ -198,10 +206,14 @@ export const handsInOnline = (student: { gradeLevel?: number | null | undefined 
 /**
  * A result after a teacher's edit, the same in the gradebook grid and the grading queue: a score
  * marks the work graded unless a status is given; clearing the score keeps the status; a new score
- * or status stamps `gradedAt`; a comment left out stays as it was, and an empty one clears it.
+ * or status stamps `gradedAt`, and the same ones again don't, nor do they
+ * forget a hand-in since; a comment left out stays as it was, and an empty one clears it.
  */
 export function gradeChange(
-  before: Pick<z.infer<typeof Result>, "status" | "gradedAt" | "comment"> | null,
+  before: Pick<
+    z.infer<typeof Result>,
+    "score" | "status" | "gradedAt" | "comment" | "handedInSince"
+  > | null,
   edit: {
     score: number | null;
     status?: z.infer<typeof ResultStatus> | undefined;
@@ -209,11 +221,15 @@ export function gradeChange(
   },
   now: string,
 ) {
+  const status =
+    edit.status ?? (edit.score === null ? (before?.status ?? "notSubmitted") : "graded");
+  const same = before?.score === edit.score && before.status === status;
   return {
     score: edit.score,
-    status: edit.status ?? (edit.score === null ? (before?.status ?? "notSubmitted") : "graded"),
-    gradedAt: edit.score !== null || edit.status ? now : (before?.gradedAt ?? null),
+    status,
+    gradedAt: !same && (edit.score !== null || edit.status) ? now : (before?.gradedAt ?? null),
     comment: edit.comment === undefined ? (before?.comment ?? null) : edit.comment || null,
+    handedInSince: same && before.handedInSince === true,
   };
 }
 

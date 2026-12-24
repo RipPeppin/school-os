@@ -53,7 +53,55 @@ for (const [size, viewport] of [
   ["a phone", { width: 375, height: 740 }],
 ] as const) {
   test.describe(`on ${size}`, () => {
-    test.use({ viewport });
+    const phone = size === "a phone";
+    test.use({ viewport, hasTouch: phone });
+
+    test("a school reaches the application from Home, About and Support", async ({ page }) => {
+      for (const [path, section] of [
+        ["/", "Talk to us"],
+        ["/about/", "Take part"],
+        ["/support/", "Other ways to help"],
+      ] as const) {
+        await page.goto(path);
+        const apply = page
+          .getByRole("region", { name: section })
+          .getByRole("link", { name: "Apply to be a founding school" });
+        if (phone) await apply.tap();
+        else await apply.press("Enter");
+        await expect(page).toHaveURL("/plans/#apply");
+        await expect(
+          page.getByRole("heading", { name: "Apply to be a founding school" }),
+        ).toBeInViewport();
+        await page.keyboard.press("Tab");
+        await expect(page.getByLabel("School's name")).toBeFocused();
+      }
+    });
+
+    test("a school can check the hosting terms before applying", async ({ page }) => {
+      await page.goto("/plans/");
+      await expect(page.getByText("we aren't taking payment or student data yet")).toBeVisible();
+      const faq = page.getByRole("region", { name: "Questions about hosting" });
+      if (!phone) await page.getByLabel("How many students do you have?").focus();
+      for (const [question, answer] of [
+        ["switch", "CSV files"],
+        ["pay for hosting", "$150 a month"],
+        ["train our staff", "$1,000"],
+        ["get help", "one business day"],
+        ["web address", "use your own"],
+        ["back up", "own database"],
+        ["export today", "excludes uploaded files"],
+        ["leave the hosting plan", "60 days after you leave"],
+      ] as const) {
+        const summary = faq.getByText(question);
+        if (phone) await summary.tap();
+        else {
+          await page.keyboard.press("Tab");
+          await expect(summary).toBeFocused();
+          await page.keyboard.press("Space");
+        }
+        await expect(faq.getByText(answer)).toBeVisible();
+      }
+    });
 
     test("a school applies, after fixing a field it missed", async ({ page }) => {
       await openForm(page);

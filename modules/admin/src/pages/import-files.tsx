@@ -29,7 +29,7 @@ export type Change = {
   action: "create" | "update" | "skip";
   name: string;
   reason?: ImportReason | undefined;
-  flag?: "editedSinceImport" | "readOnly" | undefined;
+  flag?: "editedSinceImport" | "closedPeriod" | undefined;
 };
 
 /** A CSV field, quoted when it needs to be. */
