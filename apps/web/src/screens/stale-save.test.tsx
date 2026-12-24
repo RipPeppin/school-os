@@ -48,7 +48,7 @@ describeServer("an editor opened before someone else's change", () => {
     await theirs(5);
     await press("Save questions");
     await findText(CHANGED);
-    await findText("Attempts already handed in keep the questions and scores");
+    await findText("attempts already handed in keep the questions and scores");
     expect((await attempts()).value).toBe("3");
     expect((await stored()).attempts).toBe(5);
     await press(THEIRS);
@@ -78,7 +78,7 @@ describeServer("an editor opened before someone else's change", () => {
     const [{ url } = { url: "" }] = await db.controlDb
       .select({ url: db.controlSchema.school.databaseUrl })
       .from(db.controlSchema.school);
-    for (const table of ["quiz_score", "quiz_attempt", "quiz", "assignment_result", "line_item"])
+    for (const table of ["quiz_score", "quiz_attempt", "quiz", "result", "line_item"])
       await db
         .schoolDb(url)
         .$client.query(
@@ -125,6 +125,9 @@ describeServer("an editor opened before someone else's change", () => {
     await type(await meal(), "My soup");
     const week = await stored();
     await lunch.saveWeek({ ...week, deadline: `${week.startsOn}T07:00`, version: undefined });
+    // happy-dom reads 6.50 as off a step of 0.01, which no browser does.
+    for (const price of document.querySelectorAll("input[type=number]"))
+      price.setAttribute("step", "any");
     await press("Save menu");
     await findText(CHANGED);
     await findText("Lunches already ordered stay ordered");
