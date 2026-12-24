@@ -212,6 +212,94 @@ test("recognizes class registers and the staff projects board without confusing 
   ]);
 });
 
+test("distinguishes signing in from school conversations and technical messages", () => {
+  const path = "apps/web/src/components/SignIn.tsx";
+  history(
+    record("fix: show an error message on sign in (#85)", "", path),
+    record("fix: signing out on shared devices (#86)", "", path),
+    record("fix: error messages on password reset (#87)", "", path),
+    record("fix: signing in on a phone (#88)", "", path),
+    record("fix: send messages to families (#89)", "", "modules/messages/src/hooks.ts"),
+  );
+  expect(getUpdates().highlights).toMatchObject([
+    { prs: [88, 85], en: { title: "Sign in" }, ar: { title: "تسجيل الدخول" } },
+    { prs: [89], en: { title: "Messages" }, ar: { title: "الرسائل" } },
+  ]);
+});
+
+test("uses the actual school task, not the audience, grade level or an arbitrary verb", () => {
+  const path = "apps/web/src/main.tsx";
+  history(
+    record("feat: add student surveys (#90)", "", path),
+    record("fix: show survey results by grade level (#91)", "", path),
+    record("fix: show survey results for grade 5 (#92)", "", path),
+    record("fix: sending replies in Staff Hub (#93)", "", path),
+    record("fix: edit a conversation in Staff Hub (#94)", "", path),
+    record("fix: export the grade 5 calendar (#95)", "", path),
+  );
+  expect(getUpdates().highlights).toMatchObject([
+    { prs: [90], en: { title: "Surveys" }, ar: { title: "الاستبيانات" } },
+    {
+      prs: [92, 91],
+      en: { detail: expect.stringContaining("survey results") },
+      ar: { detail: expect.stringContaining("نتائج الاستبيان") },
+    },
+    {
+      prs: [93],
+      en: { detail: expect.stringContaining("replies in Staff Hub") },
+      ar: { detail: expect.stringContaining("الردود في ملتقى الموظفين") },
+    },
+    {
+      prs: [94],
+      en: { detail: expect.stringContaining("conversation with colleagues") },
+      ar: { detail: expect.stringContaining("محادثة مع الزملاء") },
+    },
+    { prs: [95], en: { title: "Calendar" }, ar: { title: "التقويم" } },
+  ]);
+});
+
+test("keeps incidental words, technical changes and competing tasks in activity only", () => {
+  const titles = [
+    "fix: worker messages in the changelog",
+    "fix: save passwords",
+    "fix: student access for grade 5",
+    "feat: simplify assignments and quizzes",
+    "fix: validation messages",
+    "fix: messaging queue in a service worker",
+    "fix: cache invalidation for reassignments",
+    "fix: standardized homepage filenames",
+    "fix: grade-level selector",
+    "fix: save grade level",
+    "fix: show a validation message on save",
+    "fix: signing keys",
+    "fix: signing out of the app",
+    "fix: update error message",
+  ];
+  history(
+    ...titles.map((title, i) =>
+      record(title + " (#" + (100 + i) + ")", "", "modules/gradebook/src/hooks.ts"),
+    ),
+  );
+  const { highlights, activity } = getUpdates();
+  expect(highlights).toEqual([]);
+  expect(activity[0]?.prs).toHaveLength(titles.length);
+});
+
+test("only uses a module path for a supported action when the source is unambiguous", () => {
+  const staff = "modules/staff-hub/src/hooks.ts";
+  const grades = "modules/gradebook/src/hooks.ts";
+  history(
+    record("fix: send a reply (#121)", "", staff),
+    record("fix: send a reply (#122)", "", grades),
+    record("fix: send a reply (#123)", "", staff + "\n" + grades),
+    record("fix: save offline (#124)", "", grades),
+  );
+  expect(getUpdates().highlights).toMatchObject([
+    { prs: [121], en: { title: "Staff Hub" } },
+    { prs: [124], en: { title: "Grades" } },
+  ]);
+});
+
 test("honors the exact backfill boundary and counts each reviewed source on its own merge day", () => {
   file("highlights.json", [{ ...note, prs: [70, 500] }]);
   file("notes/951.json", note);
