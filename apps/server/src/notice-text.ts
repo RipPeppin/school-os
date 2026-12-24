@@ -1,5 +1,6 @@
 // The notices the server writes itself, in English and Arabic (ADR 0011). Each recipient gets the one
 // for their language. A notice says who or what, never private details: messages stay behind sign-in.
+import type { GroupSchedule } from "@school-os/contract";
 import type { NewNotice } from "./notifications.ts";
 
 type Text = { title: string; body: string };
@@ -27,7 +28,59 @@ export const THREAD_PATH = "/inbox?c=";
 /** The app page that opens one conversation. */
 export const threadPath = (threadId: string) => THREAD_PATH + encodeURIComponent(threadId);
 
+/** "Mondays and Wednesdays, 3:30 PM to 4:30 PM, Gym": a group's weekly times, or that it has none. */
+function weekly(s: GroupSchedule | null, locale: "en-US" | "ar-u-nu-latn") {
+  const ar = locale !== "en-US";
+  if (!s) return ar ? "لم تُحدَّد أوقات بعد." : "No set times yet.";
+  const list = new Intl.ListFormat(locale, { type: "conjunction" });
+  // 2024-01-01 was a Monday, so day n of the week is January n.
+  const days = list.format(
+    s.days.map((d) =>
+      new Date(Date.UTC(2024, 0, d)).toLocaleDateString(locale, {
+        weekday: "long",
+        timeZone: "UTC",
+      }),
+    ),
+  );
+  const time = (minutes: number) =>
+    new Date(Date.UTC(2024, 0, 1, 0, minutes)).toLocaleTimeString(locale, {
+      hour: "numeric",
+      minute: "2-digit",
+      timeZone: "UTC",
+    });
+  const hours = ar
+    ? `من ${time(s.startsAt)} إلى ${time(s.endsAt)}`
+    : `${time(s.startsAt)} to ${time(s.endsAt)}`;
+  return `${[days, hours, s.room].filter(Boolean).join(ar ? "، " : ", ")}.`;
+}
+
 export const noticeText = {
+  // To the family of a student new to a group (issue 963). No student's name. A private kind's group
+  // is named inside the app only, so email and a locked phone give nothing away.
+  addedToGroup: (name: string, schedule: GroupSchedule | null, isPrivate: boolean) => {
+    const notice = both(
+      {
+        title: `Your child is now in ${name}`,
+        body: `${name} meets: ${weekly(schedule, "en-US")}`,
+      },
+      {
+        title: `انضم طفلك إلى ${name}`,
+        body: `مواعيد ${name}: ${weekly(schedule, "ar-u-nu-latn")}`,
+      },
+    );
+    if (!isPrivate) return notice;
+    return {
+      ...notice,
+      outside: { title: "News from your school", body: "Sign in to read it." },
+      translations: {
+        ar: {
+          ...notice.translations.ar,
+          outside: { title: "خبر من مدرستك", body: "سجّل الدخول لقراءته." },
+        },
+      },
+    };
+  },
+
   // To the teacher only (issue 948). The last day, never the reason.
   conferenceCancelledByLeaving: (student: Named, startsAt: string, lastDay: string) =>
     both(

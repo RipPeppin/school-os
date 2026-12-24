@@ -4,10 +4,12 @@ import { ORPCError } from "@orpc/server";
 import {
   type CalendarEvent,
   canSeeStudent,
+  type ErrorData,
   GROUP_EVENT,
   groupFor,
   GroupPerson,
   holds,
+  mayChangeStudents,
   mayManageGroups,
   meetsOn,
   nextMeeting,
@@ -15,8 +17,22 @@ import {
   runsGroup,
   StudentGroup,
 } from "@school-os/contract";
-import { and, arrayOverlaps, asc, eq, inArray, isNotNull, or, sql, type SQL } from "drizzle-orm";
 import {
+  and,
+  arrayContains,
+  arrayOverlaps,
+  asc,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  lte,
+  or,
+  sql,
+  type SQL,
+} from "drizzle-orm";
+import {
+  atSchool,
   authed,
   awayOn,
   memberOn,
@@ -31,11 +47,14 @@ import {
   type SignedIn,
   type Viewing,
   goneFrom,
+  stillAtSchool,
 } from "./access.ts";
 import * as audit from "./audit.ts";
-import { addDays, noSchoolDays, schoolNow } from "./clock.ts";
+import { addDays, noSchoolDays, now, schoolNow } from "./clock.ts";
 import { shared } from "./db/share.ts";
-import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
+import { schoolSchema as t, type SchoolConnection, type SchoolDb } from "./db/index.ts";
+import { noticeText } from "./notice-text.ts";
+import { guardianLinks, type Notifications } from "./notifications.ts";
 
 const os = authed;
 const g = t.studentGroup;
@@ -43,13 +62,20 @@ const g = t.studentGroup;
 // present drops nulls, and a group with no schedule keeps its null.
 export const toGroup = (row: typeof g.$inferSelect) =>
   StudentGroup.parse({ ...present(row), schedule: row.schedule });
-const refuse = (message: string) => new ORPCError("BAD_REQUEST", { message });
+const refuse = (reason: ErrorData["reason"], message: string) =>
+  new ORPCError("BAD_REQUEST", { message, data: { reason } satisfies ErrorData });
 
-export async function settingsOf(db: SchoolDb, schoolId: string) {
-  const [school] = await db
-    .select({ kinds: t.school.groupKinds, attendance: t.school.groupAttendance })
+/** The school's group settings. `lock` holds them until the change that reads them commits. */
+export async function settingsOf(db: SchoolDb, schoolId: string, lock = false) {
+  const read = db
+    .select({
+      kinds: t.school.groupKinds,
+      attendance: t.school.groupAttendance,
+      runnersChange: t.school.groupRunnersChange,
+    })
     .from(t.school)
     .where(eq(t.school.id, schoolId));
+  const [school] = await (lock ? read.for("share") : read);
   return mustExist(school);
 }
 const kindsOf = async (db: SchoolDb, schoolId: string) => (await settingsOf(db, schoolId)).kinds;
@@ -147,7 +173,7 @@ export async function runsAnyGroup(db: Pick<SchoolDb, "select">, personId: Perso
 export async function visibleGroups(context: Viewing & { schoolId: string }, where?: SQL) {
   const { db, schoolId, today } = context;
   const facts = await factsOf(context);
-  const { kinds, attendance } = await settingsOf(db, schoolId);
+  const { kinds, attendance, runnersChange } = await settingsOf(db, schoolId);
   const away = await awayOn(db, today);
   // A student who left the school is off every group's list; the row keeps them (issue 947).
   const rows = (await db.select().from(g).where(where).orderBy(asc(g.name))).map((row) => {
@@ -170,7 +196,7 @@ export async function visibleGroups(context: Viewing & { schoolId: string }, whe
     );
     return shown ? [shown] : [];
   });
-  return { visible, kinds, attendance };
+  return { visible, kinds, attendance, runnersChange };
 }
 
 /**
@@ -206,7 +232,7 @@ export async function leftToOffice(db: SchoolDb, of: StudentGroup[]) {
 /** The groups the viewer may see (those matching `where`), with what their pages show. */
 async function listed(context: SignedIn, where?: SQL) {
   const { db, viewer, today } = context;
-  const { visible, kinds, attendance } = await visibleGroups(context, where);
+  const { visible, kinds, attendance, runnersChange } = await visibleGroups(context, where);
   const named = new Set(visible.flatMap((v) => [v.ownerId, ...v.staffIds, ...v.studentIds]));
   const manages = mayManageGroups(viewer);
   const away = await awayOn(db, context.today);
@@ -248,24 +274,191 @@ async function listed(context: SignedIn, where?: SQL) {
   const facts = await factsOf(context);
   const mine = new Set<PersonId>(facts.children.map((c) => c.studentId));
   const classes = await classesToday(db, [...new Set(visible.flatMap((v) => v.studentIds))], today);
-  const now = await schoolNow(db);
+  const wallNow = await schoolNow(db);
   // Every no-school day from today on, in one query however many groups there are.
   const closed = await noSchoolDays(db, today, addDays(today, 800));
   return {
     today,
     groups: visible.map((v) => ({
       ...v,
-      next: nextMeeting(v.schedule, now, closed),
+      next: nextMeeting(v.schedule, wallNow, closed),
       yourChildren: v.studentIds.filter((id) => mine.has(id)),
       yourStudents: v.studentIds.filter((id) =>
         (classes.get(id) ?? []).some((section) => facts.teaches.has(section)),
       ),
+      mayChangeStudents: mayChangeStudents(
+        viewer,
+        v,
+        kinds.find((k) => k.id === v.kindId),
+        runnersChange,
+      ),
     })),
     kinds,
     attendance,
+    runnersChange,
     officeMarks: [...left].flatMap(([id, students]) => (students.length > 0 ? [id] : [])),
     people: people.filter((p) => !away.has(p.id)).map((p) => GroupPerson.parse(present(p))),
   };
+}
+
+/** How long a family's message waits, so that Undo straight after means no message. */
+export const MESSAGE_WAIT_MS = 2 * 60_000;
+
+const c = t.groupStudentChange;
+
+/**
+ * Remembers who `changeId` added and removed, so Undo can take back exactly that. A newly added
+ * student's family is due a message after the wait; one already waiting keeps its time, so adding,
+ * removing and adding again sends one.
+ */
+async function recordChange(
+  tx: SchoolDb,
+  schoolId: string,
+  groupId: string,
+  changeId: string,
+  added: PersonId[],
+  removed: PersonId[],
+) {
+  const at = now().toISOString();
+  const due = new Date(now().getTime() + MESSAGE_WAIT_MS).toISOString();
+  const row = (studentId: PersonId, notifyAt: string | null) => ({
+    groupId,
+    studentId,
+    schoolId,
+    changeId,
+    notifyAt,
+  });
+  if (added.length)
+    await tx
+      .insert(c)
+      .values(added.map((id) => row(id, due)))
+      .onConflictDoUpdate({
+        target: [c.groupId, c.studentId],
+        set: {
+          changeId,
+          // Only a time still ahead: a student removed before it keeps a past one, which would send at once.
+          notifyAt: sql`case when ${c.toldAt} is null and ${c.notifyAt} > ${at} then ${c.notifyAt} else excluded.notify_at end`,
+          toldAt: null,
+        },
+      });
+  if (removed.length)
+    await tx
+      .insert(c)
+      .values(removed.map((id) => row(id, null)))
+      .onConflictDoUpdate({ target: [c.groupId, c.studentId], set: { changeId } });
+}
+
+/** Someone who can't see the group gets the same answer as for one that doesn't exist. */
+async function cannotChange(context: SignedIn, id: string) {
+  const { visible } = await visibleGroups(context, eq(g.id, id));
+  return new ORPCError(visible.length ? "FORBIDDEN" : "NOT_FOUND");
+}
+
+/**
+ * The group, locked until the change commits, if this person may change its students right now
+ * (`mayChangeStudents`): a kind made private or a setting turned off a moment ago counts.
+ */
+async function changeable(context: SignedIn, tx: SchoolDb, id: string) {
+  const { kinds, runnersChange } = await settingsOf(tx, context.schoolId, true);
+  const [row] = await tx.select().from(g).where(eq(g.id, id)).for("update");
+  if (!row) throw new ORPCError("NOT_FOUND");
+  const group = toGroup(row);
+  const kind = kinds.find((k) => k.id === group.kindId);
+  if (!mayChangeStudents(context.viewer, group, kind, runnersChange))
+    throw await cannotChange({ ...context, db: tx }, id);
+  return group;
+}
+
+/**
+ * The students this viewer may choose for a group, of `among` or of everyone: for who manages
+ * groups every student at the school, for anyone else only those the school's rules already let
+ * them see, so nothing about another student shows.
+ */
+async function choosable(context: SignedIn, among?: PersonId[]): Promise<Set<PersonId>> {
+  const { db, viewer, today } = context;
+  if (among && !among.length) return new Set();
+  const rows = await db
+    .select({ id: t.person.id })
+    .from(t.person)
+    .where(
+      and(
+        arrayContains(t.person.roles, ["student"]),
+        atSchool(today),
+        among && inArray(t.person.id, among),
+      ),
+    );
+  const ids = rows.map((r) => r.id);
+  if (mayManageGroups(viewer)) return new Set(ids);
+  const facts = await factsOf(context);
+  const classes = await classesToday(db, ids, today);
+  return new Set(ids.filter((id) => canSeeStudent(facts, id, classes.get(id) ?? [])));
+}
+
+const studentsAudit = (
+  context: SignedIn,
+  group: StudentGroup,
+  added: PersonId[],
+  removed: PersonId[],
+) =>
+  added.length || removed.length
+    ? ({
+        schoolId: context.schoolId,
+        actorId: context.viewer.id,
+        subjectId: group.id,
+        action: "group.students",
+        name: group.name,
+        added,
+        removed,
+      } as const)
+    : null;
+
+/**
+ * Sends the messages that have waited long enough: one for each group to the parents who get the
+ * notices of a student still in it. main.ts calls it every half minute; safe to call again.
+ */
+export async function sendGroupMessages(
+  { schoolId, db }: SchoolConnection,
+  notifications: Pick<Notifications, "store" | "enqueue">,
+) {
+  const ids = await db.transaction(async (tx) => {
+    const at = now().toISOString();
+    const due = await tx
+      .select({ studentId: c.studentId, group: g })
+      .from(c)
+      .innerJoin(g, and(eq(g.id, c.groupId), sql`${g.studentIds} ? ${c.studentId}`))
+      .where(and(lte(c.notifyAt, at), isNull(c.toldAt)))
+      .for("update", { of: c, skipLocked: true });
+    if (!due.length) return [];
+    const kinds = await kindsOf(tx, schoolId);
+    const links = (await guardianLinks(tx, [...new Set(due.map((d) => d.studentId))])).filter(
+      (l) => l.receivesNotices,
+    );
+    const notices = [];
+    for (const group of new Map(due.map((d) => [d.group.id, toGroup(d.group)])).values()) {
+      const students = due.filter((d) => d.group.id === group.id).map((d) => d.studentId);
+      const told = students.filter((id) => links.some((l) => l.studentId === id));
+      const here = and(eq(c.groupId, group.id), inArray(c.studentId, students));
+      // oxlint-disable-next-line no-await-in-loop -- a handful of groups at most
+      await tx.update(c).set({ notifyAt: null }).where(here);
+      if (!told.length) continue;
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      await tx
+        .update(c)
+        .set({ toldAt: at })
+        .where(and(here, inArray(c.studentId, told)));
+      notices.push({
+        ...noticeText.addedToGroup(
+          group.name,
+          group.schedule,
+          kinds.find((k) => k.id === group.kindId)?.private !== false,
+        ),
+        path: `/groups/${encodeURIComponent(group.id)}`,
+        people: [...new Set(links.filter((l) => told.includes(l.studentId)).map((l) => l.id))],
+      });
+    }
+    return notices.length ? notifications.store({ schoolId, db: tx }, notices) : [];
+  });
+  await notifications.enqueue({ schoolId, db }, ids);
 }
 
 export const groups = {
@@ -282,23 +475,27 @@ export const groups = {
     const { db, schoolId, viewer } = context;
     can.manageGroups(viewer);
     return audit.change(db, async (tx) => {
-      const [before] = input.id ? await tx.select().from(g).where(eq(g.id, input.id)) : [];
-      if (input.id && !before) throw new ORPCError("NOT_FOUND");
-      const kinds = await kindsOf(tx, schoolId);
-      if (!kinds.some((k) => k.id === input.kindId))
-        throw refuse("Choose one of the school's kinds.");
+      const { newId, studentIds: asked, id: given, ...fields } = input;
+      const id = given ?? `group-${newId ?? crypto.randomUUID()}`;
+      const kinds = await settingsOf(tx, schoolId, true);
+      const [before] = await tx.select().from(g).where(eq(g.id, id)).for("update");
+      if (given && !before) throw new ORPCError("NOT_FOUND");
+      if (!kinds.kinds.some((k) => k.id === fields.kindId))
+        throw refuse("groupKindUnknown", "Choose one of the school's kinds.");
       // The editor never saw members who left the school; an edit keeps them (issue 947).
       const away = await awayOn(tx, context.today);
-      const gone = before?.studentIds.filter((id) => away.has(id)) ?? [];
+      const had = before?.studentIds ?? [];
       const group: StudentGroup = {
-        ...input,
-        id: input.id ?? `group-${crypto.randomUUID()}`,
+        ...fields,
+        id,
         schoolId,
-        studentIds: [...new Set([...input.studentIds, ...gone])],
-        staffIds: [...new Set(input.staffIds)],
+        studentIds: asked ? [...new Set([...asked, ...had.filter((s) => away.has(s))])] : had,
+        staffIds: [...new Set(fields.staffIds)],
         takesAttendance: before?.takesAttendance ?? false,
       };
-      const ids = [...new Set([group.ownerId, ...group.staffIds, ...group.studentIds])];
+      const added = group.studentIds.filter((s) => !had.includes(s));
+      const removed = had.filter((s) => !group.studentIds.includes(s));
+      const ids = [...new Set([group.ownerId, ...group.staffIds, ...added])];
       const people = await tx
         .select({ id: t.person.id, roles: t.person.roles })
         .from(t.person)
@@ -306,14 +503,18 @@ export const groups = {
       const staffGroups = await tx.select({ members: t.staffGroup.members }).from(t.staffGroup);
       const named = new Set(namedInGroups(staffGroups));
       const place = new Map(people.map((p) => [p.id, groupPlace(p, named)]));
-      const staff = (id: PersonId) => place.get(id) === "staff";
-      if (!group.studentIds.every((id) => place.get(id) === "student"))
-        throw refuse("Only students can be a group's members.");
+      const staff = (personId: PersonId) => place.get(personId) === "staff";
+      if (
+        !added.every((s) => place.get(s) === "student") ||
+        (await stillAtSchool(tx, added, context.today)).length !== added.length
+      )
+        throw refuse("groupStudentsOnly", "Only students at the school can join a group.");
       if (!staff(group.ownerId) || !group.staffIds.every(staff))
-        throw refuse("A group's owner and the people who run it must be staff.");
+        throw refuse("groupStaffOnly", "A group's owner and the people who run it must be staff.");
       // The attendance switch is setAttendance's alone, so an edit never writes back a stale value.
-      const { id, takesAttendance: _, ...values } = group;
+      const { id: _id, takesAttendance: _, ...values } = group;
       await tx.insert(g).values(group).onConflictDoUpdate({ target: g.id, set: values });
+      await recordChange(tx, schoolId, id, `save-${crypto.randomUUID()}`, added, removed);
       return {
         result: group,
         audit: {
@@ -332,8 +533,17 @@ export const groups = {
     const { db, schoolId, viewer } = context;
     can.manageGroups(viewer);
     return audit.change(db, async (tx) => {
-      const [before] = await tx.select().from(g).where(eq(g.id, input.id));
+      const [before] = await tx.select().from(g).where(eq(g.id, input.id)).for("update");
       if (!before) throw new ORPCError("NOT_FOUND");
+      const aliases = await tx
+        .select()
+        .from(t.nameAlias)
+        .where(eq(t.nameAlias.studentGroupId, before.id));
+      const kept = { schoolId, group: before, aliases, deletedAt: now().toISOString() };
+      await tx
+        .insert(t.deletedGroup)
+        .values({ id: before.id, ...kept })
+        .onConflictDoUpdate({ target: t.deletedGroup.id, set: kept });
       await tx.delete(g).where(eq(g.id, before.id));
       return {
         result: { ok: true },
@@ -348,19 +558,172 @@ export const groups = {
     });
   }),
 
+  restore: os.groups.restore.handler(async ({ context, input }) => {
+    const { db, schoolId, viewer } = context;
+    can.manageGroups(viewer);
+    return audit.change(db, async (tx) => {
+      const [kept] = await tx
+        .select()
+        .from(t.deletedGroup)
+        .where(eq(t.deletedGroup.id, input.id))
+        .for("update");
+      if (!kept) {
+        // Sent again after a lost answer: it is back already.
+        const [back] = await tx.select({ id: g.id }).from(g).where(eq(g.id, input.id));
+        if (!back) throw new ORPCError("NOT_FOUND");
+        return { result: { ok: true }, audit: null };
+      }
+      const { kinds } = await settingsOf(tx, schoolId, true);
+      if (!kinds.some((k) => k.id === kept.group.kindId))
+        throw refuse("groupKindUnknown", "That kind of group has been removed.");
+      await tx.insert(g).values(kept.group);
+      if (kept.aliases.length)
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the rows this server kept
+        await tx.insert(t.nameAlias).values(kept.aliases as (typeof t.nameAlias.$inferInsert)[]);
+      await tx.delete(t.deletedGroup).where(eq(t.deletedGroup.id, kept.id));
+      return {
+        result: { ok: true },
+        audit: {
+          schoolId,
+          actorId: viewer.id,
+          subjectId: kept.id,
+          action: "group.restored",
+          after: toGroup(kept.group),
+        },
+      };
+    });
+  }),
+
+  candidates: os.groups.candidates.handler(async ({ context, input }) => {
+    const { db, schoolId, viewer } = context;
+    const [row] = await db.select().from(g).where(eq(g.id, input.id));
+    if (!row) throw new ORPCError("NOT_FOUND");
+    const group = toGroup(row);
+    const { kinds, runnersChange } = await settingsOf(db, schoolId);
+    const kind = kinds.find((k) => k.id === group.kindId);
+    if (!mayChangeStudents(viewer, group, kind, runnersChange))
+      throw await cannotChange(context, group.id);
+    const allowed = await choosable(context);
+    const students = allowed.size
+      ? await db
+          .select({
+            id: t.person.id,
+            givenName: t.person.givenName,
+            familyName: t.person.familyName,
+            arabicName: t.person.arabicName,
+            roles: t.person.roles,
+            gradeLevel: t.person.gradeLevel,
+            title: t.person.title,
+          })
+          .from(t.person)
+          .where(inArray(t.person.id, [...allowed]))
+      : [];
+    return {
+      students: students.map((p) => GroupPerson.parse(present(p))),
+      inGroup: group.studentIds.filter((id) => allowed.has(id)),
+    };
+  }),
+
+  changeStudents: os.groups.changeStudents.handler(async ({ context, input }) => {
+    const { db, schoolId } = context;
+    return audit.change(db, async (tx) => {
+      const inTx = { ...context, db: tx };
+      const group = await changeable(inTx, tx, input.id);
+      // Checked before membership, so the answer is the same whether or not they are in it.
+      const named = [...new Set([...input.add, ...input.remove])];
+      const allowed = await choosable(inTx, named);
+      const manages = mayManageGroups(context.viewer);
+      // Who manages groups may also remove a student who has left, though no screen lists one.
+      if (!(manages ? input.add : named).every((id) => allowed.has(id)))
+        throw refuse("groupStudentNotYours", "You can't add or remove one of these students.");
+      const had = new Set(group.studentIds);
+      const removed = [...new Set(input.remove)].filter((id) => had.has(id));
+      const added = [...new Set(input.add)].filter(
+        (id) => !had.has(id) && !input.remove.includes(id),
+      );
+      const studentIds = [...group.studentIds.filter((id) => !removed.includes(id)), ...added];
+      await tx.update(g).set({ studentIds }).where(eq(g.id, group.id));
+      await recordChange(tx, schoolId, group.id, input.changeId, added, removed);
+      return {
+        result: { added: added.length, removed: removed.length },
+        audit: studentsAudit(context, group, added, removed),
+      };
+    });
+  }),
+
+  undoStudents: os.groups.undoStudents.handler(async ({ context, input }) => {
+    const { db } = context;
+    return audit.change(db, async (tx) => {
+      const group = await changeable(context, tx, input.id);
+      // "undone:" keeps a repeated Undo answering the same; no sender can name it (ChangeId).
+      const done = `undone:${input.changeId}`;
+      // Locked, so a sweep sending right now finishes first and messageSent is true.
+      const rows = await tx
+        .select()
+        .from(c)
+        .where(and(eq(c.groupId, group.id), inArray(c.changeId, [input.changeId, done])))
+        .for("update");
+      const mine = rows.filter((r) => r.changeId === input.changeId).map((r) => r.studentId);
+      const had = new Set(group.studentIds);
+      const removed = mine.filter((id) => had.has(id));
+      const added = await stillAtSchool(
+        tx,
+        mine.filter((id) => !had.has(id)),
+        context.today,
+      );
+      const studentIds = [...group.studentIds.filter((id) => !removed.includes(id)), ...added];
+      if (mine.length) {
+        const these = (ids: PersonId[]) => and(eq(c.groupId, group.id), inArray(c.studentId, ids));
+        await tx.update(g).set({ studentIds }).where(eq(g.id, group.id));
+        if (removed.length)
+          await tx
+            .update(c)
+            .set({ notifyAt: null })
+            .where(and(these(removed), isNull(c.toldAt)));
+        await tx.update(c).set({ changeId: done }).where(these(mine));
+      }
+      const after = new Set(studentIds);
+      return {
+        result: { messageSent: rows.some((r) => r.toldAt !== null && !after.has(r.studentId)) },
+        audit: studentsAudit(context, group, added, removed),
+      };
+    });
+  }),
+
+  allowRunners: os.groups.allowRunners.handler(async ({ context, input }) => {
+    const { db, schoolId, viewer } = context;
+    can.manageGroups(viewer);
+    return audit.change(db, async (tx) => {
+      await tx
+        .update(t.school)
+        .set({ groupRunnersChange: input.allowed })
+        .where(eq(t.school.id, schoolId));
+      return {
+        result: input,
+        audit: {
+          schoolId,
+          actorId: viewer.id,
+          subjectId: schoolId,
+          action: "groupRunners.allowed",
+          allowed: input.allowed,
+        },
+      };
+    });
+  }),
+
   saveKinds: os.groups.saveKinds.handler(async ({ context, input }) => {
     const { db, schoolId, viewer } = context;
     can.manageGroups(viewer);
     const { kinds } = input;
     if (new Set(kinds.map((k) => k.id)).size !== kinds.length)
-      throw refuse("Each kind needs its own ID.");
+      throw refuse("groupKindNames", "Each kind needs its own ID.");
     if (new Set(kinds.map((k) => k.name.toLowerCase())).size !== kinds.length)
-      throw refuse("Each kind needs its own name.");
+      throw refuse("groupKindNames", "Each kind needs its own name.");
     return audit.change(db, async (tx) => {
       const before = await kindsOf(tx, schoolId);
       const used = await tx.selectDistinct({ kindId: g.kindId }).from(g);
       if (used.some((u) => !kinds.some((k) => k.id === u.kindId)))
-        throw refuse("A kind that groups still use can't be removed.");
+        throw refuse("groupKindInUse", "A kind that groups still use can't be removed.");
       await tx.update(t.school).set({ groupKinds: kinds }).where(eq(t.school.id, schoolId));
       return {
         result: { kinds },
@@ -406,7 +769,7 @@ export const groups = {
       // Its owner, as the owner decided (issue 511), or whoever manages groups.
       if (before.ownerId !== viewer.id) can.manageGroups(viewer);
       if (input.on && !(await settingsOf(tx, schoolId)).attendance)
-        throw refuse("The school hasn't let groups take attendance.");
+        throw refuse("groupAttendanceOff", "The school hasn't let groups take attendance.");
       await tx.update(g).set({ takesAttendance: input.on }).where(eq(g.id, row.id));
       const after = { ...before, takesAttendance: input.on };
       return {
