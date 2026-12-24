@@ -149,6 +149,10 @@ With two million messages, collecting every matching ID before limiting the page
 | Abdur-Rahman            | `student-demo-7`   | Student, grade 7                                                             |
 | Layla                   | `student-demo-10`  | Student, grade 10                                                            |
 | Sara Mansour            | `staff-math`       | Math teacher (the default). Dashboard, classes, calendar, inbox and projects |
+| Ustadha Mona Fadel      | `staff-arabic`     | Arabic teacher                                                               |
+| Ustadh Bilal Rashid     | `staff-islamic`    | Islamic Studies teacher                                                      |
+| Sheikh Idris Diallo     | `staff-quran`      | Qur'an teacher                                                               |
+| Ustadha Maryam Haddad   | `staff-tafseer`    | Tafseer teacher for grades 9–12                                               |
 | Leila Barakat           | `staff-homeroom-2` | 2nd grade homeroom teacher                                                   |
 | Daniel Toure            | `staff-homeroom-4` | 4th grade teacher with a child in 4th grade                                  |
 | Khadija Abdullah-Rahman | `staff-principal`  | Principal                                                                    |
