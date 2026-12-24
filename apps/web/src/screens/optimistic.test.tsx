@@ -29,7 +29,7 @@ function hold(school: ReturnType<typeof fakeSchool>) {
 }
 
 describeServer("changes that show before the server answers", () => {
-  it("shows the register as taken at once, and keeps the marks when the server refuses", async () => {
+  it("says the register is waiting to be sent at once, and keeps the marks when the server refuses", async () => {
     const school = fakeSchool(DEMO.teacher);
     school.queue.setOwner(DEMO.teacher);
     // The fake school leaves the last class's register untaken.

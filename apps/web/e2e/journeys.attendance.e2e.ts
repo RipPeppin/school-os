@@ -100,7 +100,7 @@ test("a teacher marks only who isn't there, with the keyboard, and the office co
 });
 
 // Reading & Writing 3: no other journey saves this register.
-test("holding a key on a mark chooses it once, and a separate press takes it back", async ({
+test("a held key chooses a mark once and no other, and a separate press takes it back", async ({
   as,
 }) => {
   const register = "/classes/section-15/attendance";
@@ -133,6 +133,28 @@ test("holding a key on a mark chooses it once, and a separate press takes it bac
     await hold(key);
     await pressed(student, "Absent", true);
   }
+
+  // Space still down while focus or the mouse moves on: only a press that starts on a mark changes it.
+  const keys = teacher.keyboard;
+  const chosen = teacher.getByRole("main").locator('[aria-pressed="true"]');
+  for (const move of ["Tab", "Shift+Tab", "ArrowRight"]) {
+    await mark(3, "Absent").focus();
+    await keys.down("Space");
+    await keys.down("Space");
+    await keys.press(move);
+    await keys.down("Space");
+    await keys.up("Space");
+    await expect(chosen, `Space held, then ${move}`).toHaveCount(2);
+  }
+  await mark(3, "Absent").focus();
+  await keys.down("Space");
+  await mark(4, "Late").hover();
+  await teacher.mouse.down();
+  await keys.up("Space");
+  await teacher.mouse.up();
+  await pressed(4, "Late", true);
+  await mark(4, "Late").click();
+  await expect(chosen).toHaveCount(2);
 
   // The Present button of a row that couldn't be checked works the same way.
   await teacher.route("**/rpc/attendance/sectionToday*", (route) => route.fulfill({ status: 500 }));

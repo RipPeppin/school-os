@@ -122,6 +122,8 @@ function Register({ of }: { of: RegisterOf }) {
     });
   // Said to a screen reader after a press, since going back to present only un-presses a button.
   const [said, setSaid] = useState("");
+  // The mark a key went down on. Held, moved or let go on another mark, the key changes nothing there.
+  const pressed = useRef<EventTarget | null>(null);
   // Staff never mark their own child (issue 119): that row has no marks and isn't sent.
   const mine = entries.filter((e) => !e.ownChild);
   const someUnchecked = mine.some((e) => unchecked(e.student.id));
@@ -246,8 +248,13 @@ function Register({ of }: { of: RegisterOf }) {
                         setSaid(markFor(next, student));
                       }}
                       onKeyDown={(e) => {
-                        // Held down, Enter clicks again and again, which would take the mark back.
-                        if (e.key === "Enter" && e.repeat) e.preventDefault();
+                        if (e.key !== "Enter" && e.key !== " ") return;
+                        if (e.repeat) e.preventDefault();
+                        else pressed.current = e.target;
+                      }}
+                      onBlur={() => (pressed.current = null)}
+                      onKeyUp={(e) => {
+                        if (e.key === " " && pressed.current !== e.target) e.preventDefault();
                       }}
                       variant="outline"
                       spacing={1}
