@@ -155,6 +155,8 @@ const HARD_DELETE_ALLOWED = new Set([
   "calendarEvent",
   // A group that isn't a class: its audit entry keeps the whole group (issue 483).
   "studentGroup",
+  // A deleted group kept for Undo: Undo itself moves it back (issue 963).
+  "deletedGroup",
   // Temporary: remove each one when it gets a soft delete (issue 370, wave 2).
   "announcement",
   "unit",

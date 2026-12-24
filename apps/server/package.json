@@ -10,6 +10,7 @@
     "./app.ts": "./src/app.ts",
     "./db/index.ts": "./src/db/index.ts",
     "./db/seed.ts": "./src/db/seed.ts",
+    "./groups.ts": "./src/groups.ts",
     "./notifications.ts": "./src/notifications.ts",
     "./staff-hub/scheduled.ts": "./src/staff-hub/scheduled.ts"
   },

@@ -662,6 +662,40 @@ describePostgres("saves from an older editor on PostgreSQL", () => {
     expect(await outcome(principal.groups.save(mine))).toBe("NOT_FOUND");
   });
 
+  it("keeps a rename and a student change from getting in each other's way", async () => {
+    const form = {
+      name: "Chess",
+      kindId: "activity",
+      ownerId: DEMO.teacher,
+      staffIds: [],
+      schedule: null,
+    };
+    const made = { ...form, newId: "a-new-chess-group" };
+    const { id } = await principal.groups.save(made);
+    // A new group sent again after a lost answer: neither refused nor made twice.
+    expect(await outcome(principal.groups.save(made))).toBe("saved");
+    const named = (await principal.groups.list()).groups.filter((g) => g.name === "Chess");
+    expect(named.map((g) => g.id)).toEqual([id]);
+
+    const { version } = named[0]!;
+    const added = PersonId.parse("student-demo-7");
+    await principal.groups.changeStudents({
+      id,
+      changeId: "add-one-student",
+      add: [added],
+      remove: [],
+    });
+    // A caller that still sends the students would take that one out, so it is told.
+    const now = (await principal.groups.get({ id })).groups[0]!.version;
+    expect(
+      await outcome(principal.groups.save({ ...form, id, name: "Old", studentIds: [], version })),
+    ).toBe(now);
+    // The editor sends none: its rename goes through and the student stays.
+    await principal.groups.save({ ...form, id, name: "Chess club", version });
+    const { name, studentIds } = (await principal.groups.get({ id })).groups[0]!;
+    expect([name, studentIds]).toEqual(["Chess club", [added]]);
+  });
+
   it("refuses an older list of group kinds", async () => {
     const { kinds, kindsVersion: opened } = await principal.groups.list();
     const renamed = (name: string) => kinds.map((k, i) => (i === 0 ? { ...k, name } : k));

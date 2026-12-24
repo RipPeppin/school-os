@@ -139,6 +139,20 @@ export const seesGroupsByRole = (person: ViewerFacts["person"]) =>
 export const mayManageGroups = (person: ViewerFacts["person"]) => holds(person, "manageGroups");
 
 /**
+ * May this person add and remove the group's students (issue 963)? Whoever manages groups, always;
+ * those who run an open group only while the school lets them (`runnersChange`). A private kind, or
+ * one since removed, never comes from running it.
+ */
+export const mayChangeStudents = (
+  person: ViewerFacts["person"],
+  group: StudentGroup,
+  kind: GroupKind | undefined,
+  runnersChange: boolean,
+) =>
+  mayManageGroups(person) ||
+  (runnersChange && kind?.private === false && runsGroup(person.id, group));
+
+/**
  * The part of a group this viewer may see, or undefined (docs/privacy.md, issue 483). The people
  * who run it, and those who manage groups, see it all. Anyone else sees only the students they
  * already see (`seesStudent`), and only a group with one of them in it, except that teachers and
@@ -167,6 +181,8 @@ export const ListedGroup = StudentGroup.extend({
   yourStudents: z.array(PersonId),
   /** Only for someone who manages groups. A save takes the one its editor opened with. */
   version: z.string().optional(),
+  /** May the viewer add and remove its students (`mayChangeStudents`)? */
+  mayChangeStudents: z.boolean(),
 });
 export type ListedGroup = z.infer<typeof ListedGroup>;
 
@@ -179,16 +195,28 @@ const GroupList = z.object({
   kindsVersion: z.string().optional(),
   /** May groups take attendance (issue 511)? Off until the school turns it on. */
   attendance: z.boolean(),
+  /** May those who run an open group change its students (issue 963)? On until the school turns it off. */
+  runnersChange: z.boolean(),
   /** For whoever keeps the register: groups with a student only they may mark (issue 815). */
   officeMarks: z.array(z.string()),
   /** Everyone the groups name; for someone who manages groups, every student and staff member to pick from. */
   people: z.array(GroupPerson),
 });
 
-// Attendance has its own switch (setAttendance), which a save keeps.
+// Attendance has its own switch (setAttendance), which a save keeps. Left out, the students stay as
+// they are: the screens change them only with changeStudents. `newId` names a new group, so a save
+// sent again after a lost answer finds it instead of making a second one (issue 963).
 const GroupInput = StudentGroup.omit({ schoolId: true, takesAttendance: true })
-  .partial({ id: true })
-  .extend({ version: z.string().optional() });
+  .partial({ id: true, studentIds: true })
+  .extend({
+    newId: z
+      .string()
+      .regex(/^[a-z0-9-]{8,60}$/)
+      .optional(),
+    version: z.string().optional(),
+  });
+
+const ChangeId = z.string().regex(/^[a-z0-9-]{8,60}$/);
 
 export const groupsProcedures = {
   list: api
@@ -228,6 +256,69 @@ export const groupsProcedures = {
     .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
     .input(z.object({ id: z.string() }))
     .output(z.object({ ok: z.boolean() })),
+  restore: api
+    .route({
+      method: "POST",
+      path: "/groups/{id}/restore",
+      summary:
+        "Undo a deletion: the group comes back with its students, times, attendance and nicknames. Needs manageGroups; logged (issue 963)",
+    })
+    .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
+    .input(z.object({ id: z.string() }))
+    .output(z.object({ ok: z.boolean() })),
+  candidates: api
+    .route({
+      method: "GET",
+      path: "/groups/{id}/candidates",
+      summary:
+        "The students the viewer may add to a group, or already may see in it. Needs the right to change its students (issue 963)",
+    })
+    .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
+    .input(z.object({ id: z.string() }))
+    .output(z.object({ students: z.array(GroupPerson), inGroup: z.array(PersonId) })),
+  changeStudents: api
+    .route({
+      method: "POST",
+      path: "/groups/{id}/students",
+      summary:
+        "Add and remove some of a group's students. Those who manage groups, or who run an open group while the school lets them; new families get a message after a short wait; logged (issue 963)",
+    })
+    .errors({
+      FORBIDDEN: { data: apiErrors.FORBIDDEN.data },
+      NOT_FOUND: {},
+      BAD_REQUEST: apiErrors.BAD_REQUEST,
+    })
+    .input(
+      z.object({
+        id: z.string(),
+        /** Named by the sender, so Undo and a repeated save know this change. */
+        changeId: ChangeId,
+        add: z.array(PersonId).max(2000),
+        remove: z.array(PersonId).max(2000),
+      }),
+    )
+    .output(z.object({ added: z.number(), removed: z.number() })),
+  undoStudents: api
+    .route({
+      method: "POST",
+      path: "/groups/{id}/students/undo",
+      summary:
+        "Take back one change to a group's students, except where someone has changed the same student since (issue 963)",
+    })
+    .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
+    .input(z.object({ id: z.string(), changeId: ChangeId }))
+    /** `messageSent`: a family had already been told of a student this undo took out again. */
+    .output(z.object({ messageSent: z.boolean() })),
+  allowRunners: api
+    .route({
+      method: "PUT",
+      path: "/groups/runners",
+      summary:
+        "Let those who run an open group change its students, or stop them. On by default. Needs manageGroups; logged (issue 963)",
+    })
+    .errors({ FORBIDDEN: {} })
+    .input(z.object({ allowed: z.boolean() }))
+    .output(z.object({ allowed: z.boolean() })),
   saveKinds: api
     .route({
       method: "PUT",

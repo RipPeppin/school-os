@@ -30,9 +30,10 @@ describePostgres("groups on PostgreSQL", () => {
 
   beforeAll(async () => {
     // The fake school's Wednesday: the real day may be in its winter break, when no group meets.
+    // Before any import that loads the config: clock.ts does.
+    process.env["CONTROL_DATABASE_URL"] = dbs.url("control");
     ({ setNow } = await import("./clock.ts"));
     setNow("2026-12-09T15:00:00Z");
-    process.env["CONTROL_DATABASE_URL"] = dbs.url("control");
     index = await import("./db/index.ts");
     ({ app } = await import("./app.ts"));
     const { seed } = await import("./db/seed.ts");

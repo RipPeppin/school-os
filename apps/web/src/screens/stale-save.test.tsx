@@ -138,7 +138,7 @@ describeServer("an editor opened before someone else's change", () => {
     expect((await meal()).value).not.toBe("My soup");
   });
 
-  it("group: keeps the draft when the group is deleted", async () => {
+  it("group: loads theirs, and keeps what was typed when the group is deleted", async () => {
     const school = fakeSchool(DEMO.principal);
     const { groups } = school.client;
     const { id } = await groups.save({
@@ -157,13 +157,17 @@ describeServer("an editor opened before someone else's change", () => {
       name: "Theirs",
       version: undefined,
     });
-    await press("Save group");
+    await press("Save");
     await findText(CHANGED);
+    await press(THEIRS);
+    await gone();
+    expect((await findField("Name")).value).toBe("Theirs");
+    await type(await findField("Name"), "Mine again");
     await groups.delete({ id });
     await act(() => app.queryClient.invalidateQueries());
-    await press(THEIRS);
+    await press("Save");
     await findText(DELETED);
-    expect((await findField("Name")).value).toBe("Mine");
+    expect((await findField("Name")).value).toBe("Mine again");
   });
 
   it("group kinds: loads theirs and is no longer unsaved", async () => {
