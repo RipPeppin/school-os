@@ -66,7 +66,10 @@ async function families(db: SchoolDb, studentId: PersonId, day: string) {
     .select({ person: t.person })
     .from(g)
     .innerJoin(t.person, eq(t.person.id, g.guardianId))
-    .where(and(eq(g.studentId, studentId), eq(t.person.disabled, false)))
+    // Only those who get this child's notices can stop getting them.
+    .where(
+      and(eq(g.studentId, studentId), eq(g.receivesNotices, true), eq(t.person.disabled, false)),
+    )
     .orderBy(...byName);
   const others = parents.length
     ? await db
@@ -77,6 +80,7 @@ async function families(db: SchoolDb, studentId: PersonId, day: string) {
           and(
             isStudent,
             ne(t.person.id, studentId),
+            eq(g.receivesNotices, true),
             inArray(
               g.guardianId,
               parents.map((p) => p.person.id),
@@ -211,12 +215,13 @@ export const students = {
 
   setLeaving: os.students.setLeaving.handler(({ context, input }) => {
     can.manageStudents(context.viewer);
-    const { studentId, lastDay, reason } = input;
+    const { studentId, lastDay, reason, seen } = input;
     return save(context, {
       actorId: context.viewer.id,
       studentId,
       leftOn: lastDay && addDays(lastDay, 1),
       reason,
+      seen: seen && { leftOn: seen.lastDay && addDays(seen.lastDay, 1), reason: seen.reason },
     });
   }),
 

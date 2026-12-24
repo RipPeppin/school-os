@@ -118,9 +118,21 @@ test("@staffing a student who left is under Left the school, marked Left in sear
 });
 
 // A student's last day, as the office and the principal do it (issue 948). Each has their own family.
-for (const { who, student, parent, family } of [
-  { who: "staff-office", student: "student-45", parent: "guardian-52", family: "still get" },
-  { who: "staff-principal", student: "student-44", parent: "guardian-51", family: "stops getting" },
+for (const { who, student, first, parent, family } of [
+  {
+    who: "staff-office",
+    student: "student-45",
+    first: "Idris",
+    parent: "guardian-52",
+    family: "still get",
+  },
+  {
+    who: "staff-principal",
+    student: "student-44",
+    first: "Ali",
+    parent: "guardian-51",
+    family: "stops getting",
+  },
 ]) {
   test(`@staffing ${who} sets a student's last day, changes it, clears it and undoes`, async ({
     as,
@@ -133,8 +145,25 @@ for (const { who, student, parent, family } of [
       const meal = home.locator(`input[name^="lunch-${student}-"]:enabled`).first();
       await meal.click();
       await expect(meal).toBeChecked();
+      // And books a conference on December 11 with the maths teacher, for the save to cancel too.
+      await open(home, "/conferences");
+      const times = home
+        .getByRole("region", { name: "Book a time" })
+        .getByRole("listitem")
+        .filter({
+          has: home.getByRole("heading", { name: new RegExp(`^${first} .*with Sara Mansour$`) }),
+        });
+      // The other family may take the same time at the same moment: then the next one.
+      await expect(async () => {
+        await times
+          .getByRole("button", { name: /^Book .*(Dec 11|December 11)/ })
+          .first()
+          .click();
+        await expect(times.getByText(/^Booked: /)).toBeVisible({ timeout: 3000 });
+      }).toPass();
 
-      const page = await as(who);
+      // A conflict is met on purpose below.
+      const page = await as(who, { refused: 409 });
       const main = page.getByRole("main");
       await open(page, `/students/${student}`);
       const heading = page.getByRole("heading", { level: 1 });
@@ -158,12 +187,53 @@ for (const { who, student, parent, family } of [
       await date.fill("2026-12-10");
       await expect(dialog).toContainText(`From Friday, December 11, ${name} is off class lists`);
       await expect(dialog).toContainText("Cancelled: lunch");
+      await expect(dialog).toContainText("The teacher and the family are told.");
+      // No date, or one out of range, is said by the field, not checked for ever.
+      for (const wrong of ["", "1999-01-01"]) {
+        await date.fill(wrong);
+        await expect(date).toHaveAccessibleDescription("Enter a date from 2000 to 2100.");
+        await expect(date).toHaveAttribute("aria-invalid", "true");
+        await expect(dialog).not.toContainText("Checking");
+        await expect(save).toBeDisabled();
+      }
+      await date.fill("2026-12-10");
+      // A save that fails says so in the pop-up, and nowhere once it is closed.
+      await page.route(/setLeaving|\/leaving$/, (route) => route.fulfill({ status: 403 }));
+      await save.click();
+      await expect(dialog).toContainText("Couldn’t save");
+      await page.keyboard.press("Escape");
+      await expect(dialog).toHaveCount(0);
+      await expect(page.getByText("Couldn’t save")).toHaveCount(0);
+      await page.unroute(/setLeaving|\/leaving$/);
+      await start.click();
+      await date.fill("2026-12-10");
       await dialog.getByRole("button", { name: "Moved away" }).click();
       await save.click();
       await expect(main.getByText(`${name}’s last day is saved`)).toBeVisible();
       await expect(main.getByText("Last day is Thursday, December 10")).toBeVisible();
       await expect(main.getByText(/^Moved away · Still in class until then/)).toBeVisible();
       await expect(undo).toBeFocused();
+      // What was cancelled is listed after the save too.
+      await expect(main.getByText(/^Cancelled: lunch/).first()).toBeVisible();
+      await expect(main.getByText(/^Cancelled: conference with Sara Mansour/)).toBeVisible();
+
+      // The family is told, and lunch says why next week has nothing to choose.
+      await open(home, "/inbox");
+      await expect(
+        home
+          .getByRole("main")
+          .getByText(new RegExp(`Conference cancelled: ${first} with Sara Mansour`))
+          .first(),
+      ).toBeVisible();
+      await open(home, "/lunch");
+      await expect(home.getByText("Last day is Thursday, December 10").first()).toBeVisible();
+
+      // Saving without changing anything offers no Undo.
+      await open(page, `/students/${student}`);
+      await main.getByRole("button", { name: "Change" }).click();
+      await save.click();
+      await expect(main.getByText(`${name}’s last day is saved`)).toBeVisible();
+      await expect(undo).toHaveCount(0);
 
       await main.getByRole("button", { name: "Change" }).click();
       await expect(date).toHaveValue("2026-12-10");
@@ -174,6 +244,19 @@ for (const { who, student, parent, family } of [
 
       await main.getByRole("button", { name: "Not leaving" }).click();
       await expect(main.getByText(`${name} is staying`)).toBeVisible();
+      await expect(start).toBeVisible();
+
+      // Someone else sets a date while the pop-up is open: it says so, and the person decides.
+      await start.click();
+      await expect(dialog).toContainText(family);
+      host(student, "set-leaving-date", "--on", "2026-12-21");
+      await date.fill("2026-12-30");
+      await save.click();
+      await expect(dialog).toContainText("The last day is now Sunday, December 20 (no reason).");
+      await expect(date).toHaveValue("2026-12-30");
+      await page.keyboard.press("Escape");
+      await expect(main.getByText("Last day is Sunday, December 20")).toBeVisible();
+      await main.getByRole("button", { name: "Not leaving" }).click();
       await expect(start).toBeVisible();
 
       // Today, then a day already past.
@@ -224,6 +307,17 @@ for (const { who, student, parent, family } of [
       await open(page, "/classes/section-50/people");
       await expect(main.getByRole("table")).toContainText(surname);
       await expect(departed).toHaveCount(0);
+
+      // Locked out with a date still to come: off the lists already.
+      await open(page, `/students/${student}`);
+      await start.click();
+      await date.fill("2026-12-18");
+      await save.click();
+      await expect(main.getByText("Still in class until then", { exact: false })).toBeVisible();
+      host(student, "disable-person");
+      await open(page, `/students/${student}`);
+      await expect(main.getByText(/^Off class lists and attendance already/)).toBeVisible();
+      await expect(main.getByText("Still in class until then", { exact: false })).toHaveCount(0);
     } finally {
       host(student, "enable-person");
     }
@@ -238,6 +332,9 @@ test("the office reaches Students under More on a phone, in Arabic", async ({ as
     .getByRole("link", { name: /^الطلاب/ })
     .click();
   await expect(office.getByRole("heading", { level: 1, name: "الطلاب" })).toBeVisible();
+  // The button fits any student: a noun, not "he will leave".
+  await open(office, "/students/student-demo-7");
+  await expect(office.getByRole("button", { name: /^تحديد آخر يوم لـ/ })).toBeVisible();
 });
 
 test("a teacher and a parent have no Students entry and are refused", async ({ as }) => {

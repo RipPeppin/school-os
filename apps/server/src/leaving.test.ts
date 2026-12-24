@@ -3,7 +3,7 @@
 import { ORPCError } from "@orpc/server";
 import { PersonId, starterAccess } from "@school-os/contract";
 import { DEMO, generateDataset } from "@school-os/fake-data";
-import { and, eq, gte, isNotNull } from "drizzle-orm";
+import { and, eq, gte, isNotNull, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
 import { describePostgres } from "./testing.ts";
 import { FAKE_SCHOOL_NOW, serverAs, suiteDatabases } from "./test-databases.ts";
@@ -305,13 +305,13 @@ describePostgres("a student's last day (issue 948)", () => {
 
   it("stays consistent through a double press, a stale Undo and two people at once", async () => {
     const [a, b] = await Promise.all([set(EARLY), set(EARLY)]);
-    expect(a.saveId).toBe(b.saveId);
+    // The press that changed nothing offers no Undo.
+    const saveId = (a.saveId ?? b.saveId)!;
+    expect([a.saveId, b.saveId].filter(Boolean)).toHaveLength(1);
     expect(await teacherNotices()).toHaveLength(1);
-    await office().undoLeaving({ studentId: kid, saveId: a.saveId! });
+    await office().undoLeaving({ studentId: kid, saveId });
     expect(await booked()).toEqual(all);
-    expect(await code(office().undoLeaving({ studentId: kid, saveId: a.saveId! }))).toBe(
-      "CONFLICT",
-    );
+    expect(await code(office().undoLeaving({ studentId: kid, saveId }))).toBe("CONFLICT");
 
     const one = await set(EARLY);
     await as(DEMO.principal).students.setLeaving({ studentId: kid, lastDay: LATE });
@@ -325,6 +325,121 @@ describePostgres("a student's last day (issue 948)", () => {
     ]);
     const last = (await office().get({ studentId: kid })).leaving?.lastDay;
     expect(await booked()).toEqual(last ? [`${EARLY}T14:00`, `lunch ${EARLY}`] : all);
+  });
+
+  it("offers no Undo for a save that changed nothing", async () => {
+    await set(EARLY);
+    const again = await set(EARLY);
+    expect(again.saveId).toBeUndefined();
+    expect([...again.cancelled, ...again.restored, ...again.lost]).toEqual([]);
+  });
+
+  const threadIds = async () =>
+    new Set((await db().select().from(t().messageThread)).map((x) => x.id));
+
+  /** What the parent's inbox says about conferences, leaving out the threads `seen`. */
+  const familyMessages = async (seen: Set<string>) => {
+    const threads = await db().select().from(t().messageThread);
+    const mine = await db()
+      .select()
+      .from(t().threadParticipant)
+      .where(eq(t().threadParticipant.personId, DEMO.parent));
+    const bodies = await db().select().from(t().message);
+    return threads
+      .filter(
+        (x) =>
+          !seen.has(x.id) && /onference/.test(x.subject) && mine.some((p) => p.threadId === x.id),
+      )
+      .map((x) => `${x.subject} | ${bodies.find((m) => m.threadId === x.id)!.body}`)
+      .toSorted();
+  };
+
+  it("tells the family when their conference is cancelled and when it is back, never why", async () => {
+    let seen = await threadIds();
+    await office().leavingPreview({ studentId: kid, lastDay: EARLY });
+    expect(await familyMessages(seen)).toEqual([]);
+    const saved = await office().setLeaving({
+      studentId: kid,
+      lastDay: EARLY,
+      reason: "movedAway",
+    });
+    expect(await familyMessages(seen)).toEqual([
+      expect.stringMatching(/^Conference cancelled: .*January 7, 2027 at 14:00/),
+    ]);
+    await office().undoLeaving({ studentId: kid, saveId: saved.saveId! });
+    expect(await familyMessages(seen)).toEqual([
+      expect.stringMatching(/^Conference back on: .*January 7, 2027 at 14:00 is back on\./),
+      expect.stringContaining("Conference cancelled"),
+    ]);
+    expect((await familyMessages(seen)).join()).not.toMatch(/last day|leav|moved/i);
+    // Only the child's own parents, each alone.
+    const parents = data.guardianships.filter((g) => g.studentId === kid).map((g) => g.guardianId);
+    const readers = (await db().select().from(t().threadParticipant)).filter(
+      (r) => !seen.has(r.threadId),
+    );
+    expect(
+      new Set(readers.map((r) => r.personId).filter((id) => id.startsWith("guardian"))),
+    ).toEqual(new Set(parents));
+    // A meeting already past: nothing to say.
+    seen = await threadIds();
+    clock.setNow("2027-01-08T15:00:00Z");
+    await set("2026-11-30");
+    expect(await familyMessages(seen)).toEqual([]);
+  });
+
+  it("refuses to overwrite a date or reason changed since the screen showed it", async () => {
+    const seen = { lastDay: null, reason: null };
+    await office().setLeaving({ studentId: kid, lastDay: LATE, reason: "graduated", seen });
+    for (const old of [seen, { lastDay: LATE, reason: null }])
+      expect(await code(office().setLeaving({ studentId: kid, lastDay: EARLY, seen: old }))).toBe(
+        "CONFLICT",
+      );
+    expect((await office().get({ studentId: kid })).leaving?.lastDay).toBe(LATE);
+    const now = { lastDay: LATE, reason: "graduated" as const };
+    await office().setLeaving({ studentId: kid, lastDay: EARLY, seen: now });
+  });
+
+  it("counts only parents who get the child's notices", async () => {
+    const g = t().guardianship;
+    const rows = await db().select().from(g).where(eq(g.studentId, solo));
+    const where = and(eq(g.studentId, solo), eq(g.guardianId, rows[0]!.guardianId));
+    await db().update(g).set({ receivesNotices: false }).where(where);
+    const { stops } = await office().leavingPreview({ studentId: solo, lastDay: EARLY });
+    await db().update(g).set({ receivesNotices: true }).where(where);
+    expect(stops.map((p) => p.id)).toEqual([rows[1]!.guardianId]);
+  });
+
+  it("locks lunch weeks earliest first, whatever order it cancelled them in", async () => {
+    const [sooner, later] = ["2027-01-04", "2027-01-11"];
+    await as(DEMO.office).lunch.saveWeek({
+      startsOn: later,
+      deadline: "2027-01-08T12:00",
+      options: [{ date: later, name: "Soup", caterer: "Kitchen", priceCents: 500 }],
+    });
+    await orderLunch(later);
+    // The later week first in the ledger, then the earlier one.
+    await set(LATE);
+    await set(TODAY);
+    const lockOf = (week: string) => sql`hashtext(${`lunch-week:${week}`})`;
+    let restore: Promise<unknown> | undefined;
+    await db().transaction(async (tx) => {
+      await tx.execute(sql`select pg_advisory_xact_lock(${lockOf(later)})`);
+      restore = set(null);
+      // Once the save waits for the later week, it must hold the earlier one already.
+      await expect
+        .poll(async () => {
+          const waiting = await db().execute(
+            sql`select 1 from pg_locks where locktype = 'advisory' and not granted`,
+          );
+          return waiting.rows.length;
+        })
+        .toBeGreaterThan(0);
+      const free = await db().execute(
+        sql`select pg_try_advisory_xact_lock(${lockOf(sooner)}) as free`,
+      );
+      expect(free.rows[0]).toEqual({ free: false });
+    });
+    await restore;
   });
 
   it("never lets a booking slip in after the last day", async () => {

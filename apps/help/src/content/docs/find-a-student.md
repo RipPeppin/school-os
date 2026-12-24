@@ -17,6 +17,6 @@ Students who left are under **Left the school**, at the end of the list. Search 
 1. Open the student and tap **... is leaving the school** at the bottom.
 2. Choose the last day at school. You may add why; only the office sees it.
 3. Read **What happens**: which parents stop getting news, and which conferences and lunches are cancelled.
-4. Tap **Save last day**. Each teacher with a cancelled conference is told.
+4. Tap **Save last day**. For each cancelled conference, the teacher and the parents are told its day and time, and told again if it is booked again.
 
 Before the day, **Change** moves it and **Not leaving** clears it. Both book again what was cancelled, if the time is still free. After the day, **Came back to school** puts the student back in their classes; book conferences and lunch again. **Undo** takes back the last change.

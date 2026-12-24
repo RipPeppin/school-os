@@ -135,6 +135,10 @@ export const studentsProcedures = {
         /** Null: not leaving, or came back to school. */
         lastDay: LastDay.nullable(),
         reason: LeavingReason.nullable().optional(),
+        /** What the screen showed: CONFLICT, changing nothing, when it has changed since. */
+        seen: z
+          .object({ lastDay: z.iso.date().nullable(), reason: LeavingReason.nullable() })
+          .optional(),
       }),
     )
     .output(LeavingResult),

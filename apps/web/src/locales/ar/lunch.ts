@@ -12,6 +12,7 @@ export const lunch = {
   closedNow: "أُغلق الطلب لهذا الأسبوع، فلم يُحفظ هذا التغيير.",
   failed: "لم ينجح ذلك. حاول مرة أخرى.",
   noLunch: "بدون غداء",
+  lastDay: "آخر يوم: {{day}}",
   weekTotal: "مجموع الأسبوع: {{total}}",
   manage: {
     title: "قوائم الغداء والطلبات",

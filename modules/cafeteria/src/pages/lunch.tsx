@@ -101,9 +101,10 @@ function WeekSection({
         </ErrorText>
       )}
       <div className="flex flex-col gap-6">
-        {orderFor.map((eater, eaterIndex) => {
+        {orderFor.map((eater) => {
           const mine = orders.filter((o) => o.personId === eater.personId);
           const until = eater.lastDay;
+          const theirs = until ? days.filter(([date]) => date <= until) : days;
           const total = mine.reduce(
             (sum, o) => sum + (week.options.find((x) => x.id === o.optionId)?.priceCents ?? 0),
             0,
@@ -115,11 +116,13 @@ function WeekSection({
                   <bdi>{eater.name}</bdi>
                 </h3>
                 <p className="text-sm text-muted-foreground tabular-nums">
-                  {t("lunch.weekTotal", { total: fmt.price(total) })}
+                  {until && !theirs.length
+                    ? t("lunch.lastDay", { day: longDate(until) })
+                    : t("lunch.weekTotal", { total: fmt.price(total) })}
                 </p>
               </div>
               <div className="mt-3 flex flex-col gap-4">
-                {(until ? days.filter(([date]) => date <= until) : days).map(([date, options]) => {
+                {theirs.map(([date, options]) => {
                   const chosen = mine.find((o) => o.date === date)?.optionId ?? "";
                   const name = `lunch-${eater.personId}-${date}`;
                   const choices = [
@@ -132,7 +135,9 @@ function WeekSection({
                   return (
                     <fieldset key={date} disabled={!week.open || order.isPending}>
                       <legend
-                        {...(eaterIndex === 0 && target("meal-" + date))}
+                        // The first who still eats that day, so a search result has where to land.
+                        {...(eater === orderFor.find((e) => !e.lastDay || date <= e.lastDay) &&
+                          target("meal-" + date))}
                         className="text-sm font-medium"
                       >
                         {longDate(date)}

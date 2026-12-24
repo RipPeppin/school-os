@@ -68,6 +68,14 @@ export const students = {
     changed: "Someone changed this since. Check the date before you change it again.",
     failed: "Couldn’t save. Try again.",
     lastDayToday: "Last day is today",
+    badDate: "Enter a date from 2000 to 2100.",
+    told: "The teacher and the family are told.",
+    moved:
+      "Someone changed this while this was open. The last day is now {{day}} ({{reason}}). Save to replace it, or close to keep it.",
+    movedCleared:
+      "Someone changed this while this was open. No last day is set now. Save to set this one, or close.",
+    noReason: "no reason",
+    lockedNote: "Off class lists and attendance already, because the account is locked.",
     untilThen: "Still in class until then. Teachers see the last day.",
     keptNote: "Not on class lists or attendance. The family can still open grades and messages.",
     locked: "This account is locked, so they can’t sign in.",

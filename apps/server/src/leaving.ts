@@ -6,7 +6,8 @@
 import type { LeavingBooking, LeavingReason, PersonId } from "@school-os/contract";
 import { and, asc, eq, gte, inArray, lt, gt, sql } from "drizzle-orm";
 import { record } from "./audit.ts";
-import { addDays, schoolNow } from "./clock.ts";
+import { addDays, school, schoolNow } from "./clock.ts";
+import { tellFamily } from "./conferences.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
 import { noticeText } from "./notice-text.ts";
 import type { NewNotice } from "./notifications.ts";
@@ -35,6 +36,8 @@ type Input = {
   /** Undefined keeps the reason on record. */
   reason?: LeavingReason | null | undefined;
   actorId: PersonId;
+  /** What the screen showed: a date or reason changed since is not overwritten. */
+  seen?: { leftOn: string | null; reason: LeavingReason | null } | undefined;
 };
 
 /** Holds `key` until the transaction ends; conference bookings take the same ones. */
@@ -52,17 +55,52 @@ async function lockStudent(tx: SchoolDb, id: PersonId) {
   return row;
 }
 
+/** The student and their brothers and sisters: the children conferences.ts counts, in lock order. */
+async function familyOf(tx: SchoolDb, studentId: PersonId) {
+  const parents = tx
+    .select({ id: t.guardianship.guardianId })
+    .from(t.guardianship)
+    .where(eq(t.guardianship.studentId, studentId));
+  const children = await tx
+    .select({ id: t.guardianship.studentId })
+    .from(t.guardianship)
+    .where(inArray(t.guardianship.guardianId, parents));
+  return [...new Set([studentId, ...children.map((c) => c.id)])].toSorted();
+}
+
+/** Every lock putting these back needs, in one order, so two saves never wait on each other. */
+async function lockToRestore(tx: SchoolDb, family: PersonId[], entries: Cancelled[]) {
+  if (entries.some((e) => e.kind === "conference"))
+    // oxlint-disable-next-line no-await-in-loop -- in order, so bookings never deadlock
+    for (const id of family) await lock(tx, `conference-student:${id}`);
+  const meals = entries.flatMap((e) => (e.kind === "lunch" ? [e.optionId] : []));
+  if (!meals.length) return;
+  const o = t.lunchOption;
+  const weeks = await tx
+    .selectDistinct({ startsOn: o.startsOn })
+    .from(o)
+    .where(inArray(o.id, meals))
+    .orderBy(asc(o.startsOn));
+  // The same lock as saving a menu, so a meal can't be removed while it is ordered again.
+  // oxlint-disable-next-line no-await-in-loop -- in order, the earliest week first
+  for (const { startsOn } of weeks) await lock(tx, `lunch-week:${startsOn}`);
+}
+
 /** Puts one booking back, unless its time was taken since. */
-async function putBack(tx: SchoolDb, studentId: PersonId, entry: Cancelled, now: string) {
+async function putBack(
+  tx: SchoolDb,
+  studentId: PersonId,
+  family: PersonId[],
+  entry: Cancelled,
+  now: string,
+) {
   if (entry.kind === "lunch") {
     const o = t.lunchOption;
     const [option] = await tx
-      .select({ startsOn: o.startsOn, schoolId: o.schoolId })
+      .select({ schoolId: o.schoolId })
       .from(o)
       .where(and(eq(o.id, entry.optionId), eq(o.date, entry.date)));
     if (!option) return false;
-    // The same lock as saving a menu, so the meal can't be removed while it is ordered again.
-    await lock(tx, `lunch-week:${option.startsOn}`);
     const added = await tx
       .insert(order)
       .values({
@@ -76,18 +114,7 @@ async function putBack(tx: SchoolDb, studentId: PersonId, entry: Cancelled, now:
       .returning();
     return added.length > 0;
   }
-  // No parent is in two meetings at once: the same children conferences.ts counts.
-  const parents = tx
-    .select({ id: t.guardianship.guardianId })
-    .from(t.guardianship)
-    .where(eq(t.guardianship.studentId, studentId));
-  const children = await tx
-    .select({ id: t.guardianship.studentId })
-    .from(t.guardianship)
-    .where(inArray(t.guardianship.guardianId, parents));
-  const family = [...new Set([studentId, ...children.map((c) => c.id)])].toSorted();
-  // oxlint-disable-next-line no-await-in-loop -- one at a time, in order, so bookings never deadlock
-  for (const id of family) await lock(tx, `conference-student:${id}`);
+  // No parent is in two meetings at once.
   const [free] = await tx.select().from(slot).where(eq(slot.id, entry.slotId)).for("update");
   if (!free || free.studentId !== null || free.startsAt < now) return false;
   const [clash] = await tx
@@ -217,6 +244,8 @@ export async function changeLeaving(
   if ("undoOf" in input && undo?.id !== input.undoOf) return "changed" as const;
   const leftOn = "undoOf" in input ? (undo?.leftOn ?? null) : input.leftOn;
   const oldReason = kept?.reason ?? null;
+  const seen = "undoOf" in input ? undefined : input.seen;
+  if (seen && (seen.leftOn !== before || seen.reason !== oldReason)) return "changed" as const;
   // Not leaving, no reason: it goes with the date (docs/privacy.md).
   const reason =
     leftOn === null
@@ -235,11 +264,17 @@ export async function changeLeaving(
   const lost: Cancelled[] = [];
   const stays: Cancelled[] = [];
   const dropped: Cancelled[] = [];
+  const back: Cancelled[] = [];
   for (const entry of ledger) {
     if (cameBack || passed(entry, now)) dropped.push(entry);
     else if (leftOn !== null && dayOf(entry) >= leftOn) stays.push(entry);
+    else back.push(entry);
+  }
+  const family = back.length ? await familyOf(tx, studentId) : [];
+  await lockToRestore(tx, family, back);
+  for (const entry of back) {
     // oxlint-disable-next-line no-await-in-loop -- one at a time, so each sees the one before
-    else if (await putBack(tx, studentId, entry, now)) restored.push(entry);
+    if (await putBack(tx, studentId, family, entry, now)) restored.push(entry);
     else {
       lost.push(entry);
       dropped.push(entry);
@@ -252,9 +287,9 @@ export async function changeLeaving(
     before !== leftOn ||
     reason !== oldReason ||
     cancelled.length + restored.length + lost.length > 0;
-  let saveId = kept?.undo?.id;
+  // No Undo for a save that changed nothing: it would take back an older one.
+  const saveId = changed && !undo ? crypto.randomUUID() : undefined;
   if (changed) {
-    saveId = undo ? undefined : crypto.randomUUID();
     const row = {
       reason,
       cancelled: [...stays, ...cancelled],
@@ -302,6 +337,30 @@ export async function changeLeaving(
         : [],
     ),
   ];
+  // The family hears of their own child's conference, as when a teacher cancels one: never why.
+  const conferences = [
+    ...cancelled.map((e) => ({ e, again: false })),
+    ...restored.map((e) => ({ e, again: true })),
+  ].flatMap(({ e, again }) => (e.kind === "conference" ? [{ ...e, again }] : []));
+  if (conferences.length) {
+    const { defaultLanguage } = await school(tx);
+    const teachers = await tx
+      .select()
+      .from(t.person)
+      .where(
+        inArray(
+          t.person.id,
+          conferences.map((c) => c.teacherId),
+        ),
+      );
+    for (const { slotId, teacherId, startsAt, again } of conferences) {
+      const teacher = teachers.find((p) => p.id === teacherId);
+      if (!teacher) continue;
+      const met = { id: slotId, schoolId: student.schoolId, startsAt, studentId };
+      // oxlint-disable-next-line no-await-in-loop -- one transaction, one query at a time
+      notices.push(...(await tellFamily(tx, teacher, met, defaultLanguage, now, again)));
+    }
+  }
   const [cancelledNamed, restoredNamed, lostNamed] = await Promise.all([
     named(tx, cancelled),
     named(tx, restored),

@@ -6,6 +6,7 @@ import {
   LeavingReason,
   type LeavingBooking,
   type LeavingPreview,
+  type LeavingResult,
   type StudentDetail,
 } from "@school-os/contract";
 import { Button } from "@school-os/ui/components/button";
@@ -58,7 +59,15 @@ export function Leaving({ student: s, children }: { student: StudentDetail; chil
   const left = last !== undefined && last < today;
   const list = (items: string[]) => new Intl.ListFormat(i18n.language).format(items);
   const busy = set.isPending || undo.isPending;
-  const failed = set.error ?? undo.error;
+  // While the pop-up is open, it says what went wrong itself.
+  const failed = open ? null : (set.error ?? undo.error);
+  const seen = { lastDay: last ?? null, reason: s.leaving?.reason ?? null };
+  /** A failure of an earlier try is not this one's. */
+  const show = (next: boolean) => {
+    set.reset();
+    undo.reset();
+    setOpen(next);
+  };
 
   /** Focus on what a change did, scrolled into view: it sits at the top of the page. */
   const showResult = () => {
@@ -67,14 +76,12 @@ export function Leaving({ student: s, children }: { student: StudentDetail; chil
     el?.scrollIntoView({ block: "center" });
   };
   /** What a change did, said once above the student, with Undo. */
-  const report = (
-    text: string,
-    result: { saveId?: string | undefined; restored: LeavingBooking[]; lost: LeavingBooking[] },
-  ) => {
+  const report = (text: string, result: LeavingResult) => {
     setDone({
       text,
       saveId: result.saveId,
       lines: [
+        ...result.cancelled.map((b) => t("students.leaving.cancelled", { booking: booking(b) })),
         ...result.restored.map((b) => t("students.leaving.restored", { booking: booking(b) })),
         ...result.lost.map((b) => t("students.leaving.lost", { booking: booking(b) })),
       ],
@@ -86,7 +93,7 @@ export function Leaving({ student: s, children }: { student: StudentDetail; chil
     set.reset();
     undo.reset();
     set.mutate(
-      { studentId: s.id, lastDay: null },
+      { studentId: s.id, lastDay: null, seen },
       {
         onSuccess: (result) =>
           report(
@@ -163,7 +170,14 @@ export function Leaving({ student: s, children }: { student: StudentDetail; chil
               <p className="text-sm text-muted-foreground">
                 {[
                   s.leaving?.reason && t(`students.leaving.reasons.${s.leaving.reason}`),
-                  t(left ? "students.leaving.keptNote" : "students.leaving.untilThen"),
+                  // A locked account is off the lists already, whatever the date.
+                  t(
+                    left
+                      ? "students.leaving.keptNote"
+                      : s.locked
+                        ? "students.leaving.lockedNote"
+                        : "students.leaving.untilThen",
+                  ),
                 ]
                   .filter(Boolean)
                   .join(" · ")}
@@ -181,7 +195,7 @@ export function Leaving({ student: s, children }: { student: StudentDetail; chil
                   </Button>
                 ) : (
                   <>
-                    <Button ref={opener} variant="outline" onClick={() => setOpen(true)}>
+                    <Button ref={opener} variant="outline" onClick={() => show(true)}>
                       <PencilIcon data-icon="inline-start" aria-hidden="true" />
                       {t("students.leaving.change")}
                     </Button>
@@ -201,7 +215,7 @@ export function Leaving({ student: s, children }: { student: StudentDetail; chil
           ref={opener}
           variant="ghost"
           className="h-auto min-h-11 self-start whitespace-normal text-start sm:min-h-8"
-          onClick={() => setOpen(true)}
+          onClick={() => show(true)}
         >
           <CalendarIcon data-icon="inline-start" aria-hidden="true" />
           {t("students.leaving.open", { name })}
@@ -210,7 +224,7 @@ export function Leaving({ student: s, children }: { student: StudentDetail; chil
       <Dialog
         open={open}
         onOpenChange={(next) => {
-          if (!set.isPending) setOpen(next);
+          if (!set.isPending) show(next);
         }}
       >
         {open && (
@@ -230,7 +244,7 @@ export function Leaving({ student: s, children }: { student: StudentDetail; chil
               saved.current = false;
               undo.reset();
               set.mutate(
-                { studentId: s.id, lastDay, reason },
+                { studentId: s.id, lastDay, reason, seen },
                 {
                   onSuccess: (result) => {
                     saved.current = true;
@@ -268,8 +282,16 @@ function LeavingDialog({
   const whyId = useId();
   const [lastDay, setLastDay] = useState(s.leaving?.lastDay ?? today);
   const [reason, setReason] = useState(s.leaving?.reason ?? null);
+  const [opened] = useState({ lastDay: s.leaving?.lastDay, reason: s.leaving?.reason });
+  const [typed, setTyped] = useState(false);
+  const errorId = useId();
   const dateRef = useRef<HTMLInputElement>(null);
   const valid = lastDay >= "2000-01-01" && lastDay <= "2100-12-31";
+  // While a year is being typed it reads 0002, 0020, 0202: say nothing until it has four digits.
+  const wrong = !valid && (typed || lastDay === "" || lastDay >= "1000");
+  // Someone else changed it while this was open; saving now replaces what is shown here.
+  const moved =
+    !saving && (opened.lastDay !== s.leaving?.lastDay || opened.reason !== s.leaving?.reason);
   const preview = useLeavingPreview(s.id, valid ? lastDay : undefined);
   const name = firstName(s);
   // Never what was true for another date.
@@ -298,8 +320,12 @@ function LeavingDialog({
             min="2000-01-01"
             max="2100-12-31"
             value={lastDay}
+            aria-invalid={wrong || undefined}
+            aria-describedby={wrong ? errorId : undefined}
             onChange={(e) => setLastDay(e.target.value)}
+            onBlur={() => setTyped(true)}
           />
+          {wrong && <ErrorText id={errorId}>{t("students.leaving.badDate")}</ErrorText>}
         </div>
         <div className="flex flex-col gap-1.5">
           <span id={whyId} className="text-sm font-medium">
@@ -319,9 +345,9 @@ function LeavingDialog({
             ))}
           </ToggleGroup>
         </div>
-        <section aria-live="polite" aria-busy={!shown} className="flex flex-col gap-1.5">
-          <h3 className="text-sm font-medium">{t("students.leaving.happens")}</h3>
-          {shown ? (
+        <section aria-live="polite" aria-busy={valid && !shown} className="flex flex-col gap-1.5">
+          {valid && <h3 className="text-sm font-medium">{t("students.leaving.happens")}</h3>}
+          {!valid ? null : shown ? (
             <Happens preview={shown} name={name} lastDay={lastDay} list={list} />
           ) : preview.isError ? (
             <ErrorText>{t("students.leaving.noPreview")}</ErrorText>
@@ -329,8 +355,20 @@ function LeavingDialog({
             <p className="text-muted-foreground">{t("students.leaving.checking")}</p>
           )}
         </section>
-        {error !== null && error !== undefined && (
-          <ErrorText>{t("students.leaving.failed")}</ErrorText>
+        {moved ? (
+          <ErrorText>
+            {s.leaving
+              ? t("students.leaving.moved", {
+                  day: day(s.leaving.lastDay, today),
+                  reason: s.leaving.reason
+                    ? t(`students.leaving.reasons.${s.leaving.reason}`)
+                    : t("students.leaving.noReason"),
+                })
+              : t("students.leaving.movedCleared")}
+          </ErrorText>
+        ) : (
+          error !== null &&
+          error !== undefined && <ErrorText>{t("students.leaving.failed")}</ErrorText>
         )}
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="text-muted-foreground">{t("students.leaving.later")}</span>
@@ -380,6 +418,9 @@ function Happens({
     ...preview.cancelled.map((b) => t("students.leaving.cancelled", { booking: booking(b) })),
     ...preview.restored.map((b) => t("students.leaving.restored", { booking: booking(b) })),
     ...preview.lost.map((b) => t("students.leaving.lost", { booking: booking(b) })),
+    ...([...preview.cancelled, ...preview.restored].some((b) => b.kind === "conference")
+      ? [t("students.leaving.told")]
+      : []),
     t("students.leaving.kept"),
   ];
   return (
