@@ -16,6 +16,7 @@ import {
   refuseAfterLeaving,
   setLineItemPoints,
 } from "./gradebook.ts";
+import { contentsVersion, NONE, refuseStaleList } from "./versions.ts";
 
 const os = authed;
 
@@ -24,6 +25,10 @@ async function rubricOf(db: SchoolDb, lineItemId: string) {
   return row ? { assignmentId: row.lineItemId, criteria: row.criteria } : null;
 }
 
+/** The criteria are the rubric's version (issue 983). No rubric, or no criteria to save: `NONE`. */
+const versionOfRubric = (criteria: readonly unknown[] | undefined) =>
+  criteria?.length ? contentsVersion(criteria) : NONE;
+
 export const rubrics = {
   get: os.rubrics.get.handler(async ({ context, input }) => {
     const { db } = context;
@@ -31,7 +36,10 @@ export const rubrics = {
     const studentId = input.studentId ?? ownStudentId(context.viewer);
     if (!studentId) {
       await can.readWork(context, row.sectionId);
-      return { rubric: await rubricOf(db, row.id), picks: null };
+      const rubric = await rubricOf(db, row.id);
+      // Only for those who may save over it.
+      if (!rubric || !(await can.editsWork(context, row.sectionId))) return { rubric, picks: null };
+      return { rubric: { ...rubric, version: versionOfRubric(rubric.criteria) }, picks: null };
     }
     const view = await can.studentWork(context, studentId);
     if (!view.sectionIds.includes(row.sectionId)) throw new ORPCError("FORBIDDEN");
@@ -52,7 +60,7 @@ export const rubrics = {
 
   save: os.rubrics.save.handler(async ({ context, input }) => {
     const { db, schoolId } = context;
-    const { criteria } = input;
+    const { criteria, version } = input;
     const found = await lineItemFor(db, input.assignmentId);
     await can.gradeWork(context, found.sectionId);
     if (found.submission === "quiz")
@@ -64,6 +72,11 @@ export const rubrics = {
     return db.transaction(async (tx) => {
       // Saves of one assignment's rubric take turns; assessments wait for the rubric row.
       const row = await lockWorkToChange(tx, found.id);
+      const mine = versionOfRubric(criteria);
+      if (version !== undefined) {
+        const now = versionOfRubric((await rubricOf(tx, row.id))?.criteria);
+        refuseStaleList({ version: now, contents: now }, mine, version);
+      }
       if (criteria.length === 0) {
         await guardClosed(tx, grader, row.sectionId, row.gradingPeriodId);
         // Its picks go with it.
@@ -87,7 +100,7 @@ export const rubrics = {
           .where(
             and(eq(t.rubricPicks.lineItemId, row.id), inArray(t.rubricPicks.studentId, misfits)),
           );
-      return { assignmentId: row.id, criteria };
+      return { assignmentId: row.id, criteria, version: mine };
     });
   }),
 

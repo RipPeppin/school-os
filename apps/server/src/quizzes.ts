@@ -39,6 +39,7 @@ import {
   resultOf,
   setLineItemPoints,
 } from "./gradebook.ts";
+import { contentsVersion, NONE, refuseStaleList } from "./versions.ts";
 
 const os = authed;
 type LineItemRow = typeof t.lineItem.$inferSelect;
@@ -59,6 +60,9 @@ async function quizOf(db: SchoolDb, lineItemId: string): Promise<Quiz | null> {
   const { lineItemId: assignmentId, schoolId: _s, ...quiz } = row;
   return { assignmentId, ...quiz };
 }
+
+/** What the builder saves, as stored, is its version (issue 983). Attempts aren't part of it. */
+const versionOfQuiz = ({ assignmentId: _, ...saved }: Quiz) => contentsVersion(saved);
 
 /**
  * One student's attempts at a quiz in their order, the started one last. Each carries the work's
@@ -191,7 +195,10 @@ export const quizzes = {
   get: os.quizzes.get.handler(async ({ context, input }) => {
     const row = await quizWork(context.db, input.assignmentId);
     await can.readWork(context, row.sectionId);
-    return quizOf(context.db, row.id);
+    const quiz = await quizOf(context.db, row.id);
+    // Only for those who may save over it.
+    if (!quiz || !(await can.editsWork(context, row.sectionId))) return quiz;
+    return { ...quiz, version: versionOfQuiz(quiz) };
   }),
 
   save: os.quizzes.save.handler(async ({ context, input }) => {
@@ -207,17 +214,23 @@ export const quizzes = {
       throw new ORPCError("BAD_REQUEST", {
         message: "Accommodations are only for students in this class.",
       });
-    const { assignmentId: _a, ...fields } = input;
+    const { assignmentId: _a, version, ...fields } = input;
     const grader = graderOf(context);
     return db.transaction(async (tx) => {
       // Saves of one quiz take turns.
       const row = await lockWorkToChange(tx, found.id);
+      const mine = contentsVersion(fields);
+      if (version !== undefined) {
+        const stored = await quizOf(tx, row.id);
+        const now = stored ? versionOfQuiz(stored) : NONE;
+        refuseStaleList({ version: now, contents: now }, mine, version);
+      }
       await setLineItemPoints(tx, grader, row, quizPoints(input.questions));
       await tx
         .insert(t.quiz)
         .values({ lineItemId: row.id, schoolId, ...fields })
         .onConflictDoUpdate({ target: t.quiz.lineItemId, set: fields });
-      return { assignmentId: row.id, ...fields };
+      return { assignmentId: row.id, ...fields, version: mine };
     });
   }),
 

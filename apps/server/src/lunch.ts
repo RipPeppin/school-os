@@ -3,7 +3,7 @@
 // themselves until then; the office sees every order. Ordering only: no prices are charged here.
 // Who may order is the school's choice (lunch_settings), families and staff by default.
 import { ORPCError } from "@orpc/server";
-import { type LunchEater, type LunchOrderer, type LunchWeek } from "@school-os/contract";
+import { holds, type LunchEater, type LunchOrderer, type LunchWeek } from "@school-os/contract";
 import { and, asc, eq, gt, gte, inArray, lt, ne, or, sql } from "drizzle-orm";
 import {
   atSchool,
@@ -18,6 +18,7 @@ import {
 import { addDays, schoolNow } from "./clock.ts";
 import { excluded, schoolSchema as t, type SchoolDb } from "./db/index.ts";
 
+import { contentsVersion, NONE, refuseStaleList } from "./versions.ts";
 import { recordMatch, rankedText, type SearchTerms } from "./search-query.ts";
 const os = authed;
 const DEFAULT_ORDERERS: LunchOrderer[] = ["families", "staff"];
@@ -56,6 +57,31 @@ export async function eatersOf(v: SignedIn, children?: Viewer[]): Promise<LunchE
 const isOpen = (week: typeof t.lunchWeek.$inferSelect, now: string) =>
   now < week.deadline || (week.reopenUntil !== null && now < week.reopenUntil);
 
+type Meal = { date: string; name: string; caterer: string; priceCents: number };
+
+/** What the week's editor saves, without the meals' IDs, so a meal saved twice reads the same. */
+const contentsOfWeek = (week: {
+  deadline: string;
+  reopenUntil?: string | undefined;
+  options: readonly Meal[];
+}) => [
+  week.deadline,
+  week.reopenUntil ?? null,
+  week.options
+    .map((o) => JSON.stringify([o.date, o.name, o.caterer, o.priceCents]))
+    .toSorted((a, b) => a.localeCompare(b)),
+];
+
+/** With the IDs: a meal replaced by a like one still changes what an open editor may save. */
+const versionOfWeek = (week: LunchWeek) =>
+  contentsVersion([
+    contentsOfWeek(week),
+    week.options.map((o) => o.id).toSorted((a, b) => a.localeCompare(b)),
+  ]);
+
+/** Only for those who may save over it: ordering lunch doesn't change it. */
+const withVersion = (week: LunchWeek): LunchWeek => ({ ...week, version: versionOfWeek(week) });
+
 /** Weeks whose last day is today or later, soonest first, or the one starting on `startsOn`. */
 async function weeksFrom(db: SchoolDb, today: string, startsOn?: string): Promise<LunchWeek[]> {
   const weeks = await db
@@ -92,7 +118,8 @@ async function weeksFrom(db: SchoolDb, today: string, startsOn?: string): Promis
 export const lunch = {
   menus: os.lunch.menus.handler(async ({ context }) => {
     const { db, today } = context;
-    const weeks = await weeksFrom(db, today);
+    const found = await weeksFrom(db, today);
+    const weeks = holds(context.viewer, "manageLunch") ? found.map(withVersion) : found;
     const orderFor = await eatersOf(context);
     const first = weeks[0]?.startsOn;
     const orders =
@@ -185,7 +212,7 @@ export const lunch = {
   saveWeek: os.lunch.saveWeek.handler(async ({ context, input }) => {
     const { db, schoolId, today } = context;
     can.manageLunch(context.viewer);
-    const { startsOn } = input;
+    const { startsOn, version } = input;
     const lastDay = addDays(startsOn, 6);
     if (input.options.some((x) => x.date < startsOn || x.date > lastDay))
       throw new ORPCError("BAD_REQUEST");
@@ -193,6 +220,18 @@ export const lunch = {
     await db.transaction(async (tx) => {
       await lock(tx, "lunch-weeks");
       await lock(tx, `lunch-week:${startsOn}`);
+      if (version !== undefined) {
+        const [stored] = await weeksFrom(tx, today, startsOn);
+        const mine = contentsOfWeek(input);
+        const theirs = stored ? contentsOfWeek(stored) : NONE;
+        refuseStaleList(
+          { version: stored ? versionOfWeek(stored) : NONE, contents: theirs },
+          mine,
+          version,
+        );
+        // Already holds this: writing again would give new meals new IDs for nothing.
+        if (JSON.stringify(theirs) === JSON.stringify(mine)) return;
+      }
       // Weeks never share a day, so each day has one menu and one deadline.
       const [overlap] = await tx
         .select({ startsOn: t.lunchWeek.startsOn })
@@ -261,7 +300,7 @@ export const lunch = {
     });
     const [saved] = await weeksFrom(db, today, startsOn);
     if (!saved) throw new ORPCError("INTERNAL_SERVER_ERROR");
-    return saved;
+    return withVersion(saved);
   }),
 
   list: os.lunch.list.handler(async ({ context, input }) => {

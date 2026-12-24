@@ -475,4 +475,154 @@ describePostgres("saves from an older editor on PostgreSQL", () => {
     ).toBe("FORBIDDEN");
     await teacher.units.delete({ id });
   });
+
+  const office = as(DEMO.office);
+  const question = (prompt: string, points = 5) =>
+    ({ kind: "trueFalse", id: "q1", prompt, points, correct: true }) as const;
+  const criteria = (title: string) => [
+    {
+      title,
+      levels: [
+        { title: "Full", points: 7 },
+        { title: "None", points: 0 },
+      ],
+    },
+  ];
+
+  it("refuses an older quiz builder, and takes a repeat, save mine and an app without versions", async () => {
+    const { id: assignmentId } = await newWork({ submission: "quiz" });
+    const draft = { assignmentId, questions: [question("Is 2 even?")], attempts: 2 };
+    // Two first saves at once, with no quiz to lock yet: one is told.
+    const first = await Promise.all(
+      [
+        [teacher, "Is 2 even?"],
+        [principal, "Is 4 even?"],
+      ].map(async ([who, prompt]) =>
+        outcome(
+          (who as typeof teacher).quizzes.save({
+            ...draft,
+            questions: [question(prompt as string)],
+            version: "",
+          }),
+        ),
+      ),
+    );
+    expect(first.filter((r) => r === "saved")).toHaveLength(1);
+    const opened = (await teacher.quizzes.get({ assignmentId }))!;
+    expect(first).toContain(opened.version);
+    expect(await office.quizzes.get({ assignmentId })).not.toHaveProperty("version");
+
+    const theirs = { ...draft, questions: [question("Theirs")] };
+    await principal.quizzes.save(theirs);
+    const mine = { ...draft, questions: [question("  Mine  ")], version: opened.version };
+    const told = (await teacher.quizzes.get({ assignmentId }))!.version!;
+    expect(await outcome(teacher.quizzes.save(mine))).toBe(told);
+    expect((await teacher.quizzes.get({ assignmentId }))!.questions[0]!.prompt).toBe("Theirs");
+
+    // A second change after the refusal is told again, and then saving mine lands.
+    await principal.quizzes.save({ ...draft, questions: [question("Third")] });
+    const third = String(await outcome(teacher.quizzes.save({ ...mine, version: told })));
+    expect(third).not.toBe(told);
+    expect(await outcome(teacher.quizzes.save({ ...mine, version: third }))).toBe("saved");
+    // Sent again after a lost reply, untrimmed and without its defaults, it is the same save.
+    expect(await outcome(teacher.quizzes.save(mine))).toBe("saved");
+    const saved = await teacher.quizzes.save(mine);
+    expect(saved.version).toBe((await teacher.quizzes.get({ assignmentId }))!.version);
+
+    // The assignment's points and students' attempts are not the builder's.
+    await teacher.assignments.setPosted({ assignmentId, posted: true });
+    await student.quizzes.start({ assignmentId });
+    await student.quizzes.submit({ assignmentId, answers: [{ kind: "trueFalse", value: true }] });
+    expect((await teacher.quizzes.get({ assignmentId }))!.version).toBe(saved.version);
+    expect(await outcome(teacher.quizzes.save(theirs))).toBe("saved");
+  });
+
+  it("refuses an older rubric builder, also after the rubric was removed", async () => {
+    const { id: assignmentId } = await newWork();
+    const stored = async () => (await teacher.rubrics.get({ assignmentId })).rubric;
+    const save = (who: typeof teacher, title: string | null, version?: string) =>
+      outcome(
+        who.rubrics.save({
+          assignmentId,
+          criteria: title === null ? [] : criteria(title),
+          version,
+        }),
+      );
+    const first = await Promise.all([save(teacher, "Mine", ""), save(principal, "Theirs", "")]);
+    expect(first.filter((r) => r === "saved")).toHaveLength(1);
+    const opened = (await stored())!.version!;
+    expect(first).toContain(opened);
+    expect((await office.rubrics.get({ assignmentId })).rubric).not.toHaveProperty("version");
+
+    await save(principal, "Changed");
+    const told = (await stored())!.version!;
+    expect(await save(teacher, "Older", opened)).toBe(told);
+    expect(await save(teacher, null, opened)).toBe(told);
+    expect((await stored())!.criteria[0]!.title).toBe("Changed");
+    expect(await save(teacher, "Older", told)).toBe("saved");
+    expect(await save(teacher, " Older ", told)).toBe("saved");
+
+    // Removed meanwhile: the older builder is told, and may put it back.
+    const { version } = (await stored())!;
+    await save(principal, null);
+    expect(await save(teacher, "Again", version)).toBe("");
+    expect(await stored()).toBeNull();
+    // Removing what is already removed is no loss.
+    expect(await save(teacher, null, version)).toBe("saved");
+    expect(await save(teacher, "Again", "")).toBe("saved");
+    expect(await save(teacher, "Old app")).toBe("saved");
+  });
+
+  it("refuses an older lunch week editor, and not because someone ordered", async () => {
+    const startsOn = "2027-03-01";
+    const meal = (name: string) => ({
+      date: startsOn,
+      name,
+      caterer: "Cafe",
+      priceCents: 500,
+    });
+    const week = { startsOn, deadline: "2027-02-26T12:00", options: [meal("Soup")] };
+    const stored = async () =>
+      (await office.lunch.menus()).weeks.find((w) => w.startsOn === startsOn)!;
+    // Two offices add the week at once, with no row to lock yet.
+    const first = await Promise.all(
+      ["Soup", "Rice"].map((name) =>
+        outcome(office.lunch.saveWeek({ ...week, options: [meal(name)], version: "" })),
+      ),
+    );
+    expect(first.filter((r) => r === "saved")).toHaveLength(1);
+    const opened = await stored();
+    expect(first).toContain(opened.version);
+    for (const who of [teacher, as(DEMO.parent)])
+      expect((await who.lunch.menus()).weeks.filter((w) => w.version !== undefined)).toEqual([]);
+
+    await teacher.lunch.order({
+      personId: DEMO.teacher,
+      date: startsOn,
+      optionId: opened.options[0]!.id,
+    });
+    expect((await stored()).version).toBe(opened.version);
+
+    const added = [...opened.options, meal("Salad")];
+    await office.lunch.saveWeek({ ...opened, options: added, version: opened.version });
+    const theirs = await stored();
+    const mine = { ...opened, deadline: "2027-02-25T12:00" };
+    expect(await outcome(office.lunch.saveWeek(mine))).toBe(theirs.version);
+    // Its new meal was sent without an ID: sent again it is the same save, and keeps its ID.
+    expect(
+      await outcome(office.lunch.saveWeek({ ...opened, options: [meal("Salad"), ...opened.options] })),
+    ).toBe("saved");
+    expect(await stored()).toEqual(theirs);
+    // Save mine goes over the version named, unless it drops a meal someone ordered.
+    expect(await outcome(office.lunch.saveWeek({ ...mine, version: theirs.version }))).toBe("saved");
+    const now = await stored();
+    expect(
+      await outcome(
+        office.lunch.saveWeek({ ...now, options: [meal("Other")], version: now.version }),
+      ),
+    ).toBe("CONFLICT");
+    expect(await outcome(office.lunch.saveWeek(week))).toBe("CONFLICT");
+    const { version: _v, ...old } = now;
+    expect(await outcome(office.lunch.saveWeek(old))).toBe("saved");
+  });
 });
