@@ -149,3 +149,40 @@ describeServer("the role editor", () => {
     expect(saves(app)).toBe(1);
   });
 });
+
+const option = (text: string) =>
+  waitFor(
+    () => [...document.querySelectorAll("label")].find((l) => l.textContent?.startsWith(text)),
+    text,
+  );
+
+describeServer("a staff group", () => {
+  it("goes to each missing pick in turn and saves once", async () => {
+    const app = await renderApp("/permissions", fakeSchool(DEMO.principal));
+    await click(await findButton("New group"));
+    const name = await findField("Group name");
+    await submit(name);
+    expect(described(name)).toBe("Give the group a name.");
+    expect(document.activeElement).toBe(name);
+
+    await type(name, "Forms test group");
+    await click(await option("Teachers of some grades"));
+    await submit(name);
+    await findText("Choose at least one grade.");
+    const focusedList = () =>
+      document.activeElement?.closest("fieldset")?.querySelector("legend")?.textContent;
+    await waitFor(() => focusedList() === "Grades", "focus on a grade");
+    await click(document.activeElement as HTMLElement);
+
+    const roles = [...document.querySelectorAll("fieldset")].at(-1)!;
+    await click(roles.querySelector<HTMLInputElement>("input[type=checkbox]")!);
+    await click(await option("Some classes"));
+    await submit(name);
+    await findText("Choose at least one class.");
+    await waitFor(() => focusedList() === "Classes", "focus on a class");
+    await click(document.activeElement as HTMLElement);
+    await submit(name, 2);
+    await findText("Saved Forms test group.");
+    expect(saves(app)).toBe(1);
+  });
+});

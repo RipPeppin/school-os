@@ -1,6 +1,7 @@
 import { useId } from "react";
 import type { RoleScope, SectionId } from "@school-os/contract";
 import { FieldLegend, FieldSet } from "@school-os/ui/components/field";
+import { Mistake } from "@school-os/ui/components/form";
 import { useTranslation } from "react-i18next";
 
 import { useFormat } from "../format.ts";
@@ -36,11 +37,14 @@ export function ScopePicker({
   legend,
   draft,
   sections,
+  mistake,
   onChange,
 }: {
   legend: string;
   draft: ScopeDraft;
   sections: RoleSection[];
+  /** What is still to pick, said in the list it belongs to. */
+  mistake?: string | undefined;
   onChange: (draft: ScopeDraft) => void;
 }) {
   const { t } = useTranslation();
@@ -58,6 +62,7 @@ export function ScopePicker({
       {draft.kind === "grades" && (
         <GradeChoices
           sections={sections}
+          mistake={mistake}
           chosen={draft.gradeLevels}
           onChange={(gradeLevels) => onChange({ ...draft, gradeLevels })}
         />
@@ -65,6 +70,7 @@ export function ScopePicker({
       {draft.kind === "classes" && (
         <Choices
           legend={t("permissions.classes")}
+          mistake={mistake}
           options={sections.map((s) => ({ value: s.id, label: s.courseName, detail: s.room }))}
           chosen={draft.sectionIds}
           onChange={(sectionIds) => onChange({ ...draft, sectionIds })}
@@ -77,10 +83,12 @@ export function ScopePicker({
 export function GradeChoices({
   sections,
   chosen,
+  mistake,
   onChange,
 }: {
   sections: RoleSection[];
   chosen: number[];
+  mistake?: string | undefined;
   onChange: (chosen: number[]) => void;
 }) {
   const { t } = useTranslation();
@@ -93,6 +101,7 @@ export function GradeChoices({
         label: gradeName(g),
       }))}
       chosen={chosen}
+      mistake={mistake}
       onChange={onChange}
     />
   );
@@ -133,11 +142,13 @@ export function Choices<T extends string | number>({
   legend,
   options,
   chosen,
+  mistake,
   onChange,
 }: {
   legend: string;
   options: { value: T; label: string; detail?: string }[];
   chosen: T[];
+  mistake?: string | undefined;
   onChange: (chosen: T[]) => void;
 }) {
   return (
@@ -161,6 +172,7 @@ export function Choices<T extends string | number>({
           </label>
         ))}
       </div>
+      {mistake && <Mistake>{mistake}</Mistake>}
     </FieldSet>
   );
 }
