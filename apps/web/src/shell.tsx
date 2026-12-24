@@ -32,6 +32,7 @@ import {
 import { LanguageSwitch } from "./components/language-switch.tsx";
 import { NoAccess } from "./components/no-access.tsx";
 import { SchoolBrand } from "./components/school-brand.tsx";
+import { WhatsNew } from "./components/whats-new.tsx";
 import { useMe } from "./core/hooks.ts";
 import { Button } from "@school-os/ui/components/button";
 import { senderIcon, statusIcon } from "@school-os/ui/lib/icons";
@@ -251,6 +252,7 @@ function Menu({ me }: { me: ReturnType<typeof useMe> }) {
       }
       sidebarFooter={
         <div className="flex flex-col gap-3">
+          <WhatsNew />
           <ThemeToggle
             labels={{
               group: t("theme.group"),

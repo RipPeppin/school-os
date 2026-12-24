@@ -108,6 +108,86 @@ async function openTodo(page: Page, title: string) {
   return new URL(page.url()).pathname;
 }
 
+test("What’s new stays on the current screen and opens the public timeline only on request", async ({
+  page,
+  context,
+}) => {
+  const timeline = "https://school-os-site.ayoub-abedrabbo.workers.dev/changes/";
+  const visits: string[] = [];
+  await context.route("https://school-os-site.ayoub-abedrabbo.workers.dev/**", async (route) => {
+    visits.push(route.request().url());
+    await route.fulfill({ contentType: "text/html", body: "<p>Public timeline</p>" });
+  });
+  await start(page, "staff-math");
+  await openClass(page);
+  const before = page.url();
+  const trigger = page.getByRole("button", { name: /What’s new/ });
+  const recap = page.getByRole("dialog", { name: "What’s new" });
+  await expect(recap).toBeHidden();
+  await expect(trigger).toHaveAccessibleName(/Unread updates/);
+  await trigger.press("Enter");
+  await expect(recap.getByRole("button", { name: "Close" })).toBeFocused();
+  await expect(recap.getByRole("listitem")).toHaveCount(4);
+  for (const kind of ["New", "Improved", "Faster", "Fixed"]) {
+    const item = recap.getByRole("listitem").filter({ has: page.getByText(kind, { exact: true }) });
+    await expect(item.locator("time")).toHaveAttribute("datetime", /^\d{4}-\d\d-\d\d$/);
+    await expect(item.locator("p")).not.toBeEmpty();
+  }
+  await page.keyboard.press("Escape");
+  await expect(recap).toBeHidden();
+  await expect(trigger).toBeFocused();
+  await expect(trigger).toHaveAccessibleName("What’s new");
+  await context.setOffline(true);
+  await trigger.click();
+  await expect(recap.getByRole("listitem").first()).toBeVisible();
+  await recap.getByRole("button", { name: "Close" }).click();
+  await expect(trigger).toBeFocused();
+  await context.setOffline(false);
+  await trigger.click();
+  expect(visits).toEqual([]);
+  const opened = page.waitForEvent("popup");
+  await recap.getByRole("link", { name: /See all updates/ }).click();
+  const tab = await opened;
+  await expect(tab.getByText("Public timeline")).toBeVisible();
+  expect(visits).toEqual([timeline]);
+  expect(await tab.evaluate(() => [document.referrer, window.opener])).toEqual(["", null]);
+  await tab.close();
+  await expect(page).toHaveURL(before);
+  await page.reload();
+  await expect(trigger).toHaveAccessibleName("What’s new");
+  for (const name of [parent, student, office, principal, "Samir", "Huda"]) {
+    await viewAs(page, name);
+    await trigger.click();
+    await expect(recap.getByRole("listitem").first()).toBeVisible();
+    await recap.getByRole("button", { name: "Close" }).click();
+    await expect(trigger).toBeFocused();
+  }
+});
+
+test("What’s new fits an Arabic phone and returns to the account sheet", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await start(page, "guardian-demo-1", "ar");
+  await page.addStyleTag({ content: "html { font-size: 200% }" });
+  const account = page.getByRole("button", { name: "الحساب والمظهر" });
+  await account.click();
+  const trigger = page.getByRole("button", { name: /ما الجديد/ });
+  await trigger.click();
+  const recap = page.getByRole("dialog", { name: "ما الجديد؟" });
+  await expect(recap).toBeInViewport({ ratio: 1 });
+  await expect(recap).toHaveCSS("direction", "rtl");
+  await expect(recap.getByRole("listitem").first().locator("p")).toHaveText(/\p{Script=Arabic}/u);
+  expect(await recap.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await page.keyboard.press("Tab");
+  await expect(recap.getByRole("link", { name: /عرض كل التحديثات/ })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(trigger).toBeFocused();
+  await trigger.click();
+  await recap.getByRole("button", { name: "إغلاق" }).click();
+  await expect(trigger).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(account).toBeFocused();
+});
+
 test("grade loop: held work, turned in, graded with a rubric, posted, seen by the parent", async ({
   page,
 }) => {
