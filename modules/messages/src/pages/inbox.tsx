@@ -78,9 +78,12 @@ export function InboxPage({
   // Principal and Office may open others' threads with a reason; the server checks it again.
   const canOversee = holds(me.person, "overseeMessages");
   const absent = selected.isError && errorKind(selected.error) === "notFound";
-  // A failed refresh leaves the conversation open, with any reply being typed; a refusal closes it.
-  const refused = absent || (selected.isError && errorKind(selected.error) === "forbidden");
-  const open = refused ? undefined : selected.data;
+  // Data stays through a failed refresh, with any reply being typed; a refusal forgets it.
+  const open = selected.data;
+  // Another's thread only ever answers "not found", and each refetch is pending again or may fail:
+  // once asked for a reason, keep asking, or showing what it opened.
+  const [overseen, setOverseen] = useState<string>();
+  if (absent && canOversee && overseen !== threadId) setOverseen(threadId);
   const detailOpen = compose || !!threadId;
   // Below md (no sidebar beside the page) an open chat fills the screen, like any messaging app.
   const chatOpen = !compose && !!open;
@@ -224,6 +227,8 @@ export function InboxPage({
             )
           ) : open ? (
             <Conversation key={open.id + ":" + (anchor ?? "")} thread={open} anchor={anchor} />
+          ) : threadId && canOversee && overseen === threadId ? (
+            <Oversee key={threadId} threadId={threadId} />
           ) : threadId && selected.isPending ? (
             <Skeleton className="h-48 rounded-xl" />
           ) : threadId && selected.isError && !absent ? (
@@ -231,8 +236,6 @@ export function InboxPage({
               <BackLink />
               <QueryError kind={errorKind(selected.error)} onRetry={selected.refetch} />
             </>
-          ) : threadId && absent && canOversee ? (
-            <Oversee key={threadId} threadId={threadId} />
           ) : threadId && absent ? (
             <div className="flex flex-col gap-3 rounded-xl border bg-card p-4">
               <BackLink />

@@ -1,6 +1,12 @@
 // The shell's data hooks: the only shell file that talks to the API (ADR 0002).
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
-import { PersonId, SectionId, type NameTarget, type RecentRecord } from "@school-os/contract";
+import {
+  PersonId,
+  SectionId,
+  type NameTarget,
+  type RecentRecord,
+  forgetOnRefusal,
+} from "@school-os/contract";
 import { useApi } from "@school-os/contract/react";
 
 /** Who is signed in and their school. Suspends until loaded, so the shell never renders without them. */
@@ -150,6 +156,7 @@ export function useNicknames(target: NameTarget) {
     ...api.core.names.queryOptions({ input: target }),
     gcTime: 0,
     retry: false,
+    ...forgetOnRefusal,
   });
   const change = useMutation(
     api.core.changeName.mutationOptions({

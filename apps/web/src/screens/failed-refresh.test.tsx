@@ -12,6 +12,7 @@ import {
   findButton,
   findField,
   findText,
+  queryText,
   renderApp,
   type,
   waitFor,
@@ -312,5 +313,100 @@ describeServer("a failed refresh keeps editors open", () => {
         "Bring two projectors",
       ),
     ).toBe("Bring two projectors");
+  });
+
+  it("a reason for opening another person's conversation, and what it opened", async () => {
+    const teacher = fakeSchool(DEMO.teacher);
+    const principal = fakeSchool(DEMO.principal);
+    const mine = await principal.client.messaging.threads({});
+    const thread = (await teacher.client.messaging.threads({})).find(
+      (t) => !mine.some((m) => m.id === t.id),
+    )!;
+    const app = await renderApp(`/inbox?c=${thread.id}`, principal);
+    const reason = await findField("Why are you opening it?");
+    await type(reason, "A parent asked");
+    // A healthy refetch too: the thread only ever answers "not found".
+    await act(() => app.queryClient.invalidateQueries());
+    expect(reason.isConnected).toBe(true);
+    expect(await typedThenRefreshed(principal, app, reason, "A parent asked")).toBe(
+      "A parent asked",
+    );
+    await click(await findButton("Open conversation"));
+    const read = await findText("You're reading this conversation as staff.");
+    await act(() => app.queryClient.invalidateQueries());
+    await failRefresh(principal, app);
+    expect(read.isConnected).toBe(true);
+  });
+
+  it("shows someone who may not oversee only that it isn't found", async () => {
+    const app = await renderApp("/inbox?c=nobody-knows", fakeSchool(DEMO.teacher));
+    await findText("This conversation doesn't exist");
+    await act(() => app.queryClient.invalidateQueries());
+    expect(queryText("Why are you opening it?")).toBe(false);
+  });
+
+  it("the edit pop-up of a notice opened by link, but never an old notice on a new visit", async () => {
+    const school = fakeSchool(DEMO.principal);
+    const app = await renderApp("/?announcement=ann-conferences", school);
+    const [notice] = await school.client.announcements.list({ announcementId: "ann-conferences" });
+    await click(await findButton(new RegExp(notice!.title)));
+    await click(await findButton("Edit announcement"));
+    const urgent = await waitFor(
+      () => document.querySelector<HTMLElement>("[role=dialog] [role=checkbox]"),
+      "the urgent box",
+    );
+    const before = urgent.getAttribute("aria-checked");
+    await click(urgent);
+    await act(() => app.queryClient.invalidateQueries());
+    await failRefresh(school, app);
+    expect(urgent.isConnected).toBe(true);
+    expect(urgent.getAttribute("aria-checked")).not.toBe(before);
+
+    await act(() => app.router.navigate({ to: "/memo" }));
+    await act(() => new Promise((r) => setTimeout(r, 50)));
+    school.network.offline = true;
+    await act(() => app.router.navigate({ to: "/", search: { announcement: "ann-conferences" } }));
+    await findButton("Try again");
+    expect(queryText(notice!.title)).toBe(false);
+  });
+
+  it("a nickname being typed", async () => {
+    const school = fakeSchool(DEMO.teacher);
+    const app = await renderApp("/", school);
+    await click(await findButton(/Search or jump to/));
+    await click(await findButton("My nicknames"));
+    expect(await typedThenRefreshed(school, app, await findField("Nickname"), "Ms. Sara")).toBe(
+      "Ms. Sara",
+    );
+  });
+
+  it.each([
+    ["conferences", DEMO.teacher, "/conferences", "conferences/list", "[name=minutes]"],
+    ["lunch management", DEMO.office, "/lunch/manage", "lunch/menus", "[name=deadline]"],
+    ["the memo", DEMO.principal, "/memo", "memo/week", "main h2"],
+    ["school settings", DEMO.principal, "/school-settings", "memo/settings", "input[type=time]"],
+    ["the quiz builder", DEMO.teacher, "questions", "quizzes/get", "textarea"],
+    ["the rubric builder", DEMO.teacher, "rubric", "rubrics/get", "form input"],
+    ["nicknames", DEMO.teacher, "names", "core/names", "#school-nickname"],
+  ])("forgets %s when a refresh is refused", async (_name, viewer, page, procedure, selector) => {
+    const { school, sectionId, quizId } = await geometry(viewer);
+    const path = {
+      questions: `/classes/${sectionId}/assignments/${quizId}/questions`,
+      rubric: `/classes/${sectionId}/assignments/${quizId}/rubric`,
+      names: "/",
+    }[page];
+    const app = await renderApp(path ?? page, school);
+    if (page === "names") {
+      await click(await findButton(/Search or jump to/));
+      await click(await findButton("My nicknames"));
+    }
+    const shown = await field(selector);
+    school.network.refuse = procedure;
+    await act(() => app.queryClient.invalidateQueries());
+    await waitFor(() => !shown.isConnected, "the page to forget it");
+    // A dropped connection afterwards doesn't bring it back.
+    school.network.refuse = undefined;
+    await failRefresh(school, app);
+    expect(document.querySelector(selector)).toBeNull();
   });
 });

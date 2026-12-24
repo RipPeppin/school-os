@@ -14,12 +14,13 @@ export default function AnnouncementSource({ id }: { id: string }) {
   return (
     <Page width="narrow">
       <PageHeader title={t("home.announcements")} />
-      {query.isError ? (
-        <QueryError kind={errorKind(query.error)} onRetry={query.refetch} />
-      ) : query.isPending || query.isFetching ? (
-        <ListSkeleton rows={1} />
-      ) : (
+      {/* A refresh keeps the notice, with its edit pop-up; `gcTime: 0` means a new visit has none. */}
+      {query.data ? (
         <AnnouncementList items={query.data} today={me.today} full />
+      ) : query.isError ? (
+        <QueryError kind={errorKind(query.error)} onRetry={query.refetch} />
+      ) : (
+        <ListSkeleton rows={1} />
       )}
     </Page>
   );

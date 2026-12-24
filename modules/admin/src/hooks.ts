@@ -6,7 +6,7 @@ import {
   useQueryClient,
   useSuspenseQuery,
 } from "@tanstack/react-query";
-import { errorKind } from "@school-os/contract";
+import { errorKind, forgetOnRefusal } from "@school-os/contract";
 import { useApi } from "@school-os/contract/react";
 import { forgetAlerts, noteAlertStarted } from "./alert-marker.ts";
 
@@ -430,7 +430,7 @@ export function useSetDrillSelfMark() {
 /** How the weekly memo goes out (issue 858). */
 export function useMemoSettings() {
   const api = useApi();
-  return useQuery(api.memo.settings.queryOptions());
+  return useQuery({ ...api.memo.settings.queryOptions(), ...forgetOnRefusal });
 }
 
 export function useSetMemoSettings() {

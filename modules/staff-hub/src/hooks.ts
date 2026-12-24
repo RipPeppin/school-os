@@ -34,6 +34,7 @@ import {
   type HubStateChange,
   type HubTarget,
   type HubTopic,
+  forgetOnRefusal,
 } from "@school-os/contract";
 import {
   refresh,
@@ -530,6 +531,7 @@ export function useDirectory() {
   const staff = usesStaffHub(me.person);
   const directory = useQuery({
     ...api.staffHub.directory.queryOptions(),
+    ...forgetOnRefusal,
     enabled: staff,
     staleTime: 0,
     gcTime: 0,
@@ -553,6 +555,7 @@ export function useInbox(input: HubFilter, enabled = true) {
     enabled,
     gcTime: 0,
     refetchInterval: (q) => q.state.data?.refreshAfter ?? false,
+    ...forgetOnRefusal,
   });
 }
 export function useFront() {
@@ -565,6 +568,7 @@ export function useActivity(input: HubFilter, enabled = true) {
     enabled,
     gcTime: 0,
     refetchInterval: (q) => q.state.data?.refreshAfter ?? false,
+    ...forgetOnRefusal,
   });
 }
 export function useResolutions(topicId: string, before: number | undefined) {
@@ -695,12 +699,20 @@ export function usePrefetchTopic() {
   }, [api, client]);
 }
 export function useScheduled(after: { at: string; clientId: string } | undefined) {
-  return useQuery({ ...useApi().staffHub.scheduled.queryOptions({ input: { after } }), gcTime: 0 });
+  return useQuery({
+    ...useApi().staffHub.scheduled.queryOptions({ input: { after } }),
+    gcTime: 0,
+    ...forgetOnRefusal,
+  });
 }
 export function useReports(
   before: { id: string; reportedAt: string; reviewed: boolean } | undefined,
 ) {
-  return useQuery({ ...useApi().staffHub.reports.queryOptions({ input: { before } }), gcTime: 0 });
+  return useQuery({
+    ...useApi().staffHub.reports.queryOptions({ input: { before } }),
+    gcTime: 0,
+    ...forgetOnRefusal,
+  });
 }
 export function useUploads() {
   return useFiles();

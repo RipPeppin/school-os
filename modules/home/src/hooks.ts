@@ -1,6 +1,6 @@
 // The only file in this module that talks to the API (ADR 0002).
 // shortcut: home reads every area's procedures from here; move each area's hooks to its module when that module is ported.
-import { errorKind } from "@school-os/contract";
+import { errorKind, forgetOnRefusal } from "@school-os/contract";
 import { useSyncExternalStore } from "react";
 import {
   onlineManager,
@@ -80,7 +80,8 @@ export function useAnnouncements(studentId?: string, announcementId?: string) {
   const api = useApi();
   return useQuery({
     ...api.announcements.list.queryOptions({ input: { studentId, announcementId } }),
-    ...(announcementId && { gcTime: 0, refetchOnMount: "always" as const }),
+    // A notice opened by link: never an old answer, and nothing left of one that is refused.
+    ...(announcementId && { ...forgetOnRefusal, gcTime: 0, refetchOnMount: "always" as const }),
   });
 }
 
@@ -247,7 +248,11 @@ export function usePinLink() {
 /** One week's memo as the signed-in person may see it (issue 481). */
 export function useMemoWeek(weekOf: string | undefined, enabled = true) {
   const api = useApi();
-  return useQuery({ ...api.memo.week.queryOptions({ input: { weekOf } }), enabled });
+  return useQuery({
+    ...api.memo.week.queryOptions({ input: { weekOf } }),
+    enabled,
+    ...forgetOnRefusal,
+  });
 }
 
 function useRefreshMemo() {

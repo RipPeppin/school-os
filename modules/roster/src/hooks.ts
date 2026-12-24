@@ -1,4 +1,5 @@
 // The only file in this module that talks to the API (ADR 0002).
+import { forgetOnRefusal } from "@school-os/contract";
 import {
   keepPreviousData,
   useMutation,
@@ -47,7 +48,11 @@ export function useClassGlance(sectionId: string) {
 export function useRoster(sectionId: string) {
   const api = useApi();
   // A refusal won't change on retry, so "Class not found" shows at once.
-  return useQuery({ ...api.core.roster.queryOptions({ input: { sectionId } }), retry: false });
+  return useQuery({
+    ...api.core.roster.queryOptions({ input: { sectionId } }),
+    retry: false,
+    ...forgetOnRefusal,
+  });
 }
 
 /** Students who were in the class until they left the school. */
@@ -85,7 +90,10 @@ export function preloadAssignments({ api, queryClient }: ApiCache, sectionId: st
 /** A class's assignments, newest due first, with how many turned each in, and its categories. */
 export function useAssignments(sectionId: string) {
   const api = useApi();
-  return useQuery(api.assignments.list.queryOptions({ input: { sectionId } }));
+  return useQuery({
+    ...api.assignments.list.queryOptions({ input: { sectionId } }),
+    ...forgetOnRefusal,
+  });
 }
 
 /** The class's units, for putting new work in one. */

@@ -1,7 +1,13 @@
 // The only file in this module that talks to the API (ADR 0002).
 import { useCallback, useEffect } from "react";
 import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { PersonId, QUIZ_LOG_LIMIT, QuizLogEvent, type SectionId } from "@school-os/contract";
+import {
+  PersonId,
+  QUIZ_LOG_LIMIT,
+  QuizLogEvent,
+  type SectionId,
+  forgetOnRefusal,
+} from "@school-os/contract";
 import { useApi } from "@school-os/contract/react";
 
 import { deviceStorage, readDraft, saveDraft, type DraftStorage } from "@school-os/ui/lib/drafts";
@@ -11,7 +17,10 @@ export { useWorkEditing } from "@school-os/contract/react";
 /** The quiz with its answers, for the class's staff. Null before it has questions. */
 export function useQuiz(assignmentId: string) {
   const api = useApi();
-  return useQuery(api.quizzes.get.queryOptions({ input: { assignmentId } }));
+  return useQuery({
+    ...api.quizzes.get.queryOptions({ input: { assignmentId } }),
+    ...forgetOnRefusal,
+  });
 }
 
 /** Per question, how the class did, from each student's latest attempt (issue 200). */
@@ -35,11 +44,12 @@ export function useClassDeparted(sectionId: SectionId) {
 /** The quiz as a student sees it, and their attempts. */
 export function useQuizAttempts(assignmentId: string, studentId: string | undefined) {
   const api = useApi();
-  return useQuery(
-    api.quizzes.take.queryOptions({
+  return useQuery({
+    ...api.quizzes.take.queryOptions({
       input: { assignmentId, ...(studentId && { studentId: PersonId.parse(studentId) }) },
     }),
-  );
+    ...forgetOnRefusal,
+  });
 }
 
 /** A quiz's questions change its points; an attempt changes the result. Both show elsewhere. */

@@ -18,6 +18,7 @@ import { createServerClient } from "../lib/api-client.ts";
 import { shownOnScreens } from "../lib/device.ts";
 import { offerReport } from "../lib/error-report.ts";
 import type { OfflineQueue } from "../lib/offline-queue.ts";
+import { queryCache } from "../lib/query-cache.ts";
 import i18n from "../lib/i18n.ts";
 import { createAppRouter } from "../router.tsx";
 
@@ -155,6 +156,7 @@ export async function renderApp(
   const { client, queue, sent } = typeof school === "string" ? fakeSchool(school) : school;
   // No retries: a refused call shows its error at once instead of waiting out the backoff.
   const queryClient = new QueryClient({
+    queryCache: queryCache(),
     mutationCache: new MutationCache({
       onError: (error, _input, _context, mutation) => offerReport(error, mutation.meta),
     }),
