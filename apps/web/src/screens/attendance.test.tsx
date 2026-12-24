@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom-server
 import { PersonId, SectionId, type AttendanceStatus } from "@school-os/contract";
 import { act } from "react";
-import { expect, it } from "vitest";
+import { expect, it, onTestFinished } from "vitest";
 import {
   click,
   DEMO,
@@ -613,6 +613,146 @@ describeServer("absences the office and parents see", () => {
     const alert = await findText(`${student.givenName} was marked absent today`);
     expect(alert.closest("section")?.textContent).toContain("Needs your attention");
     expect(alert.closest("li")?.textContent).toContain("Tell the office why");
+  });
+
+  it("keeps what a parent wrote when it can't be sent, and says sent only once the office has it", async () => {
+    const { school, student, guardians } = await unexplainedAbsence();
+    const parent = guardians[0]!;
+    school.viewAs(parent.id);
+    await renderApp(`/?student=${student.id}`, school);
+    await click(await findButton(`Give a reason: ${student.givenName}`));
+    const box = await findField("Or write another reason");
+    const form = box.closest("form")!;
+    expect(form.textContent).toContain("This goes to the school office");
+    await type(box, "  ");
+    await act(async () => form.requestSubmit());
+    await type(box, "Dentist");
+    school.network.offline = true;
+    await act(async () => form.requestSubmit());
+    await findText("We couldn't confirm that the office has it");
+    expect(queryText("Sent to the office:")).toBeFalsy();
+    // A ready-made reason that fails lands in the box, so it can be sent again.
+    await click(await findButton("Appointment"));
+    await waitFor(() => box.value === "Appointment", "the reason to stay");
+    await findText("We couldn't confirm that the office has it");
+    school.network.offline = false;
+    await act(async () => form.requestSubmit());
+    await findText("Sent to the office:");
+    const { mine } = await school.client.attendance.myAbsence({ studentId: student.id });
+    expect(mine).toBe("Appointment");
+  });
+
+  it("opens the office's message about the absence from the same row, not from a second one", async () => {
+    const school = fakeSchool(DEMO.parent);
+    await renderApp("/?student=student-demo-k5", school);
+    const link = await findText("Read the office's message");
+    expect(link.closest("li")?.textContent).toContain("was marked absent today");
+    expect(queryText("New message: Maryam absent today")).toBeFalsy();
+  });
+
+  /** Marks the child in their first class of the day, as its teacher would. */
+  async function markInClass(studentId: PersonId, status: AttendanceStatus) {
+    const { client } = fakeSchool(DEMO.principal);
+    const [section] = await client.core.sections({ studentId });
+    const { today: date } = await client.core.me();
+    await client.attendance.take({
+      sectionId: section!.id,
+      date,
+      entries: [{ studentId, status }],
+    });
+  }
+
+  it("starts a new day closed and empty, whether yesterday's reason was only typed or sent", async () => {
+    const { setNow } = await import("../../../server/src/clock.ts");
+    onTestFinished(() => setNow("2026-12-09T15:00:00Z"));
+    const { school, student, guardians } = await unexplainedAbsence();
+    school.viewAs(guardians[0]!.id);
+    await renderApp(`/?student=${student.id}`, school);
+    const opener = new RegExp(`^(Give a reason|Change): ${student.givenName}$`);
+    for (const [day, words, send] of [
+      ["2026-12-10", "Typed and left", false],
+      ["2026-12-11", "Sent the day before", true],
+    ] as const) {
+      await click(await findButton(opener));
+      const box = await findField("Or write another reason");
+      await type(box, words);
+      if (send) {
+        await act(async () => box.closest("form")!.requestSubmit());
+        await findText(`Sent to the office: ${words}`);
+      }
+      setNow(`${day}T15:00:00Z`);
+      await markInClass(student.id, "absent");
+      await act(async () => {
+        await school.sent.refresh();
+      });
+      const give = await findButton(`Give a reason: ${student.givenName}`);
+      await waitFor(() => give.getAttribute("aria-expanded") === "false", "the form to be closed");
+      await click(give);
+      expect((await findField("Or write another reason")).value).toBe("");
+      await click(await findButton(`Close: ${student.givenName}`));
+    }
+  });
+
+  it("asks staff about their own child on their Home, only while the child is away", async () => {
+    const child = PersonId.parse("student-1"); // Layla, whose father teaches 4th grade
+    const asked = async (viewer: string) => {
+      const school = fakeSchool(viewer);
+      await renderApp("/", school);
+      await findText("Announcements");
+      await waitFor(() => !document.querySelector("[data-slot=skeleton]"), "Home to load");
+      return school;
+    };
+    await asked("staff-homeroom-4");
+    expect(queryText("Your family today")).toBe(false);
+
+    await markInClass(child, "absent");
+    onTestFinished(() => markInClass(child, "present"));
+    const school = await asked("staff-homeroom-4");
+    const row = (await findText("Layla was marked absent today")).closest("li")!;
+    expect(row.closest("section")?.textContent).toContain("Your family today");
+    await click(await findButton("Give a reason: Layla"));
+    await click(await findButton("Appointment"));
+    await findText("Sent to the office: Appointment");
+    expect((await school.client.attendance.myAbsence({ studentId: child })).mine).toBe(
+      "Appointment",
+    );
+  });
+
+  it("asks an office person who is a parent, and never one who isn't", async () => {
+    const { student } = await unexplainedAbsence();
+    const title = `${student.givenName} was marked absent today`;
+    await renderApp("/", DEMO.office);
+    await findText("Today's absences");
+    expect(queryText(title)).toBe(false);
+
+    // No office person in the fake school is a parent, so make one.
+    const { schoolForHost } = await import("../../../server/src/db/index.ts");
+    const { db } = (await schoolForHost("localhost"))!;
+    onTestFinished(async () => {
+      await db.execute("delete from guardianship where id = 'test-office-parent'");
+      await db.execute(
+        `update person set roles = array_remove(roles, 'parent') where id = '${DEMO.office}'`,
+      );
+    });
+    await db.execute(
+      `update person set roles = array_append(roles, 'parent') where id = '${DEMO.office}'`,
+    );
+    await db.execute(`insert into guardianship
+      (id, school_id, guardian_id, student_id, sees_grades, receives_notices, can_pick_up, separate_household)
+      select 'test-office-parent', school_id, '${DEMO.office}', id, true, true, true, true
+      from person where id = '${student.id}'`);
+    await renderApp("/", DEMO.office);
+    const row = (await findText(title)).closest("li")!;
+    expect(row.closest("section")?.textContent).toContain("Your family today");
+    await findButton(`Give a reason: ${student.givenName}`);
+  });
+
+  it("keeps Call and Message on an absence whose reason is given", async () => {
+    await renderApp("/", DEMO.office);
+    const explained = (await findText("Reason given")).closest("li")!;
+    await findButton(/^Correct: /, explained);
+    await findButton(/^Call /, explained);
+    expect(await findButton(/^Message .+'s family$/, explained)).toBeTruthy();
   });
 
   it("lets the office record a reason, trimmed, and shows the absence as explained", async () => {

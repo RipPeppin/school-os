@@ -503,6 +503,7 @@ describePostgres("attendance on PostgreSQL", () => {
     // Nothing taken: the empty absence list says nothing about who is here.
     expect(await status()).toEqual({
       absences: [],
+      alsoGiven: [],
       registers: { expected, missing: expected },
       needsMark: [],
       otherAway: 0,
@@ -518,6 +519,7 @@ describePostgres("attendance on PostgreSQL", () => {
     await take(last!);
     expect(await status()).toEqual({
       absences: [],
+      alsoGiven: [],
       registers: { expected, missing: 0 },
       needsMark: [],
       otherAway: 0,

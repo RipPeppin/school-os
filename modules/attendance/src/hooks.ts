@@ -1,6 +1,12 @@
 // The only file in this module that talks to the API (ADR 0002).
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AttendanceStatus, type Person, type PersonId } from "@school-os/contract";
+import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  AttendanceStatus,
+  DEFAULT_ABSENCE_REASONS,
+  type Person,
+  type PersonId,
+} from "@school-os/contract";
+import { useTranslation } from "react-i18next";
 import {
   useApi,
   useChangesKept,
@@ -178,6 +184,78 @@ export function useCorrectAttendance(options: { onSuccess: () => void; onError: 
       },
     }),
   );
+}
+
+/** Is this child of mine absent or late today, and what has my home said about it (issue 769)? */
+export function useMyAbsence(studentId: string, enabled = true) {
+  const api = useApi();
+  return useQuery({
+    ...api.attendance.myAbsence.queryOptions({ input: { studentId } }),
+    enabled,
+  });
+}
+
+/** The same for each of these children, in their order: a member of staff's own. */
+export function useMyAbsences(studentIds: string[]) {
+  const api = useApi();
+  return useQueries({
+    queries: studentIds.map((studentId) =>
+      api.attendance.myAbsence.queryOptions({ input: { studentId } }),
+    ),
+  });
+}
+
+/** Tells the office why. Nothing shows as sent before the server has it; it isn't queued offline. */
+export function useGiveReason() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation(
+    api.attendance.giveReason.mutationOptions({
+      // The form says so itself; the general toast would cover its Send button on a phone.
+      meta: { reportsItself: true },
+      onSuccess: (_, { studentId, date, reason }) => {
+        queryClient.setQueryData(
+          api.attendance.myAbsence.queryKey({ input: { studentId } }),
+          (now) => (now?.date === date ? { ...now, mine: reason } : now),
+        );
+        return queryClient.invalidateQueries({ queryKey: api.attendance.key() });
+      },
+    }),
+  );
+}
+
+export function useReasonChoices() {
+  const api = useApi();
+  return useQuery(api.attendance.reasonChoices.queryOptions());
+}
+
+export function useSetReasonChoices() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation(
+    api.attendance.setReasonChoices.mutationOptions({
+      onSuccess: (saved) => {
+        queryClient.setQueryData(api.attendance.reasonChoices.queryKey(), saved);
+        return queryClient.invalidateQueries({ queryKey: api.attendance.key() });
+      },
+    }),
+  );
+}
+
+/**
+ * A reason in the reader's language: one the school started with is translated, anything else stays as
+ * written. `stored` goes back, so the same reason is saved whatever language it was picked in.
+ */
+export function useReasonWords() {
+  const { t } = useTranslation();
+  const shown = (reason: string) => {
+    const starter = DEFAULT_ABSENCE_REASONS.find((d) => d === reason);
+    return starter ? t(`attendance.reasons.${starter}`) : reason;
+  };
+  return {
+    shown,
+    stored: (typed: string) => DEFAULT_ABSENCE_REASONS.find((d) => shown(d) === typed) ?? typed,
+  };
 }
 
 /** Fetches the daily register between two dates, for the office's export. */

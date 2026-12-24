@@ -1,7 +1,7 @@
 import * as z from "zod";
 import { apiErrors } from "../errors.ts";
 import { BySection, ByStudent, api } from "../procedure.ts";
-import { IsoDate, SchoolScoped } from "../record.ts";
+import { IsoDate, IsoDateTime, SchoolScoped } from "../record.ts";
 import { Person, PersonId, SectionId } from "../schemas.ts";
 
 export const AttendanceStatus = z.enum(["present", "absent", "tardy", "excused"]);
@@ -14,10 +14,45 @@ export const AttendanceRecord = SchoolScoped.extend({
   /** Null for the daily register the office keeps. */
   sectionId: SectionId.nullable(),
   status: AttendanceStatus,
-  /** Set when a parent or the office gave a reason. */
+  /** The office's own reason, sent only to staff who keep the register. A family's is a GivenReason. */
   reason: z.string().optional(),
 });
 export type AttendanceRecord = z.infer<typeof AttendanceRecord>;
+
+/** What a guardian may write about one day's absence: a line, not a letter (issue 769). */
+export const ABSENCE_REASON_MAX = 200;
+/** The ready-made reasons a school starts with; an unchanged one shows in the reader's language. */
+export const DEFAULT_ABSENCE_REASONS = ["Sick", "Appointment", "Family travel"] as const;
+/** The school's ready-made reasons, in the order parents see them. None leaves only the box. */
+export const AbsenceReasonChoices = z
+  .array(z.string().trim().min(1).max(40))
+  .max(8)
+  .refine((all) => new Set(all.map((c) => c.toLowerCase())).size === all.length, "duplicate");
+
+/** A reason one guardian gave the office for one day, in their words. */
+const GivenReason = z.object({
+  by: Person.pick({ id: true, givenName: true, familyName: true, arabicName: true }),
+  reason: z.string(),
+  /** The school's wall-clock time they last changed it. */
+  at: IsoDateTime,
+});
+export type GivenReason = z.infer<typeof GivenReason>;
+
+/** What a guardian sees about their child's absence today. */
+const MyAbsence = z.object({
+  date: IsoDate,
+  /** Null when there is nothing to explain: here, excused, or not marked. */
+  status: AttendanceStatus.extract(["absent", "tardy"]).nullable(),
+  /** The school's ready-made reasons. */
+  choices: z.array(z.string()),
+  /** What this guardian gave. */
+  mine: z.string().nullable(),
+  /** What guardians in the same home gave. One who lives apart is never mentioned (docs/privacy.md). */
+  household: z.array(GivenReason),
+  /** The office wrote down a reason itself, so nobody needs to be asked. */
+  officeKnows: z.boolean(),
+});
+export type MyAbsence = z.infer<typeof MyAbsence>;
 
 /**
  * How far back a teacher's register may land (today and this many days before): a change queued
@@ -142,7 +177,17 @@ export const attendanceProcedures = {
     .output(
       z.object({
         absences: z.array(
-          z.object({ record: AttendanceRecord, student: Person, guardians: z.array(Person) }),
+          z.object({
+            record: AttendanceRecord,
+            student: Person,
+            guardians: z.array(Person),
+            /** What guardians said, each in their own words, the latest first (issue 769). */
+            given: z.array(GivenReason),
+          }),
+        ),
+        /** Reasons for the rest: students late today, or absent from one class only. */
+        alsoGiven: z.array(
+          z.object({ record: AttendanceRecord, student: Person, given: z.array(GivenReason) }),
         ),
         /** Class registers expected today, and how many of them aren't in. None on a day off. */
         registers: z.object({ expected: z.number().int(), missing: z.number().int() }),
@@ -193,5 +238,57 @@ export const attendanceProcedures = {
     })
     .errors({ FORBIDDEN: {}, BAD_REQUEST: {} })
     .input(z.object({ from: z.iso.date(), to: z.iso.date() }))
-    .output(z.array(z.object({ record: AttendanceRecord, student: Person }))),
+    .output(
+      z.array(
+        z.object({
+          record: AttendanceRecord,
+          student: Person,
+          /** What guardians said that day, without who said it. */
+          familyReasons: z.array(z.string()),
+        }),
+      ),
+    ),
+  myAbsence: api
+    .route({
+      method: "GET",
+      path: "/students/{studentId}/absence-reason",
+      summary: "For a guardian: is their child absent or late today, and what the home has said",
+    })
+    .errors({ FORBIDDEN: {} })
+    .input(ByStudent)
+    .output(MyAbsence),
+  giveReason: api
+    .route({
+      method: "PUT",
+      path: "/students/{studentId}/absence-reason",
+      summary: "For a guardian: say why their child is absent or late today",
+      description:
+        "Replaces only this guardian's own reason for the day, never the mark, whether it is excused, or what someone else said. date is the day the screen showed; any day but the school's today is refused.",
+    })
+    .errors({ FORBIDDEN: {}, BAD_REQUEST: apiErrors.BAD_REQUEST })
+    .input(
+      ByStudent.extend({
+        date: z.iso.date(),
+        reason: z.string().trim().min(1).max(ABSENCE_REASON_MAX),
+      }),
+    )
+    // Not the reason: answers are kept for a repeated request.
+    .output(z.object({ ok: z.literal(true) })),
+  reasonChoices: api
+    .route({
+      method: "GET",
+      path: "/school/absence-reasons",
+      summary: "The school's ready-made reasons, for its settings page",
+    })
+    .errors({ FORBIDDEN: {} })
+    .output(AbsenceReasonChoices),
+  setReasonChoices: api
+    .route({
+      method: "PUT",
+      path: "/school/absence-reasons",
+      summary: "Change the ready-made reasons; reasons already given keep their words",
+    })
+    .errors({ FORBIDDEN: {}, BAD_REQUEST: apiErrors.BAD_REQUEST })
+    .input(z.object({ choices: AbsenceReasonChoices }))
+    .output(AbsenceReasonChoices),
 };
