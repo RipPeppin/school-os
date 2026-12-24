@@ -5,6 +5,8 @@ import {
   type MessageCursor,
   type MessageFilter,
   holds,
+  mayManageGroups,
+  runsGroup,
   type Person,
   type PersonId,
   type SectionId,
@@ -36,6 +38,7 @@ import {
   type Viewer,
 } from "./access.ts";
 import * as audit from "./audit.ts";
+import { visibleGroups } from "./groups.ts";
 import { schoolNow as stamp } from "./clock.ts";
 import { peopleById, sectionsWhere, toPerson } from "./core.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
@@ -503,6 +506,28 @@ export async function recipients(db: SchoolDb, person: Viewer, today: string, on
   }));
 }
 
+/**
+ * A group's families, for the person who runs it or manages groups, and only when they may already
+ * write to every one of them (`recipients`): naming a group never widens who may be written to.
+ */
+async function groupRecipients(context: SignedIn, groupId: string) {
+  const { db, viewer, today } = context;
+  const [group] = (await visibleGroups(context, eq(t.studentGroup.id, groupId))).visible;
+  if (!group) throw new ORPCError("NOT_FOUND");
+  if (!runsGroup(viewer.id, group) && !mayManageGroups(viewer))
+    return { students: [], some: false };
+  const reachable = new Map(
+    (await recipients(db, viewer, today)).flatMap((r) => r.students.map((s) => [s.student.id, s])),
+  );
+  const members = new Set((await familiesOf(db, group.studentIds)).map((f) => f.studentId));
+  // Some are out of reach: say only that, so the page can explain the missing button.
+  if (![...members].every((id) => reachable.has(id))) return { students: [], some: true };
+  const students = [...members]
+    .flatMap((id) => reachable.get(id) ?? [])
+    .sort((a, b) => a.student.familyName.localeCompare(b.student.familyName));
+  return { students, some: false };
+}
+
 /** The viewer's conversations, newest first (messaging.threads, home.teacher). */
 export async function threadsOf(context: SignedIn) {
   const { db } = context;
@@ -632,19 +657,21 @@ export const messaging = {
   recipients: os.messaging.recipients.handler(async ({ context }) =>
     recipients(context.db, context.viewer, context.today),
   ),
+  groupRecipients: os.messaging.groupRecipients.handler(({ context, input }) =>
+    groupRecipients(context, input.groupId),
+  ),
   start: os.messaging.start.handler(async ({ context, input }) => {
     const { db, schoolId } = context;
     const me = context.viewer;
     // Every conversation or none: a failure halfway leaves no family without its thread.
     const { started, views } = await db.transaction(async (tx) => {
       await holdContact(tx, me.id, input.studentIds);
-      const section = (await recipients(tx, me, context.today)).find(
-        (r) => r.section.id === input.sectionId,
-      );
-      const allowed = new Set(
-        section?.students.flatMap((s) => (s.guardians.length ? [s.student.id] : [])),
-      );
-      if (!section || !input.studentIds.every((id) => allowed.has(id)))
+      const students = input.groupId
+        ? (await groupRecipients({ ...context, db: tx }, input.groupId)).students
+        : (await recipients(tx, me, context.today)).find((r) => r.section.id === input.sectionId)
+            ?.students;
+      const allowed = new Set(students?.flatMap((s) => (s.guardians.length ? [s.student.id] : [])));
+      if (!students || !input.studentIds.every((id) => allowed.has(id)))
         throw new ORPCError("FORBIDDEN");
       // One conversation per family, so families never see each other. A child with two homes has two.
       // Brothers and sisters share one, named for the first, only if their guardians are the same: then

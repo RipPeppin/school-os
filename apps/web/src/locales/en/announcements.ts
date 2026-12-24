@@ -10,6 +10,7 @@ export const announcements = {
   staff: "Staff",
   allStaff: "All staff",
   groups: "Groups",
+  openGroup: "Open group: {{group}}",
   groupFamilies: "{{group}} families",
   groupStaff: "{{group}} staff",
   removedGroupFamilies: "Families of a removed group",

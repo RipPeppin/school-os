@@ -208,7 +208,8 @@ export const coreProcedures = {
     })
     .output(
       z.object({
-        person: Person,
+        /** `runsGroup`: they run a group and their roles alone don't show Groups, for the menu. */
+        person: Person.extend({ runsGroup: z.literal(true).optional() }),
         school: School,
         /** A parent's children, or the student themself. Empty for staff. */
         /** `left`: the student no longer attends; past records stay, class pages are closed. */

@@ -382,6 +382,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "messaging.inbox": (c) => c.messaging.inbox({}),
     "messaging.history": (c) => c.messaging.history({ threadId: A.thread }),
     "messaging.recipients": (c) => c.messaging.recipients(),
+    "messaging.groupRecipients": (c) => c.messaging.groupRecipients({ groupId: "group-reading" }),
     "messaging.start": (c) =>
       c.messaging.start({
         sectionId: A.section,
@@ -470,6 +471,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "projects.move": (c) => c.projects.move({ id: "project-library-move", stage: "done" }),
     "projects.comment": (c) => c.projects.comment({ id: "project-library-move", body: "x" }),
     "groups.list": (c) => c.groups.list(),
+    "groups.get": (c) => c.groups.get({ id: "group-reading" }),
     "groups.save": (c) =>
       c.groups.save({
         name: "x",
@@ -2292,6 +2294,30 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     ],
     // Groups that aren't classes: whoever holds manageGroups, by default only the Principal (issue 483).
     "groups.list": [everyone],
+    // The private reading group: the parent's child is in it (and gets no families to message); the
+    // teacher, the student and Billing aren't told it exists.
+    "groups.get": [
+      {
+        ...nobody,
+        parent: "yes",
+        office: "yes",
+        student: "hidden",
+        teacher: "hidden",
+        billing: "hidden",
+      },
+      (c) => c.groups.get({ id: "group-reading" }),
+    ],
+    "messaging.groupRecipients": [
+      {
+        ...nobody,
+        parent: "yes",
+        office: "yes",
+        student: "hidden",
+        teacher: "hidden",
+        billing: "hidden",
+      },
+      (c) => c.messaging.groupRecipients({ groupId: "group-reading" }),
+    ],
     "groups.save": [
       nobody,
       (c) =>
@@ -2773,6 +2799,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "staffHub.inspect": "not-logged",
     "staffHub.review": "not-logged",
     "messaging.recipients": "read",
+    "messaging.groupRecipients": "read",
     "messaging.start": "self",
     "messaging.send": "self",
     "messaging.update": "self",
@@ -2839,6 +2866,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "projects.move": "project.moved", // Only a change of stage; a reorder within one isn't logged.
     "projects.comment": "not-logged",
     "groups.list": "read",
+    "groups.get": "read",
     "groups.save": "group.saved",
     "groups.delete": "group.deleted",
     "groups.saveKinds": "groupKinds.saved",

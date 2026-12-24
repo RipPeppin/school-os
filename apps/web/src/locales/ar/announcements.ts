@@ -10,6 +10,7 @@ export const announcements = {
   staff: "الموظفون",
   allStaff: "كل الموظفين",
   groups: "المجموعات",
+  openGroup: "فتح المجموعة: {{group}}",
   groupFamilies: "عائلات {{group}}",
   groupStaff: "موظفو {{group}}",
   removedGroupFamilies: "عائلات مجموعة محذوفة",

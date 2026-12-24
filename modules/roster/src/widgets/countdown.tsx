@@ -1,4 +1,4 @@
-import { errorKind, mayInClass, type HomeMeeting } from "@school-os/contract";
+import { errorKind, mayInClass, type HomeMeeting, groupOfEvent } from "@school-os/contract";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -107,7 +107,11 @@ export function Countdown({
               {name}
             </Link>
           ) : (
-            <Link to="/groups" className={link}>
+            <Link
+              to="/groups/$groupId"
+              params={{ groupId: groupOfEvent(meeting.id) ?? "" }}
+              className={link}
+            >
               <bdi>{name}</bdi>
             </Link>
           )}

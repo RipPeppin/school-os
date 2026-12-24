@@ -19,7 +19,7 @@ import { Skeleton } from "@school-os/ui/components/skeleton";
 import { messageIcon } from "@school-os/ui/lib/icons";
 import { cn } from "@school-os/ui/lib/utils";
 import { useMe, useRecipients, useThread, useThreads } from "../hooks.ts";
-import { Compose } from "./compose.tsx";
+import { Compose, GroupCompose } from "./compose.tsx";
 import { Conversation } from "./conversation.tsx";
 import { Oversee } from "./oversee.tsx";
 import {
@@ -40,12 +40,15 @@ export function InboxPage({
   anchor,
   compose = false,
   family,
+  groupId,
 }: {
   threadId?: string | undefined;
   anchor?: string | undefined;
   compose?: boolean | undefined;
   /** Who a new message starts with, when one of the recipients. */
   family?: { section: string; student: string } | undefined;
+  /** A new message to this group's families. */
+  groupId?: string | undefined;
 }) {
   const { t } = useTranslation();
   const me = useMe();
@@ -209,7 +212,9 @@ export function InboxPage({
         </section>
 
         <div className={cn("min-w-0 lg:sticky lg:top-20", !detailOpen && "max-lg:hidden")}>
-          {compose ? (
+          {compose && groupId ? (
+            <GroupCompose groupId={groupId} />
+          ) : compose ? (
             recipients.isPending ? (
               <Skeleton className="h-48 rounded-xl" />
             ) : recipients.isError ? (
