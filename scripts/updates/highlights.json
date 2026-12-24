@@ -5,11 +5,11 @@
     "prs": [589, 863, 871, 912],
     "en": {
       "title": "Schedule the weekly memo",
-      "detail": "Any staff member can add an item or undo its removal before the memo goes out. The school can set a weekly sending time."
+      "detail": "Schools choose who can add items and when to send the memo automatically. Before it goes out, writers can bring back items they removed."
     },
     "ar": {
       "title": "حدّد موعد إرسال المذكرة الأسبوعية",
-      "detail": "يمكن لأي موظف إضافة بند أو التراجع عن حذفه قبل الإرسال. وتستطيع المدرسة تحديد موعد أسبوعي لإرسال المذكرة تلقائيًا."
+      "detail": "تحدّد المدرسة من يضيف البنود وموعد إرسال المذكرة تلقائيًا. وقبل الإرسال، يمكن للكاتب استعادة ما حذفه بنفسه."
     }
   },
   {
@@ -650,11 +650,11 @@
     "prs": [271, 272, 273, 275, 276, 277, 287, 292],
     "en": {
       "title": "Review school records before importing",
-      "detail": "The office can match spreadsheet columns, preview changes to class lists and grades, and resume a review after an interruption."
+      "detail": "The office can match spreadsheet columns, preview changes to class lists and resume a review after an interruption."
     },
     "ar": {
       "title": "راجع سجلات المدرسة قبل استيرادها",
-      "detail": "يطابق مكتب المدرسة أعمدة الملف مع حقول السجل ويراجع التغييرات في قوائم الفصول والدرجات. ويمكنه استئناف المراجعة إذا انقطعت."
+      "detail": "يطابق مكتب المدرسة أعمدة الملف مع حقول السجل ويراجع التغييرات في قوائم الفصول. ويمكنه استئناف المراجعة إذا انقطعت."
     }
   },
   {
@@ -779,12 +779,12 @@
     "kind": "fixed",
     "prs": [231, 242],
     "en": {
-      "title": "Separate drafts on shared devices",
-      "detail": "When another person signs in on the same device, your drafts stay with your account."
+      "title": "Signing out clears your drafts",
+      "detail": "Once you sign out, the app removes your drafts from the device so the next person can’t see them."
     },
     "ar": {
-      "title": "مسودات منفصلة على الأجهزة المشتركة",
-      "detail": "تبقى مسوداتك مرتبطة بحسابك عندما يسجّل شخص آخر دخوله على الجهاز نفسه."
+      "title": "حذف المسودات عند تسجيل الخروج",
+      "detail": "بعد تسجيل خروجك بنجاح، يحذف التطبيق مسوداتك من الجهاز حتى لا يراها من يستخدمه بعدك."
     }
   },
   {
