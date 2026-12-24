@@ -343,6 +343,65 @@ describePostgres("import on PostgreSQL", () => {
     }
   });
 
+  it("saves the value the check shows when a child's rows disagree, as one update", async () => {
+    const t = index.schoolSchema;
+    const office = await as(DEMO.office);
+    const row = (grade: number, home: number) =>
+      `R968,Jo,Rowland,${grade},Parent${home},House${home},house${home}.968@example.org,`;
+    const file = (...rows: string[]) =>
+      [`student_id,${IMPORT_COLUMNS.join(",")}`, ...rows].join("\n");
+    await office.imports.commit({ csv: file(row(4, 1)), decisions: {} });
+    // One home at a time, so the child is one person with three parents.
+    for (const home of [2, 3])
+      await office.imports.commit({ csv: file(row(4, home)), decisions: {} });
+    for (const [grades, saved] of [
+      [[5, 6, 5], 5],
+      [[7, 8], 8],
+    ] as const) {
+      const rows = file(...grades.map((g, i) => row(g, i + 1)));
+      const check = await office.imports.preview({ csv: rows, decisions: {} });
+      expect(check.changes.filter((c) => c.action !== "skip")).toEqual([
+        expect.objectContaining({ record: "student", action: "update", gradeLevel: saved }),
+      ]);
+      expect(await office.imports.commit({ csv: rows, decisions: {} })).toMatchObject({
+        studentsAdded: 0,
+        studentsUpdated: 1,
+        linksAdded: 0,
+      });
+      const jo = await schoolDb.select().from(t.person).where(eq(t.person.familyName, "Rowland"));
+      expect(jo.map((p) => p.gradeLevel)).toEqual([saved]);
+    }
+  });
+
+  it("lists a teacher who becomes a parent of a new child, and gives only them the role", async () => {
+    const t = index.schoolSchema;
+    const office = await as(DEMO.office);
+    const people = () => schoolDb.select().from(t.person).orderBy(t.person.id);
+    const before = await people();
+    const teacher = before.find((p) => p.email && String(p.roles) === "teacher")!;
+    const file = [
+      `student_id,${IMPORT_COLUMNS.join(",")}`,
+      `T-ROLE-968,Jan,Examplechild,5,${teacher.givenName},${teacher.familyName},${teacher.email},`,
+    ].join("\n");
+    const check = await office.imports.preview({ csv: file, decisions: {} });
+    expect(check.changes.map((c) => [c.record, c.action, c.name, c.reason])).toEqual([
+      ["family", "create", `${teacher.familyName} family`, undefined],
+      ["student", "create", "Jan Examplechild", undefined],
+      ["guardian", "update", `${teacher.givenName} ${teacher.familyName}`, "becomesParent"],
+    ]);
+    await office.imports.commit({ csv: file, decisions: {} });
+    const here = new Map(before.map((p) => [p.id, p]));
+    const now = await people();
+    expect(now.filter((p) => !here.has(p.id)).map((p) => p.givenName)).toEqual(["Jan"]);
+    expect(
+      now
+        .filter((p) => here.has(p.id) && String(p.roles) !== String(here.get(p.id)!.roles))
+        .map((p) => [p.id, p.roles]),
+    ).toEqual([[teacher.id, ["teacher", "parent"]]]);
+    const again = await office.imports.preview({ csv: file, decisions: {} });
+    expect(again.changes.filter((c) => c.action !== "skip")).toEqual([]);
+  });
+
   it("reads a file with its own column names through the mapping", async () => {
     const office = await as(DEMO.office);
     const file =

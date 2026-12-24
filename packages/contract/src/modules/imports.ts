@@ -28,6 +28,8 @@ const Change = z.object({
   name: z.string(),
   /** For a link: the child. `name` is the parent. */
   child: z.string().optional(),
+  /** For a student whose details change: the grade that will be saved. */
+  gradeLevel: z.number().optional(),
   reason: z.enum(IMPORT_REASONS).optional(),
   flag: Flag,
 });

@@ -75,6 +75,7 @@ export const IMPORT_REASONS = [
   "askOffice",
   "matched",
   "joinsFamily",
+  "becomesParent",
 ] as const;
 export type ImportReason = (typeof IMPORT_REASONS)[number];
 
@@ -95,6 +96,8 @@ export type ImportChange = {
   name: string;
   /** For a link: the child. `name` is the parent. */
   child?: string | undefined;
+  /** For a student whose details change: the grade that will be saved. */
+  gradeLevel?: number | undefined;
   reason?: ImportReason | undefined;
   flag?: ImportFlag | undefined;
 };
@@ -646,9 +649,18 @@ export type ImportPlan = {
       existingId?: PersonId | undefined;
     })[];
   }[];
+  /** Students here whose details change, once each, with the values to save. */
+  updates: (Pick<ImportRow["student"], "givenName" | "familyName" | "gradeLevel"> & {
+    id: PersonId;
+  })[];
+  /** People here who gain the parent role. */
+  newParents: PersonId[];
   rowsSkipped: SkippedRow[];
   changes: ImportChange[];
 };
+
+/** How much a row does to a student: their details, only their stored ID, or nothing. */
+const weight = (c: ImportChange) => (c.action === "skip" ? 0 : c.reason === "matched" ? 1 : 2);
 
 /** What a commit adds, from the rows and the decided families. Storage-free, so every server adds the same. */
 export function planImport(
@@ -673,8 +685,13 @@ export function planImport(
     const guardian = here.byId.get(guardianId);
     return !!guardian && hasRole(guardian, "parent") && links.has(keyOf(guardianId, studentId));
   };
-  const updating = new Set<string>();
+  // Where each person here is in `changes`: they may be on several rows, and are listed once.
+  const studentAt = new Map<PersonId, number>();
+  const guardianAt = new Map<PersonId, number>();
+  const updates = new Map<PersonId, ImportPlan["updates"][number]>();
   const linking = new Set<string>();
+  const linkedParents = new Set<PersonId>();
+  const joining = new Set<string>();
   const rowsAt = new Map<number, number[]>();
   rows.forEach((r, i) => rowsAt.set(r.line, [...(rowsAt.get(r.line) ?? []), i]));
   const firstFamily = earliestIn(known.families ?? []);
@@ -756,22 +773,39 @@ export function planImport(
           [before.id],
           theirs.map(({ id }) => id),
         ).some((r) => !here.hasRef(r));
-      if (before && (!same || matched)) {
-        // A child with two homes is on two rows: one update, unless the rows disagree.
-        const update = keyOf(before.id, s.givenName, s.familyName, s.gradeLevel);
-        if (updating.has(update)) continue;
-        updating.add(update);
-      }
-      changes.push({
+      const change: ImportChange = {
         line: s.line,
         record: "student",
         action: !before ? "create" : same && !matched ? "skip" : "update",
         name: fullName(s),
         ...(same ? { reason: matched ? "matched" : "unchanged" } : {}),
+        ...(before && !same ? { gradeLevel: s.gradeLevel } : {}),
         ...(before && !same && edited.has(before.id) ? { flag: "editedSinceImport" as const } : {}),
-      });
+      };
+      const at = before && studentAt.get(before.id);
+      const shown = at === undefined ? undefined : changes[at];
+      if (at !== undefined && shown) {
+        // Rows that disagree: the last one that changes the child wins.
+        const more = weight(change) - weight(shown);
+        if (more < 0 || (more === 0 && change.line < shown.line)) continue;
+        changes[at] = change;
+      } else {
+        if (before) studentAt.set(before.id, changes.length);
+        changes.push(change);
+      }
+      if (before && !same)
+        updates.set(before.id, {
+          id: before.id,
+          givenName: s.givenName,
+          familyName: s.familyName,
+          gradeLevel: s.gradeLevel,
+        });
     }
-    for (const g of guardians)
+    for (const g of guardians) {
+      if (g.existingId) {
+        if (guardianAt.has(g.existingId)) continue;
+        guardianAt.set(g.existingId, changes.length);
+      }
       changes.push({
         line: g.line,
         record: "guardian",
@@ -779,13 +813,16 @@ export function planImport(
         name: fullName(g),
         ...(g.existingId ? { reason: "alreadyHere" } : {}),
       });
-    const newlyLinked = new Set<PersonId>();
+    }
     for (const s of students)
       for (const g of guardians) {
         // A child the run adds comes with their parents, so only a child already here is listed.
         if (!s.existingId || (g.existingId && linked(g.existingId, s.existingId))) continue;
-        newlyLinked.add(s.existingId);
-        if (g.existingId) newlyLinked.add(g.existingId);
+        joining.add(keyOf(family?.id, s.existingId));
+        if (g.existingId) {
+          joining.add(keyOf(family?.id, g.existingId));
+          linkedParents.add(g.existingId);
+        }
         const pair = keyOf(g.existingId ?? `line ${g.line}`, s.existingId);
         if (linking.has(pair)) continue;
         linking.add(pair);
@@ -801,8 +838,9 @@ export function planImport(
     // Someone here who joins the family without a new link, which would already say so.
     for (const p of family ? [...students, ...guardians] : []) {
       const id = p.existingId;
-      if (!id || newlyLinked.has(id)) continue;
+      if (!id || joining.has(keyOf(family?.id, id))) continue;
       if (family?.studentIds.includes(id) || family?.guardianIds.includes(id)) continue;
+      joining.add(keyOf(family?.id, id));
       changes.push({
         line: p.line,
         record: "family",
@@ -813,10 +851,18 @@ export function planImport(
     }
     planned.push({ name, existingFamilyId, students, guardians });
   }
+  const newParents = [
+    ...new Set(planned.flatMap((f) => f.guardians.flatMap((g) => g.existingId ?? []))),
+  ].filter((id) => !hasRole(got(here.byId.get(id)), "parent"));
+  for (const id of newParents) {
+    const at = got(guardianAt.get(id));
+    if (!linkedParents.has(id))
+      changes[at] = { ...got(changes[at]), action: "update", reason: "becomesParent" };
+  }
   const rowsSkipped = [...skipLines]
     .sort((a, b) => a - b)
     .map((line) => ({ line, code: "decidedSkip" as const }));
-  return { families: planned, rowsSkipped, changes };
+  return { families: planned, updates: [...updates.values()], newParents, rowsSkipped, changes };
 }
 
 /** The whole commit decision: read the file, propose families, apply the office's decisions. */
@@ -831,7 +877,15 @@ export function importPlanFor(
   const proposal = proposeFamilies(rows, existing, known.refs, known.families);
   const undecided = proposal.uncertain.filter((u) => !decisions[u.id]).length;
   // applyDecisions needs every decision; with any missing, there is nothing to add yet.
-  if (undecided) return { families: [], rowsSkipped: [], changes: [], undecided };
+  if (undecided)
+    return {
+      families: [],
+      updates: [],
+      newParents: [],
+      rowsSkipped: [],
+      changes: [],
+      undecided,
+    };
   const { families, skipLines, sameAs } = applyDecisions(
     proposal.families,
     proposal.uncertain,

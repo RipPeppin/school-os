@@ -470,13 +470,10 @@ export const imports = {
         });
       const newId = () => PersonId.parse(`p-${randomUUID()}`);
       // Every family's rows go in together, a few statements per table however long the file (issue 529).
-      const updates = plan.changes.filter((c) => c.record === "student" && c.action === "update");
       const rows = plan.families.map((fam) => {
         const students = fam.students.map((s) => ({
           id: s.existingId ?? newId(),
           isNew: !s.existingId,
-          // A "matched" student only gets their new ID stored, with the refs below.
-          update: updates.some((c) => c.line === s.line && !c.reason),
           values: { givenName: s.givenName, familyName: s.familyName, gradeLevel: s.gradeLevel },
         }));
         const guardianRows = fam.guardians.map((g) => ({ g, id: g.existingId ?? newId() }));
@@ -525,8 +522,6 @@ export const imports = {
         };
       });
       const students = rows.flatMap((r) => r.students);
-      // A child with two homes is in two families: updated once.
-      const updated = new Map(students.filter((s) => s.update).map((s) => [s.id, s.values]));
       const added = students.filter((s) => s.isNew);
       const newGuardians = rows.flatMap((r) => r.newGuardians);
       const reused = rows.flatMap((r) => r.reused);
@@ -534,10 +529,9 @@ export const imports = {
 
       // In table order, so each row's references exist before it.
       await inBatches(
-        [...updated].map(([id, values]) => ({
-          id,
+        plan.updates.map((student) => ({
+          ...student,
           schoolId,
-          ...values,
           roles: ["student" as const],
           importedAt: imported,
         })),
@@ -567,7 +561,7 @@ export const imports = {
       );
       await inBatches(newGuardians, (batch) => tx.insert(t.person).values(batch));
       // A teacher who is also a parent gains the parent role, so they see their child.
-      await inBatches([...new Set(reused)], (ids) =>
+      await inBatches(plan.newParents, (ids) =>
         tx
           .update(t.person)
           .set({ roles: sql`array_append(${t.person.roles}, 'parent')` })
@@ -589,7 +583,9 @@ export const imports = {
       );
       const report = {
         studentsAdded: added.length,
-        studentsUpdated: updates.length,
+        // With those who only get their new ID stored.
+        studentsUpdated: plan.changes.filter((c) => c.record === "student" && c.action === "update")
+          .length,
         guardiansAdded: newGuardians.length,
         familiesAdded: families.length,
         linksAdded: plan.changes.filter((c) => c.record === "link").length,

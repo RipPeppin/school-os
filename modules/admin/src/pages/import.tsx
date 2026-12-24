@@ -138,6 +138,8 @@ function StudentsImport() {
   // A second preview, with the decisions: what the import will create, update and skip.
   const plan = useImportPreview();
   const commit = useImportCommit();
+  // The last check's answer: someone may have changed the school since the file was read, so it can ask more.
+  const [checked, setChecked] = useState<ImportPreview>();
   const [csv, setCsv] = useState("");
   const [fileName, setFileName] = useState<string>();
   const [mapping, setMapping] = useState<Mapping>({});
@@ -163,6 +165,7 @@ function StudentsImport() {
     setResumed(0);
     commit.reset();
     plan.reset();
+    setChecked(undefined);
     preview.mutate(
       { csv: text, mapping: columns },
       {
@@ -191,6 +194,7 @@ function StudentsImport() {
     setCsv("");
     preview.reset();
     plan.reset();
+    setChecked(undefined);
     commit.reset();
   };
 
@@ -209,7 +213,7 @@ function StudentsImport() {
         />
       ) : preview.data ? (
         <Review
-          data={preview.data}
+          data={checked ?? preview.data}
           decisions={decisions}
           resumed={resumed}
           onDecide={(id, d) => {
@@ -219,10 +223,12 @@ function StudentsImport() {
             plan.reset();
           }}
           onBack={reset}
-          onCheck={() => plan.mutate({ csv, decisions, mapping })}
+          onCheck={() => plan.mutate({ csv, decisions, mapping }, { onSuccess: setChecked })}
           checking={plan.isPending}
           checkFailed={plan.isError}
-          changes={plan.data?.changes}
+          changes={
+            plan.data?.uncertain.every((u) => decisions[u.id]) ? plan.data.changes : undefined
+          }
           onImport={() =>
             commit.mutate(
               { csv, decisions, mapping, ...(fileName ? { fileName } : {}) },

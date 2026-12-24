@@ -293,6 +293,7 @@ export const importStrings = {
     askOffice: "ليس في school-os بعد: اطلب من المكتب إضافته",
     matched: "سيُحفظ أنه الطالب المذكور في هذا الملف",
     joinsFamily: "سيكون في عائلة واحدة مع المذكورين معه",
+    becomesParent: "سيصبح ولي أمر أيضًا، ليتمكن من رؤية سجلات طفله",
   },
   flaggedTitle_zero: "لا صفوف تحتاج إلى مراجعة",
   flaggedTitle_one: "راجع صفًا واحدًا قبل الاستيراد",

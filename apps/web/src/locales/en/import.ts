@@ -264,6 +264,7 @@ export const importStrings = {
     askOffice: "not in school-os yet: ask the office to add them",
     matched: "will be remembered as the student in this file",
     joinsFamily: "will be in one family with the people listed with them",
+    becomesParent: "will also be a parent, so they can see their child's records",
   },
   flaggedTitle_one: "Check {{count}} row before you import",
   flaggedTitle_other: "Check {{count}} rows before you import",

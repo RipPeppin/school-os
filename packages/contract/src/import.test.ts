@@ -272,7 +272,7 @@ describe("re-running an import", () => {
       guardians: [{ existingId: "p-huda" }],
     });
     expect(plan.changes).toEqual([
-      { line: 2, record: "student", action: "update", name: "Yusuf Najjar" },
+      { line: 2, record: "student", action: "update", name: "Yusuf Najjar", gradeLevel: 4 },
       { line: 2, record: "guardian", action: "skip", name: "Huda Najjar", reason: "alreadyHere" },
     ]);
   });
@@ -348,16 +348,49 @@ describe("re-running an import", () => {
     ]);
   });
 
-  it("counts a child with two homes, on two rows, as one update", () => {
-    const file = withId(
-      "S-1,Yusuf,Najjar,4,Huda,Najjar,huda@example.org,",
-      "S-1,Yusuf,Najjar,4,Sami,Haddad,sami@example.org,",
-    );
-    const plan = importPlanFor(file, [yusuf, huda], {}, known);
-    expect(plan.families).toHaveLength(2);
-    expect(plan.changes.filter((c) => c.action === "update")).toEqual([
-      { line: 2, record: "student", action: "update", name: "Yusuf Najjar" },
+  it("updates a child on several rows once, from the last row that changes them", () => {
+    const homes = ["Huda,Najjar,huda@", "Sami,Haddad,sami@", "Omar,Okafor,omar@"];
+    for (const [grades, line, gradeLevel] of [
+      [[4, 4], 3, 4],
+      [[5, 6], 3, 6],
+      [[5, 6, 5], 4, 5],
+      // A row with what is already here changes nothing.
+      [[5, 3], 2, 5],
+    ] as const) {
+      const file = withId(...grades.map((g, i) => `S-1,Yusuf,Najjar,${g},${homes[i]}example.org,`));
+      const plan = importPlanFor(file, [yusuf, huda], {}, known);
+      expect(plan.families).toHaveLength(grades.length);
+      expect(plan.changes.filter((c) => c.record === "student")).toEqual([
+        { line, record: "student", action: "update", name: "Yusuf Najjar", gradeLevel },
+      ]);
+      expect(plan.updates).toEqual([
+        { id: yusuf.id, givenName: "Yusuf", familyName: "Najjar", gradeLevel },
+      ]);
+    }
+  });
+
+  it("lists someone here who becomes a parent once, by a link when there is one", () => {
+    const teacher: Person = { ...huda, roles: ["teacher"] };
+    const first = "S-8,Amal,Najjar,1,Huda,Najjar,huda@example.org,";
+    const role = {
+      line: 2,
+      record: "guardian",
+      action: "update",
+      name: "Huda Najjar",
+      reason: "becomesParent",
+    };
+    const plan = importPlanFor(withId(first), [teacher], {});
+    expect(changing(plan).filter((c) => c.record !== "family")).toEqual([
+      { line: 2, record: "student", action: "create", name: "Amal Najjar" },
+      role,
     ]);
+    expect(plan.newParents).toEqual([huda.id]);
+    // The link to a child already here says it.
+    const both = withId(first, "S-1,Yusuf,Najjar,3,Huda,Najjar,huda@example.org,");
+    const linking = importPlanFor(both, [yusuf, teacher], {}, { refs: known.refs });
+    expect(linking.changes.filter((c) => c.reason === "becomesParent")).toEqual([]);
+    expect(linking.changes.filter((c) => c.record === "link")).toHaveLength(1);
+    expect(linking.newParents).toEqual([huda.id]);
   });
 
   it("flags an update to a student edited in school-os since their last import", () => {
@@ -368,6 +401,7 @@ describe("re-running an import", () => {
       record: "student",
       action: "update",
       name: "Yusuf Najjar",
+      gradeLevel: 4,
       flag: "editedSinceImport",
     });
   });

@@ -24,12 +24,15 @@ import {
 } from "@school-os/ui/components/table";
 import { FileUpIcon } from "lucide-react";
 
+import { useFormat } from "../format.ts";
+
 export type Change = {
   line: number;
   record: RecordChange["record"] | ImportChange["record"];
   action: "create" | "update" | "skip";
   name: string;
   child?: string | undefined;
+  gradeLevel?: number | undefined;
   reason?: ImportReason | undefined;
   flag?: ImportFlag | undefined;
 };
@@ -128,6 +131,7 @@ export function PlanTable({
   records: readonly Change["record"][];
 }) {
   const { t } = useTranslation();
+  const { gradeName } = useFormat();
   const count = (record: Change["record"], action: Change["action"]) =>
     changes.filter((c) => c.record === record && c.action === action).length;
   const who = (c: Change) =>
@@ -192,6 +196,7 @@ export function PlanTable({
                 {list.map((c) => (
                   <li key={keyOf(c)}>
                     {who(c)} · {t(`import.recordOne.${c.record}`)}
+                    {c.gradeLevel !== undefined && ` · ${gradeName(c.gradeLevel)}`}
                     {c.reason && ` · ${t(`import.reason.${c.reason}`)}`}
                     {c.flag && ` · ${t(`import.flag.${c.flag}`)}`}
                   </li>
