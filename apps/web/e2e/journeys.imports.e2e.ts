@@ -255,12 +255,13 @@ test("the office imports a child listed once per parent as one student, and answ
   await open(office, "/import");
   const row = (id: string, child: string, who: string) =>
     `${id},${child},${f.name},5,${who},${who}${f.name},${f.email(who.toLowerCase())},`;
+  const number = f.phone.replaceAll("-", "");
   const file = csv(
     STUDENTS,
     row(f.id(1), "Noor", "Hala"),
     row(f.id(1), "Noor", "Tariq"),
-    row(f.id(2), "Amal", "Dina"),
-    row(f.id(2), "Amaal", "Samir"),
+    row(number, "Amal", "Dina"),
+    row(number, "Amaal", "Samir"),
     row("", "Adam", "Aya"),
     row("", "Adam", "Zaki"),
   );
@@ -272,8 +273,16 @@ test("the office imports a child listed once per parent as one student, and answ
   // Noor's rows agree, so nothing is asked about her. Each question says which parent is on which row.
   const question = (text: RegExp) => main.getByRole("listitem").filter({ hasText: text });
   const sameId = question(/^These rows have the same student ID/);
-  const sameName = question(/^These rows have the same student name and grade but no student ID/);
+  const sameName = question(
+    /^These rows have the same student name and grade, but not all have a student ID/,
+  );
   await expect(main.getByRole("group", { name: "Decision" })).toHaveCount(2);
+  await expect(sameId.getByRole("group")).toHaveAccessibleName(
+    /^Decision about .?Amal .+ · Amaal /,
+  );
+  await expect(sameName.getByRole("group")).toHaveAccessibleName(/^Decision about .?Adam /);
+  // A long student number stays as the file has it: it isn't a phone number.
+  await expect(sameId).toContainText(new RegExp(`the same student ID, .?${number}.?,`));
   await expect(sameId).toContainText(
     new RegExp(`Line 5: .?Samir Samir${f.name}.?, as a parent of .?Amaal ${f.name} \\(Grade 5\\)`),
   );

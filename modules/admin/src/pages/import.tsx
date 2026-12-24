@@ -358,7 +358,7 @@ function Review({
                     detail:
                       u.kind === "possibleDuplicate"
                         ? who(u.lines[0] ?? 0)
-                        : u.kind === "guardianOtherChildren"
+                        : u.kind === "guardianOtherChildren" || u.kind === "sameIdDifferentDetails"
                           ? `\u2068${u.detail}\u2069`
                           : showContact(u.detail),
                   })}
@@ -373,7 +373,13 @@ function Review({
                     .join(" · ")}
                 </p>
                 <ToggleGroup
-                  aria-label={t("import.decision")}
+                  aria-label={
+                    u.kind === "sameIdDifferentDetails" || u.kind === "sameNameNoId"
+                      ? t("import.decisionAbout", {
+                          name: `\u2068${[...new Set(u.lines.map(who))].join(" · ")}\u2069`,
+                        })
+                      : t("import.decision")
+                  }
                   value={[decisions[u.id]].filter((d) => d !== undefined)}
                   onValueChange={(v: string[]) => {
                     const choice = choices[u.kind].find((c) => c === v[0]);

@@ -269,12 +269,12 @@ describePostgres("import on PostgreSQL", () => {
   it("lists each new link between a parent and a child already here, and writes nothing it doesn't list", async () => {
     const t = index.schoolSchema;
     const office = await as(DEMO.office);
-    const file = (...rows: string[]) =>
+    const withIds = (...rows: string[]) =>
       [`student_id,${IMPORT_COLUMNS.join(",")}`, ...rows].join("\n");
     const hana = "Hana,Linkwood,hana.l@example.org,";
     const tariq = "Tariq,Linkfield,tariq.l@example.org,";
     await office.imports.commit({
-      csv: file(`L-1,Adam,Linkwood,4,${hana}`, `L-2,Basma,Linkfield,2,${tariq}`),
+      csv: withIds(`L-1,Adam,Linkwood,4,${hana}`, `L-2,Basma,Linkfield,2,${tariq}`),
       decisions: {},
     });
     const everything = async () => ({
@@ -289,7 +289,7 @@ describePostgres("import on PostgreSQL", () => {
     });
 
     // Tariq is Adam's parent too. He has another child here, so the office confirms it is him.
-    const link = file(`L-1,Adam,Linkwood,4,${tariq}`);
+    const link = withIds(`L-1,Adam,Linkwood,4,${tariq}`);
     const asked = await office.imports.preview({ csv: link });
     expect(asked.uncertain.map((u) => u.kind)).toEqual(["guardianOtherChildren"]);
     const decisions = { [asked.uncertain[0]!.id]: "add" as const };
@@ -331,7 +331,7 @@ describePostgres("import on PostgreSQL", () => {
     // Again, alone and beside rows already here: nothing is listed, and a run changes nothing.
     for (const again of [
       link,
-      file(`L-1,Adam,Linkwood,4,${hana}`, `L-2,Basma,Linkfield,2,${tariq}`),
+      withIds(`L-1,Adam,Linkwood,4,${hana}`, `L-2,Basma,Linkfield,2,${tariq}`),
     ]) {
       const nothing = await office.imports.preview({ csv: again, decisions: {} });
       expect(nothing.uncertain).toEqual([]);
@@ -343,86 +343,89 @@ describePostgres("import on PostgreSQL", () => {
     }
   });
 
-  it("adds a child listed once per parent as one student with every parent, one family per home", async () => {
-    const t = index.schoolSchema;
+  const withIds = (...rows: string[]) =>
+    [`student_id,${IMPORT_COLUMNS.join(",")}`, ...rows].join("\n");
+  const everything = async (t = index.schoolSchema) => ({
+    people: await schoolDb.select().from(t.person).orderBy(t.person.id),
+    refs: await schoolDb.select().from(t.importRef).orderBy(t.importRef.sourceId),
+    families: await schoolDb.select().from(t.family).orderBy(t.family.id),
+    members: await schoolDb
+      .select()
+      .from(t.familyMember)
+      .orderBy(t.familyMember.familyId, t.familyMember.personId),
+    links: await schoolDb.select().from(t.guardianship).orderBy(t.guardianship.id),
+  });
+  type Answers = Record<string, "same" | "add" | "skip">;
+  /**
+   * Checks and imports a file. Returns what was asked and, from the database, the students added, who is
+   * linked to whom and each new family's people.
+   */
+  const importOnce = async (sheet: string, answers: Answers = {}) => {
     const office = await as(DEMO.office);
-    const file = (...rows: string[]) =>
-      [`student_id,${IMPORT_COLUMNS.join(",")}`, ...rows].join("\n");
-    const everything = async () => ({
-      people: await schoolDb.select().from(t.person).orderBy(t.person.id),
-      refs: await schoolDb.select().from(t.importRef).orderBy(t.importRef.sourceId),
-      families: await schoolDb.select().from(t.family).orderBy(t.family.id),
-      members: await schoolDb
-        .select()
-        .from(t.familyMember)
-        .orderBy(t.familyMember.familyId, t.familyMember.personId),
-      links: await schoolDb.select().from(t.guardianship).orderBy(t.guardianship.id),
-    });
-    type Answers = Record<string, "same" | "add" | "skip">;
-    /**
-     * Checks and imports a file. Returns what was asked and, from the database, the students added, who is
-     * linked to whom and each new family's people.
-     */
-    const run = async (sheet: string, answers: Answers = {}) => {
-      const { uncertain } = await office.imports.preview({ csv: sheet, decisions: {} });
-      const decisions = Object.fromEntries(
-        uncertain.flatMap((u) => (answers[u.kind] ? [[u.id, answers[u.kind]!]] : [])),
-      );
-      const check = await office.imports.preview({ csv: sheet, decisions });
-      const before = await everything();
-      const report = await office.imports.commit({ csv: sheet, decisions });
-      const after = await everything();
-      const fresh = <T extends { id: string }>(now: T[], then: T[]) =>
-        now.filter((r) => !then.some((o) => o.id === r.id));
-      const name = (id: string) => after.people.find((p) => p.id === id)!.givenName;
-      const people = fresh(after.people, before.people);
-      const students = people.filter((p) => p.roles.includes("student"));
-      const families = fresh(after.families, before.families);
+    const { uncertain } = await office.imports.preview({ csv: sheet, decisions: {} });
+    const decisions = Object.fromEntries(
+      uncertain.flatMap((u) => (answers[u.kind] ? [[u.id, answers[u.kind]!]] : [])),
+    );
+    const check = await office.imports.preview({ csv: sheet, decisions });
+    const before = await everything();
+    const report = await office.imports.commit({ csv: sheet, decisions });
+    const after = await everything();
+    const fresh = <T extends { id: string }>(now: T[], then: T[]) =>
+      now.filter((r) => !then.some((o) => o.id === r.id));
+    const name = (id: string) => after.people.find((p) => p.id === id)!.givenName;
+    const people = fresh(after.people, before.people);
+    const students = people.filter((p) => p.roles.includes("student"));
+    const families = fresh(after.families, before.families);
 
-      // The check names what the database gained.
-      const adds = (record: string) =>
-        check.changes
-          .filter((c) => c.record === record && c.action === "create")
-          .map((c) => c.name)
-          .sort();
-      const full = (some: typeof people) => some.map((p) => `${p.givenName} ${p.familyName}`);
-      expect(adds("student")).toEqual(full(students).sort());
-      expect(adds("guardian")).toEqual(
-        full(people.filter((p) => p.roles.includes("parent"))).sort(),
-      );
-      expect(adds("family")).toEqual(families.map((f) => f.name).sort());
-      expect(report).toMatchObject({
-        studentsAdded: students.length,
-        familiesAdded: families.length,
-      });
-      return {
-        asked: uncertain.map((u) => u.kind),
-        students: students.map((s) => `${s.givenName} ${s.gradeLevel}`).sort(),
-        links: fresh(after.links, before.links)
-          .map((l) => `${name(l.guardianId)}-${name(l.studentId)}`)
-          .sort(),
-        families: families
-          .map((f) =>
-            after.members
-              .filter((m) => m.familyId === f.id)
-              .map((m) => name(m.personId))
-              .sort()
-              .join(" "),
-          )
-          .sort(),
-      };
+    // The check names what the database gained.
+    const adds = (record: string) =>
+      check.changes
+        .filter((c) => c.record === record && c.action === "create")
+        .map((c) => c.name)
+        .sort();
+    const full = (some: typeof people) => some.map((p) => `${p.givenName} ${p.familyName}`);
+    expect(adds("student")).toEqual(full(students).sort());
+    expect(adds("guardian")).toEqual(full(people.filter((p) => p.roles.includes("parent"))).sort());
+    expect(adds("family")).toEqual(families.map((f) => f.name).sort());
+    expect(report).toMatchObject({
+      studentsAdded: students.length,
+      familiesAdded: families.length,
+    });
+    return {
+      check,
+      people,
+      newLinks: fresh(after.links, before.links),
+      asked: uncertain.map((u) => u.kind),
+      students: students.map((s) => `${s.givenName} ${s.gradeLevel}`).sort(),
+      links: fresh(after.links, before.links)
+        .map((l) => `${name(l.guardianId)}-${name(l.studentId)}`)
+        .sort(),
+      families: families
+        .map((f) =>
+          after.members
+            .filter((m) => m.familyId === f.id)
+            .map((m) => name(m.personId))
+            .sort()
+            .join(" "),
+        )
+        .sort(),
     };
-    /** `run`, then the same file again: nothing to ask, list or save. */
-    const runTwice = async (sheet: string, answers?: Answers) => {
-      const first = await run(sheet, answers);
-      const after = await everything();
-      const again = await office.imports.preview({ csv: sheet, decisions: {} });
-      expect(again.uncertain).toEqual([]);
-      expect(again.changes.filter((c) => c.action !== "skip")).toEqual([]);
-      await office.imports.commit({ csv: sheet, decisions: {} });
-      expect(await everything()).toEqual(after);
-      return first;
-    };
+  };
+  /** `importOnce`, then the same file again: nothing to ask, list or save. */
+  const runTwice = async (sheet: string, answers?: Answers) => {
+    const first = await importOnce(sheet, answers);
+    const after = await everything();
+    const office = await as(DEMO.office);
+    const again = await office.imports.preview({ csv: sheet, decisions: {} });
+    expect(again.uncertain).toEqual([]);
+    expect(again.changes.filter((c) => c.action !== "skip")).toEqual([]);
+    await office.imports.commit({ csv: sheet, decisions: {} });
+    expect(await everything()).toEqual(after);
+    return first;
+  };
+
+  it("adds a child listed once per parent as one student with every parent, one family per home", async () => {
+    const office = await as(DEMO.office);
     let n = 0;
     /** A parent no other row shares a surname or contact with. */
     const parent = (given: string) => `${given},Home${++n}x969,home${n}.969@example.org,`;
@@ -430,9 +433,9 @@ describePostgres("import on PostgreSQL", () => {
     // Two parents who share no contact.
     expect(
       await runTwice(
-        file(`Z-1,Noor,Child969,5,${parent("Hala")}`, `Z-1,Noor,Child969,5,${parent("Tariq")}`),
+        withIds(`Z-1,Noor,Child969,5,${parent("Hala")}`, `Z-1,Noor,Child969,5,${parent("Tariq")}`),
       ),
-    ).toEqual({
+    ).toMatchObject({
       asked: [],
       students: ["Noor 5"],
       links: ["Hala-Noor", "Tariq-Noor"],
@@ -443,14 +446,14 @@ describePostgres("import on PostgreSQL", () => {
     const samir = parent("Samir");
     expect(
       await runTwice(
-        file(
+        withIds(
           `Z-2,Amal,Three969,5,${parent("Dina")}`,
           `Z-2,Amal,Three969,5,${samir}`,
           `Z-3,Bilal,Three969,2,${samir}`,
           `Z-2,Amal,Three969,5,${parent("Rana")}`,
         ),
       ),
-    ).toEqual({
+    ).toMatchObject({
       asked: [],
       students: ["Amal 5", "Bilal 2"],
       links: ["Dina-Amal", "Rana-Amal", "Samir-Amal", "Samir-Bilal"],
@@ -459,16 +462,16 @@ describePostgres("import on PostgreSQL", () => {
 
     // One parent is here with another child, one is new.
     const lina = parent("Lina");
-    await runTwice(file(`Z-4,Hadi,Older969,7,${lina}`));
+    await runTwice(withIds(`Z-4,Hadi,Older969,7,${lina}`));
     expect(
       await runTwice(
-        file(
+        withIds(
           `Z-4,Hadi,Older969,7,${lina}`,
           `Z-5,Mona,Younger969,3,${lina}`,
           `Z-5,Mona,Younger969,3,${parent("Karim")}`,
         ),
       ),
-    ).toEqual({
+    ).toMatchObject({
       asked: [],
       students: ["Mona 3"],
       links: ["Karim-Mona", "Lina-Mona"],
@@ -480,19 +483,19 @@ describePostgres("import on PostgreSQL", () => {
       ["Z-6", "Yara,Other969,6", "Yara 6"],
       ["Z-7", "Yasmin,Other969,5", "Yasmin 5"],
     ] as const) {
-      const rows = file(
+      const rows = withIds(
         `${id},Yara,Other969,5,${parent("Huda")}`,
         `${id},${last},${parent("Omar")}`,
       );
       expect(await code(office.imports.commit({ csv: rows, decisions: {} }))).toBe("BAD_REQUEST");
-      expect(await run(rows, { sameIdDifferentDetails: "skip" })).toEqual({
+      expect(await importOnce(rows, { sameIdDifferentDetails: "skip" })).toMatchObject({
         asked: ["sameIdDifferentDetails"],
         students: [],
         links: [],
         families: [],
       });
       const child = saved.split(" ")[0]!;
-      expect(await runTwice(rows, { sameIdDifferentDetails: "same" })).toEqual({
+      expect(await runTwice(rows, { sameIdDifferentDetails: "same" })).toMatchObject({
         asked: ["sameIdDifferentDetails"],
         students: [saved],
         links: [`Huda-${child}`, `Omar-${child}`],
@@ -507,8 +510,8 @@ describePostgres("import on PostgreSQL", () => {
 
     // The same name and grade with no ID: two children, or one with two homes. Only the office knows.
     const noId = (child: string) =>
-      file(`,${child},Same969,5,${parent("Aya")}`, `,${child},Same969,5,${parent("Zaki")}`);
-    expect(await runTwice(noId("Adam"), { sameNameNoId: "add" })).toEqual({
+      withIds(`,${child},Same969,5,${parent("Aya")}`, `,${child},Same969,5,${parent("Zaki")}`);
+    expect(await runTwice(noId("Adam"), { sameNameNoId: "add" })).toMatchObject({
       asked: ["sameNameNoId"],
       students: ["Adam 5", "Adam 5"],
       links: ["Aya-Adam", "Zaki-Adam"],
@@ -519,12 +522,146 @@ describePostgres("import on PostgreSQL", () => {
       adams.some((a) => a.id === l.studentId),
     );
     expect(new Set(parents.map((l) => l.studentId)).size).toBe(2);
-    expect(await runTwice(noId("Sami"), { sameNameNoId: "same" })).toEqual({
+    expect(await runTwice(noId("Sami"), { sameNameNoId: "same" })).toMatchObject({
       asked: ["sameNameNoId"],
       students: ["Sami 5"],
       links: ["Aya-Sami", "Zaki-Sami"],
       families: ["Aya Sami", "Sami Zaki"],
     });
+  });
+
+  it("saves what the check shows for every order of rows with and without IDs", async () => {
+    const spelled = ["Noor", "NOOR", "nOOR"];
+    const ids = ["A", "B", ""];
+    const orders = [2, 3].flatMap((size) =>
+      Array.from({ length: ids.length ** size }, (_, n) =>
+        Array.from({ length: size }, (__, i) => ids[Math.floor(n / ids.length ** i) % ids.length]!),
+      ),
+    );
+    let file969 = 0;
+    for (const order of orders)
+      for (const answer of ["same", "add"] as const) {
+        const surname = `Order${++file969}x970`;
+        const at = `${order.map((id) => id || "-").join(" ")}, ${answer}`;
+        const sheet = withIds(
+          ...order.map(
+            (id, i) =>
+              `${id && `${surname}-${id}`},${spelled[i]},${surname},5,Parent${i},${surname}p${i},p${i}.${surname}@example.org,`,
+          ),
+        );
+        // One ID is one student. A row without one is theirs if the office says so; of two IDs, neither.
+        const named = [...new Set(order.filter(Boolean))];
+        const child = order.map(
+          (id, i) =>
+            id || (answer === "add" ? `row ${i}` : named.length === 1 ? named[0]! : "none"),
+        );
+        const students = [...new Set(child)];
+        const { check, people, newLinks } = await runTwice(sheet, { sameNameNoId: answer });
+
+        const last = students.map((c) => child.lastIndexOf(c));
+        const shown = (record: string) =>
+          check.changes
+            .filter((c) => c.record === record)
+            .map((c) => `${c.line} ${c.name}`)
+            .sort();
+        const nameOf = new Map(people.map((p) => [p.id, p.givenName]));
+        expect({
+          at,
+          students: shown("student"),
+          saved: people
+            .filter((p) => p.roles.includes("student"))
+            .map((p) => p.givenName)
+            .sort(),
+          guardians: shown("guardian"),
+          links: newLinks
+            .map((l) => `${nameOf.get(l.guardianId)} ${nameOf.get(l.studentId)}`)
+            .sort(),
+        }).toEqual({
+          at,
+          // Each is saved, and shown, as the last of their rows has them.
+          students: last.map((n) => `${n + 2} ${spelled[n]} ${surname}`).sort(),
+          saved: last.map((n) => spelled[n]!).sort(),
+          guardians: order.map((_, n) => `${n + 2} Parent${n} ${surname}p${n}`),
+          // Every parent is linked to the child on their own row, and to nobody else.
+          links: child.map((c, n) => `Parent${n} ${spelled[child.lastIndexOf(c)]}`).sort(),
+        });
+      }
+  }, 60_000);
+
+  it("asks who a child is when only a parent's name matches, and links no other child to that parent", async () => {
+    const first = await runTwice(
+      withIds(
+        "AA,Ali,Hassan970,5,Lina,Rahman,lina-a@example.org,",
+        "AB,Ali,Hassan970,5,Tariq,Nabil,tariq-b@example.org,",
+      ),
+    );
+    expect(first.asked).toEqual([]);
+    const sheet = withIds(
+      ",Ali,Hassan970,5,Lina,Rahman,lina-c@example.org,",
+      "AC,Layla,Hassan970,3,Lina,Rahman,lina-c@example.org,",
+    );
+    const linaA = first.people.find((p) => p.email === "lina-a@example.org")!.id;
+    const ali = first.newLinks.find((l) => l.guardianId === linaA)!.studentId;
+    const { asked, people, newLinks, check } = await runTwice(sheet, { possibleDuplicate: "same" });
+    expect(asked).toEqual(["possibleDuplicate"]);
+    const linaC = people.find((p) => p.email === "lina-c@example.org")!.id;
+    const layla = people.find((p) => p.givenName === "Layla")!.id;
+    expect(newLinks.map((l) => [l.guardianId, l.studentId]).sort()).toEqual(
+      [
+        [linaC, ali],
+        [linaC, layla],
+      ].sort(),
+    );
+    expect(check.changes.filter((c) => c.record === "link")).toMatchObject([
+      { name: "Lina Rahman", child: "Ali Hassan970", flag: "newLink" },
+    ]);
+    // Staff messages go to a child's whole family, so Layla isn't in lina-a's.
+    const { members } = await everything();
+    const family = (id: string) => members.filter((m) => m.personId === id).map((m) => m.familyId);
+    expect(family(layla).filter((f) => family(linaA).includes(f))).toEqual([]);
+  });
+
+  it("saves the last row for a student already here, whichever ID or none it has", async () => {
+    const office = await as(DEMO.office);
+    const grades = async () =>
+      (await everything()).people.filter((p) => p.familyName === "Jo970").map((p) => p.gradeLevel);
+    const anne = "Anne,North970,anne970@example.org,";
+    const ken = "Ken,West970,ken970@example.org,";
+    await runTwice(withIds(`,Jo,Jo970,5,${anne}`));
+    await runTwice(withIds(`Z-970,Jo,Jo970,5,${ken}`), { possibleDuplicate: "same" });
+    await runTwice(withIds(`Y-970,Jo,Jo970,5,${ken}`), { possibleDuplicate: "same" });
+    for (const [rows, grade] of [
+      [[`Z-970,Jo,Jo970,6,${ken}`, `,Jo,Jo970,5,${anne}`], 5],
+      [[`,Jo,Jo970,5,${anne}`, `Z-970,Jo,Jo970,6,${ken}`], 6],
+      [[`Z-970,Jo,Jo970,7,${ken}`, `Y-970,Jo,Jo970,8,${ken}`], 8],
+      [[`Y-970,Jo,Jo970,8,${ken}`, `Z-970,Jo,Jo970,7,${ken}`], 7],
+    ] as const) {
+      const check = await office.imports.preview({ csv: withIds(...rows), decisions: {} });
+      await runTwice(withIds(...rows));
+      expect(await grades()).toEqual([grade]);
+      // Shown as saved, on the row that has it.
+      const updates = check.changes.filter((c) => c.record === "student" && c.action === "update");
+      expect(updates.map((c) => [c.line, c.gradeLevel])).toEqual(
+        updates.length ? [[3, grade]] : [],
+      );
+    }
+  });
+
+  it("shows a new student on the row whose details are saved, in one family too", async () => {
+    const { check, students } = await runTwice(
+      withIds(
+        "GG,Maya,Wolf970,5,Abe,Wolf970,a970@example.org,",
+        "GG,Mya,Wolf970,6,Mary,Wolf970,a970@example.org,",
+      ),
+      { sameIdDifferentDetails: "same" },
+    );
+    expect(students).toEqual(["Mya 6"]);
+    expect(check.changes.map((c) => [c.record, c.line, c.name])).toEqual([
+      ["family", 2, "Wolf970 family"],
+      ["student", 3, "Mya Wolf970"],
+      ["guardian", 2, "Abe Wolf970"],
+      ["guardian", 3, "Mary Wolf970"],
+    ]);
   });
 
   it("names the accounts that end up linked, whatever name the file has for them", async () => {

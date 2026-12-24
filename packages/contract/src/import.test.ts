@@ -664,7 +664,7 @@ describe("a new child on several rows", () => {
         f.students.map((s) => s.line),
       );
     expect(students("add")).toEqual([[2, 3]]);
-    expect(students("same")).toEqual([[2]]);
+    expect(students("same")).toEqual([[3]]);
   });
 });
 

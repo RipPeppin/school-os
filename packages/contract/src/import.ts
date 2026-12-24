@@ -360,7 +360,7 @@ export function proposeFamilies(
     rowLines: members.map((m) => got(rows[m]).line),
     matchedBy: [...new Set(members.flatMap((m) => [...(via.get(m) ?? [])]))],
   }));
-  const here = peopleHere(existing, refs);
+  const here = peopleHere(existing, refs, knownFamilies);
   const rowAt = firstBy(rows, (r) => String(r.line));
   const bySurname = firstBy(rows, (r) => r.guardian.familyName.toLowerCase());
   const rowsOf = (f: ProposedFamily) => f.rowLines.map((l) => got(rowAt.get(String(l))));
@@ -372,8 +372,12 @@ export function proposeFamilies(
   const surnames = new Map(
     families.map((f) => [f, new Set(rowsOf(f).map((r) => r.guardian.familyName.toLowerCase()))]),
   );
+  const keys = studentKeys(rows, families, here);
+  const keyOfRow = (r: ImportRow) => got(keys.get(r.line));
   // A family whose students were all imported before was settled then; a re-run doesn't ask again.
-  const settled = new Set(families.filter((f) => rowsOf(f).every((r) => here.knownStudent(r))));
+  const settled = new Set(
+    families.filter((f) => rowsOf(f).every((r) => here.byId.has(keyOfRow(r)))),
+  );
   const uncertain: Uncertain[] = [];
   // Two families with the same surname and no shared contact may be one family with old details.
   for (let a = 0; a < families.length; a++) {
@@ -415,44 +419,24 @@ export function proposeFamilies(
         });
     }
   }
-  // A student who may already be in school-os: same name and grade. One found by source ID is no question.
-  // Rows with the same source ID are one student, so they are one question.
-  const newRows = rows.filter((r) => !here.knownStudent(r));
-  const byId = new Map<string, ImportRow[]>();
-  const byName = new Map<string, ImportRow[]>();
-  const add = (to: Map<string, ImportRow[]>, key: string, r: ImportRow) => {
-    const same = to.get(key);
-    if (same) same.push(r);
-    else to.set(key, [r]);
-  };
-  // A row with no ID is the child its own family lists by that name with one.
-  const inFamily = (r: ImportRow) => keyOf(familyKeyOf(r.line), rowKey(r.student));
-  const withId = new Set(newRows.filter((r) => r.student.sourceId).map(inFamily));
-  for (const r of newRows) {
-    if (r.student.sourceId) add(byId, r.student.sourceId, r);
-    else if (!withId.has(inFamily(r)) && !here.sameStudents(r.student).length)
-      add(byName, rowKey(r.student), r);
-  }
   const familyKeysOf = (some: ImportRow[]) => [...new Set(some.map((r) => familyKeyOf(r.line)))];
-  const asked = new Set<string>();
-  for (const r of newRows) {
-    const { sourceId } = r.student;
-    const [match] = here.sameStudents(r.student);
-    if (!match || (sourceId && asked.has(sourceId))) continue;
-    if (sourceId) asked.add(sourceId);
-    // The matching row first: the question names its student.
-    const same = [...new Set([r, ...((sourceId && byId.get(sourceId)) || [])])];
-    uncertain.push({
-      id: `dup-${r.line}`,
-      kind: "possibleDuplicate",
-      lines: same.map((o) => o.line),
-      familyKeys: familyKeysOf(same),
-      detail: match.id,
-    });
-  }
-  // A new student's ID on rows with another name or grade: one student, or a wrong ID in the file.
-  for (const [sourceId, same] of byId)
-    if (new Set(same.map((r) => rowKey(r.student))).size > 1)
+  const byStudent = groupBy(rows, keyOfRow);
+  for (const [key, same] of byStudent) {
+    if (here.byId.has(key)) continue;
+    // A student who may already be in school-os: same name and grade. One question per student, and the
+    // matching row first: the question names its student.
+    const alike = same.find((r) => here.studentLike(r));
+    if (alike)
+      uncertain.push({
+        id: `dup-${alike.line}`,
+        kind: "possibleDuplicate",
+        lines: [...new Set([alike, ...same])].map((r) => r.line),
+        familyKeys: familyKeysOf(same),
+        detail: got(here.studentLike(alike)).id,
+      });
+    // A new student's ID on rows with another name or grade: one student, or a wrong ID in the file.
+    const sourceId = same.find((r) => r.student.sourceId)?.student.sourceId;
+    if (sourceId && new Set(same.map((r) => rowKey(r.student))).size > 1)
       uncertain.push({
         id: `id-${sourceId}`,
         kind: "sameIdDifferentDetails",
@@ -460,18 +444,27 @@ export function proposeFamilies(
         familyKeys: familyKeysOf(same),
         detail: sourceId,
       });
-  // New rows with one name and grade, no ID and no shared contact: one child with two homes, or two children.
-  for (const same of byName.values()) {
-    const familyKeys = familyKeysOf(same);
-    const { line, student } = got(same[0]);
-    if (familyKeys.length > 1)
-      uncertain.push({
-        id: `name-${line}`,
-        kind: "sameNameNoId",
-        lines: same.map((r) => r.line),
-        familyKeys,
-        detail: `${student.givenName} ${student.familyName}`,
-      });
+  }
+  // Rows with one name and grade that nothing tells apart: no ID, no shared contact and nobody like them
+  // here. One child with two homes, or two children. One student with an ID may be theirs; of two, which?
+  for (const alike of groupBy(rows, (r) => rowKey(r.student)).values()) {
+    const first = got(alike[0]);
+    if (here.studentLike(first)) continue;
+    const unnamed = new Set(
+      [...new Set(alike.map(keyOfRow))].filter(
+        (key) => !here.byId.has(key) && got(byStudent.get(key)).every((r) => !r.student.sourceId),
+      ),
+    );
+    const named = new Set(alike.map(keyOfRow).filter((key) => !unnamed.has(key)));
+    if (!unnamed.size || unnamed.size + Number(named.size === 1) < 2) continue;
+    const asked = alike.filter((r) => named.size === 1 || unnamed.has(keyOfRow(r)));
+    uncertain.push({
+      id: `name-${got(asked[0]).line}`,
+      kind: "sameNameNoId",
+      lines: asked.map((r) => r.line),
+      familyKeys: familyKeysOf(asked),
+      detail: `${first.student.givenName} ${first.student.familyName}`,
+    });
   }
   // A guardian here listed only with children they don't already have: perhaps another person with
   // the same contact, or a second household. Asked once per guardian; a new sibling beside a known child isn't.
@@ -487,7 +480,7 @@ export function proposeFamilies(
     if (!theirs.size) continue;
     // Their own child: found as the rest of the import finds students, or by name and grade among theirs.
     const theirChild = (r: ImportRow) => {
-      const childId = here.knownStudent(r)?.id;
+      const childId = here.byId.get(keyOfRow(r))?.id;
       return childId
         ? theirs.has(childId)
         : here.sameStudents(r.student).some((p) => theirs.has(p.id));
@@ -509,6 +502,18 @@ const lower = (v: string) => v.trim().toLowerCase();
 /** Several values as one map key. */
 const keyOf = (...parts: (string | number | undefined)[]) => JSON.stringify(parts);
 
+/** The items with each key, both in their first order. */
+function groupBy<T>(items: Iterable<T>, key: (item: T) => string) {
+  const groups = new Map<string, T[]>();
+  for (const item of items) {
+    const k = key(item);
+    const group = groups.get(k);
+    if (group) group.push(item);
+    else groups.set(k, [item]);
+  }
+  return groups;
+}
+
 /** Of the items found in a list, the one that comes first in it. */
 function earliestIn<T>(items: readonly T[]) {
   const position = new Map(items.map((item, i) => [item, i]));
@@ -521,7 +526,7 @@ function earliestIn<T>(items: readonly T[]) {
 }
 
 /** Finds the people already here that a file's rows name, from indexes built once for the whole file. */
-function peopleHere(people: Person[], refs: ImportRef[]) {
+function peopleHere(people: Person[], refs: ImportRef[], families: FamilyLinks[]) {
   const personRefs = refs.filter((r) => r.kind === "person");
   const refAt = firstBy(personRefs, (r) => keyOf(r.source, r.sourceId));
   const byId = firstBy(people, (p) => p.id);
@@ -535,53 +540,148 @@ function peopleHere(people: Person[], refs: ImportRef[]) {
   });
   const nameAndGrade = (s: Pick<Person, "givenName" | "familyName" | "gradeLevel">) =>
     keyOf(lower(s.givenName), lower(s.familyName), s.gradeLevel);
-  const students = new Map<string, Person[]>();
-  for (const p of people) {
-    if (!hasRole(p, "student")) continue;
-    const k = nameAndGrade(p);
-    const same = students.get(k);
-    if (same) same.push(p);
-    else students.set(k, [p]);
-  }
+  const students = groupBy(
+    people.filter((p) => hasRole(p, "student")),
+    nameAndGrade,
+  );
   const firstPerson = earliestIn(people);
-  const firstRef = earliestIn(personRefs);
   const personOf = (ref: ImportRef | undefined) => ref && byId.get(ref.recordId);
-  /** The students here with a file row's name and grade. */
-  const sameStudents = (s: ImportRow["student"]) => students.get(nameAndGrade(s)) ?? [];
+  /** The students here with a file row's name and grade, and the one a row like it was imported as. */
+  const sameStudents = (s: ImportRow["student"]) => {
+    const imported = personOf(refAt.get(keyOf(ROW_SOURCE, rowKey(s))));
+    return [
+      ...new Set([...(students.get(nameAndGrade(s)) ?? []), ...(imported ? [imported] : [])]),
+    ];
+  };
+  /**
+   * Someone already here a file's guardian is: their email with the same given name (couples share
+   * family addresses), or their phone with the same full name (families share phones).
+   */
+  const guardian = (g: ImportRow["guardian"]) =>
+    firstPerson([
+      g.email ? byEmail.get(keyOf(g.email, lower(g.givenName))) : undefined,
+      g.phone ? byPhone.get(keyOf(g.phone, lower(g.givenName), lower(g.familyName))) : undefined,
+    ]);
+  const guardiansOf = new Map<PersonId, Set<PersonId>>();
+  for (const f of families)
+    for (const id of f.studentIds)
+      guardiansOf.set(id, new Set([...(guardiansOf.get(id) ?? []), ...f.guardianIds]));
+  /** A child's parents here with a file guardian's name: as an import stored it, or as the family has it. */
+  const parentsNamed = (childId: PersonId, g: ImportRow["guardian"]) => {
+    const imported = personOf(refAt.get(keyOf(GUARDIAN_SOURCE, guardianKey(childId, g))));
+    const family = [...(guardiansOf.get(childId) ?? [])].flatMap((id) => byId.get(id) ?? []);
+    return [
+      ...(imported ? [imported] : []),
+      ...family.filter((p) => guardianKey(childId, p) === guardianKey(childId, g)),
+    ];
+  };
+  const emails = new Set(people.flatMap((p) => normalizeEmail(p.email) ?? []));
+  /**
+   * The parent of a child here that a file's guardian is. A name alone can be someone else's: any contact
+   * in the file must be theirs, or an email they were added without because someone else has it.
+   */
+  const parentOf = (childId: PersonId, g: ImportRow["guardian"]) =>
+    parentsNamed(childId, g).find(
+      (p) =>
+        guardian(g)?.id === p.id ||
+        ((!g.email || (p.email ? normalizeEmail(p.email) === g.email : emails.has(g.email))) &&
+          (!g.phone || normalizePhone(p.phone) === g.phone)),
+    );
   return {
     byId,
     sameStudents,
+    guardian,
     /** Whether a run already stored this ref, so the next one keeps it as it is. */
     hasRef: (r: ImportRef) => refAt.has(keyOf(r.source, r.sourceId)),
-    /** The student a row was imported as, if they're still here: by its source ID, or else by its row key. */
-    knownStudent({ student: s, guardian }: ImportRow) {
-      if (s.sourceId) return personOf(refAt.get(keyOf("csv", s.sourceId)));
-      // Two students here with the row's name and grade: the key can't tell them apart. The parent
-      // an import stored for one of them can; otherwise ask.
-      const same = sameStudents(s);
-      if (same.length > 1) {
-        const theirs = same.filter((p) =>
-          refAt.has(keyOf(GUARDIAN_SOURCE, guardianKey(p.id, guardian))),
-        );
-        return guardian.givenName && theirs.length === 1 ? theirs[0] : undefined;
-      }
-      return personOf(refAt.get(keyOf(ROW_SOURCE, rowKey(s))));
+    /** Who a new row may be: of students alike, the one with a parent of that name. */
+    studentLike: (r: ImportRow) => {
+      const same = sameStudents(r.student);
+      return same.find((p) => parentsNamed(p.id, r.guardian).length) ?? same[0];
     },
     /**
-     * Someone already here a file's guardian is: their email with the same given name (couples share
-     * family addresses), or their phone with the same full name (families share phones).
+     * The student a row was imported as, if they're still here: by its source ID, or else by its name and
+     * grade with the same parent. Two children can share a name, so without that parent the office is asked.
      */
-    guardian: (g: ImportRow["guardian"]) =>
-      firstPerson([
-        g.email ? byEmail.get(keyOf(g.email, lower(g.givenName))) : undefined,
-        g.phone ? byPhone.get(keyOf(g.phone, lower(g.givenName), lower(g.familyName))) : undefined,
-      ]),
-    /** A guardian imported before for one of these children, found by the key the commit stored. */
-    guardianByChild: (childIds: PersonId[], g: ImportRow["guardian"]) =>
-      personOf(
-        firstRef(childIds.map((id) => refAt.get(keyOf(GUARDIAN_SOURCE, guardianKey(id, g))))),
-      ),
+    knownStudent({ student: s, guardian: g }: ImportRow) {
+      if (s.sourceId) return personOf(refAt.get(keyOf("csv", s.sourceId)));
+      const imported = personOf(refAt.get(keyOf(ROW_SOURCE, rowKey(s))));
+      const same = sameStudents(s);
+      if (!g.givenName) return same.length > 1 ? undefined : imported;
+      const theirs = same.filter(
+        (p) =>
+          (p === imported || refAt.has(keyOf(GUARDIAN_SOURCE, guardianKey(p.id, g)))) &&
+          parentOf(p.id, g),
+      );
+      return theirs.length === 1 ? theirs[0] : undefined;
+    },
+    /** A guardian who is already a parent of one of these children. */
+    guardianByChild: (childIds: PersonId[], g: ImportRow["guardian"]) => {
+      for (const id of childIds) {
+        const parent = parentOf(id, g);
+        if (parent) return parent;
+      }
+      return undefined;
+    },
   };
+}
+
+/** The office's answers about students, by line. */
+type StudentAnswers = {
+  skipLines: ReadonlySet<number>;
+  /** Rows that are a student already here: that student's ID. */
+  sameAs: ReadonlyMap<number, PersonId>;
+  /** Rows asked about for their name: equal for one student. */
+  childOf: ReadonlyMap<number, string>;
+};
+const NO_ANSWERS: StudentAnswers = { skipLines: new Set(), sameAs: new Map(), childOf: new Map() };
+
+/**
+ * Which student each row is, by line; rows of one student have one key. It is the ID of a person here, or
+ * else the row's source ID, or else its family with its name and grade. Rows left out have none.
+ */
+function studentKeys(
+  rows: ImportRow[],
+  families: ProposedFamily[],
+  here: ReturnType<typeof peopleHere>,
+  { skipLines, sameAs, childOf }: StudentAnswers = NO_ANSWERS,
+) {
+  const rowAt = new Map(rows.map((r) => [r.line, r]));
+  const keys = new Map<number, string>();
+  const answered = new Map<string, string>();
+  for (const r of rows) {
+    if (skipLines.has(r.line)) continue;
+    const { sourceId } = r.student;
+    const key =
+      here.knownStudent(r)?.id ??
+      sameAs.get(r.line) ??
+      (sourceId ? keyOf("csv", sourceId) : undefined);
+    if (!key) continue;
+    keys.set(r.line, key);
+    const answer = childOf.get(r.line);
+    if (answer) answered.set(answer, key);
+  }
+  for (const fam of families) {
+    const famRows = fam.rowLines.flatMap((line) =>
+      skipLines.has(line) ? [] : (rowAt.get(line) ?? []),
+    );
+    // A row nothing else names is the child its own family lists by that name.
+    const named = firstBy(
+      famRows.filter((r) => keys.has(r.line)),
+      (r) => rowKey(r.student),
+    );
+    for (const { line, student } of famRows) {
+      if (keys.has(line)) continue;
+      const answer = childOf.get(line);
+      const listed = named.get(rowKey(student));
+      keys.set(
+        line,
+        answer
+          ? (answered.get(answer) ?? answer)
+          : ((listed && keys.get(listed.line)) ?? keyOf(fam.key, rowKey(student))),
+      );
+    }
+  }
+  return keys;
 }
 
 /**
@@ -599,13 +699,15 @@ export function applyDecisions(
   const skipLines = new Set<number>();
   /** Rows the office said are a student already here, by line: that student's ID. */
   const sameAs = new Map<number, PersonId>();
-  /** Rows the office was asked about with one name and no ID, by line: equal for one student. */
+  /** Rows the office was asked about for their name, by line: equal for one student. */
   const childOf = new Map<number, string>();
   const familyAt = new Map(families.flatMap((f) => f.rowLines.map((l) => [l, f.key] as const)));
   for (const u of uncertain) {
     const d = decisions[u.id];
     if (u.kind === "sameNameNoId")
-      u.lines.forEach((l) => childOf.set(l, d === "same" ? u.id : (familyAt.get(l) ?? u.id)));
+      u.lines.forEach((l) =>
+        childOf.set(l, keyOf(u.id, d === "same" ? undefined : familyAt.get(l))),
+      );
     if (u.kind === "possibleDuplicate" && d === "same")
       u.lines.forEach((l) => sameAs.set(l, PersonId.parse(u.detail)));
     // A shared phone across surnames is either one family or a mistake to fix in the file and re-import;
@@ -640,6 +742,12 @@ const ROW_SOURCE = "csv-row";
 const rowKey = (s: ImportRow["student"]) =>
   `${lower(s.givenName)} ${lower(s.familyName)}/${s.gradeLevel}`;
 
+/** How a re-run finds a row's student: by its source ID, or else its row key. */
+const studentRef = (s: ImportRow["student"]) =>
+  s.sourceId
+    ? { source: "csv", sourceId: s.sourceId }
+    : { source: ROW_SOURCE, sourceId: rowKey(s) };
+
 /** Guardians' import refs: the source that keys a guardian by a child, so one with no email or phone is found again. */
 const GUARDIAN_SOURCE = "csv-guardian";
 const guardianKey = (studentId: string, g: { givenName: string; familyName: string }) =>
@@ -647,7 +755,7 @@ const guardianKey = (studentId: string, g: { givenName: string; familyName: stri
 
 /**
  * The refs a commit stores for one planned family, once its people have IDs (in plan order): each
- * student's source ID or row key, and each guardian keyed by every child of the family, so a re-run finds them all.
+ * student's source IDs and row keys, and each guardian keyed by every child of the family, so a re-run finds them all.
  */
 export function importRefsFor(
   fam: ImportPlan["families"][number],
@@ -659,13 +767,9 @@ export function importRefsFor(
     return id ? [{ ...s, id }] : [];
   });
   return [
-    ...students.map((s) => ({
-      kind: "person" as const,
-      ...(s.sourceId
-        ? { source: "csv", sourceId: s.sourceId }
-        : { source: ROW_SOURCE, sourceId: rowKey(s) }),
-      recordId: s.id,
-    })),
+    ...students.flatMap((s) =>
+      s.sources.map((source) => ({ kind: "person" as const, ...source, recordId: s.id })),
+    ),
     ...fam.guardians.flatMap((g, i) => {
       const recordId = guardianIds[i];
       return recordId
@@ -698,13 +802,17 @@ export type ImportPlan = {
     /** A re-run adds to the family the known students are already in. */
     existingFamilyId?: string | undefined;
     /**
-     * `existingId`: found by source ID, so updated instead of added. A child with two homes is in two
+     * Each with the details and line of the last row that names them, which is what is saved.
+     * `existingId`: already here, so updated instead of added. A child with two homes is in two
      * families with the same `key`: one person.
      */
     students: (ImportRow["student"] & {
       line: number;
+      /** The first row that names them in this family. */
+      familyLine: number;
       key: string;
       existingId?: PersonId | undefined;
+      sources: Pick<ImportRef, "source" | "sourceId">[];
     })[];
     /** One per person: rows repeating a guardian's name with the same email or phone are one guardian. */
     guardians: (ImportRow["guardian"] & {
@@ -727,9 +835,6 @@ type Named = { givenName: string; familyName: string; existingId?: PersonId | un
 /** A change while the plan is made: who it is about, named once every row's updates are known. */
 type Draft = Omit<ImportChange, "name" | "child"> & { name: string | Named; child?: Named };
 
-/** How much a row does to a student: their details, only their stored ID, or nothing. */
-const weight = (c: Draft) => (c.action === "skip" ? 0 : c.reason === "matched" ? 1 : 2);
-
 /** What a commit adds, from the rows and the decided families. Storage-free, so every server adds the same. */
 export function planImport(
   rows: ImportRow[],
@@ -744,7 +849,7 @@ export function planImport(
   // One person per email address (sign-in finds people by it): a new guardian whose address someone
   // already has is added without it, keeping their phone.
   const taken = new Set(existing.flatMap((p) => normalizeEmail(p.email) ?? []));
-  const here = peopleHere(existing, known.refs ?? []);
+  const here = peopleHere(existing, known.refs ?? [], known.families ?? []);
   const edited = new Set(known.edited);
   const links = new Set(known.links?.map((l) => keyOf(l.guardianId, l.studentId)));
   /** Already sees the child: the link is there, and so is the parent role it needs. */
@@ -752,8 +857,8 @@ export function planImport(
     const guardian = here.byId.get(guardianId);
     return !!guardian && hasRole(guardian, "parent") && links.has(keyOf(guardianId, studentId));
   };
-  // Where each person here is in `changes`: they may be on several rows, and are listed once.
-  const studentAt = new Map<string, number>();
+  // People may be on several rows, and are listed once.
+  const listed = new Set<string>();
   const guardianAt = new Map<PersonId, number>();
   const updates = new Map<PersonId, ImportPlan["updates"][number]>();
   /** Someone here goes by their account's name as the import leaves it, never by the file's. */
@@ -771,13 +876,15 @@ export function planImport(
   const familiesWith = new Map<PersonId, FamilyLinks[]>();
   for (const f of known.families ?? [])
     for (const id of f.studentIds) familiesWith.set(id, [...(familiesWith.get(id) ?? []), f]);
-  // Rows with one ID that disagree: the last one's name and grade, so the same file saves the same again.
-  const lastWithId = new Map(
-    rows.flatMap(({ line, student }) =>
-      student.sourceId && !skipLines.has(line) ? [[student.sourceId, student] as const] : [],
-    ),
+  const keys = studentKeys(rows, families, here, { skipLines, sameAs, childOf });
+  const byStudent = groupBy(
+    rows.filter((r) => !skipLines.has(r.line)),
+    (r) => got(keys.get(r.line)),
   );
-  const planned: ImportPlan["families"] = [];
+  const drafts: (ImportPlan["families"][number] & {
+    line: number;
+    family: FamilyLinks | undefined;
+  })[] = [];
   for (const fam of families) {
     // In file order, whatever order the families were joined in.
     const famRows = [...new Set(fam.rowLines)]
@@ -786,29 +893,22 @@ export function planImport(
       .sort((a, b) => a - b)
       .map((i) => got(rows[i]));
     if (!famRows.length) continue;
-    // A child listed once per guardian is one child: the same source ID, or else the same name and grade.
-    const students = famRows
-      .map((r) => {
-        const { sourceId } = r.student;
-        const existingId = here.knownStudent(r)?.id ?? sameAs.get(r.line);
-        const child = childOf.get(r.line) ?? `line ${r.line}`;
-        return {
-          ...((sourceId && lastWithId.get(sourceId)) || r.student),
-          line: r.line,
-          existingId,
-          key: existingId ?? (sourceId ? keyOf("csv", sourceId) : keyOf(child, rowKey(r.student))),
-        };
-      })
-      // Rows with an ID first, so a child on rows with and without one keeps it.
-      .sort((a, b) => Number(!a.sourceId) - Number(!b.sourceId))
-      .filter(
-        (st, i, all) =>
-          all.findIndex((o) =>
-            o.sourceId && st.sourceId
-              ? o.sourceId === st.sourceId
-              : rowKey(o) === rowKey(st) && childOf.get(o.line) === childOf.get(st.line),
-          ) === i,
+    const students = [...firstBy(famRows, (r) => keys.get(r.line))].map(([key, first]) => {
+      const theirRows = got(byStudent.get(key));
+      const { student, line } = got(theirRows.at(-1));
+      const sources = firstBy(
+        theirRows.map((r) => studentRef(r.student)),
+        (ref) => keyOf(ref.source, ref.sourceId),
       );
+      return {
+        ...student,
+        line,
+        familyLine: first.line,
+        key,
+        existingId: here.byId.get(key)?.id,
+        sources: [...sources.values()],
+      };
+    });
     const childIds = students.flatMap((s) => s.existingId ?? []);
     const guardians = famRows
       .filter((r) => {
@@ -836,19 +936,33 @@ export function planImport(
         taken.add(g.email);
         return g;
       });
-    // A child with two homes is in two families: these rows are the one with their parent.
+    // A child with two homes is in two families: these rows are the one with their parent. A new parent
+    // joins their family, but brings no other child into it: its parents would get messages about them.
     const theirFamilies = childIds.flatMap((id) => familiesWith.get(id) ?? []);
     const family =
       firstFamily(
         theirFamilies.filter((f) =>
           guardians.some((g) => g.existingId && f.guardianIds.includes(g.existingId)),
         ),
-      ) ?? firstFamily(theirFamilies);
-    const existingFamilyId = family?.id;
+      ) ??
+      firstFamily(
+        theirFamilies.filter((f) =>
+          students.every((s) => s.existingId && f.studentIds.includes(s.existingId)),
+        ),
+      );
     const name = `${got(famRows[0]).guardian.familyName || got(famRows[0]).student.familyName} family`;
-    if (!existingFamilyId)
-      changes.push({ line: got(famRows[0]).line, record: "family", action: "create", name });
+    const { line } = got(famRows[0]);
+    drafts.push({ name, line, family, existingFamilyId: family?.id, students, guardians });
+  }
+  const homes = groupBy(
+    drafts.flatMap(({ students, guardians }) => students.map(({ key }) => ({ key, guardians }))),
+    (h) => h.key,
+  );
+  for (const { name, line, family, students, guardians } of drafts) {
+    if (!family) changes.push({ line, record: "family", action: "create", name });
     for (const s of students) {
+      if (listed.has(s.key)) continue;
+      listed.add(s.key);
       const before = s.existingId && here.byId.get(s.existingId);
       const same =
         before &&
@@ -856,9 +970,13 @@ export function planImport(
         before.familyName === s.familyName &&
         before.gradeLevel === s.gradeLevel;
       // New IDs from the file to store, so the next run finds this child and their parents without asking.
-      const theirs = guardians.flatMap((g) =>
-        before && g.existingId && linked(g.existingId, before.id) ? [{ g, id: g.existingId }] : [],
-      );
+      const theirs = got(homes.get(s.key))
+        .flatMap((h) => h.guardians)
+        .flatMap((g) =>
+          before && g.existingId && linked(g.existingId, before.id)
+            ? [{ g, id: g.existingId }]
+            : [],
+        );
       const matched =
         before &&
         importRefsFor(
@@ -866,7 +984,7 @@ export function planImport(
           [before.id],
           theirs.map(({ id }) => id),
         ).some((r) => !here.hasRef(r));
-      const change: Draft = {
+      changes.push({
         line: s.line,
         record: "student",
         action: !before ? "create" : same && !matched ? "skip" : "update",
@@ -874,18 +992,7 @@ export function planImport(
         ...(same ? { reason: matched ? "matched" : "unchanged" } : {}),
         ...(before && !same ? { gradeLevel: s.gradeLevel } : {}),
         ...(before && !same && edited.has(before.id) ? { flag: "editedSinceImport" as const } : {}),
-      };
-      const at = studentAt.get(s.key);
-      const shown = at === undefined ? undefined : changes[at];
-      if (at !== undefined && shown) {
-        // On several rows: listed once, at the last one that does the most.
-        const more = weight(change) - weight(shown);
-        if (more < 0 || (more === 0 && change.line < shown.line)) continue;
-        changes[at] = change;
-      } else {
-        studentAt.set(s.key, changes.length);
-        changes.push(change);
-      }
+      });
       if (before && !same)
         updates.set(before.id, {
           id: before.id,
@@ -920,7 +1027,7 @@ export function planImport(
         if (linking.has(pair)) continue;
         linking.add(pair);
         changes.push({
-          line: Math.max(g.line, s.line),
+          line: Math.max(g.line, s.familyLine),
           record: "link",
           action: "create",
           name: g,
@@ -929,7 +1036,9 @@ export function planImport(
         });
       }
     // Someone here who joins the family without a new link, which would already say so.
-    for (const p of family ? [...students, ...guardians] : []) {
+    for (const p of family
+      ? [...students.map((s) => ({ ...s, line: s.familyLine })), ...guardians]
+      : []) {
       const id = p.existingId;
       if (!id || joining.has(keyOf(family?.id, id))) continue;
       if (family?.studentIds.includes(id) || family?.guardianIds.includes(id)) continue;
@@ -942,10 +1051,9 @@ export function planImport(
         reason: "joinsFamily",
       });
     }
-    planned.push({ name, existingFamilyId, students, guardians });
   }
   const newParents = [
-    ...new Set(planned.flatMap((f) => f.guardians.flatMap((g) => g.existingId ?? []))),
+    ...new Set(drafts.flatMap((f) => f.guardians.flatMap((g) => g.existingId ?? []))),
   ].filter((id) => !hasRole(got(here.byId.get(id)), "parent"));
   for (const id of newParents) {
     const at = got(guardianAt.get(id));
@@ -956,7 +1064,7 @@ export function planImport(
     .sort((a, b) => a - b)
     .map((line) => ({ line, code: "decidedSkip" as const }));
   return {
-    families: planned,
+    families: drafts,
     updates: [...updates.values()],
     newParents,
     rowsSkipped,

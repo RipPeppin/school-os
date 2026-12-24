@@ -106,7 +106,7 @@ export const importStrings = {
   chooseHelp:
     "Save your spreadsheet as CSV UTF-8 with the template's columns. Children who share a parent email or phone become one family. Include each student's ID from your old system, so importing the same file again updates students instead of adding them twice. You check everything before anything is added.",
   chooseFile: "Choose a CSV file",
-  fileHint: "One row per student, with one parent or guardian",
+  fileHint: "One row for each parent of a student",
   readFailed: "This file couldn't be opened. Choose it again, or save it as CSV first.",
   tooBig: "This file is over 20 MB. Split it into smaller files and import each one.",
   notUtf8:
@@ -162,6 +162,7 @@ export const importStrings = {
   decideTitle: "Needs your decision",
   decideHelp: "Nothing is joined or left out unless you say so.",
   decision: "Decision",
+  decisionAbout: "Decision about {{name}}",
   lineWho: "Line {{line}}: {{name}}",
   linkWho: "Line {{line}}: {{name}}, as a parent of {{child}}",
   line: "Line {{line}}",
@@ -172,7 +173,7 @@ export const importStrings = {
     sameIdDifferentDetails:
       "These rows have the same student ID, {{detail}}, but different names or grades. If they are one student, the last row's name and grade are saved.",
     sameNameNoId:
-      "These rows have the same student name and grade but no student ID, so they may be one student.",
+      "These rows have the same student name and grade, but not all have a student ID, so they may be one student.",
     guardianOtherChildren:
       "{{detail}} is already in school-os with other children. Check it is the same person before adding these.",
   },
