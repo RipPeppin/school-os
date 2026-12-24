@@ -1,6 +1,12 @@
 // Each home screen in one request, built from the same reads as the screens they link to, so the
 // same permission checks apply (issue 445). Lists are cut to what the screen shows (HOME_LIMITS).
-import { HOME_LIMITS, usesStaffHub, type HomeMeeting, type HomeMessage } from "@school-os/contract";
+import {
+  HOME_LIMITS,
+  scoreAsCounted,
+  usesStaffHub,
+  type HomeMeeting,
+  type HomeMessage,
+} from "@school-os/contract";
 import { hubPlain } from "@school-os/contract/staff-text";
 import { inArray } from "drizzle-orm";
 import { authed, isStaff, schoolWide, type SignedIn } from "./access.ts";
@@ -30,7 +36,12 @@ export const home = {
     ]);
     const recentGrades = grades
       .flatMap((g) =>
-        g.recent.map((r) => ({ ...r, course: g.section.courseName, sectionId: g.section.id })),
+        g.recent.map((r) => ({
+          ...r,
+          counted: scoreAsCounted(r.result, r.lineItem, g.rules, g.dueDates),
+          course: g.section.courseName,
+          sectionId: g.section.id,
+        })),
       )
       .sort((a, b) => (b.result.gradedAt ?? "").localeCompare(a.result.gradedAt ?? ""))
       .slice(0, HOME_LIMITS.grades);

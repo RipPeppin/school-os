@@ -15,6 +15,8 @@ export const CLASS_ABILITIES = [
   "viewWork",
   /** Set and grade work. */
   "changeGrades",
+  /** Correct grades in a grading period that has closed, unless the school lets no one (issue 893). */
+  "changeClosedGrades",
   /** Post notices to families: a class, a grade or the school; school-wide holders may mark them urgent. */
   "sendAnnouncements",
   /** Start conversations with families. */
@@ -129,6 +131,7 @@ const NEEDS: Partial<Record<Ability, Ability>> = {
   viewAssignments: "viewStudents",
   viewWork: "viewAssignments",
   changeGrades: "viewWork",
+  changeClosedGrades: "changeGrades",
   startConversations: "viewStudents",
   keepRegister: "viewStudents",
   grantCover: "viewStudents",

@@ -9,7 +9,7 @@ import * as audit from "./audit.ts";
 import {
   type Assignment,
   dueAtFor,
-  heldResult,
+  familyResult,
   holds,
   workView,
   isScheduled,
@@ -21,13 +21,14 @@ import {
   todoState,
   TURNED_IN,
 } from "@school-os/contract";
-import { and, desc, eq, gte, inArray, lt, or, type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNull, lt, or, type SQL, sql } from "drizzle-orm";
 import type { MaterialSearch } from "./search-materials.ts";
 import { containsText } from "./search-query.ts";
 import {
   can,
   factsOf,
   inForceOn,
+  lockClosedAccess,
   ownStudentId,
   sectionIdsOf,
   authed,
@@ -40,7 +41,11 @@ import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
 import {
   categoryOrder,
   grade,
+  countedFor,
+  graderOf,
   lineItemFor,
+  lockWork,
+  lockWorkToChange,
   missingWork,
   recordHandIn,
   seenResultOf,
@@ -49,6 +54,7 @@ import {
   setLineItemPosted,
   toLineItem,
   toResult,
+  workStatusSql,
 } from "./gradebook.ts";
 import { checkPickable, inOrder, standardsOn } from "./standard-tags.ts";
 import { addWorkToUnit } from "./units.ts";
@@ -118,11 +124,12 @@ export const studentDueDates = batched(async (db: SchoolDb, ids: PersonId[]) =>
  */
 export async function handIn(
   tx: SchoolDb,
-  row: LineItemRow,
+  found: LineItemRow,
   studentId: PersonId,
   work: Pick<Submission, "text" | "attachments">,
   submittedAt?: string,
 ) {
+  const row = await lockWork(tx, found.id, null);
   const at = submittedAt ?? (await schoolNow(tx));
   const dueAt = dueAtFor(row, studentId, await dueDatesOf(tx, row.id, studentId));
   const submission = {
@@ -142,6 +149,7 @@ export async function handIn(
   const result = await recordHandIn(tx, {
     schoolId: row.schoolId,
     lineItemId: row.id,
+    gradingPeriodId: row.gradingPeriodId,
     studentId,
     submittedAt: at,
     dueAt,
@@ -202,7 +210,7 @@ export async function todoFor(context: SignedIn, input: { studentId: PersonId })
   // can stay on the list: due in the window, marked missing, or with this student's own date.
   const window = await dueWork(db, sectionIds, today, addDays(horizon, 1), assignedBefore);
   const inWindow = new Set(window.map((li) => li.id));
-  const moved = [...new Set([...own.map((d) => d.lineItemId), ...missing])]
+  const moved = [...new Set([...own.map((d) => d.lineItemId), ...missing.map((m) => m.lineItemId)])]
     .filter((id) => !inWindow.has(id))
     .sort();
   const work = moved.length
@@ -216,19 +224,15 @@ export async function todoFor(context: SignedIn, input: { studentId: PersonId })
       )
     : new Map<string, never>();
   const rows = work.map((item) => ({ item, result: results.get(item.id) ?? null }));
-  const items = rows
-    .map(({ result: r, item: row }) => {
-      const item = { ...row, dueAt: dueAtFor(row, input.studentId, own) };
-      const due = item.dueAt.slice(0, 10);
-      const result = r && toResult(r.row);
-      const state = todoState(result, due, today);
-      return {
-        item,
-        result: !result || view.seesHeld || r?.posted ? result : heldResult(result),
-        state,
-        due,
-      };
-    })
+  const found = rows.map(({ result: r, item: row }) => {
+    const item = { ...row, dueAt: dueAtFor(row, input.studentId, own) };
+    const due = item.dueAt.slice(0, 10);
+    const result = r && toResult(r.row);
+    const state = todoState(result, due, today);
+    const shown = !result || view.seesHeld ? result : familyResult(result, r?.posted ?? false);
+    return { item, result: shown, state, due };
+  });
+  const items = found
     // Overdue work only when marked missing; otherwise what is due in the next two weeks.
     .filter((x) => onTodoList(x.state, x.result, x.due, today, horizon))
     .sort((a, b) => a.item.dueAt.localeCompare(b.item.dueAt) || a.item.id.localeCompare(b.item.id));
@@ -261,7 +265,8 @@ export async function toGradeFor(context: SignedIn) {
     .where(
       and(
         inArray(t.lineItem.sectionId, ids),
-        eq(t.result.status, "submitted"),
+        eq(workStatusSql, "submitted"),
+        isNull(t.result.score),
         // dueAtFor in SQL: each student's own date, or the class's (issue 197).
         sql`left(coalesce(${t.dueDate.dueAt}, ${t.lineItem.dueAt}), 10) <= ${today}`,
       ),
@@ -311,7 +316,7 @@ export const assignments = {
         .innerJoin(t.lineItem, eq(t.lineItem.id, t.result.lineItemId))
         .innerJoin(t.sectionMember, and(eq(t.sectionMember.personId, t.result.studentId), enrolled))
         .where(
-          and(eq(t.lineItem.sectionId, input.sectionId), inArray(t.result.status, [...TURNED_IN])),
+          and(eq(t.lineItem.sectionId, input.sectionId), inArray(workStatusSql, [...TURNED_IN])),
         )
         .groupBy(t.result.lineItemId),
     ]);
@@ -340,6 +345,7 @@ export const assignments = {
         section,
         submission: null,
         result: null,
+        counted: null,
         standards: (await standardsOn(db, [row]))(row),
       };
     }
@@ -352,11 +358,14 @@ export const assignments = {
     const result = seen?.result ?? null;
     const dueAt = dueAtFor(row, studentId, await dueDatesOf(db, row.id, studentId));
     const [shownClass = section] = await classesFor(context, [section], studentId);
+    const shown = result && !view.seesHeld ? familyResult(result, seen?.posted ?? false) : result;
+    const lineItem = { ...assignment.lineItem, dueAt };
     return {
-      assignment: { ...assignment, lineItem: { ...assignment.lineItem, dueAt } },
+      assignment: { ...assignment, lineItem },
       section: shownClass,
       submission: await submissionOf(db, row.id, studentId),
-      result: result && !view.seesHeld && !seen?.posted ? heldResult(result) : result,
+      result: shown,
+      counted: shown?.score == null ? null : await countedFor(db, row, lineItem, shown),
       standards: (await standardsOn(db, [row]))(row),
     };
   }),
@@ -369,14 +378,10 @@ export const assignments = {
     if (input.id && unitId)
       throw new ORPCError("BAD_REQUEST", { message: "Only new work can start in a unit." });
     const standardIds = input.standardIds && inOrder(input.standardIds);
+    const grader = graderOf(context);
     return db.transaction(async (tx) => {
       // Locked before its date is read, so the date kept is the one the version is checked against.
-      if (input.id && version !== undefined)
-        await tx
-          .select({ id: t.lineItem.id })
-          .from(t.lineItem)
-          .where(eq(t.lineItem.id, input.id))
-          .for("update");
+      if (input.id && version !== undefined) await lockWorkToChange(tx, input.id);
       // Null shows it now: a date already past stays, a later one becomes now.
       const existing = input.id ? await lineItemFor(tx, input.id) : undefined;
       const assignedAt =
@@ -387,6 +392,7 @@ export const assignments = {
       const row = await saveLineItem(
         tx,
         schoolId,
+        grader,
         { ...fields, standardIds, description: description || null, assignedAt },
         // New work starts held, so the teacher posts scores when the whole class is graded.
         { assignedAt, source: "assignments", posted: false },
@@ -412,7 +418,7 @@ export const assignments = {
     );
     const seen = await seenResultOf(db, row.id, viewing.id);
     if (!seen) throw new ORPCError("INTERNAL_SERVER_ERROR");
-    return { submission, result: seen.posted ? seen.result : heldResult(seen.result) };
+    return { submission, result: familyResult(seen.result, seen.posted) };
   }),
 
   queue: os.assignments.queue.handler(async ({ context, input }) => {
@@ -450,13 +456,13 @@ export const assignments = {
   }),
 
   grade: os.assignments.grade.handler(async ({ context, input }) => {
-    const { db, schoolId } = context;
-    const viewing = context.viewer;
+    const { db } = context;
     const row = await lineItemFor(db, input.assignmentId);
     await can.gradeWork(context, row.sectionId, input.studentId);
     if (!(await wasStudentOf(db, row.sectionId, input.studentId))) throw new ORPCError("NOT_FOUND");
     const { assignmentId: _a, studentId, ...edit } = input;
-    return grade(db, { schoolId, actorId: viewing.id, lineItemId: row.id, studentId, edit });
+    const grader = graderOf(context);
+    return grade(db, { grader, item: row, studentId, edit });
   }),
 
   todo: os.assignments.todo.handler(({ context, input }) => todoFor(context, input)),
@@ -468,9 +474,12 @@ export const assignments = {
     const row = await lineItemFor(db, input.assignmentId);
     await can.gradeWork(context, row.sectionId, input.studentId);
     if (!(await wasStudentOf(db, row.sectionId, input.studentId))) throw new ORPCError("NOT_FOUND");
+    const grader = graderOf(context);
     const { studentId, dueAt } = input;
     const key = and(eq(t.dueDate.lineItemId, row.id), eq(t.dueDate.studentId, studentId));
     return audit.change(db, async (tx) => {
+      // It moves the late penalty, and so a closed grading period's average.
+      await lockWork(tx, row.id, grader);
       // Changes to one student's date take turns, even before a row exists, so `before` is never stale.
       await tx.execute(
         sql`select pg_advisory_xact_lock(hashtext(${`due:${row.id}:${studentId}`}))`,
@@ -507,7 +516,8 @@ export const assignments = {
     const { db } = context;
     const row = await lineItemFor(db, input.assignmentId);
     await can.gradeWork(context, row.sectionId);
-    return toAssignment(await setLineItemPosted(db, row.id, input.posted));
+    const grader = graderOf(context);
+    return toAssignment(await setLineItemPosted(db, grader, row.id, input.posted));
   }),
 
   copy: os.assignments.copy.handler(async ({ context, input }) => {
@@ -532,23 +542,30 @@ export const assignments = {
     if (!category) throw new ORPCError("BAD_REQUEST", { message: "That class has no categories." });
     const assignedAt = isScheduled(row, context.today) ? row.assignedAt : await schoolNow(db);
     // Held like new work; students' own due dates stay with the original.
-    const copy = await saveLineItem(
-      db,
-      schoolId,
-      {
-        sectionId: input.sectionId,
-        categoryId: category.id,
-        title: row.title,
-        kind: row.kind,
-        description: row.description,
-        dueAt: row.dueAt,
-        pointsPossible: row.pointsPossible,
-        submission: row.submission,
-        attachments: row.attachments,
-        standardIds: row.standardIds,
-      },
-      { assignedAt, source: "assignments", posted: false },
-    );
+    const grader = graderOf(context);
+    const copy = await db.transaction(async (tx) => {
+      // Asked again after the wait, like the class it goes to (saveLineItem).
+      await lockClosedAccess(tx);
+      await grader.stillGrades(tx, row.sectionId);
+      return saveLineItem(
+        tx,
+        schoolId,
+        grader,
+        {
+          sectionId: input.sectionId,
+          categoryId: category.id,
+          title: row.title,
+          kind: row.kind,
+          description: row.description,
+          dueAt: row.dueAt,
+          pointsPossible: row.pointsPossible,
+          submission: row.submission,
+          attachments: row.attachments,
+          standardIds: row.standardIds,
+        },
+        { assignedAt, source: "assignments", posted: false },
+      );
+    });
     return toAssignment(copy);
   }),
 };

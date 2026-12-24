@@ -115,15 +115,17 @@ export {
   gradeTrend,
   handInStatus,
   letterFor,
-  lockedByClosedPeriod,
   noRules,
   onTodoList,
+  periodClosed,
   periodOn,
   recentGrades,
+  scoreAsCounted,
   type TodoState,
   todoState,
   trendWithFinal,
   TURNED_IN,
+  workStatus,
   weightedPercent,
 } from "./grading.ts";
 export { countWords, plainText, wordCount } from "./discussions.ts";

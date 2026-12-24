@@ -1,11 +1,18 @@
 import { Link } from "@tanstack/react-router";
-import { quizPoints, type QuizQuestion, type Quiz, type SectionId } from "@school-os/contract";
+import {
+  errorKind,
+  quizPoints,
+  type QuizQuestion,
+  type Quiz,
+  type SectionId,
+} from "@school-os/contract";
 import { ArrowLeftIcon } from "lucide-react";
 import { useId, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@school-os/ui/components/button";
 import { Card, CardContent } from "@school-os/ui/components/card";
 import { Checkbox } from "@school-os/ui/components/checkbox";
+import { ClosedNote } from "@school-os/ui/components/closed-note";
 import { ErrorText } from "@school-os/ui/components/error-text";
 import {
   Field,
@@ -20,7 +27,7 @@ import { PageSection } from "@school-os/ui/components/page";
 import { toast } from "@school-os/ui/components/toast";
 
 import { QuestionList } from "../components/question-list.tsx";
-import { useMayEdit, useQuiz, useSaveQuiz } from "../hooks.ts";
+import { useQuiz, useSaveQuiz, useWorkEditing } from "../hooks.ts";
 import { Accommodations, fromDraft, ReadOnlyAccommodations, toDraft } from "./accommodations.tsx";
 import { QuizStatistics } from "./statistics.tsx";
 
@@ -34,7 +41,7 @@ export function QuizBuilderPage({
 }) {
   const { t } = useTranslation();
   const quiz = useQuiz(assignmentId);
-  const canEdit = useMayEdit(sectionId);
+  const { canEdit, closed } = useWorkEditing(sectionId, assignmentId);
   return (
     <div className="flex max-w-3xl flex-col gap-4">
       <Link
@@ -45,6 +52,7 @@ export function QuizBuilderPage({
         <ArrowLeftIcon className="size-4 rtl:rotate-180" aria-hidden />
         {t("quizzes.back")}
       </Link>
+      <ClosedNote closed={closed} />
       {quiz.isError ? (
         <ErrorText>{t("quizzes.loadFailed")}</ErrorText>
       ) : quiz.isPending ? (
@@ -329,7 +337,15 @@ function Builder({
           tried={tried}
         />
         <p className="text-sm text-muted-foreground">{t("quizzes.pointsNote")}</p>
-        {save.isError && <ErrorText>{t("quizzes.saveFailed")}</ErrorText>}
+        {save.isError && (
+          <ErrorText>
+            {t(
+              errorKind(save.error) === "periodClosed"
+                ? "errors.periodClosed"
+                : "quizzes.saveFailed",
+            )}
+          </ErrorText>
+        )}
         <Button type="submit" className="self-start" disabled={save.isPending}>
           {t("quizzes.save")}
         </Button>

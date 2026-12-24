@@ -1,0 +1,112 @@
+---
+import { buttonVariants } from "@school-os/ui/components/button";
+import { cn } from "@school-os/ui/lib/utils";
+import { ArrowRight, ArrowUpRight } from "lucide-react";
+import { inlineLink } from "@/components/ui/link";
+import { schoolDay } from "@/data/school-day";
+import { site } from "@/data/site";
+---
+
+<section aria-label="Seven stops in the school day" class="mx-auto max-w-6xl px-5 pb-20 sm:px-8 sm:pb-28">
+  <ol class="day border-y-2 border-paper-foreground wrap-anywhere">
+    {
+      schoolDay.map((stop, index) => {
+        const next = schoolDay[index + 1];
+        return (
+          <li>
+            <a
+              href={`#${stop.id}`}
+              class="period flex min-h-14 items-center gap-3 border-b py-3 hover:text-primary focus-visible:outline-2 focus-visible:outline-ring sm:gap-5"
+            >
+              <span class="flex flex-wrap items-center gap-x-3 sm:gap-x-5">
+                <span class="w-18 text-sm tabular-nums">{stop.time}</span>
+                <span class="font-heading font-medium">{stop.label}</span>
+              </span>
+              <ArrowRight className="ms-auto size-5 shrink-0" aria-hidden="true" />
+            </a>
+            <article
+              id={stop.id}
+              tabindex="-1"
+              aria-labelledby={`${stop.id}-title`}
+              class="scroll-mt-16 py-6 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring md:py-9"
+            >
+              <p class="font-semibold text-primary">
+                <span class="hidden md:inline">{stop.time} · </span>Stop {index + 1} of {schoolDay.length}
+              </p>
+              <h2 id={`${stop.id}-title`} class="mt-3 max-w-[22ch] text-3xl tracking-[-0.03em] lg:text-4xl">
+                {stop.title}
+              </h2>
+              <p class="mt-4 max-w-[36rem] text-lg leading-relaxed">{stop.task}</p>
+              <div class="mt-6 flex flex-wrap items-center gap-x-6 gap-y-2">
+                <a
+                  href={`${site.demoUrl}${stop.path}`}
+                  class={cn(buttonVariants({ size: "lg" }), "h-auto min-h-11 max-w-full whitespace-normal px-5 text-base")}
+                >
+                  Try as a {stop.role}
+                  <ArrowUpRight aria-hidden="true" />
+                </a>
+                <a
+                  href={next ? `#${next.id}` : "#announcements"}
+                  class="inline-flex min-h-11 items-center gap-2 font-semibold hover:underline focus-visible:outline-2 focus-visible:outline-ring"
+                >
+                  {next ? `Next · ${next.label}` : "Back to the morning"}
+                  <ArrowRight className="size-4" aria-hidden="true" />
+                </a>
+              </div>
+            </article>
+          </li>
+        );
+      })
+    }
+  </ol>
+  <p class="mt-6 max-w-[36rem] text-muted-foreground">
+    Changes stay in this browser until you choose Start over in the demo. <a href="/features/" class={inlineLink}>See what’s working and what’s planned</a>.
+  </p>
+</section>
+
+<style>
+  /* A fragment keeps the current stop on Back. Print and older browsers get the whole day. */
+  @media screen {
+    @supports selector(:has(:target)) {
+      .day:not(:has(article:target)) li:not(:first-child) article,
+      .day:has(article:target) article:not(:target) {
+        display: none;
+      }
+
+      .period :global(svg) {
+        visibility: hidden;
+      }
+
+      .day:not(:has(article:target)) li:first-child .period,
+      li:has(article:target) .period {
+        color: var(--primary);
+        border-color: currentColor;
+      }
+
+      .period:is(:hover, :focus-visible) :global(svg),
+      .day:not(:has(article:target)) li:first-child .period :global(svg),
+      li:has(article:target) .period :global(svg) {
+        visibility: visible;
+      }
+
+      @media (min-width: 48rem) {
+        .day {
+          display: grid;
+          grid-template-columns: minmax(18rem, 2fr) 3fr;
+          grid-template-rows: repeat(7, 1fr);
+          column-gap: clamp(2rem, 6vw, 6rem);
+        }
+
+        li {
+          display: contents;
+        }
+
+        article {
+          grid-column: 2;
+          grid-row: 1 / -1;
+          align-self: center;
+        }
+      }
+    }
+  }
+</style>

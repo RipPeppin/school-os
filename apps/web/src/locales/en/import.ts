@@ -207,7 +207,9 @@ export const importStrings = {
     badPoints: "Points “{{detail}}” must be a number above 0.",
     badDate: "The date “{{detail}}” needs to look like 2026-12-10.",
     outsideYear: "{{detail}} isn't in this school year.",
-    readOnly: "{{detail}}: its grading period is closed, so the grade here stays as it is.",
+    readOnly:
+      "{{detail}}: its quarter is closed, and your school doesn't let you change it, so nothing here changes.",
+    editedHere: "{{detail}}: a teacher changed this score here, so it stays.",
     badScore: "The score “{{detail}}” isn't a number.",
     emailTaken: "Someone else already has the email {{detail}}.",
     ungraded: "{{detail}} has no points in Classroom, so there is no grade to import.",
@@ -263,7 +265,7 @@ export const importStrings = {
   flag: {
     editedSinceImport:
       "changed in school-os since the last import: importing replaces those changes",
-    readOnly: "its grading period is closed: the grade imports read-only",
+    closedPeriod: "its quarter is closed: importing changes that quarter's average",
   },
   importButton_one: "Import {{count}} student",
   importButton_other: "Import {{count}} students",
