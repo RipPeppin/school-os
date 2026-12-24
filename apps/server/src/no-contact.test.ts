@@ -8,7 +8,6 @@ import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { Client } from "pg";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import type { DeliveryJob } from "./notifications.ts";
-import { THREAD_PATH } from "./notice-text.ts";
 import { FAKE_SCHOOL_NOW, serverAs, suiteDatabases } from "./test-databases.ts";
 import { describePostgres } from "./testing.ts";
 
@@ -673,6 +672,7 @@ describePostgres("No school contact (issue 789)", () => {
 
   it("asks whether a notice stands only for one about a conversation", async () => {
     const { createNotifications } = await import("./notifications.ts");
+    const { THREAD_PATH } = await import("./notice-text.ts");
     const { notice } = index.schoolSchema;
     const checks = async (recipientId: PersonId, path: string) => {
       const id = `checked-${recipientId}-${path}`;
