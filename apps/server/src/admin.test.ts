@@ -247,6 +247,41 @@ describePostgres("admin command line on PostgreSQL", { timeout: 60_000 }, () => 
     expect(await stored()).toMatchObject({ auto: false });
   });
 
+  it("restores which children a conversation is about, and an older backup's one child", async () => {
+    const conn = await admin.connect(b);
+    const { messageThread, person: people } = index.schoolSchema;
+    const [first, second] = [PersonId.parse(`${b}-kid1`), PersonId.parse(`${b}-kid2`)];
+    await conn.db.insert(people).values([first, second].map((id) => person(id, b, "Kid")));
+    await conn.db.insert(messageThread).values({
+      id: "thread-sisters",
+      schoolId: b,
+      subject: "Both",
+      studentId: first,
+      otherStudentIds: [second],
+    });
+    const stored = async () => {
+      const rows = await (await admin.connect(b)).db.select().from(messageThread);
+      return rows.map((th) => [th.studentId, th.otherStudentIds]);
+    };
+    const file = (await admin.backup({ school: b, dir: join(dir, "about") })).schools[0]!.file;
+    await conn.db.delete(messageThread);
+    await admin.restore({ file, yes: true });
+    expect(await stored()).toEqual([[first, [second]]]);
+
+    // A backup taken before the column existed knows only the first child.
+    const content = z
+      .looseObject({ tables: z.record(z.string(), z.array(z.record(z.string(), z.unknown()))) })
+      .parse(JSON.parse(await readFile(file, "utf8")));
+    for (const row of content.tables["message_thread"]!) delete row["other_student_ids"];
+    const older = join(dir, "about", "older.json");
+    await writeFile(older, seal(content));
+    await admin.restore({ file: older, yes: true });
+    expect(await stored()).toEqual([[first, []]]);
+    const { db } = await admin.connect(b);
+    await db.delete(messageThread);
+    await db.delete(people).where(sql`${people.id} in (${first}, ${second})`);
+  });
+
   it("restores what a sent memo part's readers were told, so nobody is told twice", async () => {
     const conn = await admin.connect(b);
     const { memoItem } = index.schoolSchema;

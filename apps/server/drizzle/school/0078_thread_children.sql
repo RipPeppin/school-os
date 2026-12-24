@@ -1,0 +1,1 @@
+ALTER TABLE "message_thread" ADD COLUMN "other_student_ids" text[] DEFAULT '{}' NOT NULL;

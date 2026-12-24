@@ -1,5 +1,5 @@
 {
-  "id": "b97bae46-20d2-48d3-b4aa-849a8b40e43e",
+  "id": "3977ac39-9cdc-40ea-bcfd-8c346f0b6618",
   "prevId": "c785aa88-19ef-4467-85a2-36088ad05451",
   "version": "7",
   "dialect": "postgresql",
@@ -5575,6 +5575,13 @@
           "primaryKey": false,
           "notNull": false
         },
+        "other_student_ids": {
+          "name": "other_student_ids",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'"
+        },
         "section_id": {
           "name": "section_id",
           "type": "text",
@@ -8066,68 +8073,6 @@
           "tableFrom": "student_group",
           "tableTo": "person",
           "columnsFrom": ["owner_id"],
-          "columnsTo": ["id"],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.student_leaving": {
-      "name": "student_leaving",
-      "schema": "",
-      "columns": {
-        "student_id": {
-          "name": "student_id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "school_id": {
-          "name": "school_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "reason": {
-          "name": "reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "cancelled": {
-          "name": "cancelled",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "undo": {
-          "name": "undo",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "student_leaving_student_id_person_id_fk": {
-          "name": "student_leaving_student_id_person_id_fk",
-          "tableFrom": "student_leaving",
-          "tableTo": "person",
-          "columnsFrom": ["student_id"],
-          "columnsTo": ["id"],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "student_leaving_school_id_school_id_fk": {
-          "name": "student_leaving_school_id_school_id_fk",
-          "tableFrom": "student_leaving",
-          "tableTo": "school",
-          "columnsFrom": ["school_id"],
           "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"

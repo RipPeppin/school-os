@@ -22,6 +22,11 @@ const onDay = (startsAt: string, locale: string) =>
     timeZone: "UTC",
   });
 
+/** The start of `threadPath`, by which a notice of a message is known. */
+export const THREAD_PATH = "/inbox?c=";
+/** The app page that opens one conversation. */
+export const threadPath = (threadId: string) => THREAD_PATH + encodeURIComponent(threadId);
+
 export const noticeText = {
   // To the teacher only (issue 948). The last day, never the reason.
   conferenceCancelledByLeaving: (student: Named, startsAt: string, lastDay: string) =>

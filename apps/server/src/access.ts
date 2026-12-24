@@ -432,6 +432,37 @@ const childRows = batched(async (db: SchoolDb, ids: PersonId[]) =>
   ),
 );
 
+/**
+ * SQL: is this `person` (aliased `who`) staff, as `isStaff` sees them after `withAccess`? Beyond their
+ * stored roles, only a group filled by hand that gives a role can make them so: every other group holds
+ * only teachers (`membersOf`). shared-family.test.ts holds the two together.
+ */
+const whoIsStaff = sql`(who.roles && '{teacher,admin}' or ('student' <> all(who.roles) and exists (
+  select 1 from ${t.staffGroup} grp
+  where grp.members->>'kind' = 'people' and grp.members->'personIds' ? who.id and grp.roles <> '[]'
+)))`;
+
+/**
+ * SQL: is this `threadParticipant` still in the conversation? Query it with its `messageThread` (issue
+ * 972). Who may read it, who a reply reaches and whose notices of it stand all ask this. Being in it
+ * once isn't enough: for one about children, a person must be a parent of every one of them, as
+ * `isOwnChild` sees it, or the staff member who started it. A disabled account is in none.
+ */
+export const inConversation = sql<boolean>`exists (
+  select 1 from ${t.person} who
+  where who.id = ${t.threadParticipant.personId} and not who.disabled and (
+    ${t.messageThread.studentId} is null
+    -- startThreads, the only writer, puts the staff member who starts one first.
+    or (${t.threadParticipant.position} = 0 and ${whoIsStaff})
+    or not exists (
+      select 1 from unnest(array_prepend(${t.messageThread.studentId}, ${t.messageThread.otherStudentIds})) child(id)
+      where child.id <> who.id and not ('parent' = any(who.roles) and exists (
+        select 1 from ${t.guardianship} link where link.guardian_id = who.id and link.student_id = child.id
+      ))
+    )
+  )
+)`;
+
 /** A dated row is in force on `day`; a missing start or end date is open (issue 121). */
 export const inForceOn = (startsOn: Column, endsOn: Column, day: string) =>
   and(or(isNull(startsOn), lte(startsOn, day)), or(isNull(endsOn), gte(endsOn, day)));
@@ -543,9 +574,13 @@ const workView = async (v: Viewing, studentId: PersonId) => {
 export const isOwnChild = async (v: Viewing, studentId: PersonId) =>
   policy.isOwnChild(await factsOf(v), studentId);
 
-/** Those of these students who are a child of one of these staff, as `can.markStudent` sees it. */
-export async function childrenAmong(db: SchoolDb, staffIds: PersonId[], studentIds: PersonId[]) {
-  if (!staffIds.length || !studentIds.length) return [];
+/** Which of these people are a parent of which of these students, as `isOwnChild` sees it. */
+export async function childrenAmong(
+  db: Pick<SchoolDb, "select">,
+  personIds: PersonId[],
+  studentIds: PersonId[],
+) {
+  if (!personIds.length || !studentIds.length) return [];
   const links = await db
     .select({
       staffId: t.guardianship.guardianId,
@@ -556,7 +591,7 @@ export async function childrenAmong(db: SchoolDb, staffIds: PersonId[], studentI
     .innerJoin(t.person, eq(t.person.id, t.guardianship.guardianId))
     .where(
       and(
-        inArray(t.guardianship.guardianId, staffIds),
+        inArray(t.guardianship.guardianId, personIds),
         inArray(t.guardianship.studentId, studentIds),
       ),
     );

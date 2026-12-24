@@ -1,6 +1,6 @@
 // The OneRoster 1.2 CSV export (#35) from PostgreSQL. The file format lives in
 // @school-os/contract; this file reads the school's records and logs the disclosure (docs/privacy.md).
-import { buildOneRoster, type Family, type PersonId } from "@school-os/contract";
+import { buildOneRoster } from "@school-os/contract";
 import { getTableName, ne } from "drizzle-orm";
 import { authed, can, withAccess } from "./access.ts";
 import * as audit from "./audit.ts";
@@ -117,25 +117,18 @@ export const exports = {
     const { db, schoolId } = context;
     const actor = context.viewer;
     can.exportRecords(actor);
-    const [school, people, sections, familyRows, members] = await Promise.all([
+    const [school, people, sections, guardianships] = await Promise.all([
       schoolRecord(db, schoolId),
       db
         .select()
         .from(t.person)
         .then((rows) => withAccess(db, rows)),
       sectionsWhere(db),
-      db.select().from(t.family),
-      db.select().from(t.familyMember),
+      // Not by family: a parent can be in one for a brother or sister only (issue 972).
+      db.select().from(t.guardianship).orderBy(t.guardianship.guardianId),
     ]);
-    const of = (familyId: string, kind: "guardian" | "student"): PersonId[] =>
-      members.filter((m) => m.familyId === familyId && m.kind === kind).map((m) => m.personId);
-    const families: Family[] = familyRows.map((f) => ({
-      ...f,
-      guardianIds: of(f.id, "guardian"),
-      studentIds: of(f.id, "student"),
-    }));
     const files = buildOneRoster(
-      { school, people: people.map(toPerson), families, sections },
+      { school, people: people.map(toPerson), guardianships, sections },
       input,
     );
     return audit.change(db, async () => ({

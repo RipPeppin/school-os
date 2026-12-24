@@ -19,7 +19,7 @@ import { peopleById, sectionsFor } from "./core.ts";
 import { schoolSchema as t } from "./db/index.ts";
 import { studentGradesFor } from "./gradebook.ts";
 import { groupMeetings } from "./groups.ts";
-import { familiesOf, threadsOf } from "./messaging.ts";
+import { threadsOf } from "./messaging.ts";
 import { directory } from "./staff-hub/access.ts";
 import { PAGE, waiting } from "./staff-hub/read.ts";
 
@@ -132,21 +132,15 @@ async function familyMessages(
     return th.unread && !th.archived && last && from ? [{ th, last, from }] : [];
   });
   const studentIds = unread.flatMap((u) => u.th.studentId ?? []);
-  const [students, families] = await Promise.all([
-    peopleById(db, studentIds),
-    familiesOf(db, studentIds),
-  ]);
+  const students = await peopleById(db, studentIds);
   return unread.map(({ th, last, from }) => {
     const student = th.studentId && students.get(th.studentId);
-    const guardian = families.some(
-      (f) => th.studentId && f.studentIds.includes(th.studentId) && f.guardianIds.includes(from.id),
-    );
     return {
       kind: "family",
       threadId: th.id,
       from: nameOf(from),
       // A staff member who is also the child's guardian writes as the parent.
-      role: guardian
+      role: th.about?.guardianIds.includes(from.id)
         ? "parent"
         : isStaff(from)
           ? "staff"

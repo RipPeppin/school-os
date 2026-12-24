@@ -655,7 +655,7 @@ test.describe("announcements on Home", () => {
     await compose.getByLabel("Message").fill("He missed two questions on the homework.");
     await compose.getByRole("button", { name: "Send" }).click();
     await expect(
-      page.getByRole("region", { name: "Notifications" }).getByText("Sent to 1 family"),
+      page.getByRole("region", { name: "Notifications" }).getByText("Sent in 1 conversation"),
     ).toBeVisible();
     await expect(page).toHaveURL(/[?&]c=/);
     const threadPath = `/inbox${new URL(page.url()).search}`;

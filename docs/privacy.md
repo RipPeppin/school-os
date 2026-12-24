@@ -51,9 +51,22 @@ Also:
 
 - Students under 13 have no student-to-student messages. A school can't turn this on for them.
 - A former student keeps only permanent-record fields, seen by the Principal and the Office.
+- A conversation about a child is for that child's own parents and guardians ([#972](https://github.com/Today20092/school-os/issues/972)). Being in the same family isn't enough: a parent who joined it for one child never gets messages about a brother or sister who isn't theirs. Old conversations follow the same rule. See [Conversations about a child](#conversations-about-a-child).
 - Families of a student who left get no more news ([#925](https://github.com/Today20092/school-os/issues/925)). See [When a student leaves](#when-a-student-leaves).
 - A teacher may opt in on the in-app calendar to section events across grades, including class work and due dates. Personal events remain visible only to their owner; the calendar feed remains limited to the teacher's own classes.
 - The help site and the admin settings both show this table, generated from the same permission definitions.
+
+### Conversations about a child
+
+The rule is fixed in the code, because it protects a child's privacy. The server applies it when it chooses who gets a message, and again on every read, reply, count, search and notice.
+
+- A conversation about a child is open to that child's own guardians and to the staff member who started it. A guardian's link decides, not the family record, and a link added or removed counts from the next request.
+- A notice of a message goes with the conversation: someone who can't read it any more no longer sees the notice, and an email or phone notification still waiting isn't sent.
+- A guardian who isn't the child's can't find an older conversation about them, even one they wrote in. The people still in it keep seeing those messages with the writer's name. Staff see who a reply reaches now.
+- A message to several children of one family makes one conversation only when they have the same guardians. Otherwise each group of children with the same guardians gets its own. A guardian must be allowed to see every child it is about, so losing the link to one of them closes it. Conversations started before migration 0078 know only their first child, so for those only that child's link counts.
+- A conversation about no particular child stays with everyone in it.
+- Separate homes still get separate conversations. A guardian who takes no school notices still gets personal messages.
+- What is for the whole family stays with the family: emergency alerts, school-wide announcements and the count of families an announcement reaches. Those say nothing about one child.
 
 ### When a student leaves
 
@@ -98,6 +111,7 @@ From then on, one rule (`atSchool` in `apps/server/src/access.ts`) applies to ev
 | Text from uploaded files inherits the file's audience. The school database keeps the extracted text in `file_text` for local search. Restrict backups as for the files. Check a readable, current reference before returning any content. File cleanup also removes its text. No external extraction service receives a file. | `apps/server/src/attachment-text.ts`, `apps/server/src/staff-hub.test.ts`, `apps/server/src/server.test.ts` |
 | A new message notification, in the app, by email and on a phone, says only who wrote: never the subject, a child's name or the message's words ([#790](https://github.com/Today20092/school-os/issues/790)) | `apps/server/src/communication.test.ts`: "starts one thread per household, so a separate-household guardian is alone with the teacher" |
 | Messages: a conversation holds at most one family | `apps/server/src/communication.test.ts`: "starts one thread per household, so a separate-household guardian is alone with the teacher" |
+| A conversation about a child, its notices, search results and unread count, and a cancelled conference's message reach only that child's own guardians; the OneRoster export lists only those as the student's parents (#972) | `apps/server/src/shared-family.test.ts`, `apps/web/e2e/journeys.shared-family.e2e.ts` |
 | Full export: private messages and the reasons for opening threads go in only with a written reason, which the audit entry records | `apps/server/src/exports.test.ts` |
 | A read sent with an Idempotency-Key is never saved: a resend checks access and runs again, and an export or an opened thread is logged again, since the data was given out again (#720) | `apps/server/src/idempotency.test.ts`, `apps/server/src/exports.test.ts` |
 | A new webhook's signing secret and a reset calendar feed link are never saved for an Idempotency-Key. A resend runs again and gives a new one; a resent webhook is a second one that also gets events, so delete the extra in the list (#723) | `apps/server/src/idempotency.test.ts` |
