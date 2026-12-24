@@ -68,7 +68,10 @@ export function Conversation({
   const scroller = useRef<HTMLOListElement>(null);
   const back = () => void navigate({ to: "/inbox" });
   const notUpdated = () => toast.add({ title: t("messages.notUpdated"), type: "error" });
-  const others = thread.participants.filter((p) => p.id !== meId);
+  // Who a reply reaches now, not everyone who ever wrote here (issue 972).
+  const others = thread.participants.filter(
+    (p) => p.id !== meId && thread.participantIds.includes(p.id),
+  );
   const nameOf = (id: string) => {
     const p = thread.participants.find((x) => x.id === id);
     return p ? name(p) : "";

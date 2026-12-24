@@ -268,7 +268,8 @@ function ThreadRow({
   const name = usePersonName();
   const dates = useDates();
   const writerWords = useWriterWords();
-  const others = th.participants.filter((p) => p.id !== meId);
+  // Who a reply reaches now, not everyone who ever wrote here (issue 972).
+  const others = th.participants.filter((p) => p.id !== meId && th.participantIds.includes(p.id));
   const last = th.messages.at(-1);
   const who = writerWords(
     th,

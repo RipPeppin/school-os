@@ -543,9 +543,13 @@ const workView = async (v: Viewing, studentId: PersonId) => {
 export const isOwnChild = async (v: Viewing, studentId: PersonId) =>
   policy.isOwnChild(await factsOf(v), studentId);
 
-/** Those of these students who are a child of one of these staff, as `can.markStudent` sees it. */
-export async function childrenAmong(db: SchoolDb, staffIds: PersonId[], studentIds: PersonId[]) {
-  if (!staffIds.length || !studentIds.length) return [];
+/** Which of these people are a parent of which of these students, as `isOwnChild` sees it. */
+export async function childrenAmong(
+  db: Pick<SchoolDb, "select">,
+  personIds: PersonId[],
+  studentIds: PersonId[],
+) {
+  if (!personIds.length || !studentIds.length) return [];
   const links = await db
     .select({
       staffId: t.guardianship.guardianId,
@@ -556,7 +560,7 @@ export async function childrenAmong(db: SchoolDb, staffIds: PersonId[], studentI
     .innerJoin(t.person, eq(t.person.id, t.guardianship.guardianId))
     .where(
       and(
-        inArray(t.guardianship.guardianId, staffIds),
+        inArray(t.guardianship.guardianId, personIds),
         inArray(t.guardianship.studentId, studentIds),
       ),
     );

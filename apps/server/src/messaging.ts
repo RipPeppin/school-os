@@ -8,10 +8,33 @@ import {
   type Person,
   type PersonId,
   type SectionId,
+  studentScope,
   type ThreadWithPeople,
 } from "@school-os/contract";
-import { and, asc, desc, eq, getTableColumns, inArray, lt, lte, or, sql } from "drizzle-orm";
-import { can, mustExist, authed, type SignedIn, type Viewer } from "./access.ts";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  getTableColumns,
+  inArray,
+  isNull,
+  lt,
+  lte,
+  or,
+  sql,
+} from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
+import {
+  authed,
+  can,
+  childrenAmong,
+  factsOf,
+  isStaff,
+  mustExist,
+  type SignedIn,
+  type Viewer,
+} from "./access.ts";
 import * as audit from "./audit.ts";
 import { schoolNow as stamp } from "./clock.ts";
 import { peopleById, sectionsWhere, toPerson } from "./core.ts";
@@ -51,6 +74,34 @@ function aboutOf(
   };
 }
 
+/**
+ * Which `threadParticipant` rows still let the viewer in (issue 972): a conversation about a child is
+ * for the child's own guardians, whoever was in it before, and for the staff member who started it,
+ * who comes first in it. One about no particular child stays with everyone in it. Join `messageThread`.
+ */
+async function mayRead(context: SignedIn) {
+  const { students } = studentScope(await factsOf(context));
+  const { threadParticipant: p, messageThread: th } = t;
+  return and(
+    eq(p.personId, context.viewer.id),
+    or(
+      isNull(th.studentId),
+      inArray(th.studentId, students),
+      isStaff(context.viewer) ? eq(p.position, 0) : undefined,
+    ),
+  );
+}
+
+/** The same rule for anyone in a conversation. `own`: their children, from `childrenAmong`. */
+const stillIn = (
+  p: { studentId: PersonId | null; personId: PersonId; position: number; roles: Person["roles"] },
+  own: Awaited<ReturnType<typeof childrenAmong>>,
+) =>
+  !p.studentId ||
+  p.personId === p.studentId ||
+  (p.position === 0 && isStaff(p)) ||
+  own.some((o) => o.staffId === p.personId && o.studentId === p.studentId);
+
 /** Threads as `personId` sees them, in the order of `ids`. */
 async function threadViews(
   db: SchoolDb,
@@ -87,8 +138,14 @@ async function threadViews(
   // Oversight supplies a transaction. Its three reads share one PostgreSQL client.
   const threads = await db.select().from(t.messageThread).where(inArray(t.messageThread.id, ids));
   const participants = await db
-    .select()
+    .select({
+      ...getTableColumns(t.threadParticipant),
+      studentId: t.messageThread.studentId,
+      roles: t.person.roles,
+    })
     .from(t.threadParticipant)
+    .innerJoin(t.messageThread, eq(t.messageThread.id, t.threadParticipant.threadId))
+    .innerJoin(t.person, eq(t.person.id, t.threadParticipant.personId))
     .where(inArray(t.threadParticipant.threadId, ids))
     .orderBy(asc(t.threadParticipant.position));
   const messages = await db
@@ -97,7 +154,11 @@ async function threadViews(
     .where(lte(newest.n, limit + 1))
     .orderBy(asc(newest.sentAt), asc(newest.id));
   const studentIds = threads.flatMap((th) => th.studentId ?? []);
-  const families = await familiesOf(db, studentIds);
+  const own = await childrenAmong(
+    db,
+    [...new Set(participants.map((p) => p.personId))],
+    studentIds,
+  );
   const people = await peopleById(db, [
     ...new Set([...participants.map((p) => p.personId), ...studentIds]),
   ]);
@@ -115,15 +176,13 @@ async function threadViews(
     const mine = ps.find((p) => p.personId === personId);
     const student = studentId && people.get(studentId);
     // Only guardians who are in the thread, so it names no one the viewer can't already see.
-    const guardians = new Set(
-      families.flatMap((f) => (studentId && f.studentIds.includes(studentId) ? f.guardianIds : [])),
-    );
+    const guardians = new Set(own.flatMap((o) => (o.studentId === studentId ? [o.staffId] : [])));
     const sectionName = sections.find((s) => s.id === sectionId)?.courseName;
     return {
       ...th,
       ...(studentId && { studentId }),
       ...(sectionId && { sectionId }),
-      participantIds: ps.map((p) => p.personId),
+      participantIds: ps.filter((p) => stillIn(p, own)).map((p) => p.personId),
       participants: ps.flatMap((p) => {
         const row = people.get(p.personId);
         return row ? [toPerson(row)] : [];
@@ -143,13 +202,12 @@ async function threadViews(
 }
 
 /** Someone else's thread answers NOT_FOUND, the same as a missing one, so IDs reveal nothing. */
-async function ownThread(db: SchoolDb, threadId: string, personId: PersonId) {
-  const [row] = await db
-    .select()
+async function ownThread(context: SignedIn, threadId: string) {
+  const [row] = await context.db
+    .select({ id: t.messageThread.id })
     .from(t.threadParticipant)
-    .where(
-      and(eq(t.threadParticipant.threadId, threadId), eq(t.threadParticipant.personId, personId)),
-    );
+    .innerJoin(t.messageThread, eq(t.messageThread.id, t.threadParticipant.threadId))
+    .where(and(eq(t.messageThread.id, threadId), await mayRead(context)));
   if (!row) throw new ORPCError("NOT_FOUND");
 }
 
@@ -195,15 +253,25 @@ async function addMessage(
       and(eq(t.threadParticipant.threadId, threadId), eq(t.threadParticipant.personId, author.id)),
     );
   // Someone who has left the school since the thread began is told nothing more (issue 537).
-  const others = (
-    await tx
-      .select({ id: t.threadParticipant.personId })
-      .from(t.threadParticipant)
-      .innerJoin(t.person, eq(t.person.id, t.threadParticipant.personId))
-      .where(and(eq(t.threadParticipant.threadId, threadId), eq(t.person.disabled, false)))
-  )
-    .map((p) => p.id)
-    .filter((id) => id !== author.id);
+  const members = await tx
+    .select({
+      personId: t.threadParticipant.personId,
+      position: t.threadParticipant.position,
+      studentId: t.messageThread.studentId,
+      roles: t.person.roles,
+    })
+    .from(t.threadParticipant)
+    .innerJoin(t.messageThread, eq(t.messageThread.id, t.threadParticipant.threadId))
+    .innerJoin(t.person, eq(t.person.id, t.threadParticipant.personId))
+    .where(and(eq(t.threadParticipant.threadId, threadId), eq(t.person.disabled, false)));
+  const own = await childrenAmong(
+    tx,
+    members.map((m) => m.personId),
+    members.flatMap((m) => m.studentId ?? []),
+  );
+  const others = members
+    .filter((m) => m.personId !== author.id && stillIn(m, own))
+    .map((m) => m.personId);
   // The notice says who wrote, not what: the message stays behind sign-in.
   return { ...noticeText.newMessage(author), path: threadPath(threadId), people: others };
 }
@@ -263,36 +331,44 @@ export async function startThreads(
   }));
 }
 
-/** Families of a student, each with its guardians: one family is one household. */
+/**
+ * Each student's homes, one family each, with only that student's own guardians in it: a parent who
+ * joined the family for a brother or sister isn't one (issue 972).
+ */
 export async function familiesOf(db: Pick<SchoolDb, "select">, studentIds: PersonId[]) {
   if (studentIds.length === 0) return [];
-  const families = await db
-    .select({ id: t.familyMember.familyId })
-    .from(t.familyMember)
-    .where(and(eq(t.familyMember.kind, "student"), inArray(t.familyMember.personId, studentIds)));
-  const ids = [...new Set(families.map((f) => f.id))].toSorted((a, b) => a.localeCompare(b));
-  if (ids.length === 0) return [];
+  const child = alias(t.familyMember, "child");
   const members = await db
     .select({
-      familyId: t.familyMember.familyId,
-      personId: t.familyMember.personId,
-      kind: t.familyMember.kind,
-      left: t.person.disabled,
+      id: child.familyId,
+      studentId: child.personId,
+      guardianId: t.familyMember.personId,
     })
-    .from(t.familyMember)
+    .from(child)
+    .innerJoin(
+      t.familyMember,
+      and(eq(t.familyMember.familyId, child.familyId), eq(t.familyMember.kind, "guardian")),
+    )
     .innerJoin(t.person, eq(t.person.id, t.familyMember.personId))
-    .where(inArray(t.familyMember.familyId, ids))
-    .orderBy(asc(t.familyMember.personId));
-  return ids.map((id) => ({
-    id,
-    // A guardian who left the school is no longer written to or told (issue 537).
-    guardianIds: members
-      .filter((m) => m.familyId === id && m.kind === "guardian" && !m.left)
-      .map((m) => m.personId),
-    studentIds: members
-      .filter((m) => m.familyId === id && m.kind === "student")
-      .map((m) => m.personId),
-  }));
+    .where(
+      and(
+        eq(child.kind, "student"),
+        inArray(child.personId, studentIds),
+        // A guardian who left the school is no longer written to or told (issue 537).
+        eq(t.person.disabled, false),
+      ),
+    )
+    .orderBy(asc(child.familyId), asc(child.personId), asc(t.familyMember.personId));
+  const own = await childrenAmong(db, [...new Set(members.map((m) => m.guardianId))], studentIds);
+  const homes = new Map<string, { id: string; studentId: PersonId; guardianIds: PersonId[] }>();
+  for (const { id, studentId, guardianId } of members) {
+    if (!own.some((o) => o.staffId === guardianId && o.studentId === studentId)) continue;
+    const key = `${id} ${studentId}`;
+    const home = homes.get(key) ?? { id, studentId, guardianIds: [] };
+    home.guardianIds.push(guardianId);
+    homes.set(key, home);
+  }
+  return [...homes.values()];
 }
 
 /**
@@ -317,7 +393,7 @@ export async function recipients(db: SchoolDb, person: Viewer, today: string, on
   const people = await peopleById(db, [...studentIds, ...families.flatMap((f) => f.guardianIds)]);
   const guardiansOf = (studentId: PersonId) =>
     families
-      .filter((f) => f.studentIds.includes(studentId))
+      .filter((f) => f.studentId === studentId)
       .flatMap((f) => f.guardianIds)
       .flatMap((id) => people.get(id) ?? [])
       .map(toPerson);
@@ -338,8 +414,9 @@ export async function threadsOf(context: SignedIn) {
   const rows = await db
     .select({ id: t.threadParticipant.threadId, last: sql<string>`max(${t.message.sentAt})` })
     .from(t.threadParticipant)
+    .innerJoin(t.messageThread, eq(t.messageThread.id, t.threadParticipant.threadId))
     .innerJoin(t.message, eq(t.message.threadId, t.threadParticipant.threadId))
-    .where(eq(t.threadParticipant.personId, me.id))
+    .where(await mayRead(context))
     .groupBy(t.threadParticipant.threadId)
     .orderBy(sql`max(${t.message.sentAt}) desc`, asc(t.threadParticipant.threadId))
     .limit(THREAD_LIMIT);
@@ -353,11 +430,12 @@ export async function threadsOf(context: SignedIn) {
 /** Choose the current member's folder, class and search results before paging. The
  * newest message determines unread state. A match or a sent reply can be years older. */
 async function householdInbox(
-  { db, viewer }: SignedIn,
+  context: SignedIn,
   { before, phrase, folder = "inbox", sectionId }: MessageFilter,
 ) {
   const { threadParticipant: p, message: m, messageThread: th, person, section } = t;
-  const member = eq(p.personId, viewer.id);
+  const { db, viewer } = context;
+  const member = await mayRead(context);
   const last = eq(
     m.id,
     sql`(select recent.id from ${m} recent where recent.thread_id=${p.threadId}
@@ -407,6 +485,7 @@ async function householdInbox(
       .select({ total: sql<number>`count(*)::int` })
       .from(p)
       .innerJoin(m, last)
+      .innerJoin(th, eq(th.id, p.threadId))
       .where(and(member, eq(p.archived, false), unread)),
     db
       .select({ id: section.id, name: section.courseName })
@@ -436,7 +515,7 @@ export const messaging = {
   inbox: os.messaging.inbox.handler(({ context, input }) => householdInbox(context, input)),
   history: os.messaging.history.handler(async ({ context, input }) => {
     const { db, viewer } = context;
-    await ownThread(db, input.threadId, viewer.id);
+    await ownThread(context, input.threadId);
     const thread = mustExist(
       (
         await threadViews(db, [input.threadId], viewer.id, PAGE_SIZE, input.before, input.anchor)
@@ -460,9 +539,11 @@ export const messaging = {
     if (!section || !input.studentIds.every((id) => allowed.has(id)))
       throw new ORPCError("FORBIDDEN");
     // One conversation per family, so families never see each other. A child with two homes has two.
-    const chosen = new Set(input.studentIds);
+    // Brothers and sisters share one, named for the first, only if their guardians are the same: then
+    // everyone in it may see every child it is about (issue 972).
     const families = (await familiesOf(db, input.studentIds)).filter(
-      (f) => f.guardianIds.length > 0,
+      (f, i, all) =>
+        i === all.findIndex((g) => g.id === f.id && g.guardianIds.join() === f.guardianIds.join()),
     );
     const sentAt = await stamp(db);
     // Every conversation or none: a failure halfway leaves no family without its thread.
@@ -474,7 +555,7 @@ export const messaging = {
         families.map((f) => ({
           schoolId,
           subject: input.subject,
-          studentId: f.studentIds.find((s) => chosen.has(s)),
+          studentId: f.studentId,
           sectionId: input.sectionId,
           to: f.guardianIds,
           body: input.body,
@@ -492,7 +573,7 @@ export const messaging = {
   send: os.messaging.send.handler(async ({ context, input }) => {
     const me = context.viewer;
     const { db } = context;
-    await ownThread(db, input.threadId, me.id);
+    await ownThread(context, input.threadId);
     const sentAt = await stamp(db);
     const notice = await db.transaction((tx) =>
       addMessage(tx, input.threadId, me, input.body, sentAt),
@@ -503,7 +584,7 @@ export const messaging = {
   update: os.messaging.update.handler(async ({ context, input }) => {
     const { db } = context;
     const me = context.viewer;
-    await ownThread(db, input.threadId, me.id);
+    await ownThread(context, input.threadId);
     const [last] = await db
       .select({ sentAt: t.message.sentAt })
       .from(t.message)
@@ -551,10 +632,10 @@ export const messaging = {
 };
 
 /** Same participant check as history, including archived conversations. Household times are school-local. */
-export async function searchHousehold({ db, viewer }: SignedIn, q: SearchTerms): Promise<Ranked[]> {
+export async function searchHousehold(context: SignedIn, q: SearchTerms): Promise<Ranked[]> {
   const { message: m, messageThread: thread, threadParticipant: member, person: p } = t;
   const { text, from, before } = q;
-  const rows = await db
+  const rows = await context.db
     .select({ id: m.id, body: m.body, subject: thread.subject, threadId: m.threadId })
     .from(member)
     .innerJoin(thread, eq(member.threadId, thread.id))
@@ -562,7 +643,7 @@ export async function searchHousehold({ db, viewer }: SignedIn, q: SearchTerms):
     .innerJoin(p, eq(p.id, m.authorId))
     .where(
       and(
-        eq(member.personId, viewer.id),
+        await mayRead(context),
         q.only &&
           inArray(
             m.id,
