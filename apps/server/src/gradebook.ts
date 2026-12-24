@@ -13,7 +13,6 @@ import {
   familyResult,
   gradeChange,
   gradeMove,
-  lastDayOf,
   gradeTrend,
   type GradeInput,
   type GradingRules,
@@ -55,6 +54,7 @@ import {
   staffGroupRows,
   viewingNow,
   withAccess,
+  lastDayOf,
 } from "./access.ts";
 import * as audit from "./audit.ts";
 import { addDays, school, schoolNow, todayIn } from "./clock.ts";

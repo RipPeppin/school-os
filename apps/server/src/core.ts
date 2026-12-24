@@ -3,7 +3,6 @@
 import { ORPCError } from "@orpc/server";
 import { type PersonId, type SectionId } from "@school-os/contract";
 import {
-  lastDayOf,
   limitsCustody,
   Person,
   planTeacherRole,
@@ -33,6 +32,7 @@ import {
   withAccess,
   isAtSchool,
   atSchool,
+  lastDayOf,
 } from "./access.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
 import { batched, both, byId, shared } from "./db/share.ts";

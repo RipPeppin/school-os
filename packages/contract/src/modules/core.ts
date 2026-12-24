@@ -25,10 +25,6 @@ export const ClassColor = z.enum(["blue", "teal", "green", "amber", "rose", "vio
  * A student on a class roster. `custody` tells staff to ask the office before releasing the child
  * or sharing details; the custody notes themselves stay with the office (docs/privacy.md).
  */
-/** A student's `leftOn` is the first day away; screens say the day before, their last day. */
-export const lastDayOf = (leftOn: string) =>
-  new Date(Date.parse(leftOn) - 86_400_000).toISOString().slice(0, 10);
-
 export const RosterEntry = Person.extend({
   custody: z.literal("askOffice").optional(),
   leaves: z.string().optional().describe("Last day, for a student whose leaving date is ahead."),

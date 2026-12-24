@@ -35,7 +35,7 @@ import {
   sql,
   type Column,
 } from "drizzle-orm";
-import { school as schoolRow, schoolToday, todayIn } from "./clock.ts";
+import { addDays, school as schoolRow, schoolToday, todayIn } from "./clock.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
 import { batched, byId, shared } from "./db/share.ts";
 import type { NewNotice } from "./notifications.ts";
@@ -372,6 +372,9 @@ export async function withAccess<P extends Pick<Person, "id" | "roles">>(
  */
 export const atSchool = (today: string, person: { disabled: Column; leftOn: Column } = t.person) =>
   and(eq(person.disabled, false), or(isNull(person.leftOn), gt(person.leftOn, today)));
+
+/** A student's last day at school: `leftOn` is the first day they are gone (issue 946). */
+export const lastDayOf = (leftOn: string) => addDays(leftOn, -1);
 
 /** `atSchool` for a row already read. */
 export const isAtSchool = (p: { disabled: boolean; leftOn: string | null }, today: string) =>
