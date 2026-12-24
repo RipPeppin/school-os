@@ -41,7 +41,10 @@ export function UpcomingEvents({
             <IconTile icon={eventKindIcon[e.kind]} />
             <span className="line-clamp-2 min-w-0 flex-1 font-medium large-text:break-words large-text:@max-[17em]:line-clamp-none large-text:@max-[17em]:basis-full">
               <span className="sr-only">{t(`calendar.kind.${e.kind}`)}: </span>
-              {e.title}
+              <span className={e.calledOff && "line-through"}>{e.title}</span>
+              {e.calledOff && (
+                <span className="block text-sm font-normal">{t("calendar.calledOff")}</span>
+              )}
             </span>
             <ChevronRightIcon
               className="size-4 shrink-0 text-muted-foreground large-text:@max-[17em]:hidden rtl:rotate-180"

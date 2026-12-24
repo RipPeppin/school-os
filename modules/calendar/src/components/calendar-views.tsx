@@ -68,6 +68,7 @@ function Chip({
 }: Omit<ViewProps, "today" | "start" | "end" | "onDay" | "onOpenOtherTeachers"> & {
   event: CalendarEvent;
 }) {
+  const { t } = useTranslation();
   return (
     <button
       type="button"
@@ -86,8 +87,10 @@ function Chip({
           {fmt.time.format(parseLocal(event.startsAt))}
         </span>
       )}
+      {/* A narrow chip has no room for the words; the line through says it to the eye. */}
+      {event.calledOff && <span className="sr-only">{t("calendar.calledOff")}: </span>}
       {/* Own direction, so an English title in Arabic (or the reverse) cuts off at its end, not its start. */}
-      <span dir="auto" className="min-w-0 truncate">
+      <span dir="auto" className={cn("min-w-0 truncate", event.calledOff && "line-through")}>
         {event.title}
       </span>
     </button>
@@ -341,14 +344,21 @@ export function EventList({
               </span>
               <KindTile event={item.event} />
               <span className="flex min-w-0 flex-1 flex-col large-text:basis-full large-text:break-words">
-                <span dir="auto" className="font-medium">
+                <span
+                  dir="auto"
+                  className={cn("font-medium", item.event.calledOff && "line-through")}
+                >
                   {item.event.title}
                 </span>
                 <span className="truncate text-sm text-muted-foreground large-text:whitespace-normal">
                   <bdi>{calOf(item.event).label}</bdi>
                 </span>
               </span>
-              <Badge variant="secondary">{t(`calendar.kind.${item.event.kind}`)}</Badge>
+              {item.event.calledOff ? (
+                <Badge variant="warning">{t("calendar.calledOff")}</Badge>
+              ) : (
+                <Badge variant="secondary">{t(`calendar.kind.${item.event.kind}`)}</Badge>
+              )}
             </button>
           )}
         </li>

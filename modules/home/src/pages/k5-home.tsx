@@ -8,7 +8,9 @@ import { Page, PageHeader, PageSection } from "@school-os/ui/components/page";
 import { firstName, relativeDay } from "@school-os/ui/lib/format";
 import { ListSkeleton } from "@school-os/ui/components/list-skeleton";
 import { QueryError } from "@school-os/ui/components/query-error";
-import { useAnnouncements, useMe, useTodo } from "../hooks.ts";
+import { useAnnouncements, useEvents, useMe, useTodo } from "../hooks.ts";
+import { Attention } from "../widgets/attention.tsx";
+import { calledOffToday } from "../widgets/called-off.ts";
 import { LeftNote } from "../widgets/left-note.tsx";
 
 // The tile shows the subject; its contrast follows the work kind, as WorkKindIcon does.
@@ -22,12 +24,19 @@ export function K5Home() {
   const me = useMe();
   const todo = useTodo(me.person.id);
   const announcements = useAnnouncements(me.person.id);
+  const events = useEvents(me.today, me.today);
+  const off = calledOffToday(events.data, me.today, {
+    title: (group) => t("home.offToday", { group }),
+    open: t("home.openGroup"),
+  });
   const soon = (todo.data ?? []).filter((x) => x.state !== "done").slice(0, 4);
   const fromTeacher = announcements.data?.find((a) => a.audience.scope !== "school");
 
   return (
     <Page width="narrow">
       <PageHeader title={t("home.k5.hello", { name: firstName(me.person) })} />
+      {events.isError && <QueryError kind={errorKind(events.error)} onRetry={events.refetch} />}
+      {off.length > 0 && <Attention items={off} />}
       {me.students[0]?.left ? (
         <LeftNote>{t("home.left.self")}</LeftNote>
       ) : (

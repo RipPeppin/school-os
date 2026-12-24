@@ -28,6 +28,8 @@ export const CalendarEvent = SchoolScoped.extend({
    * class's date a teacher-parent keeps, for none of their children. Absent: for everyone it reaches.
    */
   studentIds: z.array(PersonId).optional(),
+  /** A group meeting that is called off (issue 964): the group's name, and why if they said. */
+  calledOff: z.object({ group: z.string(), reason: z.string().optional() }).optional(),
 });
 export type CalendarEvent = z.infer<typeof CalendarEvent>;
 

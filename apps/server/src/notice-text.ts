@@ -28,6 +28,25 @@ export const THREAD_PATH = "/inbox?c=";
 /** The app page that opens one conversation. */
 export const threadPath = (threadId: string) => THREAD_PATH + encodeURIComponent(threadId);
 
+const clockTime = (minutes: number, locale: string) =>
+  new Date(Date.UTC(2024, 0, 1, 0, minutes)).toLocaleTimeString(locale, {
+    hour: "numeric",
+    minute: "2-digit",
+    timeZone: "UTC",
+  });
+
+/** A private matter's email and lock screen say only that there is news (issues 963, 964). */
+const discreet = (notice: ReturnType<typeof both>) => ({
+  ...notice,
+  outside: { title: "News from your school", body: "Sign in to read it." },
+  translations: {
+    ar: {
+      ...notice.translations.ar,
+      outside: { title: "خبر من مدرستك", body: "سجّل الدخول لقراءته." },
+    },
+  },
+});
+
 /** "Mondays and Wednesdays, 3:30 PM to 4:30 PM, Gym": a group's weekly times, or that it has none. */
 function weekly(s: GroupSchedule | null, locale: "en-US" | "ar-u-nu-latn") {
   const ar = locale !== "en-US";
@@ -42,12 +61,7 @@ function weekly(s: GroupSchedule | null, locale: "en-US" | "ar-u-nu-latn") {
       }),
     ),
   );
-  const time = (minutes: number) =>
-    new Date(Date.UTC(2024, 0, 1, 0, minutes)).toLocaleTimeString(locale, {
-      hour: "numeric",
-      minute: "2-digit",
-      timeZone: "UTC",
-    });
+  const time = (minutes: number) => clockTime(minutes, locale);
   const hours = ar
     ? `من ${time(s.startsAt)} إلى ${time(s.endsAt)}`
     : `${time(s.startsAt)} to ${time(s.endsAt)}`;
@@ -68,14 +82,57 @@ export const noticeText = {
         body: `مواعيد ${name}: ${weekly(schedule, "ar-u-nu-latn")}`,
       },
     );
-    if (!isPrivate) return notice;
+    return isPrivate ? discreet(notice) : notice;
+  },
+
+  // One meeting called off, or on after all (issue 964). `children` are the reader's own, none for a
+  // student. The reason is free text and the names are children's, so neither leaves the app.
+  meetingCalledOff: (meeting: {
+    group: string;
+    date: string;
+    startsAt: number;
+    reason: string | null;
+    children: Named[];
+    back: boolean;
+    isPrivate: boolean;
+  }) => {
+    const { group, date, startsAt, reason, children, back } = meeting;
+    const day = (locale: string) =>
+      new Date(`${date}T00:00:00Z`).toLocaleDateString(locale, {
+        weekday: "long",
+        day: "numeric",
+        month: "long",
+        timeZone: "UTC",
+      });
+    const names = (locale: string, of: (p: Named) => string) =>
+      children.length
+        ? `${new Intl.ListFormat(locale, { type: "conjunction" }).format(children.map(of))}: `
+        : "";
+    const en = `${day("en-US")} at ${clockTime(startsAt, "en-US")}`;
+    const ar = `${day("ar-u-nu-latn")} الساعة ${clockTime(startsAt, "ar-u-nu-latn")}`;
+    const why = (label: string) => (!back && reason ? ` ${label}: ${reason}` : "");
+    const notice = both(
+      {
+        title: back
+          ? `${group} is on after all, ${day("en-US")}`
+          : `${group} is off on ${day("en-US")}`,
+        body: `${names("en-US", (p) => p.givenName)}the ${group} meeting on ${en} is ${back ? "on after all" : "called off"}.${why("Reason")}`,
+      },
+      {
+        title: back
+          ? `عاد موعد ${group} يوم ${day("ar-u-nu-latn")}`
+          : `أُلغي موعد ${group} يوم ${day("ar-u-nu-latn")}`,
+        body: `${names("ar-u-nu-latn", arGiven)}${back ? "عاد" : "أُلغي"} لقاء ${group} يوم ${ar}.${why("السبب")}`,
+      },
+    );
+    if (meeting.isPrivate) return discreet(notice);
     return {
       ...notice,
-      outside: { title: "News from your school", body: "Sign in to read it." },
+      outside: { title: notice.title, body: "Sign in to read it." },
       translations: {
         ar: {
           ...notice.translations.ar,
-          outside: { title: "خبر من مدرستك", body: "سجّل الدخول لقراءته." },
+          outside: { title: notice.translations.ar.title, body: "سجّل الدخول لقراءته." },
         },
       },
     };

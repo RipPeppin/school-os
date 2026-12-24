@@ -8,6 +8,8 @@ import { Page, PageHeader, PageSection } from "@school-os/ui/components/page";
 
 import { firstName, greetingKey, longDate, relativeDay } from "@school-os/ui/lib/format";
 import { AnnouncementList } from "../widgets/announcement-list.tsx";
+import { Attention } from "../widgets/attention.tsx";
+import { calledOffToday } from "../widgets/called-off.ts";
 import { LeftNote } from "../widgets/left-note.tsx";
 import { TodoList } from "../widgets/todo-list.tsx";
 import { UpcomingEvents } from "../widgets/upcoming-events.tsx";
@@ -29,6 +31,10 @@ export function StudentHome() {
   const overdue = data?.todo.filter((x) => x.state === "overdue").length ?? 0;
   const dueToday = data?.todo.filter((x) => x.state === "dueToday").length ?? 0;
   const left = me.students[0]?.left;
+  const off = calledOffToday(data?.events, me.today, {
+    title: (group) => t("home.offToday", { group }),
+    open: t("home.openGroup"),
+  });
 
   return (
     <Page>
@@ -39,6 +45,11 @@ export function StudentHome() {
         }
       />
       {left && <LeftNote>{t("home.left.self")}</LeftNote>}
+      {off.length > 0 && (
+        <PageSection title={t("home.needsYou")}>
+          <Attention items={off} />
+        </PageSection>
+      )}
       <div
         className={
           left

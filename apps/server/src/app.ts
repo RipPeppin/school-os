@@ -53,6 +53,7 @@ import { discussions } from "./discussions.ts";
 import { quizzes } from "./quizzes.ts";
 import { conferences } from "./conferences.ts";
 import { projects } from "./projects.ts";
+import { groupCallOff } from "./group-call-off.ts";
 import { groups } from "./groups.ts";
 import { alerts } from "./alerts.ts";
 import { links } from "./links.ts";
@@ -112,7 +113,7 @@ export const router = {
   quizzes,
   conferences,
   projects,
-  groups,
+  groups: { ...groups, ...groupCallOff },
   alerts,
   drills,
   students,
