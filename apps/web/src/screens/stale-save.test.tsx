@@ -1,6 +1,11 @@
 // @vitest-environment happy-dom-server
 import { SectionId } from "@school-os/contract";
+import { ApiProvider } from "@school-os/contract/react";
+import { RubricView } from "@school-os/module-rubrics/pages/levels.tsx";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { I18nextProvider } from "react-i18next";
 import { expect, it } from "vitest";
 import {
   buttons,
@@ -16,6 +21,8 @@ import {
   type,
   waitFor,
 } from "../testing/app.tsx";
+import i18n from "../lib/i18n.ts";
+import { queryCache } from "../lib/query-cache.ts";
 import { groups as arGroups } from "../locales/ar/groups.ts";
 import { saveProblem as arSaveProblem } from "../locales/ar/saveProblem.ts";
 
@@ -129,6 +136,116 @@ describeServer("an editor opened before someone else's change", () => {
       expect((await findField(label)).value).toBe("7");
     },
   );
+
+  it("group: loading theirs also updates the page under the editor", async () => {
+    const school = fakeSchool(DEMO.principal);
+    const { groups } = school.client;
+    const { id } = await groups.save({
+      name: "Page under",
+      kindId: "activity",
+      ownerId: DEMO.principal,
+      staffIds: [],
+      studentIds: [],
+      schedule: null,
+    });
+    const theirs = async (name: string) =>
+      groups.save({
+        ...(await groups.get({ id })).groups[0]!,
+        name,
+        version: undefined,
+      });
+    await renderApp(`/groups/${id}`, school);
+    await press("Change the group");
+    await type(await findField("Name"), "Mine");
+    await theirs("Theirs one");
+    await press("Save");
+    await findText(CHANGED);
+    // Changed again, after whatever the refused save refreshed: only loading theirs can show it.
+    await act(async () => {
+      await school.sent.refresh();
+    });
+    await theirs("Theirs two");
+    await press(THEIRS);
+    await gone();
+    const headings = () => [...document.querySelectorAll("h1, h2")].map((h) => h.textContent);
+    await waitFor(() => headings().includes("Theirs two"), "the page's heading to follow");
+    expect(headings()).not.toContain("Theirs one");
+  });
+
+  it("quiz: what is kept for one quiz doesn't show under another", async () => {
+    const school = fakeSchool(DEMO.teacher);
+    const app = await renderApp(`/classes/${sectionId}/assignments/${quizId}/questions`, school);
+    await findField("Attempts allowed");
+    await act(() =>
+      app.router.navigate({
+        to: "/classes/$sectionId/assignments/$assignmentId/questions",
+        params: { sectionId, assignmentId: `${sectionId}-quiz-none` },
+      }),
+    );
+    await findText("The quiz didn't load. Check your connection and reload the page.");
+    expect(queryText("Attempts allowed")).toBe(false);
+  });
+
+  it("rubric: what is kept for one student doesn't show under another", async () => {
+    const school = fakeSchool(DEMO.teacher);
+    const { assignments, rubrics } = school.client;
+    const { categories } = await assignments.list({ sectionId });
+    const assignmentId = (
+      await assignments.save({
+        sectionId,
+        categoryId: categories[0]?.id ?? "",
+        title: "Rubric kept",
+        kind: "homework",
+        description: "",
+        dueAt: "2026-12-14T15:00:00",
+        pointsPossible: 4,
+        submission: "online",
+        attachments: [],
+        assignedAt: null,
+      })
+    ).lineItem.id;
+    await rubrics.save({
+      assignmentId,
+      criteria: [{ title: "Neatness", levels: [{ title: "Neat", points: 4 }] }],
+    });
+    const [first, second] = (await assignments.queue({ assignmentId })).entries;
+    const queryClient = new QueryClient({
+      queryCache: queryCache(),
+      defaultOptions: { queries: { retry: false } },
+    });
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    const show = (studentId: string | undefined) =>
+      act(async () =>
+        root.render(
+          <I18nextProvider i18n={i18n}>
+            <ApiProvider client={school.client}>
+              <QueryClientProvider client={queryClient}>
+                <RubricView assignmentId={assignmentId} studentId={studentId} />
+              </QueryClientProvider>
+            </ApiProvider>
+          </I18nextProvider>,
+        ),
+      );
+    await show(first?.student.id);
+    await findText("Neatness");
+    const db = await import("../../../server/src/db/index.ts");
+    const [{ url } = { url: "" }] = await db.controlDb
+      .select({ url: db.controlSchema.school.databaseUrl })
+      .from(db.controlSchema.school);
+    for (const table of ["rubric_picks", "rubric", "result", "line_item"])
+      await db
+        .schoolDb(url)
+        .$client.query(
+          `delete from ${table} where ${table === "line_item" ? "id" : "line_item_id"} = $1`,
+          [assignmentId],
+        );
+    await show(second?.student.id);
+    await eventually(async () => queryClient.isFetching() === 0, "the second student's answer");
+    expect(queryText("Neatness")).toBe(false);
+    await act(async () => root.unmount());
+  });
 
   it("quiz: keeps what was typed when the assignment is deleted and the query drops it", async () => {
     const school = fakeSchool(DEMO.teacher);

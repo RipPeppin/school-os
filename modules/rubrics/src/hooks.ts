@@ -13,7 +13,10 @@ export function useRubric(assignmentId: string, studentId?: string) {
       input: { assignmentId, ...(studentId && { studentId: PersonId.parse(studentId) }) },
     }),
   );
-  return { ...query, data: useKeptWhenGone(query.data, query.error, assignmentId) };
+  return {
+    ...query,
+    data: useKeptWhenGone(query.data, query.error, `${assignmentId}/${studentId ?? ""}`),
+  };
 }
 
 /** The rubric as stored now, for "load theirs". */
