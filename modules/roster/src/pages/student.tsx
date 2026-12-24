@@ -15,11 +15,12 @@ import { Button } from "@school-os/ui/components/button";
 import { ListSkeleton } from "@school-os/ui/components/list-skeleton";
 import { Page, PageHeader, PageSection } from "@school-os/ui/components/page";
 import { QueryError } from "@school-os/ui/components/query-error";
-import { gradeName, initials, mediumDate, personName } from "@school-os/ui/lib/format";
+import { gradeName, initials, personName } from "@school-os/ui/lib/format";
 import { messageIcon } from "@school-os/ui/lib/icons";
 
 import { useMe, useStudent } from "../hooks.ts";
-import { StudentList } from "./student-parts.tsx";
+import { Leaving } from "./student-leaving.tsx";
+import { listMemory, StudentList } from "./student-parts.tsx";
 
 /** One student: parents, brothers and sisters, and classes (issue 946). */
 export function StudentPage({ studentId }: { studentId: PersonId }) {
@@ -47,13 +48,14 @@ export function StudentPage({ studentId }: { studentId: PersonId }) {
 function Student({ student: s }: { student: StudentDetail }) {
   const { t } = useTranslation();
   const chevron = "rtl:[&>svg]:rotate-180";
-  const date = s.lastDay && mediumDate(s.lastDay);
   return (
     <Page width="narrow">
       <Breadcrumb>
         <BreadcrumbList>
           <BreadcrumbItem>
-            <BreadcrumbLink render={<Link to="/students" />}>{t("students.title")}</BreadcrumbLink>
+            <BreadcrumbLink render={<Link to="/students" search={{ view: listMemory.view }} />}>
+              {t("students.title")}
+            </BreadcrumbLink>
           </BreadcrumbItem>
           <BreadcrumbSeparator className={chevron} />
           {s.left && (
@@ -93,78 +95,75 @@ function Student({ student: s }: { student: StudentDetail }) {
           )
         }
       />
-      {(s.left || date) && (
-        <p className="rounded-xl border bg-card p-4 font-medium">
-          {!s.left
-            ? t("students.willLeave", { date })
-            : date
-              ? t("students.hasLeft", { date })
-              : t("students.hasLeftNoDate")}
-        </p>
-      )}
-      <PageSection title={t("students.parents")}>
-        {s.households.length === 0 && (
-          <p className="text-muted-foreground">{t("students.noParents")}</p>
+      <Leaving key={s.id} student={s}>
+        <PageSection title={t("students.parents")}>
+          {s.households.length === 0 && (
+            <p className="text-muted-foreground">{t("students.noParents")}</p>
+          )}
+          <div className="flex flex-col gap-3">
+            {s.households.map((household, i) => (
+              <ul
+                key={household[0]?.id}
+                aria-label={
+                  s.households.length > 1
+                    ? t("students.household", { n: i + 1, count: s.households.length })
+                    : t("students.parents")
+                }
+                className="flex flex-col divide-y overflow-hidden rounded-xl border bg-card"
+              >
+                {household.map((p) => (
+                  <li key={p.id} className="flex items-center gap-3 p-3 sm:px-4">
+                    <Avatar aria-hidden="true">
+                      <AvatarFallback>{initials(p)}</AvatarFallback>
+                    </Avatar>
+                    <div className="flex min-w-0 flex-1 flex-col wrap-anywhere">
+                      <span className="font-medium">
+                        <bdi>{personName(p)}</bdi>
+                      </span>
+                      {p.phone && (
+                        <Contact href={`tel:${p.phone}`} icon={PhoneIcon} text={p.phone} />
+                      )}
+                      {p.email && (
+                        <Contact href={`mailto:${p.email}`} icon={MailIcon} text={p.email} />
+                      )}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            ))}
+          </div>
+        </PageSection>
+        {s.siblings.length > 0 && (
+          <PageSection title={t("students.siblings")}>
+            <StudentList students={s.siblings} more={() => []} />
+          </PageSection>
         )}
-        <div className="flex flex-col gap-3">
-          {s.households.map((household, i) => (
-            <ul
-              key={household[0]?.id}
-              aria-label={
-                s.households.length > 1
-                  ? t("students.household", { n: i + 1, count: s.households.length })
-                  : t("students.parents")
-              }
-              className="flex flex-col divide-y overflow-hidden rounded-xl border bg-card"
-            >
-              {household.map((p) => (
-                <li key={p.id} className="flex items-center gap-3 p-3 sm:px-4">
-                  <Avatar aria-hidden="true">
-                    <AvatarFallback>{initials(p)}</AvatarFallback>
-                  </Avatar>
-                  <div className="flex min-w-0 flex-1 flex-col wrap-anywhere">
-                    <span className="font-medium">
-                      <bdi>{personName(p)}</bdi>
-                    </span>
-                    {p.phone && <Contact href={`tel:${p.phone}`} icon={PhoneIcon} text={p.phone} />}
-                    {p.email && (
-                      <Contact href={`mailto:${p.email}`} icon={MailIcon} text={p.email} />
-                    )}
-                  </div>
+        <PageSection
+          title={s.left && s.lastDay ? t("students.classesUntilThen") : t("students.classes")}
+        >
+          {s.classes.length === 0 ? (
+            <p className="text-muted-foreground">{t("students.noClasses")}</p>
+          ) : (
+            <ul className="flex flex-col divide-y overflow-hidden rounded-xl border bg-card">
+              {s.classes.map((c) => (
+                <li key={c.id} className="flex flex-col p-3 sm:px-4">
+                  <span className="font-medium">
+                    <bdi>{c.courseName}</bdi>
+                  </span>
+                  <span className="text-sm text-muted-foreground">
+                    {c.teachers.map((teacher, i) => (
+                      <span key={teacher.id}>
+                        {i > 0 && " · "}
+                        <bdi>{personName(teacher)}</bdi>
+                      </span>
+                    ))}
+                  </span>
                 </li>
               ))}
             </ul>
-          ))}
-        </div>
-      </PageSection>
-      {s.siblings.length > 0 && (
-        <PageSection title={t("students.siblings")}>
-          <StudentList students={s.siblings} more={() => []} />
+          )}
         </PageSection>
-      )}
-      <PageSection title={s.left && date ? t("students.classesUntilThen") : t("students.classes")}>
-        {s.classes.length === 0 ? (
-          <p className="text-muted-foreground">{t("students.noClasses")}</p>
-        ) : (
-          <ul className="flex flex-col divide-y overflow-hidden rounded-xl border bg-card">
-            {s.classes.map((c) => (
-              <li key={c.id} className="flex flex-col p-3 sm:px-4">
-                <span className="font-medium">
-                  <bdi>{c.courseName}</bdi>
-                </span>
-                <span className="text-sm text-muted-foreground">
-                  {c.teachers.map((teacher, i) => (
-                    <span key={teacher.id}>
-                      {i > 0 && " · "}
-                      <bdi>{personName(teacher)}</bdi>
-                    </span>
-                  ))}
-                </span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </PageSection>
+      </Leaving>
     </Page>
   );
 }

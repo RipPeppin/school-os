@@ -41,7 +41,12 @@ export const SaveLunchWeek = LunchWeek.omit({ open: true, options: true }).exten
 export const LunchOrder = z.object({ personId: PersonId, date: z.iso.date(), optionId: Id });
 
 /** Someone the viewer orders for: themself as staff, or their child. */
-export const LunchEater = z.object({ personId: PersonId, name: z.string() });
+export const LunchEater = z.object({
+  personId: PersonId,
+  name: z.string(),
+  /** A child who is leaving: no lunch is ordered after this day. */
+  lastDay: z.iso.date().optional(),
+});
 
 /** An order with who it's for, for the office's totals and hand-out lists. */
 export const LunchListRow = LunchOrder.extend({

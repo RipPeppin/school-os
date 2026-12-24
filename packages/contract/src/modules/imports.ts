@@ -70,6 +70,8 @@ export const ImportPreview = z.object({
         "sameSurnameNoContact",
         "sharedPhoneDifferentSurnames",
         "possibleDuplicate",
+        "sameIdDifferentDetails",
+        "sameNameNoId",
         "guardianOtherChildren",
       ]),
       lines: z.array(z.number()),

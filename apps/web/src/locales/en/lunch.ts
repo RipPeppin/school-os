@@ -12,6 +12,7 @@ export const lunch = {
   closedNow: "Ordering has closed for this week, so that change wasn't saved.",
   failed: "That didn't work. Try again.",
   noLunch: "No lunch",
+  lastDay: "Last day is {{day}}",
   weekTotal: "Week total: {{total}}",
   manage: {
     title: "Lunch menus and orders",

@@ -13,7 +13,8 @@ const os = authed;
  * The tables in the full export, listed one by one so a new table stays out until someone adds it here.
  * Left out: sign-in sessions, keys and tokens (they would let someone act as a person), replay caches,
  * notices, webhook endpoints and deliveries (a sealed signing key, and logs of what was sent), and
- * survey tables (single answers, and who answered; docs/privacy.md, Surveys). Private messages, and the reasons in the audit log for opening one or exporting them (a reason can
+ * survey tables (single answers, and who answered; docs/privacy.md, Surveys), and why a student is
+ * leaving (docs/privacy.md). Private messages, and the reasons in the audit log for opening one or exporting them (a reason can
  * quote a message), go in only when the principal gives a reason, which the audit log records (docs/privacy.md, Messages; issue 283).
  */
 const exported = [

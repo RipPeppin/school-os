@@ -79,6 +79,7 @@ it("knows every POST that changes something", () => {
       "memo.undo",
       "memo.publish",
       "standards.import",
+      "students.undoLeaving",
     ]
   `);
 });

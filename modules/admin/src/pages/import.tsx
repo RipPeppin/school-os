@@ -52,6 +52,9 @@ const choices: Record<ImportPreview["uncertain"][number]["kind"], Decision[]> = 
   sameSurnameNoContact: ["join", "separate"],
   sharedPhoneDifferentSurnames: ["join", "skip"],
   possibleDuplicate: ["same", "add", "skip"],
+  // Two students can't share an ID, so a wrong one is corrected in the file.
+  sameIdDifferentDetails: ["same", "skip"],
+  sameNameNoId: ["same", "add", "skip"],
   guardianOtherChildren: ["add", "skip"],
 };
 
@@ -305,6 +308,16 @@ function Review({
     const r = row(line);
     return r ? `${r.student.givenName} ${r.student.familyName}` : "";
   };
+  /** A row of a question about one student or two, with what tells them apart: the grade and the parent. */
+  const child = (line: number) => {
+    const r = row(line);
+    if (!r) return "";
+    const name = `\u2068${who(line)} (${gradeName(r.student.gradeLevel)})\u2069`;
+    const parent = `${r.guardian.givenName} ${r.guardian.familyName}`.trim();
+    return parent
+      ? t("import.linkWho", { line, name: `\u2068${parent}\u2069`, child: name })
+      : t("import.lineWho", { line, name });
+  };
   // The import plans again when it runs, by the same rules, so this is all it has to do.
   const toImport = changes?.filter((c) => c.action !== "skip").length;
   const fileError = errors.find((e) => e.line === 1);
@@ -345,22 +358,35 @@ function Review({
                     detail:
                       u.kind === "possibleDuplicate"
                         ? who(u.lines[0] ?? 0)
-                        : u.kind === "guardianOtherChildren"
+                        : u.kind === "guardianOtherChildren" || u.kind === "sameIdDifferentDetails"
                           ? `\u2068${u.detail}\u2069`
                           : showContact(u.detail),
                   })}
                 </p>
                 <p className="text-sm text-muted-foreground">
-                  {u.lines.map((l) => t("import.lineWho", { line: l, name: who(l) })).join(" · ")}
+                  {u.lines
+                    .map((l) =>
+                      u.kind === "sameIdDifferentDetails" || u.kind === "sameNameNoId"
+                        ? child(l)
+                        : t("import.lineWho", { line: l, name: who(l) }),
+                    )
+                    .join(" · ")}
                 </p>
                 <ToggleGroup
-                  aria-label={t("import.decision")}
+                  aria-label={
+                    u.kind === "sameIdDifferentDetails" || u.kind === "sameNameNoId"
+                      ? t("import.decisionAbout", {
+                          name: `\u2068${[...new Set(u.lines.map(who))].join(" · ")}\u2069`,
+                        })
+                      : t("import.decision")
+                  }
                   value={[decisions[u.id]].filter((d) => d !== undefined)}
                   onValueChange={(v: string[]) => {
                     const choice = choices[u.kind].find((c) => c === v[0]);
                     if (choice) onDecide(u.id, choice);
                   }}
                   variant="outline"
+                  className="flex-wrap"
                 >
                   {choices[u.kind].map((c) => (
                     <ToggleGroupItem key={c} value={c}>
