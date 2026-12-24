@@ -16,6 +16,8 @@ export const listMemory = {
   grade: undefined as number | undefined,
   /** The row last opened, focused again when the list comes back. */
   opened: "",
+  /** The list it was opened from, which "Students" leads back to. */
+  view: undefined as "left" | undefined,
 };
 
 type Row = Omit<StudentRow, "parents"> & { parents?: StudentRow["parents"] };

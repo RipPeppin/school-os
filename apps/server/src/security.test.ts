@@ -193,6 +193,12 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     ...staffCalls,
     "students.list": (c) => c.students.list({}),
     "students.get": (c) => c.students.get({ studentId: DEMO.student612 }),
+    "students.leavingPreview": (c) =>
+      c.students.leavingPreview({ studentId: DEMO.student612, lastDay: "2026-12-18" }),
+    "students.setLeaving": (c) =>
+      c.students.setLeaving({ studentId: DEMO.student612, lastDay: null }),
+    "students.undoLeaving": (c) =>
+      c.students.undoLeaving({ studentId: DEMO.student612, saveId: "none" }),
     "core.me": (c) => c.core.me(),
     "core.viewers": "public", // The View as list: development viewers only, empty in production.
     "core.setLanguage": (c) => c.core.setLanguage({ language: "ar" }),
@@ -1619,6 +1625,20 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "core.viewers": "public",
     "students.list": [officeOnly, (c) => c.students.list({ query: "Ma" })],
     "students.get": [officeOnly, (c, f) => c.students.get({ studentId: f.notTaught.student })],
+    "students.leavingPreview": [
+      officeOnly,
+      (c, f) =>
+        c.students.leavingPreview({ studentId: f.notTaught.student, lastDay: "2026-12-18" }),
+    ],
+    // No last day set: nothing to clear, so these change nothing for the rows after them.
+    "students.setLeaving": [
+      officeOnly,
+      (c, f) => c.students.setLeaving({ studentId: f.notTaught.student, lastDay: null }),
+    ],
+    "students.undoLeaving": [
+      officeOnly,
+      (c, f) => c.students.undoLeaving({ studentId: f.notTaught.student, saveId: "none" }),
+    ],
     "core.setLanguage": [{ ...everyone, noRole: "yes" }],
     "core.setSingleKeyShortcuts": [everyone],
     "core.setEnterToSend": [everyone],
@@ -2605,6 +2625,9 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "core.viewers": "read",
     "students.list": "read",
     "students.get": "read",
+    "students.leavingPreview": "read",
+    "students.setLeaving": "student.leaving",
+    "students.undoLeaving": "student.leaving",
     "core.setLanguage": "self",
     "core.setSingleKeyShortcuts": "self",
     "core.setEnterToSend": "self",
@@ -3479,6 +3502,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     });
     await fresh(DEMO.principal).memo.publish({ weekOf: sentWeek });
     const ownChild = (await fresh(DEMO.teacherParent).core.me()).students[0]!.id;
+    const leaver = taught.studentIds.at(-1)!;
     const writers: Record<string, Writer> = {
       "memo.edit": {
         actor: DEMO.principal,
@@ -3728,6 +3752,21 @@ describePostgres("forbidden calls on PostgreSQL", () => {
         actor: DEMO.principal,
         call: (c) => c.exports.full(),
         subject: schoolA,
+      },
+      // A classmate nothing else here grades: a last day limits what can be saved about them (#947).
+      "students.setLeaving": {
+        actor: DEMO.office,
+        call: (c) => c.students.setLeaving({ studentId: leaver, lastDay: "2027-06-01" }),
+        subject: leaver,
+      },
+      "students.undoLeaving": {
+        actor: DEMO.office,
+        call: async (c) => {
+          const lastDay = "2027-06-02";
+          const { saveId } = await c.students.setLeaving({ studentId: leaver, lastDay });
+          await c.students.undoLeaving({ studentId: leaver, saveId: saveId! });
+        },
+        subject: leaver,
       },
       "projects.move": {
         actor: DEMO.principal,

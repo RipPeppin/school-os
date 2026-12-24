@@ -11,6 +11,7 @@ import {
   can,
   childrenOf,
   isAtSchool,
+  lastDayOf,
   type SignedIn,
   type Viewer,
 } from "./access.ts";
@@ -47,6 +48,8 @@ export async function eatersOf(v: SignedIn, children?: Viewer[]): Promise<LunchE
   return [...staff, ...kids].map((p) => ({
     personId: p.id,
     name: `${p.givenName} ${p.familyName}`,
+    // A child who is leaving is ordered for up to their last day (issue 948).
+    ...(p.leftOn && kids.includes(p) && { lastDay: lastDayOf(p.leftOn) }),
   }));
 }
 
@@ -135,6 +138,14 @@ export const lunch = {
       return { ok: true };
     }
     await db.transaction(async (tx) => {
+      // Read with a share lock, before any other: a change to the last day waits for this order.
+      const [eater] = await tx
+        .select({ leftOn: t.person.leftOn })
+        .from(t.person)
+        .where(eq(t.person.id, input.personId))
+        .for("share");
+      if (input.optionId && eater?.leftOn && input.date >= eater.leftOn)
+        throw new ORPCError("CONFLICT");
       // The same lock as saveWeek, so an option can't be removed while it is being ordered.
       await lock(tx, `lunch-week:${option.startsOn}`);
       const [week] = await tx

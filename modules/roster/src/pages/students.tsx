@@ -40,12 +40,14 @@ export function StudentsPage({ view }: { view?: "left" | undefined }) {
       query: "",
       grade: undefined,
       opened: "",
+      view: undefined,
     });
   return view === "left" ? <LeftList /> : <AllList />;
 }
 
-const remember = (id: string) => {
+const remember = (view?: "left") => (id: string) => {
   listMemory.opened = id;
+  listMemory.view = view;
 };
 
 /** Puts focus, and the scroll, back on the row last opened, once its list is on screen. */
@@ -160,7 +162,7 @@ function AllList() {
                 {shown.length ? (
                   <StudentList
                     students={shown}
-                    onOpen={remember}
+                    onOpen={remember()}
                     more={(s) => (s.parents ?? []).map((p) => personName(p))}
                   />
                 ) : (
@@ -222,7 +224,7 @@ function LeftList() {
           return gone.length ? (
             <StudentList
               students={gone}
-              onOpen={remember}
+              onOpen={remember("left")}
               more={(s) =>
                 s.lastDay ? [t("students.lastDay", { date: mediumDate(s.lastDay) })] : []
               }

@@ -8,7 +8,7 @@ type Options = {
   touch?: boolean;
   language?: "en" | "ar";
   /** Another refusal or failure this person meets on purpose, besides 403. */
-  refused?: 400 | 404 | 500;
+  refused?: 400 | 404 | 409 | 500;
 };
 
 /**
