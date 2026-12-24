@@ -7,7 +7,6 @@ import {
   useSuspenseQuery,
   type Mutation,
   type MutationStatus,
-  type Query,
   type QueryClient,
   type QueryKey,
 } from "@tanstack/react-query";
@@ -56,6 +55,7 @@ import {
   setSessionOnly,
   useSessionOnly,
 } from "./draft.ts";
+import { refused, worthReloading } from "./reloading.ts";
 
 const liveReads = [
   "staffHub.directory",
@@ -164,15 +164,6 @@ export function useTopicTyping(topicId: string | undefined, fallback: PersonId[]
 /** This tab's own personal changes (read, pin, follow, mute) are already on screen. */
 const ownWrites = new Map<string, number>();
 const ownRecently = (topicId: string) => Date.now() - (ownWrites.get(topicId) ?? 0) < 3000;
-
-/**
- * What a live change may load again: not a load that failed with nothing to show. Starting it again
- * clears its error, so in a busy school "Try again" would keep turning back into "loading". A refusal
- * is asked again, so what comes back when access does still appears. Reconnecting the live stream
- * reloads failed ones too, all but the staff directory; the polling fallback doesn't.
- */
-const worthReloading = ({ state }: Query) =>
-  state.status !== "error" || state.data !== undefined || refused(state.error);
 
 function refreshHistory(client: QueryClient, hub: Hub, topicId: string | null | undefined) {
   for (const [queryKey, data] of client.getQueriesData<HistoryData>({
@@ -429,10 +420,10 @@ export function useStaffLive(enabled: boolean, watch: string | undefined) {
     const onError = () => {
       // The browser reconnects by itself only after a network error. Any HTTP refusal
       // (401, 403, a proxy's 502 or an app page) closes the stream for good.
-      const refused = source?.readyState === EventSource.CLOSED;
+      const closed = source?.readyState === EventSource.CLOSED;
       close();
       setStream((s) => (s.down ? s : { ...s, down: true }));
-      if (!refused) {
+      if (!closed) {
         later(retryLater());
         return;
       }
@@ -696,7 +687,6 @@ async function refreshed(
   // They scrolled up while it was on its way: what they went back to stays.
   return follows && !atEnd.current ? refreshed(load, input, shown, atEnd, me, marked) : answer;
 }
-export const refused = (error: unknown) => ["forbidden", "notFound"].includes(errorKind(error));
 export function useHistory(input: HubHistory, atEnd: AtEnd) {
   const api = useApi().staffHub;
   const client = useQueryClient();
