@@ -501,7 +501,7 @@ async function dueAfterLeaving(db: SchoolDb, cells: CellId[]) {
 export async function refuseAfterLeaving(db: SchoolDb, cell: CellId) {
   if ((await dueAfterLeaving(db, [cell])).size)
     throw new ORPCError("BAD_REQUEST", {
-      message: "The student had left the school before this work was due.",
+      message: "This work is due after the student's last day, so it takes no score.",
     });
 }
 
@@ -1227,7 +1227,8 @@ const byName = (a: { familyName: string; givenName: string; id: string }, b: typ
 /**
  * Every student who was ever in the class, so past students keep their results, as the period
  * lists them (issue 947). `left` are those who left the school during the running period: off its
- * lists, and still owed a final grade. `lastDays` is for everyone among them who has gone.
+ * lists, and still owed a final grade: by their date, or their account disabled. `lastDays` is for
+ * everyone among them with a last day, ahead or past.
  */
 async function studentsOf(
   db: SchoolDb,
@@ -1239,14 +1240,20 @@ async function studentsOf(
     : [];
   const { today, startsOn } = period;
   const goneDuring = (p: (typeof rows)[number]) =>
-    !period.lists(p) && !!p.leftOn && p.leftOn <= today && !!startsOn && p.leftOn > startsOn;
+    !period.lists(p) &&
+    !!startsOn &&
+    startsOn <= today &&
+    (p.leftOn && p.leftOn <= today ? p.leftOn > startsOn : p.disabled);
   const people = (keep: (p: (typeof rows)[number]) => boolean) =>
     rows.filter(keep).map(toPerson).sort(byName);
   return {
     students: people(period.lists),
     left: people(goneDuring),
     lastDays: Object.fromEntries(
-      rows.flatMap((p) => (p.leftOn && p.leftOn <= today ? [[p.id, lastDayOf(p.leftOn)]] : [])),
+      // A date still ahead locks the same cells; one an account was disabled before is no last day.
+      rows.flatMap((p) =>
+        p.leftOn && !(p.disabled && p.leftOn > today) ? [[p.id, lastDayOf(p.leftOn)]] : [],
+      ),
     ),
   };
 }

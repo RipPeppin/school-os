@@ -236,7 +236,7 @@ export const importStrings = {
     outsideYear: "{{detail}} ليس في هذا العام الدراسي.",
     readOnly: "{{detail}}: الربع مغلق، ولا تسمح لك مدرستك بتغييره، فلا يتغير شيء هنا.",
     editedHere: "{{detail}}: غيّر معلّم هذه الدرجة هنا، فبقيت كما هي.",
-    studentLeft: "{{detail}}: انتهى القيد قبل موعد هذا العمل، فلا تُحفظ درجة.",
+    studentLeft: "{{detail}}: موعد هذا العمل بعد آخر يوم في المدرسة، فلا تُحفظ درجة.",
     badScore: "الدرجة «{{detail}}» ليست رقمًا.",
     emailTaken: "شخص آخر يستخدم البريد {{detail}} بالفعل.",
     ungraded: "{{detail}} بلا نقاط في Classroom، فلا درجة لاستيرادها.",

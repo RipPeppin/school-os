@@ -276,7 +276,7 @@ export const gradebookProcedures = {
         lastDays: z
           .record(z.string(), z.string())
           .optional()
-          .describe("Last day at school, by student ID, for those who have gone."),
+          .describe("Last day at school, by student ID, ahead or past."),
       }),
     ),
   setFinalGrade: api

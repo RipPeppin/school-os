@@ -390,6 +390,38 @@ describePostgres("class lists and a student who left (issue 947)", () => {
     await comeBack();
   });
 
+  it("locks work due after a last day still ahead, in words true before the date", async () => {
+    const lineItemId = await newWork("Ahead");
+    await leave("2026-12-12");
+    expect(await inBook()).toEqual({ listed: true, left: false, lastDay: "2026-12-11" });
+    await expect(
+      teacher().gradebook.setResult({ lineItemId, studentId: student, score: 7 }),
+    ).rejects.toThrow("due after the student's last day");
+    await comeBack();
+  });
+
+  it("counts an imported score it will not save as skipped, in the check as in the import", async () => {
+    const t = index.schoolSchema;
+    await db()
+      .insert(t.importRef)
+      .values({ schoolId, kind: "person", source: "csv", sourceId: "ST-L", recordId: student });
+    const [category] = (await teacher().assignments.list({ sectionId })).categories;
+    const csv = [
+      "section_id,student_id,assignment_id,assignment_title,category,points_possible,due_date,score",
+      `${sectionId},ST-L,hw-l,After leaving,${category!.name},10,2026-12-15,9`,
+    ].join("\n");
+    const input = { kind: "grades" as const, csv };
+    await leave(TODAY);
+    const check = await as(DEMO.principal).imports.previewRecords(input);
+    expect(check.changes.map((c) => c.record)).toEqual(["lineItem"]);
+    expect(check.rowsSkipped).toMatchObject([{ code: "studentLeft" }]);
+    expect(await as(DEMO.principal).imports.commitRecords(input)).toMatchObject({
+      created: 1,
+      rowsSkipped: check.rowsSkipped,
+    });
+    await comeBack();
+  });
+
   it("leaves their work out of the class at a glance", async () => {
     const { result } = index.schoolSchema;
     const lineItemId =
@@ -419,7 +451,7 @@ describePostgres("class lists and a student who left (issue 947)", () => {
     await comeBack();
     await cli("disable-person");
     expect(await inBook("q1")).toMatchObject({ listed: true });
-    expect(await inBook()).toMatchObject({ listed: false, left: false });
+    expect(await inBook()).toEqual({ listed: false, left: true, lastDay: undefined });
     const take = (date: string) =>
       code(
         teacher().attendance.take({
