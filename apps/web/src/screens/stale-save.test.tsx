@@ -422,6 +422,9 @@ describeServer("an editor opened before someone else's change", () => {
 
     await press("Edit Mine");
     await type(await name(), "Last");
+    // Its only group, so the list behind the editor empties.
+    for (const other of (await core.permissions()).groups)
+      if (other.id !== id) await core.deleteGroup({ groupId: other.id });
     await core.deleteGroup({ groupId: id });
     await act(() => app.queryClient.invalidateQueries());
     await press("Save");
@@ -603,6 +606,71 @@ describeServer("an editor opened before someone else's change", () => {
   };
   const value = async (label: string) => (await findField(label)).value;
   const write = async (label: string, text: string) => type(await findField(label), text);
+
+  it.each([
+    [false, "Save"],
+    [true, "Save"],
+    [false, THEIRS],
+    [true, THEIRS],
+  ])(
+    "announcement: the only notice is deleted meanwhile, direct link %s, found by %s",
+    async (link, found) => {
+      const title = `Only ${link} ${found === THEIRS}`;
+      const { school, id, edit, theirs } = await notice(title, link);
+      const { announcements } = school.client;
+      for (const other of await announcements.list({}))
+        if (other.audience.scope === "section" && other.id !== id)
+          await announcements.delete({ id: other.id });
+      await edit();
+      await write("Message", "Mine");
+      if (found === THEIRS) {
+        await theirs({ title, body: "Theirs" });
+        await press("Save");
+        await findText(CHANGED);
+      }
+      await announcements.delete({ id });
+      await press(found);
+      await findText(DELETED);
+      await waitFor(() => !queryText(title), "the notice to leave the list");
+      expect(await value("Message")).toBe("Mine");
+    },
+  );
+
+  it.each([false, true])(
+    "announcement: a teacher can save after Urgent is taken off, editor left open: %s",
+    async (open) => {
+      const school = fakeSchool(DEMO.teacher);
+      const { announcements } = school.client;
+      const audience = { scope: "section" as const, sectionId };
+      const title = `Urgent ${open}`;
+      const { id } = await announcements.create({ audience, title, body: "Friday" });
+      const stored = async () => (await announcements.list({ announcementId: id }))[0]!;
+      const principal = async (urgent: boolean) => {
+        school.viewAs(DEMO.principal);
+        await announcements.update({ id, title, body: "Friday", urgent });
+        school.viewAs(DEMO.teacher);
+      };
+      await principal(true);
+      const app = await renderApp(`/classes/${sectionId}/announcements`, school);
+      const edit = async () => {
+        await click(await findButton(new RegExp(title)));
+        await press("Edit announcement");
+      };
+      await edit();
+      await write("Message", "Mine");
+      if (!open) await press("Cancel");
+      await principal(false);
+      if (!open) {
+        await act(() => app.queryClient.invalidateQueries());
+        await edit();
+      }
+      await press("Save");
+      await findText(CHANGED);
+      await press(MINE);
+      await eventually(async () => (await stored()).body === "Mine", "the save");
+      expect((await stored()).urgent).toBe(false);
+    },
+  );
 
   it("announcement: after loading theirs, a draft never carries older text", async () => {
     const { stored, edit, theirs } = await notice("Lost work");

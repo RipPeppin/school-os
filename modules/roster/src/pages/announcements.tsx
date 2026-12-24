@@ -29,14 +29,13 @@ export function AnnouncementsPage({ sectionId }: { sectionId: SectionId }) {
         ) : (
           <ListSkeleton rows={3} />
         )
-      ) : announcements.data.length === 0 ? (
-        <p className="text-sm text-muted-foreground">{t("classes.announcements.none")}</p>
       ) : (
         <AnnouncementList
           items={announcements.data}
           today={me.today}
           limit={Infinity}
           showAudience={false}
+          none={t("classes.announcements.none")}
         />
       )}
     </PageSection>

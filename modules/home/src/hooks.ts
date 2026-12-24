@@ -1,6 +1,6 @@
 // The only file in this module that talks to the API (ADR 0002).
 // shortcut: home reads every area's procedures from here; move each area's hooks to its module when that module is ported.
-import { errorKind } from "@school-os/contract";
+import { canMarkUrgent, errorKind } from "@school-os/contract";
 import { useSyncExternalStore } from "react";
 import {
   onlineManager,
@@ -144,10 +144,22 @@ export function useCreateAnnouncement() {
 
 export function useUpdateAnnouncement() {
   const api = useApi();
-  return useMutation(
-    // After a failure too: a save can land and its answer be lost.
-    api.announcements.update.mutationOptions({ onSettled: useRefreshAnnouncements() }),
-  );
+  const me = useMe();
+  const load = useLoadAnnouncement();
+  // After a failure too: a save can land and its answer be lost.
+  const options = api.announcements.update.mutationOptions({
+    onSettled: useRefreshAnnouncements(),
+  });
+  return useMutation({
+    ...options,
+    mutationFn: async (input: Parameters<typeof api.announcements.update.call>[0]) => {
+      // Urgent that someone else took off since: sent again by a person who may not set it, every
+      // save would be refused.
+      const off =
+        input.urgent && !canMarkUrgent(me.person) && (await load(input.id))?.urgent === false;
+      return api.announcements.update.call(off ? { ...input, urgent: false } : input);
+    },
+  });
 }
 
 /** Whether an edit of this one is on its way: until then what is on screen is from before it. */

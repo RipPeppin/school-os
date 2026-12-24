@@ -48,6 +48,7 @@ export function AnnouncementList({
   full = false,
   showAudience = true,
   quiet = false,
+  none,
 }: {
   items: AnnouncementCard[];
   today: string;
@@ -57,6 +58,8 @@ export function AnnouncementList({
   showAudience?: boolean;
   /** No card around each, for where other things come first. */
   quiet?: boolean;
+  /** What to say when there are none, if not the usual words. */
+  none?: string;
 }) {
   const { t } = useTranslation();
   const me = useMe();
@@ -132,11 +135,19 @@ export function AnnouncementList({
     remove.reset();
   };
 
-  if (items.length === 0)
-    return <p className="text-sm text-muted-foreground">{t("announcements.none")}</p>;
+  // Never an early return: an open editor stays, with its text, when the last notice is deleted.
   return (
     <>
-      <ul className={cn("flex flex-col", quiet ? "divide-y border-y" : "gap-3")}>
+      {items.length === 0 && (
+        <p className="text-sm text-muted-foreground">{none ?? t("announcements.none")}</p>
+      )}
+      <ul
+        className={cn(
+          "flex flex-col",
+          quiet ? "divide-y border-y" : "gap-3",
+          items.length === 0 && "hidden",
+        )}
+      >
         {items.slice(0, limit).map((a) => {
           const Icon = a.urgent ? messageIcon.urgent : messageIcon.announcement;
           return (
