@@ -198,9 +198,6 @@ export function MemoPage({ initialWeek }: { initialWeek?: string | undefined }) 
         </PageSection>
       )}
 
-      {forWriters && published.some((i) => i.privateGroup) && (
-        <p className="text-sm text-muted-foreground">{t("memo.printLeavesOut")}</p>
-      )}
       <PublishedMemo
         items={published}
         onEdit={data.mayReview ? edit : undefined}
@@ -896,6 +893,10 @@ function PublishedMemo({
       </p>
     ) : (
       <div className="flex flex-col gap-6">
+        {/* On screen only: says why a writer's printed copy is shorter than this. */}
+        {!printed && forWriters && items.some((i) => i.privateGroup) && (
+          <p className="text-sm text-muted-foreground">{t("memo.printLeavesOut")}</p>
+        )}
         {parts.map((part) => (
           <section key={part.title} className="flex flex-col gap-2">
             {/* Under "Published", a step quieter so the two levels read apart. */}
