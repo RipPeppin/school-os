@@ -4,6 +4,14 @@ You can contribute to school-os without writing code by hand. Your job is then t
 
 Climb these steps in order. Each one is only useful when the one before it is a habit.
 
+## Before you start
+
+`AGENTS.md` asks every agent to use a skill called `ux-intent` for anything people see. Install it once:
+
+```sh
+npx skills add Today20092/skills --skill ux-intent --global
+```
+
 ## 1. Give it a clear task
 
 Start from one open issue. If there is none, ask in the issue or in [Ideas](https://github.com/Today20092/school-os/discussions/categories/ideas) first, so you don't build something nobody needs. Then ask for a plan before any code:
