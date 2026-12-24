@@ -1,5 +1,5 @@
 // The only file in this module that talks to the API (ADR 0002).
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AttendanceStatus,
   DEFAULT_ABSENCE_REASONS,
@@ -195,16 +195,28 @@ export function useMyAbsence(studentId: string, enabled = true) {
   });
 }
 
+/** The same for each of these children, in their order: a member of staff's own. */
+export function useMyAbsences(studentIds: string[]) {
+  const api = useApi();
+  return useQueries({
+    queries: studentIds.map((studentId) =>
+      api.attendance.myAbsence.queryOptions({ input: { studentId } }),
+    ),
+  });
+}
+
 /** Tells the office why. Nothing shows as sent before the server has it; it isn't queued offline. */
 export function useGiveReason() {
   const api = useApi();
   const queryClient = useQueryClient();
   return useMutation(
     api.attendance.giveReason.mutationOptions({
-      onSuccess: (_, { studentId, reason }) => {
+      // The form says so itself; the general toast would cover its Send button on a phone.
+      meta: { reportsItself: true },
+      onSuccess: (_, { studentId, date, reason }) => {
         queryClient.setQueryData(
           api.attendance.myAbsence.queryKey({ input: { studentId } }),
-          (now) => now && { ...now, mine: reason },
+          (now) => (now?.date === date ? { ...now, mine: reason } : now),
         );
         return queryClient.invalidateQueries({ queryKey: api.attendance.key() });
       },

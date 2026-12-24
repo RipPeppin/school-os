@@ -12,6 +12,13 @@ import { useGiveReason, useReasonWords } from "../hooks.ts";
 export const toldOffice = (absence: MyAbsence) =>
   absence.mine !== null || absence.household.length > 0;
 
+/** Brings the form that just opened into view, above a phone's bottom menu. Focus stays on its button. */
+const reveal = (form: HTMLFormElement | null) =>
+  form?.scrollIntoView?.({
+    block: "nearest",
+    behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+  });
+
 /**
  * What the office was told, and the form to tell it. A ready-made reason is sent when it is pressed;
  * it also fills the box, so a send that fails leaves it there to send again.
@@ -76,29 +83,27 @@ export function AbsenceReason({
         ))}
         {!toldOffice(absence) && <span>{t("home.parent.tellOffice")}</span>}
       </output>
-      <div className="flex flex-wrap gap-2">
-        <Button
-          ref={opener}
-          variant={toldOffice(absence) || open ? "outline" : "default"}
-          className="min-h-11"
-          aria-label={`${label}: ${name}`}
-          aria-expanded={open}
-          aria-controls={`${id}-form`}
-          onClick={() => {
-            // Opens on what they said, to correct it; closing and opening again keeps what was typed.
-            if (!open && !text && mine !== null) setText(words.shown(mine));
-            setOpen(!open);
-          }}
-        >
-          {label}
-        </Button>
-        {message}
-      </div>
+      <Button
+        ref={opener}
+        variant={toldOffice(absence) || open ? "outline" : "default"}
+        className="min-h-11 self-start"
+        aria-label={`${label}: ${name}`}
+        aria-expanded={open}
+        aria-controls={`${id}-form`}
+        onClick={() => {
+          // Opens on what they said, to correct it; closing and opening again keeps what was typed.
+          if (!open && !text && mine !== null) setText(words.shown(mine));
+          setOpen(!open);
+        }}
+      >
+        {label}
+      </Button>
       {open && (
         <form
+          ref={reveal}
           id={`${id}-form`}
           aria-label={t("attendance.give.form", { name })}
-          className="flex flex-col gap-3"
+          className="flex scroll-mt-20 scroll-mb-4 flex-col gap-3"
           onSubmit={(e: FormEvent) => {
             e.preventDefault();
             send(text);
@@ -138,7 +143,7 @@ export function AbsenceReason({
                 onChange={(e) => setText(e.target.value)}
                 maxLength={ABSENCE_REASON_MAX}
                 aria-describedby={`${id}-help`}
-                className="h-11 min-w-40 flex-1"
+                className="h-11 min-w-[min(10rem,100%)] flex-1"
                 autoComplete="off"
                 required
               />
@@ -152,6 +157,7 @@ export function AbsenceReason({
           )}
         </form>
       )}
+      {message && <div className="flex flex-wrap">{message}</div>}
     </div>
   );
 }
