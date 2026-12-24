@@ -495,17 +495,8 @@ describePostgres("saves from an older editor on PostgreSQL", () => {
     const draft = { assignmentId, questions: [question("Is 2 even?")], attempts: 2 };
     // Two first saves at once, with no quiz to lock yet: one is told.
     const first = await Promise.all(
-      [
-        [teacher, "Is 2 even?"],
-        [principal, "Is 4 even?"],
-      ].map(async ([who, prompt]) =>
-        outcome(
-          (who as typeof teacher).quizzes.save({
-            ...draft,
-            questions: [question(prompt as string)],
-            version: "",
-          }),
-        ),
+      [teacher, principal].map((who, i) =>
+        outcome(who.quizzes.save({ ...draft, questions: [question(`First ${i}`)], version: "" })),
       ),
     );
     expect(first.filter((r) => r === "saved")).toHaveLength(1);
@@ -611,11 +602,15 @@ describePostgres("saves from an older editor on PostgreSQL", () => {
     expect(await outcome(office.lunch.saveWeek(mine))).toBe(theirs.version);
     // Its new meal was sent without an ID: sent again it is the same save, and keeps its ID.
     expect(
-      await outcome(office.lunch.saveWeek({ ...opened, options: [meal("Salad"), ...opened.options] })),
+      await outcome(
+        office.lunch.saveWeek({ ...opened, options: [meal("Salad"), ...opened.options] }),
+      ),
     ).toBe("saved");
     expect(await stored()).toEqual(theirs);
     // Save mine goes over the version named, unless it drops a meal someone ordered.
-    expect(await outcome(office.lunch.saveWeek({ ...mine, version: theirs.version }))).toBe("saved");
+    expect(await outcome(office.lunch.saveWeek({ ...mine, version: theirs.version }))).toBe(
+      "saved",
+    );
     const now = await stored();
     expect(
       await outcome(

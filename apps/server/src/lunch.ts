@@ -221,11 +221,11 @@ export const lunch = {
       await lock(tx, "lunch-weeks");
       await lock(tx, `lunch-week:${startsOn}`);
       if (version !== undefined) {
-        const [stored] = await weeksFrom(tx, today, startsOn);
+        const [week] = await weeksFrom(tx, today, startsOn);
         const mine = contentsOfWeek(input);
-        const theirs = stored ? contentsOfWeek(stored) : NONE;
+        const theirs = week ? contentsOfWeek(week) : NONE;
         refuseStaleList(
-          { version: stored ? versionOfWeek(stored) : NONE, contents: theirs },
+          { version: week ? versionOfWeek(week) : NONE, contents: theirs },
           mine,
           version,
         );

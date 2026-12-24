@@ -1,0 +1,182 @@
+// @vitest-environment happy-dom-server
+import { SectionId } from "@school-os/contract";
+import { act } from "react";
+import { expect, it } from "vitest";
+import {
+  buttons,
+  click,
+  DEMO,
+  describeServer,
+  fakeSchool,
+  findButton,
+  findField,
+  findText,
+  queryText,
+  renderApp,
+  type,
+  waitFor,
+} from "../testing/app.tsx";
+
+// The quiz, rubric, lunch week and group editors, opened before someone else's change (issue 983).
+const sectionId = SectionId.parse("section-49");
+const quizId = `${sectionId}-quiz-1`;
+const CHANGED = "This changed after you opened it";
+const MINE = "Save mine in place of the other version";
+const THEIRS = "Drop mine and load the other version";
+const DELETED = "This was deleted while you were editing";
+
+const off = (el: Element) => el.hasAttribute("disabled");
+const press = async (name: string | RegExp) =>
+  click(await waitFor(() => buttons(name).find((b) => !off(b)), `${name} to be ready`));
+const gone = () => waitFor(() => !queryText(CHANGED), "the choice to go");
+const field = (selector: string) =>
+  waitFor(() => document.querySelector<HTMLInputElement>(selector), selector);
+
+describeServer("an editor opened before someone else's change", () => {
+  it("quiz: loads theirs, then saves mine", async () => {
+    const school = fakeSchool(DEMO.teacher);
+    const { quizzes } = school.client;
+    const stored = async () => (await quizzes.get({ assignmentId: quizId }))!;
+    const theirs = async (attempts: number) => {
+      const { version: _, ...quiz } = await stored();
+      await quizzes.save({ ...quiz, attempts });
+    };
+    await renderApp(`/classes/${sectionId}/assignments/${quizId}/questions`, school);
+    const attempts = () => findField("Attempts allowed");
+
+    await type(await attempts(), "3");
+    await theirs(5);
+    await press("Save questions");
+    await findText(CHANGED);
+    await findText("Attempts already handed in keep the questions and scores");
+    expect((await attempts()).value).toBe("3");
+    expect((await stored()).attempts).toBe(5);
+    await press(THEIRS);
+    await gone();
+    expect((await attempts()).value).toBe("5");
+
+    await type(await attempts(), "4");
+    await theirs(6);
+    await press("Save questions");
+    await findText(CHANGED);
+    await press(MINE);
+    await gone();
+    await findText("Questions saved");
+    expect((await stored()).attempts).toBe(4);
+    // The next save is over its own.
+    await type(await attempts(), "2");
+    await press("Save questions");
+    await waitFor(async () => (await stored()).attempts === 2, "the save");
+    expect(queryText(CHANGED)).toBe(false);
+  });
+
+  it("quiz: keeps what was typed when the assignment is deleted and the query drops it", async () => {
+    const school = fakeSchool(DEMO.teacher);
+    const app = await renderApp(`/classes/${sectionId}/assignments/${quizId}/questions`, school);
+    await type(await findField("Attempts allowed"), "3");
+    const db = await import("../../../server/src/db/index.ts");
+    const [{ url } = { url: "" }] = await db.controlDb
+      .select({ url: db.controlSchema.school.databaseUrl })
+      .from(db.controlSchema.school);
+    for (const table of ["quiz_score", "quiz_attempt", "quiz", "assignment_result", "line_item"])
+      await db
+        .schoolDb(url)
+        .$client.query(
+          `delete from ${table} where ${table === "line_item" ? "id" : "line_item_id"} = $1`,
+          [quizId],
+        );
+    await act(() => app.queryClient.invalidateQueries());
+    // As a refused query does once issue 981's cache is in: back to never loaded.
+    for (const query of app.queryClient.getQueryCache().getAll())
+      if (query.state.error)
+        await act(async () => query.setState({ data: undefined, dataUpdateCount: 0 }));
+    expect((await findField("Attempts allowed")).value).toBe("3");
+    await press("Save questions");
+    await findText(DELETED);
+    expect((await findField("Attempts allowed")).value).toBe("3");
+  });
+
+  it("rubric: removing asks too, and save mine removes", async () => {
+    const school = fakeSchool(DEMO.teacher);
+    const { assignments, rubrics } = school.client;
+    const id = (await assignments.list({ sectionId })).assignments.find(
+      (a) => a.assignment.submission !== "quiz",
+    )!.assignment.lineItem.id;
+    const criteria = (title: string) => [{ title, levels: [{ title: "Full", points: 5 }] }];
+    await rubrics.save({ assignmentId: id, criteria: criteria("First") });
+    const stored = async () => (await rubrics.get({ assignmentId: id })).rubric?.criteria[0]?.title;
+    await renderApp(`/classes/${sectionId}/assignments/${id}/rubric`, school);
+    await findButton("Remove rubric");
+    await rubrics.save({ assignmentId: id, criteria: criteria("Theirs") });
+    await press("Remove rubric");
+    await findText(CHANGED);
+    expect(await stored()).toBe("Theirs");
+    await press(MINE);
+    await findText("Rubric removed");
+    expect(await stored()).toBeUndefined();
+  });
+
+  it("lunch week: keeps the draft, and loads theirs", async () => {
+    const school = fakeSchool(DEMO.office);
+    const { lunch } = school.client;
+    const stored = async () => (await lunch.menus({})).weeks[0]!;
+    await renderApp("/lunch/manage", school);
+    const meal = () => findField("Meal");
+    await type(await meal(), "My soup");
+    const week = await stored();
+    await lunch.saveWeek({ ...week, deadline: `${week.startsOn}T07:00`, version: undefined });
+    await press("Save menu");
+    await findText(CHANGED);
+    await findText("Lunches already ordered stay ordered");
+    expect((await meal()).value).toBe("My soup");
+    await press(THEIRS);
+    await gone();
+    expect((await field("input[name=deadline]")).value).toBe(`${week.startsOn}T07:00`);
+    expect((await meal()).value).not.toBe("My soup");
+  });
+
+  it("group: keeps the draft when the group is deleted", async () => {
+    const school = fakeSchool(DEMO.principal);
+    const { groups } = school.client;
+    const { id } = await groups.save({
+      name: "Readers",
+      kindId: "activity",
+      ownerId: DEMO.principal as never,
+      staffIds: [],
+      studentIds: [],
+      schedule: null,
+    });
+    const app = await renderApp(`/groups/${id}`, school);
+    await press("Change the group");
+    await type(await findField("Name"), "Mine");
+    await groups.save({
+      ...(await groups.get({ id })).groups[0]!,
+      name: "Theirs",
+      version: undefined,
+    });
+    await press("Save group");
+    await findText(CHANGED);
+    await groups.delete({ id });
+    await act(() => app.queryClient.invalidateQueries());
+    await press(THEIRS);
+    await findText(DELETED);
+    expect((await findField("Name")).value).toBe("Mine");
+  });
+
+  it("group kinds: loads theirs and is no longer unsaved", async () => {
+    const school = fakeSchool(DEMO.principal);
+    const { groups } = school.client;
+    await renderApp("/groups/settings", school);
+    const first = () => findField("Name of kind 1");
+    await type(await first(), "Mine");
+    const { kinds } = await groups.list({});
+    await groups.saveKinds({
+      kinds: kinds.map((k, i) => (i === 0 ? { ...k, name: "Theirs" } : k)),
+    });
+    await press(/^Save kinds$/);
+    await findText(CHANGED);
+    await press(THEIRS);
+    await gone();
+    expect((await first()).value).toBe("Theirs");
+  });
+});

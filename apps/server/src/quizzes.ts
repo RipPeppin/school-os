@@ -62,7 +62,7 @@ async function quizOf(db: SchoolDb, lineItemId: string): Promise<Quiz | null> {
 }
 
 /** What the builder saves, as stored, is its version (issue 983). Attempts aren't part of it. */
-const versionOfQuiz = ({ assignmentId: _, ...saved }: Quiz) => contentsVersion(saved);
+const versionOfQuiz = ({ assignmentId: _id, ...saved }: Quiz) => contentsVersion(saved);
 
 /**
  * One student's attempts at a quiz in their order, the started one last. Each carries the work's
@@ -222,8 +222,8 @@ export const quizzes = {
       const mine = contentsVersion(fields);
       if (version !== undefined) {
         const stored = await quizOf(tx, row.id);
-        const now = stored ? versionOfQuiz(stored) : NONE;
-        refuseStaleList({ version: now, contents: now }, mine, version);
+        const held = stored ? versionOfQuiz(stored) : NONE;
+        refuseStaleList({ version: held, contents: held }, mine, version);
       }
       await setLineItemPoints(tx, grader, row, quizPoints(input.questions));
       await tx

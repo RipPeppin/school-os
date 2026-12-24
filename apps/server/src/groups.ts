@@ -46,7 +46,8 @@ export const toGroup = (row: typeof g.$inferSelect) =>
   StudentGroup.parse({ ...present(row), schedule: row.schedule });
 const refuse = (message: string) => new ORPCError("BAD_REQUEST", { message });
 
-const each = <T>(list: readonly T[]) => [...new Set(list)].map(String).toSorted();
+const each = (list: readonly (string | number)[]) =>
+  [...new Set(list)].map(String).toSorted((a, b) => a.localeCompare(b));
 
 /**
  * What the group's editor saves is its version (issue 983). Not the attendance switch, saved apart,

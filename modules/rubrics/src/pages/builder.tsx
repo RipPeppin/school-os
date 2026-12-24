@@ -83,7 +83,7 @@ export function RubricBuilderPage({
           {(opened, reopen) => (
             <Builder
               assignmentId={assignmentId}
-              inUse={!!rubric.data.rubric}
+              inUse={!!rubric.data?.rubric}
               rubric={opened.rubric}
               reopen={reopen}
             />
