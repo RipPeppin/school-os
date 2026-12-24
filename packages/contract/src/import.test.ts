@@ -348,24 +348,31 @@ describe("re-running an import", () => {
     ]);
   });
 
-  it("updates a child on several rows once, from the last row that changes them", () => {
+  it("updates a child on several rows once, to what the last row has", () => {
     const homes = ["Huda,Najjar,huda@", "Sami,Haddad,sami@", "Omar,Okafor,omar@"];
     for (const [grades, line, gradeLevel] of [
       [[4, 4], 3, 4],
       [[5, 6], 3, 6],
       [[5, 6, 5], 4, 5],
-      // A row with what is already here changes nothing.
-      [[5, 3], 2, 5],
+      // The last row has what is here. The other row can't change it, or each run would swap the two.
+      [[5, 3], 3, undefined],
     ] as const) {
       const file = withId(...grades.map((g, i) => `S-1,Yusuf,Najjar,${g},${homes[i]}example.org,`));
       const plan = importPlanFor(file, [yusuf, huda], {}, known);
       expect(plan.families).toHaveLength(grades.length);
       expect(plan.changes.filter((c) => c.record === "student")).toEqual([
-        { line, record: "student", action: "update", name: "Yusuf Najjar", gradeLevel },
+        {
+          line,
+          record: "student",
+          name: "Yusuf Najjar",
+          ...(gradeLevel
+            ? { action: "update", gradeLevel }
+            : { action: "skip", reason: "unchanged" }),
+        },
       ]);
-      expect(plan.updates).toEqual([
-        { id: yusuf.id, givenName: "Yusuf", familyName: "Najjar", gradeLevel },
-      ]);
+      expect(plan.updates).toEqual(
+        gradeLevel ? [{ id: yusuf.id, givenName: "Yusuf", familyName: "Najjar", gradeLevel }] : [],
+      );
     }
   });
 
@@ -590,6 +597,74 @@ describe("re-running an import", () => {
     expect(
       proposeFamilies(readRows(sibling).rows, [yusuf, huda], known.refs, known.families).uncertain,
     ).toEqual([]);
+  });
+});
+
+describe("a new child on several rows", () => {
+  const withId = (...lines: string[]) => [`student_id,${header}`, ...lines].join("\n");
+  const noor: Person = {
+    id: PersonId.parse("p-noor"),
+    schoolId: "s",
+    givenName: "Noor",
+    familyName: "Rahal",
+    gradeLevel: 5,
+    roles: ["student"],
+    access: [],
+  };
+
+  it("asks once whether rows with one ID are the student already here", () => {
+    const file = withId(
+      "Z-1,Noor,Rahal,5,Hala,First,hala@example.org,",
+      "Z-1,Noor,Rahal,5,Tariq,Second,tariq@example.org,",
+    );
+    const { uncertain } = proposeFamilies(readRows(file).rows, [noor]);
+    expect(uncertain).toMatchObject([{ kind: "possibleDuplicate", lines: [2, 3] }]);
+    const students = (answer: "same" | "add") =>
+      importPlanFor(file, [noor], { [uncertain[0]!.id]: answer }).families.map((f) =>
+        f.students.map((s) => s.existingId),
+      );
+    expect(students("same")).toEqual([[noor.id], [noor.id]]);
+    expect(students("add")).toEqual([[undefined], [undefined]]);
+  });
+
+  it("asks about one ID with different names in one family too", () => {
+    const file = withId(
+      "Z-1,Noor,Rahal,5,Hala,Rahal,hala@example.org,",
+      "Z-1,Amal,Rahal,5,Hala,Rahal,hala@example.org,",
+    );
+    const { uncertain } = proposeFamilies(readRows(file).rows, []);
+    expect(uncertain).toMatchObject([
+      { kind: "sameIdDifferentDetails", lines: [2, 3], detail: "Z-1" },
+    ]);
+    expect(importPlanFor(file, [], { [uncertain[0]!.id]: "skip" }).families).toEqual([]);
+  });
+
+  it("keeps the ID when a row without one comes first in the family", () => {
+    const file = withId(
+      ",Noor,Rahal,5,Hala,First,home@example.org,",
+      "Z-1,Noor,Rahal,5,Omar,First,home@example.org,",
+      "Z-1,Noor,Rahal,5,Tariq,Second,tariq@example.org,",
+    );
+    const plan = importPlanFor(file, [], {});
+    expect(plan.undecided).toBe(0);
+    expect(plan.families.map((f) => f.students.map((s) => s.sourceId))).toEqual([["Z-1"], ["Z-1"]]);
+    expect(plan.changes.filter((c) => c.record === "student")).toHaveLength(1);
+  });
+
+  it("keeps two children apart when their families are one but the office says they are two", () => {
+    const file = csv(
+      "Noor,Rahal,5,Hala,Rahal,hala@example.org,",
+      "Noor,Rahal,5,Tariq,Rahal,tariq@example.org,",
+    );
+    const { uncertain } = proposeFamilies(readRows(file).rows, []);
+    expect(uncertain.map((u) => u.kind)).toEqual(["sameSurnameNoContact", "sameNameNoId"]);
+    const [family, child] = uncertain.map((u) => u.id);
+    const students = (answer: "same" | "add") =>
+      importPlanFor(file, [], { [family!]: "join", [child!]: answer }).families.map((f) =>
+        f.students.map((s) => s.line),
+      );
+    expect(students("add")).toEqual([[2, 3]]);
+    expect(students("same")).toEqual([[2]]);
   });
 });
 

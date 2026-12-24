@@ -17,9 +17,10 @@ Import your files in this order, because each file uses records from the files b
 1. Open **Import** in the menu and choose what to import.
 2. Tap **Download the template**. Copy your records into it.
 3. Keep the ID of each record from your old system: the student number, staff number or class code. Then, if you import the same file again, school-os updates the records and doesn't add them twice.
+   If a student has two parents, use one row for each parent, with the same student ID on both rows. School-os adds one student with both parents. Parents who share no email or phone are two families, one for each home.
 4. Save the file as **CSV UTF-8**. In Excel, choose **Save As**, then **CSV UTF-8**. This keeps Arabic names correct. The file can be up to 20 MB.
 5. Choose the file. If its columns have different names, match each field to a column. School-os remembers your choice for the next time.
-6. For students and families, look at **Needs your decision**. It lists families that school-os is not sure about. School-os joins a family only if you tell it to.
+6. For students and families, look at **Needs your decision**. It lists families and students that school-os is not sure about. School-os joins them only if you tell it to.
 7. For students, tap **Check what will happen**. For other files, read the summary. It shows how many records school-os will add, update or leave as they are. Nothing is saved yet.
 8. If the check lists parents to look at before you import, read them. Each parent will be able to see the records of the child named with them.
 9. Tap **Import**. If the file changes nothing, you can't tap it. If the import fails, school-os saves nothing from that file.

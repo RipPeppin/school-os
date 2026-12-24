@@ -92,7 +92,7 @@ test("the office imports students, a teacher, a class and its list, and fixes ea
 
   // The review: two families, one row that can't import, and one question nobody answers for them.
   await expect(
-    main.getByText("3 students are ready to import in 2 families.", { exact: true }),
+    main.getByText("3 rows are ready to import in 2 families.", { exact: true }),
   ).toBeVisible();
   await expect(main.getByRole("heading", { name: "1 row won't import" })).toBeVisible();
   await expect(
@@ -123,7 +123,7 @@ test("the office imports students, a teacher, a class and its list, and fixes ea
   await office.getByRole("button", { name: "Import another file" }).click();
   await choose(office, "fixed.csv", wrong.replace(",14,", ",4,"));
   await expect(
-    main.getByText("1 student is ready to import in 1 family.", { exact: true }),
+    main.getByText("1 row is ready to import in 1 family.", { exact: true }),
   ).toBeVisible();
   await check.click();
   await office.getByRole("button", { name: "Import 3 changes" }).click();
@@ -244,6 +244,56 @@ test("the office imports students, a teacher, a class and its list, and fixes ea
   await expect(hers.getByText("2 students", { exact: true })).toBeVisible();
   await expect(hers.getByRole("row", { name: new RegExp(`${f.name} Jumana$`) })).toBeVisible();
   await expect(hers.getByRole("row", { name: new RegExp(`${f.name} Lubna$`) })).toBeVisible();
+});
+
+test("the office imports a child listed once per parent as one student, and answers when the rows disagree", async ({
+  as,
+}) => {
+  const f = family();
+  const office = await as("staff-office");
+  const main = office.getByRole("main");
+  await open(office, "/import");
+  const row = (id: string, child: string, who: string) =>
+    `${id},${child},${f.name},5,${who},${who}${f.name},${f.email(who.toLowerCase())},`;
+  const file = csv(
+    STUDENTS,
+    row(f.id(1), "Noor", "Hala"),
+    row(f.id(1), "Noor", "Tariq"),
+    row(f.id(2), "Amal", "Dina"),
+    row(f.id(2), "Amaal", "Samir"),
+    row("", "Adam", "Aya"),
+    row("", "Adam", "Zaki"),
+  );
+  await choose(office, "parents.csv", file);
+  await expect(
+    main.getByText("6 rows are ready to import in 6 families.", { exact: true }),
+  ).toBeVisible();
+
+  // Noor's rows agree, so nothing is asked about her. Each question says which parent is on which row.
+  const question = (text: RegExp) => main.getByRole("listitem").filter({ hasText: text });
+  const sameId = question(/^These rows have the same student ID/);
+  const sameName = question(/^These rows have the same student name and grade but no student ID/);
+  await expect(main.getByRole("group", { name: "Decision" })).toHaveCount(2);
+  await expect(sameId).toContainText(
+    new RegExp(`Line 5: .?Samir Samir${f.name}.?, as a parent of .?Amaal ${f.name} \\(Grade 5\\)`),
+  );
+  await expect(sameId.getByRole("button")).toHaveText(["Same student", "Leave out for now"]);
+  await sameId.getByRole("button", { name: "Same student" }).click();
+  await sameName.getByRole("button", { name: "Add anyway" }).click();
+  const check = office.getByRole("button", { name: "Check what will happen" });
+  await check.click();
+  // Noor, Amaal and two children called Adam.
+  await expect(plan(office, "Students")).toHaveText(["4", "0", "0"]);
+  await expect(plan(office, "Parents")).toHaveText(["6", "0", "0"]);
+  await office.getByRole("button", { name: "Import 16 changes" }).click();
+  await finished(office, "4 students added", "6 parents added", "6 families added");
+
+  // The same file again asks nothing and changes nothing.
+  await office.getByRole("button", { name: "Import another file" }).click();
+  await choose(office, "parents.csv", file);
+  await check.click();
+  await expect(plan(office, "Students")).toHaveText(["0", "0", "4"]);
+  await expect(main.getByRole("status").filter({ hasText: "Nothing to import" })).toBeVisible();
 });
 
 test("each bad row in the class, staff and grade files is named by its spreadsheet line, with what to change", async ({
@@ -496,7 +546,7 @@ test("on an Arabic phone the office imports a family and is told which row to fi
     ),
     "اختر ملف CSV",
   );
-  await expect(main.getByText("طالب واحد جاهز للاستيراد في عائلة واحدة.")).toBeVisible();
+  await expect(main.getByText("صف واحد جاهز للاستيراد في عائلة واحدة.")).toBeVisible();
   await expect(main.getByRole("listitem").filter({ hasText: "اسم الطالب مفقود." })).toContainText(
     "السطر 3",
   );

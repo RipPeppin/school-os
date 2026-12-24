@@ -470,12 +470,19 @@ export const imports = {
         });
       const newId = () => PersonId.parse(`p-${randomUUID()}`);
       // Every family's rows go in together, a few statements per table however long the file (issue 529).
+      // A new child with two homes is in two of them, as one person.
+      const newStudents = new Map<string, PersonId>();
       const rows = plan.families.map((fam) => {
-        const students = fam.students.map((s) => ({
-          id: s.existingId ?? newId(),
-          isNew: !s.existingId,
-          values: { givenName: s.givenName, familyName: s.familyName, gradeLevel: s.gradeLevel },
-        }));
+        const students = fam.students.map((s) => {
+          const already = s.existingId ?? newStudents.get(s.key);
+          const id = already ?? newId();
+          newStudents.set(s.key, id);
+          return {
+            id,
+            isNew: !already,
+            values: { givenName: s.givenName, familyName: s.familyName, gradeLevel: s.gradeLevel },
+          };
+        });
         const guardianRows = fam.guardians.map((g) => ({ g, id: g.existingId ?? newId() }));
         const newGuardians = guardianRows
           .filter(({ g }) => !g.existingId)

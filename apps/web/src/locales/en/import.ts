@@ -155,8 +155,8 @@ export const importStrings = {
     score: "Score",
     comment: "Comment",
   },
-  summary_one: "{{count}} student is ready to import",
-  summary_other: "{{count}} students are ready to import",
+  summary_one: "{{count}} row is ready to import",
+  summary_other: "{{count}} rows are ready to import",
   summaryFamilies_one: "in {{count}} family.",
   summaryFamilies_other: "in {{count}} families.",
   decideTitle: "Needs your decision",
@@ -169,6 +169,10 @@ export const importStrings = {
     sameSurnameNoContact: "Two {{detail}} families share no email or phone. Are they one family?",
     sharedPhoneDifferentSurnames: "Parents with different family names share the phone {{detail}}.",
     possibleDuplicate: "{{detail}} may already be in school-os.",
+    sameIdDifferentDetails:
+      "These rows have the same student ID, {{detail}}, but different names or grades. If they are one student, the last row's name and grade are saved.",
+    sameNameNoId:
+      "These rows have the same student name and grade but no student ID, so they may be one student.",
     guardianOtherChildren:
       "{{detail}} is already in school-os with other children. Check it is the same person before adding these.",
   },
