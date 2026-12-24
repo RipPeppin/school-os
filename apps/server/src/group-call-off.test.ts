@@ -201,7 +201,7 @@ describePostgres("calling off a group's meeting on PostgreSQL", () => {
       "true",
     ]);
     // Whichever of the two won the race hears nothing.
-    const pressed = both[0]!.already ? DEMO.principal : coach;
+    const pressed = both[0].already ? DEMO.principal : coach;
     expect(await to()).toEqual(everyone(soccer.studentIds, pressed));
     // Sent again after a lost answer.
     const winner = (await listed(coach)).calledOff[0]!.changeId;
