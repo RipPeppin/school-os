@@ -1,6 +1,6 @@
 import {
   type Assignment,
-  type AssignmentDraft,
+  AssignmentDraft,
   type Category,
   changedVersion,
   errorKind,
@@ -12,10 +12,9 @@ import {
   SubmissionMode,
   type TaggedStandard,
   unavailableStandards,
-  WorkKind,
 } from "@school-os/contract";
 import { Link } from "@tanstack/react-router";
-import { useId, useState, type FormEvent } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@school-os/ui/components/button";
 import {
@@ -25,24 +24,10 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@school-os/ui/components/dialog";
-import {
-  Field,
-  FieldDescription,
-  FieldError,
-  FieldGroup,
-  FieldLabel,
-} from "@school-os/ui/components/field";
-import { Input } from "@school-os/ui/components/input";
+import { Field, FieldError, FieldGroup } from "@school-os/ui/components/field";
+import { Form, typedNumber, useSchoolForm } from "@school-os/ui/components/form";
 import { QueryError } from "@school-os/ui/components/query-error";
 import { SaveProblem } from "@school-os/ui/components/save-problem";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@school-os/ui/components/select";
-import { Textarea } from "@school-os/ui/components/textarea";
 import { toast } from "@school-os/ui/components/toast";
 import { AttachmentsField } from "@school-os/ui/components/work-attachments";
 import { deviceStorage, readDraft, useDraft } from "@school-os/ui/lib/drafts";
@@ -118,20 +103,6 @@ export function AssignmentForm({
     );
     if (!kept) forgetVersion();
   };
-  const [fields, setFields] = useState<AssignmentDraft>(() => ({
-    ...(li && { id: li.id }),
-    sectionId,
-    categoryId: li?.categoryId ?? categories[0]?.id ?? "",
-    title: li?.title ?? "",
-    kind: li?.kind ?? "homework",
-    description: li?.description ?? "",
-    dueAt: li?.dueAt ?? "",
-    pointsPossible: li?.pointsPossible ?? 10,
-    submission: editing?.submission ?? "online",
-    attachments: editing?.attachments ?? [],
-    // Only a later day is a schedule; work students already see shows "now".
-    assignedAt: li && li.assignedAt.slice(0, 10) > today ? li.assignedAt : null,
-  }));
   const standards = useTickedStandards(opened?.standards ?? []);
   const unavailable = unavailableStandards(save.error);
   // Only new work starts in a unit, and only a school with standards needs the choice here.
@@ -152,66 +123,77 @@ export function AssignmentForm({
     standards.startFrom(chosen?.standards.filter((s) => s.pickable) ?? []);
     setUnit(chosen);
   };
-  const [tried, setTried] = useState(false);
   const [uploading, setUploading] = useState(false);
-  const draft = {
-    ...fields,
-    title,
-    description,
-    standardIds: [...standards.ticked],
-    ...(unit && { unitId: unit.id }),
-  };
-  const set = <K extends keyof AssignmentDraft>(key: K, value: AssignmentDraft[K]) =>
-    setFields((d) => ({ ...d, [key]: value }));
-  const ids = {
-    title: useId(),
-    due: useId(),
-    dueClosed: useId(),
-    points: useId(),
-    text: useId(),
-    showOn: useId(),
-    showOnHint: useId(),
-  };
-  const invalid =
-    !draft.categoryId || !draft.title.trim() || !draft.dueAt || !(draft.pointsPossible > 0);
+
+  const changed = changedVersion(save.error);
+  const deleted = !!editing && [save.error, theirs.error].some((e) => errorKind(e) === "notFound");
+  const form = useSchoolForm({
+    values: {
+      title,
+      description,
+      categoryId: li?.categoryId ?? categories[0]?.id ?? "",
+      kind: li?.kind ?? "homework",
+      dueAt: li?.dueAt ?? "",
+      pointsPossible: String(li?.pointsPossible ?? 10),
+      submission: editing?.submission ?? "online",
+      attachments: editing?.attachments ?? [],
+      // Only a later day is a schedule; work students already see shows "now".
+      assignedAt: li && li.assignedAt.slice(0, 10) > today ? li.assignedAt : "",
+      unitId: NO_UNIT,
+    },
+    schema: AssignmentDraft,
+    // Always the whole form: a field left out could show students work the teacher scheduled.
+    toInput: (typed) => ({
+      ...typed,
+      ...(li && { id: li.id }),
+      ...(editing && { version }),
+      sectionId,
+      pointsPossible: typedNumber(typed.pointsPossible),
+      assignedAt: typed.assignedAt || null,
+      standardIds: [...standards.ticked],
+      // Not the choice's own "none".
+      unitId: unit?.id,
+    }),
+    check: () => ({
+      dueAt: dueClosed,
+      unitId: unitGone ? t("work.unitGone", { title: unit.title }) : undefined,
+    }),
+    onSubmit: (checked, over: string | undefined) => {
+      theirs.reset();
+      return save.mutateAsync(editing ? { ...checked, version: over } : checked, {
+        onSuccess: () => {
+          if (editing) {
+            forget();
+          } else {
+            forgetTitle();
+            forgetDescription();
+          }
+          toast.add({ title: t("work.saved"), type: "success" });
+          onOpenChange(false);
+        },
+      });
+    },
+  });
+  const { dueAt, assignedAt, submission } = form.values;
 
   // Where the due date puts the work: a closed grading period may not take it from this person.
   const due = useClosedGrades(
     sectionId,
-    draft.dueAt ? periodOn(school.gradingPeriods, draft.dueAt.slice(0, 10))?.id : undefined,
+    dueAt ? periodOn(school.gradingPeriods, dueAt.slice(0, 10))?.id : undefined,
   );
-  const dueClosed = !locked && !!due?.names && !due.mayChange;
-  const changed = changedVersion(save.error);
-  const deleted = !!editing && [save.error, theirs.error].some((e) => errorKind(e) === "notFound");
-  const showsNow = !draft.assignedAt || !isScheduled({ assignedAt: draft.assignedAt }, today);
+  const dueClosed =
+    !locked && !!due?.names && !due.mayChange
+      ? t("work.dueClosed", { period: due.period })
+      : undefined;
+  const showsNow = !assignedAt || !isScheduled({ assignedAt }, today);
 
   const forget = () => {
     forgetTitle();
     forgetDescription();
     forgetVersion();
   };
-  /** Always the whole form: a field left out could show students work the teacher scheduled. */
   const send = (over: string) => {
-    if (save.isPending || uploading || theirs.isPending || deleted) return;
-    setTried(true);
-    if (invalid || unitGone || dueClosed) return;
-    theirs.reset();
-    save.mutate(editing ? { ...draft, version: over } : draft, {
-      onSuccess: () => {
-        if (editing) {
-          forget();
-        } else {
-          setTitle("");
-          setDescription("");
-        }
-        toast.add({ title: t("work.saved"), type: "success" });
-        onOpenChange(false);
-      },
-    });
-  };
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    send(version);
+    if (!uploading && !theirs.isPending && !deleted) form.submit(over);
   };
   const loadTheirs = () => {
     if (!li || theirs.isPending) return;
@@ -226,158 +208,130 @@ export function AssignmentForm({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-xl">
-        <form onSubmit={submit} noValidate className="flex flex-col gap-4">
+        <Form of={form} onSubmit={() => send(version)} className="flex flex-col gap-4">
           <DialogHeader>
             <DialogTitle>{editing ? t("work.editTitle") : t("work.new")}</DialogTitle>
           </DialogHeader>
           {/* Still while the other version loads: what is typed now would be lost. */}
           <FieldGroup inert={theirs.isPending}>
-            <Field data-invalid={(tried && !draft.title.trim()) || undefined}>
-              <FieldLabel htmlFor={ids.title}>{t("work.title")}</FieldLabel>
-              <Input
-                id={ids.title}
-                dir="auto"
-                value={draft.title}
-                onChange={(e) => {
-                  setTitle(e.target.value);
-                  keepVersion(version);
-                }}
-                required
-                aria-invalid={(tried && !draft.title.trim()) || undefined}
-              />
-            </Field>
+            <form.Text
+              name="title"
+              label={t("work.title")}
+              inputProps={{ dir: "auto", required: true }}
+              onChange={(value) => {
+                setTitle(value);
+                keepVersion(version);
+              }}
+            />
             <div className="grid gap-4 sm:grid-cols-2">
-              <Choice
+              <form.Choice
+                name="kind"
                 label={t("work.kindLabel")}
-                value={draft.kind}
                 options={kinds.map((k) => ({ value: k, label: t(`work.kind.${k}`) }))}
-                onChange={(v) => set("kind", WorkKind.parse(v))}
               />
               {categories.length > 0 ? (
-                <Choice
+                <form.Choice
+                  name="categoryId"
                   label={t("work.category")}
                   disabled={locked}
-                  value={draft.categoryId}
                   options={categories.map((c) => ({ value: c.id, label: c.name }))}
-                  onChange={(v) => set("categoryId", v)}
                 />
               ) : (
-                <Field data-invalid>
-                  <span className="text-sm font-medium">{t("work.category")}</span>
-                  <FieldError>
-                    {t("work.noCategories")}{" "}
-                    <Link
-                      to="/classes/$sectionId/grades"
-                      params={{ sectionId }}
-                      className="underline underline-offset-4"
-                    >
-                      {t("work.addCategories")}
-                    </Link>
-                  </FieldError>
+                <form.Control name="categoryId">
+                  {() => (
+                    <Field data-invalid>
+                      <span className="text-sm font-medium">{t("work.category")}</span>
+                      <FieldError>
+                        {t("work.noCategories")}{" "}
+                        <Link
+                          to="/classes/$sectionId/grades"
+                          params={{ sectionId }}
+                          className="underline underline-offset-4"
+                        >
+                          {t("work.addCategories")}
+                        </Link>
+                      </FieldError>
+                    </Field>
+                  )}
+                </form.Control>
+              )}
+              <form.DateTime
+                name="dueAt"
+                label={t("work.due")}
+                disabled={locked}
+                error={dueClosed}
+                inputProps={{ required: true }}
+              />
+              <form.Number
+                name="pointsPossible"
+                label={t("work.points")}
+                disabled={locked}
+                inputProps={{ inputMode: "decimal", required: true }}
+              />
+              <form.DateTime
+                name="assignedAt"
+                type="date"
+                label={t("work.showOn")}
+                help={t("work.showOnHint")}
+                disabled={locked}
+                className="sm:col-span-2 sm:*:data-[slot=input]:max-w-1/2"
+                inputProps={{ min: today }}
+              />
+            </div>
+            <form.LongText
+              name="description"
+              label={t("work.instructions")}
+              dir="auto"
+              rows={4}
+              onChange={(value) => {
+                setDescription(value);
+                keepVersion(version);
+              }}
+            />
+            <form.Control name="attachments">
+              {({ error }) => (
+                <Field data-invalid={error ? true : undefined}>
+                  <span className="text-sm font-medium">{t("work.attachments")}</span>
+                  <AttachmentsField
+                    value={form.values.attachments}
+                    onChange={(v) => form.set("attachments", v)}
+                    upload={files.upload}
+                    hrefFor={files.url}
+                    onUploadingChange={setUploading}
+                    labels={{
+                      addFile: t("work.addFile"),
+                      uploading: t("work.uploading"),
+                      uploadFailed: t("work.uploadFailed"),
+                      link: t("work.link"),
+                      addLink: t("work.addLink"),
+                      badLink: t("work.badLink"),
+                      remove: (name) => t("work.remove", { name }),
+                    }}
+                  />
+                  {error && <FieldError>{error}</FieldError>}
                 </Field>
               )}
-              <Field data-invalid={(tried && !draft.dueAt) || dueClosed || undefined}>
-                <FieldLabel htmlFor={ids.due}>{t("work.due")}</FieldLabel>
-                <Input
-                  id={ids.due}
-                  type="datetime-local"
-                  disabled={locked}
-                  value={draft.dueAt.slice(0, 16)}
-                  onChange={(e) => set("dueAt", e.target.value ? `${e.target.value}:00` : "")}
-                  required
-                  aria-invalid={(tried && !draft.dueAt) || dueClosed || undefined}
-                  aria-describedby={dueClosed ? ids.dueClosed : undefined}
-                />
-                {dueClosed && (
-                  <FieldError id={ids.dueClosed}>
-                    {t("work.dueClosed", { period: due.period })}
-                  </FieldError>
-                )}
-              </Field>
-              <Field data-invalid={(tried && !(draft.pointsPossible > 0)) || undefined}>
-                <FieldLabel htmlFor={ids.points}>{t("work.points")}</FieldLabel>
-                <Input
-                  id={ids.points}
-                  type="number"
-                  disabled={locked}
-                  inputMode="decimal"
-                  min={1}
-                  value={Number.isNaN(draft.pointsPossible) ? "" : String(draft.pointsPossible)}
-                  onChange={(e) => set("pointsPossible", e.target.valueAsNumber)}
-                  required
-                  aria-invalid={(tried && !(draft.pointsPossible > 0)) || undefined}
-                />
-              </Field>
-              <Field className="sm:col-span-2">
-                <FieldLabel htmlFor={ids.showOn}>{t("work.showOn")}</FieldLabel>
-                <Input
-                  id={ids.showOn}
-                  type="date"
-                  disabled={locked}
-                  className="sm:max-w-1/2"
-                  min={today}
-                  value={draft.assignedAt?.slice(0, 10) ?? ""}
-                  onChange={(e) =>
-                    set("assignedAt", e.target.value ? `${e.target.value}T00:00:00` : null)
-                  }
-                  aria-describedby={ids.showOnHint}
-                />
-                <FieldDescription id={ids.showOnHint}>{t("work.showOnHint")}</FieldDescription>
-              </Field>
-            </div>
-            <Field>
-              <FieldLabel htmlFor={ids.text}>{t("work.instructions")}</FieldLabel>
-              <Textarea
-                id={ids.text}
-                dir="auto"
-                rows={4}
-                value={draft.description}
-                onChange={(e) => {
-                  setDescription(e.target.value);
-                  keepVersion(version);
-                }}
-              />
-            </Field>
-            <Field>
-              <span className="text-sm font-medium">{t("work.attachments")}</span>
-              <AttachmentsField
-                value={draft.attachments}
-                onChange={(v) => set("attachments", v)}
-                upload={files.upload}
-                hrefFor={files.url}
-                onUploadingChange={setUploading}
-                labels={{
-                  addFile: t("work.addFile"),
-                  uploading: t("work.uploading"),
-                  uploadFailed: t("work.uploadFailed"),
-                  link: t("work.link"),
-                  addLink: t("work.addLink"),
-                  badLink: t("work.badLink"),
-                  remove: (name) => t("work.remove", { name }),
-                }}
-              />
-            </Field>
-            <Choice
+            </form.Control>
+            <form.Choice
+              name="submission"
               label={t("work.handIn")}
-              value={draft.submission}
               options={modes
-                .filter((m) => m === draft.submission || m !== "discussion")
+                .filter((m) => m === submission || m !== "discussion")
                 .map((m) => ({ value: m, label: t(`work.mode.${m}`) }))}
-              onChange={(v) => set("submission", SubmissionMode.parse(v))}
             />
             {!editing && standardsOn && units.isError && !units.data && (
               <QueryError kind={errorKind(units.error)} onRetry={units.refetch} />
             )}
             {!editing && ((standardsOn && openUnits.length > 0) || unit) && (
-              <Choice
+              <form.Choice
+                name="unitId"
                 label={t("work.unit")}
-                hint={
+                help={
                   unitNow?.hidden
                     ? `${t("work.unitHint")} ${t("work.unitHiddenHint")}`
                     : t("work.unitHint")
                 }
                 error={unitGone ? t("work.unitGone", { title: unit.title }) : undefined}
-                value={unit?.id ?? NO_UNIT}
                 options={[
                   { value: NO_UNIT, label: t("work.noUnit") },
                   ...(unitGone ? [unit] : []).concat(openUnits).map((u) => ({
@@ -424,52 +378,8 @@ export function AssignmentForm({
               {t("work.save")}
             </Button>
           </DialogFooter>
-        </form>
+        </Form>
       </DialogContent>
     </Dialog>
-  );
-}
-
-function Choice(props: {
-  label: string;
-  hint?: string;
-  disabled?: boolean | undefined;
-  error?: string | undefined;
-  options: { value: string; label: string }[];
-  value: string;
-  onChange: (value: string) => void;
-}) {
-  const id = useId();
-  return (
-    <Field data-invalid={props.error ? true : undefined}>
-      <FieldLabel htmlFor={id}>{props.label}</FieldLabel>
-      <Select
-        items={props.options}
-        value={props.value || null}
-        disabled={props.disabled ?? false}
-        onValueChange={(v) => typeof v === "string" && props.onChange(v)}
-      >
-        <SelectTrigger
-          id={id}
-          className="w-full"
-          aria-invalid={props.error ? true : undefined}
-          aria-describedby={
-            [props.error && `${id}-error`, props.hint && `${id}-hint`].filter(Boolean).join(" ") ||
-            undefined
-          }
-        >
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          {props.options.map((o) => (
-            <SelectItem key={o.value} value={o.value}>
-              {o.label}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-      {props.error && <FieldError id={`${id}-error`}>{props.error}</FieldError>}
-      {props.hint && <FieldDescription id={`${id}-hint`}>{props.hint}</FieldDescription>}
-    </Field>
   );
 }

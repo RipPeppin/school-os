@@ -520,3 +520,28 @@ describe("keyboard shortcuts", () => {
     expect(rawShortcuts(file, 'input.addEventListener("keydown", onKey);')).toEqual([]);
   });
 });
+
+// Forms go through one module, so they all check, speak and move focus alike (issue 982).
+const FORM_MODULE = "packages/ui/src/components/form.tsx";
+const strayFormImports = (file: string, source: string) =>
+  file !== FORM_MODULE && specifiers(source).some((s) => /^@tanstack\/(react-)?form/.test(s))
+    ? [`${file}: imports TanStack Form; use @school-os/ui/components/form`]
+    : [];
+
+describe("one form module", () => {
+  it("only it imports TanStack Form", () => {
+    const files = globSync("{apps,modules,packages}/*/src/**/*.{ts,tsx}", { cwd: root }).map((f) =>
+      f.replaceAll("\\", "/"),
+    );
+    expect(files).toContain(FORM_MODULE);
+    const stray = files.flatMap((f) => strayFormImports(f, readFileSync(resolve(root, f), "utf8")));
+    expect(stray).toEqual([]);
+  });
+
+  it("refuses a planted import", () => {
+    const planted = `import { useForm } from "@tanstack/react-form";`;
+    expect(strayFormImports("modules/quizzes/src/pages/builder.tsx", planted)).toHaveLength(1);
+    expect(strayFormImports("apps/web/src/main.tsx", planted)).toHaveLength(1);
+    expect(strayFormImports(FORM_MODULE, planted)).toEqual([]);
+  });
+});

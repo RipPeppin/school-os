@@ -24,6 +24,7 @@ import { feedbackList } from "./en/feedbackList.ts";
 import { schoolSettings } from "./en/schoolSettings.ts";
 import { standards } from "./en/standards.ts";
 import { drills } from "./en/drills.ts";
+import { form } from "./en/form.ts";
 import { webhooks } from "./en/webhooks.ts";
 import { alerts } from "./en/alerts.ts";
 import { conferences } from "./en/conferences.ts";
@@ -61,6 +62,7 @@ export const en = {
   schoolSettings,
   standards,
   drills,
+  form,
   alerts,
   conferences,
   editor,
