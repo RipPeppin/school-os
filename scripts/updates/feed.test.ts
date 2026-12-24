@@ -212,6 +212,20 @@ test("recognizes class registers and the staff projects board without confusing 
   ]);
 });
 
+test("attendance wording covers both staff drills and groups without assuming a class", () => {
+  history(
+    record("fix: correct staff attendance for drills (#301)", "", "apps/server/src/drills.ts"),
+    record("fix: correct group attendance (#302)", "", "apps/server/src/groups.ts"),
+  );
+  expect(getUpdates().highlights).toMatchObject([
+    {
+      prs: [302, 301],
+      en: { detail: "Fixed a problem with recording attendance." },
+      ar: { detail: "أُصلحت مشكلة في تسجيل الحضور." },
+    },
+  ]);
+});
+
 test("distinguishes signing in from school conversations and technical messages", () => {
   const path = "apps/web/src/components/SignIn.tsx";
   history(

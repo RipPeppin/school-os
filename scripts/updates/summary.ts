@@ -4,8 +4,8 @@ const tasks: [RegExp, string, string, string, string][] = [
     /\b(?:attendance|absences?|absent|class registers?)\b/,
     "Attendance",
     "الحضور",
-    "recording who is in class",
-    "تسجيل حضور الطلاب",
+    "recording attendance",
+    "تسجيل الحضور",
   ],
   [
     /\bmemos?\b/,
@@ -199,7 +199,7 @@ export function summarize(type: string, title: string, files: string[]) {
   const matches = tasks.filter(([match]) => match.test(subject));
   if (matches.length > 1) return undefined;
   // A path alone is weak evidence. Require one module and an action we know it supports.
-  let task = matches[0];
+  let task = matches.at(0);
   if (!task) {
     if (subject !== words) return undefined;
     const module = /^modules\/([^/]+)\/src\//.exec(files[0] ?? "")?.[1];
