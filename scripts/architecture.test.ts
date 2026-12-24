@@ -413,7 +413,7 @@ const EMPTY_FALLBACK_ALLOWED: Record<string, number> = {
   "modules/calendar/src/components/add-to-calendar.tsx": 1,
   "modules/calendar/src/components/school-event-dialog.tsx": 1,
   "modules/calendar/src/pages/calendar.tsx": 3,
-  "modules/discussions/src/components/new-discussion.tsx": 2,
+  "modules/discussions/src/components/new-discussion.tsx": 1,
   "modules/gradebook/src/pages/grades.tsx": 1,
   "modules/home/src/pages/k5-home.tsx": 1,
   "modules/home/src/pages/office-home.tsx": 1,

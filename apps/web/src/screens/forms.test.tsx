@@ -88,7 +88,7 @@ describeServer("an announcement", () => {
 });
 
 describeServer("a new discussion", () => {
-  it("says what is wrong under each box and posts once", { timeout: 30_000 }, async () => {
+  it("says what is wrong under each box and posts once", async () => {
     const school = fakeSchool(DEMO.teacher);
     const [section] = await school.client.core.sections({});
     const app = await renderApp(`/classes/${section!.id}/discussions`, school);
@@ -107,6 +107,11 @@ describeServer("a new discussion", () => {
     await submit(title);
     await waitFor(() => document.activeElement === prompt, "focus on the prompt");
 
+    // The category list is slow: Post waits for it, so a press can't be refused for a category
+    // that then fills itself in and leaves no word why.
+    let answer = () => {};
+    school.network.heldOnly = "assignments/list";
+    school.network.held = new Promise((resolve) => (answer = resolve));
     await click(
       await waitFor(
         () =>
@@ -114,6 +119,11 @@ describeServer("a new discussion", () => {
         "Graded",
       ),
     );
+    const post = await findButton("Post discussion");
+    expect(post.hasAttribute("disabled")).toBe(true);
+    school.network.held = undefined;
+    await act(async () => answer());
+    await waitFor(() => !post.hasAttribute("disabled"), "the categories");
     const points = await findField("Points");
     await type(points, "10001");
     expect(described(points)).toBe("Enter 10000 or less.");
@@ -127,8 +137,7 @@ describeServer("a new discussion", () => {
     await type(points, "5");
     await type(await findField("Due"), "2026-12-18T15:00");
     await submit(title, 2);
-    // Longer than usual: the save runs on a real database, which a busy machine slows.
-    await waitFor(() => !document.body.contains(title), "the form to close", 15_000);
+    await waitFor(() => !document.body.contains(title), "the form to close");
     expect(saves(app)).toBe(1);
   });
 });

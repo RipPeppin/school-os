@@ -130,7 +130,11 @@ export function NewDiscussion({
               <Button type="button" variant="outline" onClick={onClose}>
                 {t("discussions.form.cancel")}
               </Button>
-              <Button type="submit" disabled={create.isPending}>
+              {/* Pressed before the categories arrive, the refusal would vanish as one is picked. */}
+              <Button
+                type="submit"
+                disabled={create.isPending || (isGraded && categories.isLoading)}
+              >
                 {t("discussions.form.post")}
               </Button>
             </div>
