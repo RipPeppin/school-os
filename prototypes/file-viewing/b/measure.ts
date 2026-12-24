@@ -20,7 +20,7 @@ await mkdir(join(root, "shots"), { recursive: true });
 await mkdir(join(root, "out/png"), { recursive: true });
 
 const web = await serve();
-const browser = await chromium.launch({ channel: "msedge" });
+const browser = await chromium.launch();
 
 // 1. Page 1 renders: original vs optimised with the same renderer (the loss from shrinking).
 const render = await browser.newPage();

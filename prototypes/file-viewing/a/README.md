@@ -5,7 +5,7 @@ Throwaway. The server makes a smaller, viewable copy after upload; the phone onl
 ```sh
 docker run -d --name bench-gotenberg-a -p 3101:3000 gotenberg/gotenberg:8 gotenberg --api-timeout=300s
 pnpm install --ignore-workspace
-node measure.ts                  # quality and first view (Edge, iPhone 13); writes measurements.json, shots/
+node measure.ts                  # quality and first view (Chromium, iPhone 13); writes measurements.json, shots/
 node ../../../scripts/bench-files/run.ts pipeline.ts keep-originals.ts drop-originals.ts
 node sweep.ts && node sweep-docs.ts   # how the settings were picked
 ```
