@@ -79,11 +79,6 @@ const Register = z.object({
     }),
   ),
 });
-/**
- * The mark the screen showed, null for none. If someone changed it since, to anything but the mark
- * sent, nothing is saved and the answer is `recordChanged` (issue 1002).
- */
-const Was = AttendanceStatus.nullable().optional();
 const Marks = z
   .array(
     z.object({
@@ -94,11 +89,18 @@ const Marks = z
        * student still has no mark in this register; without the flag a mark always replaces.
        */
       byDefault: z.literal(true).optional(),
-      /** The office's register sends it. Without it a chosen mark always replaces, as a class's own does. */
-      was: Was,
+      /**
+       * Every mark for this student the person has seen on their screen: the one it showed, and any of
+       * their own still waiting there. The office's register sends it: any other mark is someone's newer
+       * one, so it stays and the answer's `changed` names the student (issue 1002). Without it a chosen
+       * mark always replaces, as a class's own does.
+       */
+      seen: z.array(AttendanceStatus).max(AttendanceStatus.options.length).optional(),
     }),
   )
   .max(200);
+/** `changed`: the students whose newer mark stayed (see `seen`), if any; every other mark is saved. */
+const Taken = z.object({ saved: z.number().int(), changed: z.array(PersonId).optional() });
 
 export const attendanceProcedures = {
   forStudent: api
@@ -141,7 +143,7 @@ export const attendanceProcedures = {
         date: z.iso.date(),
       }),
     )
-    .output(z.object({ saved: z.number().int() })),
+    .output(Taken),
   groupToday: api
     .route({
       method: "GET",
@@ -174,7 +176,7 @@ export const attendanceProcedures = {
     })
     .errors({ FORBIDDEN: {}, NOT_FOUND: {}, BAD_REQUEST: apiErrors.BAD_REQUEST })
     .input(z.object({ groupId: z.string(), entries: Marks, date: z.iso.date() }))
-    .output(z.object({ saved: z.number().int() })),
+    .output(Taken),
   absencesToday: api
     .route({
       method: "GET",
@@ -236,7 +238,8 @@ export const attendanceProcedures = {
         /** Null for the daily register. */
         sectionId: SectionId.min(1).nullable(),
         status: AttendanceStatus.optional(),
-        was: Was,
+        /** The mark you read, null for none. If someone changed it since, the save is refused. */
+        was: AttendanceStatus.nullable().optional(),
         reason: z.string().trim().min(1).max(500),
       }),
     )

@@ -32,6 +32,7 @@ const markTone: Partial<Record<AttendanceStatus, string>> = {
 
 const outcomeText = {
   saved: "classes.attendance.saved",
+  changed: "classes.attendance.changed",
   unchecked: "classes.attendance.savedUnchecked",
   queued: "classes.attendance.savedOnDevice",
   notKept: "offline.notKept",
@@ -63,6 +64,8 @@ function Register({ of }: { of: RegisterOf }) {
       ? JSON.stringify({ date, marks: next } satisfies MarksDraft)
       : "";
   const setMarks = (next: MarksDraft["marks"]) => setDraft(draftOf(next));
+  const putBack = (unsaved: MarksDraft["marks"]) =>
+    setDraft((saved) => draftOf({ ...unsaved, ...readMarks(saved, date) }));
   // Saved offline and not sent yet: shown until the server has them.
   const waiting = usePendingMarks(of, date);
   // The register shows as saved at once; the save button stays free for the next change.
@@ -74,13 +77,11 @@ function Register({ of }: { of: RegisterOf }) {
         // Anything else isn't finished yet, so it gets no tick.
         ...(outcome === "saved" && { type: "success" }),
       }),
+    onChanged: (left) => putBack(left),
     // Refused: the marks go back to unsaved, under any made since, so the teacher can save again.
-    onError: (failed, changed) => {
-      setDraft((saved) => draftOf({ ...failed, ...readMarks(saved, date) }));
-      toast.add({
-        title: t(changed ? "classes.attendance.changed" : "classes.attendance.notSaved"),
-        type: "error",
-      });
+    onError: (failed) => {
+      putBack(failed);
+      toast.add({ title: t("classes.attendance.notSaved"), type: "error" });
     },
   });
 
@@ -115,13 +116,15 @@ function Register({ of }: { of: RegisterOf }) {
     return marks[id] && saved && saved !== marks[id] && saved !== over[id] ? saved : undefined;
   };
   /**
-   * The server's mark as this screen shows it, sent by the office so it never replaces a teacher's
-   * newer one unseen (issue 1002). A class's own staff send none: their mark, also one sent late, stands.
+   * The marks this screen has shown for the student, and those waiting here, which may have arrived
+   * though their answer was lost. The office sends them so it never replaces a teacher's newer one
+   * unseen (issue 1002). A class's own staff send none: their mark, also one sent late, stands.
    */
-  const wasOf = (id: string) => {
+  const seenOf = (id: string) => {
     if (!keepsRegister) return undefined;
     const mark = waiting[id];
-    return mark ? mark.was : (rowOf(id)?.status ?? null);
+    const seen = [...(mark?.seen ?? []), mark?.status, savedOf(id)];
+    return [...new Set(seen.flatMap((s) => s ?? []))];
   };
   const statusOf = (id: string) => marks[id] ?? savedOf(id) ?? "present";
   /**
@@ -215,7 +218,7 @@ function Register({ of }: { of: RegisterOf }) {
                   return savedOf(id) ? [] : [{ studentId: id, status: "present", byDefault: true }];
                 return chosen === savedOf(id) && settled(id)
                   ? []
-                  : [{ studentId: id, status: chosen, was: wasOf(id) }];
+                  : [{ studentId: id, status: chosen, seen: seenOf(id) }];
               }),
             });
           }}

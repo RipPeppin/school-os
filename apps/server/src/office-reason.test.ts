@@ -200,20 +200,33 @@ describePostgres("the office's reason and the class's mark (issue 1002)", () => 
     });
   });
 
-  it("a register that says what it showed never replaces a newer mark; one that doesn't still does", async () => {
-    const save = (status: AttendanceStatus, was?: AttendanceStatus | null) =>
+  it("a register that says what it has seen leaves a newer mark, and saves the rest of the class", async () => {
+    const other = (await office().sectionToday({ sectionId: classes[0]! })).entries.find(
+      (e) => e.student.id !== child,
+    )!.student.id;
+    const save = (status: AttendanceStatus, seen?: AttendanceStatus[]) =>
       office().take({
         sectionId: classes[0]!,
         date,
-        entries: [{ studentId: child, status, ...(was !== undefined && { was }) }],
+        entries: [
+          { studentId: child, status, ...(seen && { seen }) },
+          { studentId: other, status, seen: ["present", "tardy", "excused"] },
+        ],
       });
+    await office().take({
+      sectionId: classes[0]!,
+      date,
+      entries: [{ studentId: other, status: "present" }],
+    });
     await take(classes[0]!, "tardy");
-    expect(await refusal(save("excused", "absent"))).toEqual(changed("tardy"));
-    expect(await refusal(save("excused", null))).toEqual(changed("tardy"));
-    expect((await registerOf(classes[0]!)).status).toBe("tardy");
-    await save("tardy", "absent");
-    await save("excused", "tardy");
-    expect((await registerOf(classes[0]!)).status).toBe("excused");
+    for (const seen of [["absent"], []] satisfies AttendanceStatus[][])
+      expect(await save("excused", seen)).toEqual({ saved: 1, changed: [child] });
+    const { entries } = await office().sectionToday({ sectionId: classes[0]! });
+    const statusOf = (id: string) => entries.find((e) => e.student.id === id)?.status;
+    expect([statusOf(child), statusOf(other)]).toEqual(["tardy", "excused"]);
+    // Already what is sent, one of the marks seen, or nothing said about them: saved.
+    expect(await save("tardy", ["absent"])).toEqual({ saved: 2 });
+    expect(await save("excused", ["present", "tardy"])).toEqual({ saved: 2 });
     await save("present");
     expect(await dayOf()).toMatchObject({ status: "present" });
   });

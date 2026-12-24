@@ -9,8 +9,8 @@ import {
 import {
   AttendanceStatus,
   DEFAULT_ABSENCE_REASONS,
-  errorKind,
   holds,
+  SectionId,
   type AttendanceRecord,
   type Person,
   type PersonId,
@@ -34,7 +34,7 @@ export function useKeepsRegister() {
 }
 
 /** Today's register; a group's also says its name and whether it meets today. */
-export function useRegister(of: RegisterOf) {
+export function useRegister(of: RegisterOf, enabled = true) {
   const api = useApi();
   return useQuery<{
     date: string;
@@ -55,11 +55,12 @@ export function useRegister(of: RegisterOf) {
     }[];
     name?: string;
     meets?: boolean;
-  }>(
-    "groupId" in of
+  }>({
+    ...("groupId" in of
       ? api.attendance.groupToday.queryOptions({ input: of })
-      : api.attendance.sectionToday.queryOptions({ input: of }),
-  );
+      : api.attendance.sectionToday.queryOptions({ input: of })),
+    enabled,
+  });
 }
 
 /** Starts the register's fetch when a link to it is hovered or tapped; Query skips it while fresh. */
@@ -77,7 +78,7 @@ export type NewMark = {
   studentId: PersonId;
   status: AttendanceStatus;
   byDefault?: true;
-  was?: AttendanceStatus | null | undefined;
+  seen?: AttendanceStatus[] | undefined;
 };
 /**
  * Shows the register as taken the moment it is saved; `onSaving` runs in the same update, so the
@@ -90,9 +91,10 @@ export function useTakeAttendance(
   of: RegisterOf,
   options: {
     onSaving: () => void;
-    onSuccess: (outcome: "saved" | "unchecked" | "queued" | "notKept") => void;
-    /** `changed`: someone else changed one of these marks since the screen loaded, so none was saved. */
-    onError: (marks: Marks, changed: boolean) => void;
+    onSuccess: (outcome: "saved" | "changed" | "unchecked" | "queued" | "notKept") => void;
+    /** Chosen marks that weren't saved, as someone else had changed those students' marks meanwhile. */
+    onChanged: (marks: Marks) => void;
+    onError: (marks: Marks) => void;
   },
 ) {
   const api = useApi();
@@ -133,19 +135,22 @@ export function useTakeAttendance(
       );
       return { queryKey, before, chosen };
     },
-    onError: (error, _input, context) => {
+    onError: (_error, _input, context) => {
       if (context) queryClient.setQueryData(context.queryKey, context.before);
-      const changed = errorKind(error) === "recordChanged";
-      options.onError(context?.chosen ?? {}, changed);
-      if (changed) void queryClient.invalidateQueries({ queryKey });
+      options.onError(context?.chosen ?? {});
     },
     onSuccess: async (result, { date, entries }) => {
       if (!result) {
         options.onSuccess(kept() ? "queued" : "notKept");
         return;
       }
-      // The server always takes a chosen mark; only a default may have given way.
-      const chosen = new Set(entries.flatMap((e) => (e.byDefault ? [] : [e.studentId])));
+      const changed = entries.filter((e) => result.changed?.includes(e.studentId));
+      if (changed.length)
+        options.onChanged(Object.fromEntries(changed.map((e) => [e.studentId, e.status])));
+      // The server took every other chosen mark; a default may have given way.
+      const chosen = new Set(
+        entries.flatMap((e) => (e.byDefault || changed.includes(e) ? [] : [e.studentId])),
+      );
       queryClient.setQueryData(queryKey, (now) =>
         now?.date === date
           ? {
@@ -161,13 +166,13 @@ export function useTakeAttendance(
       const query = queryClient.getQueryCache().find({ queryKey });
       const unchecked =
         query?.isActive() && queryClient.getQueryData(queryKey)?.entries.some(isUnconfirmed);
-      options.onSuccess(unchecked ? "unchecked" : "saved");
+      options.onSuccess(changed.length ? "changed" : unchecked ? "unchecked" : "saved");
     },
   });
 }
 
 const PendingTake = z.object({
-  sectionId: z.string().optional(),
+  sectionId: SectionId.optional(),
   groupId: z.string().optional(),
   date: z.string(),
   entries: z.array(
@@ -175,7 +180,7 @@ const PendingTake = z.object({
       studentId: z.string(),
       status: AttendanceStatus,
       byDefault: z.literal(true).optional(),
-      was: AttendanceStatus.nullable().optional(),
+      seen: z.array(AttendanceStatus).optional(),
     }),
   ),
 });
@@ -195,6 +200,35 @@ export function usePendingMarks(
     for (const e of take.data.entries) marks[e.studentId] = e;
   }
   return marks;
+}
+
+/**
+ * A save sent late from this device whose marks (`input`, unknown data from storage) stayed as
+ * someone else had changed them: which register and day, and whom it was about.
+ */
+export function useMarksLeft(input: unknown) {
+  const api = useApi();
+  const take = PendingTake.safeParse(input).data;
+  const { sectionId, groupId } = take ?? {};
+  const of = groupId ? { groupId } : { sectionId: sectionId ?? "" };
+  const register = useRegister(of, Boolean(groupId ?? sectionId)).data;
+  const sections = useQuery({
+    ...api.core.sections.queryOptions({ input: {} }),
+    enabled: Boolean(sectionId),
+  });
+  if (!take) return undefined;
+  return {
+    sectionId,
+    groupId,
+    date: take.date,
+    name: register?.name ?? sections.data?.find((s) => s.id === sectionId)?.courseName,
+    /** The register opens on today only. */
+    opens: register?.date === take.date,
+    marks: take.entries.map((e) => ({
+      ...e,
+      student: register?.entries.find((x) => x.student.id === e.studentId)?.student,
+    })),
+  };
 }
 
 /** Records the reason for a mark, or changes it, never the mark itself; the server audits it. */

@@ -280,13 +280,122 @@ describeServer("a register two people have open", () => {
     await click(await findMark("Excused", row));
     expect(queryText("Already saved as")).toBe(false);
     await click(await findButton("Save: 1 not present"));
-    await findText("Not saved: someone else changed a mark.");
+    await findText("Someone else changed a mark, so yours isn't saved yet.");
     await findText("Already saved as Late. Your mark replaces it when you save.");
     expect((await read()).entries[0]?.status).toBe("tardy");
     expect(shownIn(await findGroup(nameOf(first)))).toBe("Excused");
     await click(await findButton("Save: 1 not present"));
     await savedOnce(read, first.student.id, "excused");
     await waitFor(() => !queryText("Already saved as"), "the note to go");
+  });
+
+  /** The office's register open and, by default, everyone present; `elsewhere` marks from another device. */
+  async function officeOffline(taken = true) {
+    const { school, path, read, take } = await groupRegister("office");
+    school.queue.setOwner(DEMO.office);
+    const { date, entries } = await read();
+    const all = entries.map((e) => ({ studentId: e.student.id, status: "present" as const }));
+    if (taken) await take(date, all);
+    await renderApp(path, school);
+    await findGroup(nameOf(entries[0]!));
+    const other = fakeSchool(DEMO.office).client;
+    const groupId = path.split("/")[2]!;
+    const ids = entries.map((e) => e.student.id);
+    let waiting = 0;
+    return {
+      school,
+      ids,
+      press: async (student: number, mark: string) =>
+        click(await findMark(mark, await findGroup(nameOf(entries[student]!)))),
+      /** Saves while nothing gets an answer. */
+      save: async () => {
+        await click(await findButton(/^Save: /));
+        waiting += 1;
+        await waitFor(() => school.queue.pending().length === waiting, "the save to wait");
+      },
+      elsewhere: (student: number, status: AttendanceStatus) =>
+        other.attendance.takeGroup({
+          groupId,
+          date,
+          entries: [{ studentId: ids[student]!, status }],
+        }),
+      reconnect: async () => {
+        school.network.offline = false;
+        school.network.lost = undefined;
+        await act(() => school.queue.flush());
+        expect(school.queue.pending()).toEqual([]);
+        return (await read()).entries.map((e) => e.status);
+      },
+      /** The marks the person is told weren't saved. */
+      told: () =>
+        school.queue
+          .refused()
+          .map((r) => [
+            r.kind,
+            (r.change.input as { entries: Entries }).entries.map((e) => [e.studentId, e.status]),
+          ]),
+    };
+  }
+
+  it("keeps a teacher's mark made after the office saved everyone present offline, and says so", async () => {
+    const { school, ids, press, save, elsewhere, reconnect, told } = await officeOffline(false);
+    school.network.offline = true;
+    await save();
+    await press(0, "Absent");
+    await save();
+    await elsewhere(0, "tardy");
+    expect(await reconnect()).toEqual(["tardy", "present", "present"]);
+    expect(told()).toEqual([["recordChanged", [[ids[0], "absent"]]]]);
+  });
+
+  it.each([
+    ["back to present", ["Absent"], "present"],
+    ["to late, then excused", ["Late", "Excused"], "excused"],
+  ])(
+    "takes the office's own correction %s after a saved mark whose answer was lost",
+    async (_, presses, last) => {
+      const { school, press, save, reconnect, told } = await officeOffline();
+      school.network.lost = "attendance/takeGroup";
+      await press(0, "Absent");
+      await save();
+      school.network.offline = true;
+      for (const mark of presses) {
+        await press(0, mark);
+        await save();
+      }
+      expect(await reconnect()).toEqual([last, "present", "present"]);
+      expect(told()).toEqual([]);
+    },
+  );
+
+  it("saves the rest of the office's late save when one of its marks changed meanwhile", async () => {
+    const { school, ids, press, save, elsewhere, reconnect, told } = await officeOffline();
+    school.network.offline = true;
+    await press(0, "Absent");
+    await press(1, "Excused");
+    await press(2, "Late");
+    await save();
+    await elsewhere(0, "tardy");
+    expect(await reconnect()).toEqual(["tardy", "excused", "tardy"]);
+    expect(told()).toEqual([["recordChanged", [[ids[0], "absent"]]]]);
+    // Marked again from here, there is nothing left to tell.
+    await press(0, "Absent");
+    await click(await findButton(/^Save: /));
+    await waitFor(() => told().length === 0, "the notice to go");
+  });
+
+  it("still tells the office which mark stayed when the first answer was lost", async () => {
+    const { school, ids, press, save, elsewhere, reconnect, told } = await officeOffline();
+    await elsewhere(0, "tardy");
+    school.network.lost = "attendance/takeGroup";
+    await press(0, "Absent");
+    await press(1, "Absent");
+    await save();
+    school.network.offline = true;
+    await press(1, "Late");
+    await save();
+    expect(await reconnect()).toEqual(["tardy", "tardy", "present"]);
+    expect(told()).toEqual([["recordChanged", [[ids[0], "absent"]]]]);
   });
 
   it("tells a class's teacher when the office set the day, so their mark counts for the class only", async () => {

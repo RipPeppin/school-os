@@ -335,7 +335,9 @@ test("the office's reason from a page opened earlier leaves the teacher's correc
   // The office's register still shows Late. Its own mark waits until it has seen the newer one.
   await huda(office).getByRole("button", { name: "Excused" }).click();
   await office.getByRole("button", { name: "Save: 1 not present" }).click();
-  await expect(toast(office, /^Not saved: someone else changed a mark/)).toBeVisible();
+  await expect(
+    toast(office, /^Someone else changed a mark, so yours isn't saved yet/),
+  ).toBeVisible();
   await expect(office.getByText("Already saved as Present.")).toBeVisible();
   await open(teacher, register);
   await expect(teacher.getByRole("group", { name: /^Huda .+ Present$/ })).toBeVisible();
@@ -343,4 +345,70 @@ test("the office's reason from a page opened earlier leaves the teacher's correc
   await expect(toast(office, "Attendance saved")).toBeVisible();
   await open(teacher, register);
   await expect(teacher.getByRole("group", { name: /^Huda .+ Excused$/ })).toBeVisible();
+});
+
+test("the office's marks saved offline: a teacher's newer one stays, the rest arrive, and the office is told @staffing", async ({
+  as,
+}) => {
+  const f = family();
+  const office = await as("staff-office");
+  const art = await importClassWithTeacher(office, await as("staff-principal"));
+  const row = (n: number, name: string) =>
+    `${f.id(n)},${name},${f.name},5,Salma,${f.name},${f.email("salma")},`;
+  await open(office, "/import");
+  await importAll(
+    office,
+    "Students and families",
+    csv(STUDENTS, row(1, "Huda"), row(2, "Omar")),
+    2,
+  );
+  await importAll(
+    office,
+    "Class lists",
+    csv(CLASS_LIST, `${art.fileId},${f.id(1)}`, `${art.fileId},${f.id(2)}`),
+  );
+  const register = `/classes/${art.sectionId}/attendance`;
+  const teacher = await as(art.teacherId);
+  const student = (page: Page, name: string) =>
+    page.getByRole("group", { name: new RegExp(`^${name} `) });
+  await open(teacher, register);
+  await teacher.getByRole("button", { name: "Save: everyone present" }).click();
+  await expect(toast(teacher, "Attendance saved")).toBeVisible();
+
+  await open(office, register);
+  await expect(student(office, "Huda")).toBeVisible();
+  await office.context().setOffline(true);
+  await student(office, "Huda").getByRole("button", { name: "Absent" }).click();
+  await student(office, "Omar").getByRole("button", { name: "Excused" }).click();
+  await office.getByRole("button", { name: "Save: 2 not present" }).click();
+  await expect(toast(office, /^Saved on this device/)).toBeVisible();
+
+  await open(teacher, register);
+  await student(teacher, "Huda").getByRole("button", { name: "Late" }).click();
+  await teacher.getByRole("button", { name: /^Save: / }).click();
+  await expect(toast(teacher, "Attendance saved")).toBeVisible();
+
+  await office.context().setOffline(false);
+  const notice = office.getByRole("alert").filter({ hasText: "Some changes were not saved" });
+  await expect(notice).toContainText(/Attendance: .+ · .*December 9/);
+  await expect(notice).toContainText(`Huda ${f.name}: you chose Absent`);
+  await expect(notice).not.toContainText("Omar");
+  await expect(notice.getByRole("button", { name: "Try again" })).toHaveCount(0);
+  await expect(student(office, "Huda").getByRole("button", { name: "Late" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await open(teacher, register);
+  await expect(teacher.getByRole("group", { name: /^Huda .+ Late$/ })).toBeVisible();
+  await expect(teacher.getByRole("group", { name: /^Omar .+ Excused$/ })).toBeVisible();
+
+  // From another page the notice leads to the register; marked again there, it goes.
+  await open(office, "/");
+  await notice.getByRole("link", { name: "Open the register" }).click();
+  await student(office, "Huda").getByRole("button", { name: "Absent" }).click();
+  await office.getByRole("button", { name: "Save: 2 not present" }).click();
+  await expect(toast(office, "Attendance saved")).toBeVisible();
+  await expect(notice).toHaveCount(0);
+  await open(teacher, register);
+  await expect(teacher.getByRole("group", { name: /^Huda .+ Absent$/ })).toBeVisible();
 });
