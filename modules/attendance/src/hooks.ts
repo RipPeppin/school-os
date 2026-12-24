@@ -1,8 +1,17 @@
 // The only file in this module that talks to the API (ADR 0002).
-import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  useMutation,
+  useQueries,
+  useQuery,
+  useQueryClient,
+  useSuspenseQuery,
+} from "@tanstack/react-query";
 import {
   AttendanceStatus,
   DEFAULT_ABSENCE_REASONS,
+  errorKind,
+  holds,
+  type AttendanceRecord,
   type Person,
   type PersonId,
 } from "@school-os/contract";
@@ -18,6 +27,12 @@ import { z } from "zod";
 /** A class's register, or a group's (issue 511). */
 export type RegisterOf = { sectionId: string } | { groupId: string };
 
+/** Whether this person keeps the school's register, so their marks can replace a teacher's. */
+export function useKeepsRegister() {
+  const api = useApi();
+  return holds(useSuspenseQuery(api.core.me.queryOptions()).data.person, "keepRegister");
+}
+
 /** Today's register; a group's also says its name and whether it meets today. */
 export function useRegister(of: RegisterOf) {
   const api = useApi();
@@ -30,6 +45,7 @@ export function useRegister(of: RegisterOf) {
       status: AttendanceStatus | null;
       ownChild?: true | undefined;
       officeMarks?: true | undefined;
+      officeSet?: AttendanceStatus | undefined;
       /**
        * Shown from a save here, not known to be the server's: a default gives way to someone else's
        * mark, and a queued save may be refused. "saving" while that save and its reload run;
@@ -68,7 +84,8 @@ export function useTakeAttendance(
   options: {
     onSaving: () => void;
     onSuccess: (outcome: "saved" | "unchecked" | "queued" | "notKept") => void;
-    onError: (marks: Marks) => void;
+    /** `changed`: someone else changed one of these marks since the screen loaded, so none was saved. */
+    onError: (marks: Marks, changed: boolean) => void;
   },
 ) {
   const api = useApi();
@@ -78,7 +95,12 @@ export function useTakeAttendance(
     "groupId" in of
       ? api.attendance.groupToday.queryKey({ input: of })
       : api.attendance.sectionToday.queryKey({ input: of });
-  type Entries = { studentId: PersonId; status: AttendanceStatus; byDefault?: true }[];
+  type Entries = {
+    studentId: PersonId;
+    status: AttendanceStatus;
+    byDefault?: true;
+    was?: AttendanceStatus | null | undefined;
+  }[];
   return useMutation({
     // Both go through the offline queue (ADR 0003); a queued save resolves to undefined.
     mutationFn: ({ date, entries }: { date: string; entries: Entries }) =>
@@ -110,9 +132,11 @@ export function useTakeAttendance(
       );
       return { queryKey, before, chosen };
     },
-    onError: (_error, _input, context) => {
+    onError: (error, _input, context) => {
       if (context) queryClient.setQueryData(context.queryKey, context.before);
-      options.onError(context?.chosen ?? {});
+      const changed = errorKind(error) === "recordChanged";
+      options.onError(context?.chosen ?? {}, changed);
+      if (changed) void queryClient.invalidateQueries({ queryKey });
     },
     onSuccess: async (result, { date, entries }) => {
       if (!result) {
@@ -150,6 +174,7 @@ const PendingTake = z.object({
       studentId: z.string(),
       status: AttendanceStatus,
       byDefault: z.literal(true).optional(),
+      was: AttendanceStatus.nullable().optional(),
     }),
   ),
 });
@@ -171,16 +196,20 @@ export function usePendingMarks(
   return marks;
 }
 
-/** Records the reason for a mark, or changes it; the server audits it. */
-export function useCorrectAttendance(options: { onSuccess: () => void; onError: () => void }) {
+/** Records the reason for a mark, or changes it, never the mark itself; the server audits it. */
+export function useSaveReason(options: {
+  /** Gets the mark as it is now, which someone may have changed since the page loaded. */
+  onSuccess: (now: AttendanceRecord) => void;
+  onError: () => void;
+}) {
   const api = useApi();
   const queryClient = useQueryClient();
   return useMutation(
     api.attendance.correct.mutationOptions({
       ...options,
-      onSuccess: async () => {
+      onSuccess: async (now) => {
         await queryClient.invalidateQueries({ queryKey: api.attendance.key() });
-        options.onSuccess();
+        options.onSuccess(now);
       },
     }),
   );

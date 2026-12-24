@@ -41,6 +41,7 @@ import { excluded, schoolSchema as t, type SchoolDb } from "./db/index.ts";
 import { callOffs, daysOff, leftToOffice, settingsOf, toGroup } from "./groups.ts";
 import { noticeText } from "./notice-text.ts";
 import { studentsOn as enrolledOn } from "./core.ts";
+import { changedSince } from "./versions.ts";
 
 const os = authed;
 const m = t.attendanceMark;
@@ -92,12 +93,26 @@ const alerting = (s: AttendanceStatus | undefined) => s === "absent" || s === "t
 
 /**
  * The entries to save, given the register's marks read under its lock: a default (`byDefault`) goes
- * only to a student who still has none, so it never replaces a mark someone made.
+ * only to a student who still has none, so it never replaces a mark someone made. Refuses them all when a
+ * mark changed since the screen that says what it showed (`was`), so nobody's is replaced unseen.
  */
-const toSave = <E extends { studentId: PersonId; byDefault?: true | undefined }>(
-  entries: E[],
-  marks: MarkRow[],
-) => entries.filter((e) => !(e.byDefault && marks.some((x) => x.studentId === e.studentId)));
+function toSave<
+  E extends {
+    studentId: PersonId;
+    status: AttendanceStatus;
+    byDefault?: true | undefined;
+    was?: AttendanceStatus | null | undefined;
+  },
+>(entries: E[], marks: MarkRow[]) {
+  const now = new Map(marks.map((x) => [x.studentId, x.status]));
+  const kept = entries.filter((e) => !(e.byDefault && now.has(e.studentId)));
+  for (const e of kept) {
+    const status = now.get(e.studentId);
+    if (status && e.was !== undefined && e.was !== status && e.status !== status)
+      throw changedSince(status);
+  }
+  return kept;
+}
 
 /** Refuses a day outside the take window, a student marked twice, or a mark the school doesn't use. */
 async function checkMarks(
@@ -369,12 +384,29 @@ export const attendance = {
       .select()
       .from(m)
       .where(and(eq(m.sectionId, section.id), eq(m.date, today)));
+    const officeSet = await db
+      .select({ studentId: m.studentId, status: m.status })
+      .from(m)
+      .where(
+        and(
+          daily(),
+          isNull(m.fromSectionId),
+          eq(m.date, today),
+          inArray(
+            m.studentId,
+            students.map((s) => s.id),
+          ),
+        ),
+      );
     const state = await registersOf(db, today, eq(t.section.id, section.id));
     return {
       date: today,
       taken: state.get(section.id)?.taken ?? false,
       codes: await codesOf(db),
-      entries: await entriesOf(context, students, marks),
+      entries: (await entriesOf(context, students, marks)).map((e) => {
+        const day = officeSet.find((x) => x.studentId === e.student.id);
+        return { ...e, ...(day && { officeSet: day.status }) };
+      }),
     };
   }),
 
@@ -577,29 +609,41 @@ export const attendance = {
     }
     const id = markId(input.studentId, input.sectionId, input.date);
     return audit.change(db, async (tx) => {
-      // Corrections of one mark take turns, even before its row exists, so `before` is never stale.
-      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${id}))`);
-      const [old] = await tx.select().from(m).where(eq(m.id, id));
+      const { status, reason } = input;
       const values = {
         id,
         schoolId,
         studentId: input.studentId,
         sectionId: input.sectionId,
         date: input.date,
-        status: input.status,
-        reason: input.reason,
-        fromSectionId: null,
+        reason,
       };
-      const [row] = await tx
-        .insert(m)
-        .values(values)
-        .onConflictDoUpdate({
-          target: m.id,
-          set: { status: input.status, reason: input.reason, fromSectionId: null },
-        })
-        .returning();
+      // Waits for whoever is making the row, then for whoever is changing it, so `old` is never stale.
+      const [made] = status
+        ? await tx
+            .insert(m)
+            .values({ ...values, status })
+            .onConflictDoNothing()
+            .returning()
+        : [];
+      const [old] = made ? [] : await tx.select().from(m).where(eq(m.id, id)).for("update");
+      if (!made && !old)
+        throw new ORPCError("BAD_REQUEST", { message: "The student has no mark that day." });
+      if (old && status && status !== old.status && input.was !== old.status)
+        throw changedSince(old.status);
+      // Only `was` says a mark is meant. Without it, a page from before issue 1002 sends the mark it
+      // shows with every reason, and that must not take the day from its class.
+      const marks = status && input.was !== undefined ? { status, fromSectionId: null } : {};
+      const [row] = made
+        ? [made]
+        : await tx
+            .update(m)
+            .set({ reason, ...marks })
+            .where(eq(m.id, id))
+            .returning();
+      const record = toRecord(mustExist(row));
       return {
-        result: toRecord(mustExist(row)),
+        result: record,
         audit: {
           schoolId,
           actorId: actor.id,
@@ -608,8 +652,8 @@ export const attendance = {
           date: input.date,
           sectionId: input.sectionId,
           before: old?.status ?? null,
-          after: input.status,
-          reason: input.reason,
+          after: record.status,
+          reason,
         },
       };
     });

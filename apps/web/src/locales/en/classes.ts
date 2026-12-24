@@ -189,6 +189,9 @@ export const classes = {
     savedOnDevice: "Saved on this device. It will be sent when the connection comes back.",
     notSaved: "Attendance wasn't saved. Please try again.",
     notMarkedYet: "Not marked yet. Check, then save.",
+    changed: "Not saved: someone else changed a mark. Check the list, then save again.",
+    replaces: "Already saved as {{mark}}. Your mark replaces it when you save.",
+    officeSet: "The office set {{mark}} for the whole day. A mark here counts for this class only.",
     officeMarks: "Your child. The office marks this child.",
     groupStaffMark: "Your child. Someone else who runs this group marks this child.",
     officePart:
