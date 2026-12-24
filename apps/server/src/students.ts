@@ -19,12 +19,17 @@ const name = (p: PersonRow) => ({
   ...(p.arabicName && { arabicName: p.arabicName }),
 });
 
-const summary = (p: PersonRow, today: string) => ({
-  ...name(p),
-  ...(p.gradeLevel !== null && { gradeLevel: p.gradeLevel }),
-  ...(!isAtSchool(p, today) && { left: true as const }),
-  ...(p.leftOn && { lastDay: lastDayOf(p.leftOn) }),
-});
+const summary = (p: PersonRow, today: string) => {
+  const here = isAtSchool(p, today);
+  // An account disabled before its leaving date left on a day nobody recorded: give no date.
+  const lastDay = p.leftOn && (here || p.leftOn <= today) ? lastDayOf(p.leftOn) : undefined;
+  return {
+    ...name(p),
+    ...(p.gradeLevel !== null && { gradeLevel: p.gradeLevel }),
+    ...(!here && { left: true as const }),
+    ...(lastDay && { lastDay }),
+  };
+};
 
 const isStudent = arrayContains(t.person.roles, ["student"]);
 const byName = [asc(t.person.familyName), asc(t.person.givenName), asc(t.person.id)];
@@ -149,7 +154,8 @@ export const students = {
           .orderBy(asc(t.person.gradeLevel), ...byName)
       : [];
 
-    const day = !here && student.leftOn ? lastDayOf(student.leftOn) : today;
+    const about = summary(student, today);
+    const day = (!here && about.lastDay) || today;
     const sectionIds = await sectionIdsOf(db, id, "student", day);
     const sections = sectionIds.length ? await sectionsWhere(db, sectionIds, day) : [];
     const teachers = await peopleById(
@@ -167,7 +173,7 @@ export const students = {
       ?.section.id;
 
     return {
-      ...summary(student, today),
+      ...about,
       households: [...households.values()].map((household) =>
         household.map(({ person }) => ({
           ...name(person),

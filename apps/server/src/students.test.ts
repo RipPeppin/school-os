@@ -104,6 +104,27 @@ describePostgres("the Students list and a student's page (issue 946)", () => {
     expect(sibling.siblings.map((s) => s.id)).not.toContain(leaver);
   });
 
+  it("gives no last day for an account disabled before its leaving date", async () => {
+    const t = index.schoolSchema;
+    await index
+      .schoolDb(dbs.url("a"))
+      .update(t.person)
+      .set({ disabled: true, leftOn: "2027-06-11" })
+      .where(eq(t.person.id, twoHomes));
+    const row = (await as(DEMO.office).students.list({})).find((s) => s.id === twoHomes);
+    const page = await as(DEMO.office).students.get({ studentId: twoHomes });
+    for (const shown of [row, page]) {
+      expect(shown?.left).toBe(true);
+      expect(shown?.lastDay).toBeUndefined();
+    }
+    expect(page.classes.length).toBeGreaterThan(0);
+    await index
+      .schoolDb(dbs.url("a"))
+      .update(t.person)
+      .set({ disabled: false, leftOn: null })
+      .where(eq(t.person.id, twoHomes));
+  });
+
   it("shows contact details only to those who also see them on the office's absence list", async () => {
     const principal = as(DEMO.principal);
     const { roles } = await principal.core.permissions();

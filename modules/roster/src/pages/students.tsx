@@ -44,6 +44,10 @@ export function StudentsPage({ view }: { view?: "left" | undefined }) {
   return view === "left" ? <LeftList /> : <AllList />;
 }
 
+const remember = (id: string) => {
+  listMemory.opened = id;
+};
+
 /** Puts focus, and the scroll, back on the row last opened, once its list is on screen. */
 function useReturnToRow(ready: boolean) {
   useEffect(() => {
@@ -156,6 +160,7 @@ function AllList() {
                 {shown.length ? (
                   <StudentList
                     students={shown}
+                    onOpen={remember}
                     more={(s) => (s.parents ?? []).map((p) => personName(p))}
                   />
                 ) : (
@@ -217,6 +222,7 @@ function LeftList() {
           return gone.length ? (
             <StudentList
               students={gone}
+              onOpen={remember}
               more={(s) =>
                 s.lastDay ? [t("students.lastDay", { date: mediumDate(s.lastDay) })] : []
               }

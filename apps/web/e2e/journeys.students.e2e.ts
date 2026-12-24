@@ -1,53 +1,102 @@
 import { expect } from "@playwright/test";
+import { host } from "./host.ts";
 import { open, test } from "./people.ts";
 
-// The office finds a student and opens their page (issue 946). Nothing is changed.
-test("the office searches in English and Arabic, opens a student and comes back to the search", async ({
+// The office and the principal find a student and open their page (issue 946).
+for (const who of ["staff-office", "staff-principal"]) {
+  test(`${who} searches in English and Arabic, opens a student and comes back to the search`, async ({
+    as,
+  }) => {
+    const office = await as(who);
+    await open(office, "/");
+    await office.getByRole("link", { name: "Students", exact: true }).click();
+    await expect(office.getByRole("heading", { level: 1, name: "Students" })).toBeVisible();
+    const search = office.getByLabel("Find a student");
+    const layla = office.getByRole("main").getByRole("link", { name: /Layla Haddad/ });
+    const maryam = office.getByRole("main").getByRole("link", { name: /Maryam Haddad/ });
+
+    // A grade chip narrows the list.
+    await office.getByRole("button", { name: "Grade 2", exact: true }).click();
+    await expect(maryam).toBeVisible();
+    await expect(layla).toHaveCount(0);
+    await office.getByRole("button", { name: "Everyone", exact: true }).click();
+
+    // A parent's name finds their children; an Arabic name finds the child.
+    await search.fill("Nadia Haddad");
+    await expect(layla).toBeVisible();
+    await expect(maryam).toBeVisible();
+    await search.fill("عبد الرحمن");
+    const son = office.getByRole("main").getByRole("link", { name: /Abdur-Rahman Haddad/ });
+    await expect(son).toBeVisible();
+    await expect(layla).toHaveCount(0);
+
+    await son.click();
+    await expect(office.getByRole("heading", { level: 1, name: /Abdur-Rahman/ })).toBeVisible();
+    await expect(office.getByRole("list", { name: "Parents and guardians" })).toContainText(
+      "Nadia",
+    );
+    await expect(office.getByRole("heading", { name: "Brothers and sisters" })).toBeVisible();
+    await expect(office.getByRole("heading", { name: "Classes" })).toBeVisible();
+
+    await office.goBack();
+    await expect(search).toHaveValue("عبد الرحمن");
+    await expect(son).toBeFocused();
+
+    // A brother or sister's page in between doesn't move the place in the list.
+    await son.click();
+    await office
+      .getByRole("main")
+      .getByRole("link", { name: /Maryam Haddad/ })
+      .click();
+    await expect(office.getByRole("heading", { level: 1, name: /Maryam/ })).toBeVisible();
+    await office
+      .getByRole("navigation", { name: /breadcrumb/i })
+      .getByRole("link", { name: "Students" })
+      .click();
+    await expect(search).toHaveValue("عبد الرحمن");
+    await expect(son).toBeFocused();
+
+    // Writing to the family starts with them chosen.
+    await son.click();
+    await office.getByRole("link", { name: "Message family" }).click();
+    await expect(office.getByRole("heading", { name: "New message" })).toBeVisible();
+    await expect(office.getByRole("checkbox", { name: /Abdur-Rahman/ })).toBeChecked();
+
+    // An address naming no student says so.
+    const lost = await as(who, { refused: 404 });
+    await open(lost, "/students/student-nobody");
+    await expect(lost.getByText("Student not found.")).toBeVisible();
+  });
+}
+
+// A leaving date changes how many families a notice reaches, so it runs after the others.
+test("@staffing a student who left is under Left the school, marked Left in search", async ({
   as,
 }) => {
-  const office = await as("staff-office");
-  await open(office, "/");
-  await office.getByRole("link", { name: "Students", exact: true }).click();
-  await expect(office.getByRole("heading", { level: 1, name: "Students" })).toBeVisible();
-  const search = office.getByLabel("Find a student");
-  const layla = office.getByRole("main").getByRole("link", { name: /Layla Haddad/ });
-  const maryam = office.getByRole("main").getByRole("link", { name: /Maryam Haddad/ });
+  // Ibrahim Hassan: no other journey looks at them. `--on` is the first day gone.
+  const leaver = "student-41";
+  try {
+    host(leaver, "set-leaving-date", "--on", "2026-12-09");
+    for (const who of ["staff-office", "staff-principal"]) {
+      const page = await as(who);
+      const row = page.getByRole("main").getByRole("link", { name: /Ibrahim Hassan/ });
+      await open(page, "/students");
+      await expect(page.locator("[data-student]").first()).toBeVisible();
+      await expect(row).toHaveCount(0);
+      await page.getByRole("link", { name: /^Left the school/ }).click();
+      await expect(row).toContainText("Last day Dec 8, 2026");
+      await row.click();
+      await expect(page.getByText("Left. Last day was Dec 8, 2026")).toBeVisible();
+      await page.goBack();
+      await expect(row).toBeFocused();
 
-  // A grade chip narrows the list.
-  await office.getByRole("button", { name: "Grade 2", exact: true }).click();
-  await expect(maryam).toBeVisible();
-  await expect(layla).toHaveCount(0);
-  await office.getByRole("button", { name: "Everyone", exact: true }).click();
-
-  // A parent's name finds their children; an Arabic name finds the child.
-  await search.fill("Nadia Haddad");
-  await expect(layla).toBeVisible();
-  await expect(maryam).toBeVisible();
-  await search.fill("عبد الرحمن");
-  const son = office.getByRole("main").getByRole("link", { name: /Abdur-Rahman Haddad/ });
-  await expect(son).toBeVisible();
-  await expect(layla).toHaveCount(0);
-
-  await son.click();
-  await expect(office.getByRole("heading", { level: 1, name: /Abdur-Rahman/ })).toBeVisible();
-  await expect(office.getByRole("list", { name: "Parents and guardians" })).toContainText("Nadia");
-  await expect(office.getByRole("heading", { name: "Brothers and sisters" })).toBeVisible();
-  await expect(office.getByRole("heading", { name: "Classes" })).toBeVisible();
-
-  await office.goBack();
-  await expect(search).toHaveValue("عبد الرحمن");
-  await expect(son).toBeFocused();
-
-  // Writing to the family starts with them chosen.
-  await son.click();
-  await office.getByRole("link", { name: "Message family" }).click();
-  await expect(office.getByRole("heading", { name: "New message" })).toBeVisible();
-  await expect(office.getByRole("checkbox", { name: /Abdur-Rahman/ })).toBeChecked();
-
-  // An address naming no student says so.
-  const lost = await as("staff-office", { refused: 404 });
-  await open(lost, "/students/student-nobody");
-  await expect(lost.getByText("Student not found.")).toBeVisible();
+      await open(page, "/students");
+      await page.getByLabel("Find a student").fill("Ibrahim Hassan");
+      await expect(row.getByText("Left", { exact: true })).toBeVisible();
+    }
+  } finally {
+    host(leaver, "enable-person");
+  }
 });
 
 test("the office reaches Students under More on a phone, in Arabic", async ({ as }) => {

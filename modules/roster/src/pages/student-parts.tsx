@@ -21,7 +21,16 @@ export const listMemory = {
 type Row = Omit<StudentRow, "parents"> & { parents?: StudentRow["parents"] };
 
 /** Rows that open a student. `more` is the gray line's facts after the grade. */
-export function StudentList({ students, more }: { students: Row[]; more: (s: Row) => string[] }) {
+export function StudentList({
+  students,
+  more,
+  onOpen,
+}: {
+  students: Row[];
+  more: (s: Row) => string[];
+  /** The two list screens remember the row opened; a brother or sister's row must not. */
+  onOpen?: (id: Row["id"]) => void;
+}) {
   const { t } = useTranslation();
   return (
     <ul className="flex flex-col divide-y overflow-hidden rounded-xl border bg-card">
@@ -32,9 +41,7 @@ export function StudentList({ students, more }: { students: Row[]; more: (s: Row
             to="/students/$studentId"
             params={{ studentId: s.id }}
             data-student={s.id}
-            onClick={() => {
-              listMemory.opened = s.id;
-            }}
+            onClick={() => onOpen?.(s.id)}
             className="flex min-h-16 items-center gap-3 p-3 outline-none hover:bg-muted/50 focus-visible:ring-3 focus-visible:ring-ring focus-visible:ring-inset sm:px-4"
           >
             <Avatar aria-hidden="true">
