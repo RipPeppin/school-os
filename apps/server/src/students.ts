@@ -26,7 +26,8 @@ import { addDays, schoolToday } from "./clock.ts";
 import { peopleById, sectionsWhere } from "./core.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
 import { changeLeaving } from "./leaving.ts";
-import { recipients } from "./messaging.ts";
+import { homesIn, recipients } from "./messaging.ts";
+import { setNoContact } from "./no-contact.ts";
 import { approved, personNameMatches } from "./search-names.ts";
 
 const os = authed;
@@ -135,6 +136,8 @@ function groupBy<T>(rows: T[], keyOf: (row: T) => string) {
 }
 
 export const students = {
+  setNoContact,
+
   list: os.students.list.handler(async ({ context, input }) => {
     const { db, today } = context;
     can.manageStudents(context.viewer);
@@ -247,9 +250,16 @@ export const students = {
     const here = isAtSchool(student, today);
 
     const links = await db
-      .select({ separate: t.guardianship.separateHousehold, person: t.person })
+      .select({ noContact: t.noSchoolContact.reason, person: t.person })
       .from(t.guardianship)
       .innerJoin(t.person, eq(t.person.id, t.guardianship.guardianId))
+      .leftJoin(
+        t.noSchoolContact,
+        and(
+          eq(t.noSchoolContact.guardianId, t.guardianship.guardianId),
+          eq(t.noSchoolContact.studentId, t.guardianship.studentId),
+        ),
+      )
       .where(eq(t.guardianship.studentId, id))
       .orderBy(...byName);
     const guardianIds = links.map((l) => l.person.id);
@@ -263,12 +273,12 @@ export const students = {
       .where(
         and(eq(t.familyMember.kind, "guardian"), inArray(t.familyMember.familyId, studentFamilies)),
       );
-    // A parent marked as living apart is always alone, whatever the family records say.
-    const households = groupBy(links, (l) =>
-      l.separate
-        ? l.person.id
-        : (members.find((m) => m.personId === l.person.id)?.familyId ?? l.person.id),
-    );
+    const homeOf = await homesIn(db, [...new Set(members.map((m) => m.familyId))]);
+    const households = groupBy(links, (l) => {
+      const family = members.find((m) => m.personId === l.person.id)?.familyId;
+      return family === undefined ? l.person.id : homeOf(family, l.person.id);
+    });
+    const mayClose = await can.maySetNoContact(context, id);
     // Contacts go to those who see them today, on the office's absence list, and only while both
     // are at the school: a former student keeps only permanent-record fields (docs/privacy.md).
     const contacts = here && holds(viewer, "keepRegister");
@@ -307,8 +317,9 @@ export const students = {
     );
     // Exactly who the New message screen offers, so the button never leads to a dead end.
     const writable = await recipients(db, viewer, today, everIn);
-    const messageSectionId = writable.find((r) => r.students.some((s) => s.student.id === id))
-      ?.section.id;
+    const messageSectionId = writable.find((r) =>
+      r.students.some((s) => s.student.id === id && s.guardians.length > 0),
+    )?.section.id;
 
     const [kept] = await db
       .select({ reason: t.studentLeaving.reason })
@@ -325,8 +336,9 @@ export const students = {
       }),
       ...(student.disabled && { locked: true as const }),
       households: [...households.values()].map((household) =>
-        household.map(({ person }) => ({
+        household.map(({ person, noContact }) => ({
           ...name(person),
+          ...(mayClose && { noContact: noContact === null ? null : { reason: noContact } }),
           ...(contacts &&
             !person.disabled && {
               ...(person.phone && { phone: person.phone }),

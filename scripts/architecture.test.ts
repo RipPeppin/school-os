@@ -148,6 +148,9 @@ const HARD_DELETE_ALLOWED = new Set([
   // The same: access to a class for some days, never a record of the class. Its cover.takenBack audit
   // entry keeps who, which class and which days (issue 732).
   "coverGrant",
+  // The same: who may read some conversations, on or off. Its student.noContact audit entries keep
+  // who, about which child, when, and the reason for each change (issue 789).
+  "noSchoolContact",
   // A shared event names no one, and its calendarEvent.deleted audit entry keeps all of it (issue 360).
   "calendarEvent",
   // A group that isn't a class: its audit entry keeps the whole group (issue 483).
@@ -234,6 +237,7 @@ const WRITERS: Record<string, string[]> = {
   finalGrade: [GRADEBOOK],
   gradingRules: [GRADEBOOK],
   closedGradingRules: [GRADEBOOK],
+  noSchoolContact: ["apps/server/src/no-contact.ts"],
   // The school's setup file adds categories and changes their weights with the rest of the setup.
   category: [GRADEBOOK, "apps/server/src/setup.ts"],
 };

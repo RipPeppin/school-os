@@ -83,6 +83,7 @@ export const messages = {
   findPeople: "ابحث عن طالب أو ولي أمر",
   noPeople: "لا أحد يطابق.",
   parents: "أولياء الأمور: {{names}}",
+  unreachable: "لا يمكنك مراسلة {{names}}.",
   subject: "الموضوع",
   message: "الرسالة",
   started_zero: "لم تُرسل في أي محادثة",

@@ -12,7 +12,14 @@ import { useDraft } from "@school-os/ui/lib/drafts";
 import { isSendKey } from "@school-os/ui/lib/send-keys";
 import { statusIcon } from "@school-os/ui/lib/icons";
 import { useStart } from "../hooks.ts";
-import { BackLink, EnterHint, LabeledSelect, useEnterSends, usePersonName } from "./parts.tsx";
+import {
+  BackLink,
+  EnterHint,
+  LabeledSelect,
+  useEnterSends,
+  useNameList,
+  usePersonName,
+} from "./parts.tsx";
 
 type Errors = Partial<Record<"sectionId" | "to" | "subject" | "body", string | undefined>>;
 
@@ -26,13 +33,15 @@ export function Compose({
 }) {
   const { t } = useTranslation();
   const name = usePersonName();
+  const nameList = useNameList();
   const navigate = useNavigate();
   const start = useStart();
   const enterSends = useEnterSends();
   // Preselected only if the server offers that family.
   const offered = classes.find(
     (c) =>
-      c.section.id === family?.section && c.students.some((s) => s.student.id === family.student),
+      c.section.id === family?.section &&
+      c.students.some((s) => s.student.id === family.student && s.guardians.length > 0),
   );
   const [sectionId, setSectionId] = useState<string>(offered?.section.id ?? "");
   const [to, setTo] = useState<Set<string>>(new Set(offered && family ? [family.student] : []));
@@ -85,7 +94,7 @@ export function Compose({
   const terms = searchKey(filter).split(" ");
   // Only filter the current class's eligible households. Never suggest a global match here.
   const shown = students.filter((r) =>
-    [r.student, ...r.guardians].some((p) => {
+    [r.student, ...r.guardians, ...r.unreachable].some((p) => {
       const text = searchKey(p.givenName + " " + p.familyName + " " + (p.arabicName ?? ""));
       return terms.every((term) => text.includes(term));
     }),
@@ -164,13 +173,21 @@ export function Compose({
                     <Checkbox
                       id={`compose-to-${r.student.id}`}
                       checked={to.has(r.student.id)}
+                      disabled={r.guardians.length === 0}
                       onCheckedChange={(on) => toggle(r.student.id, on)}
                     />
                     <span className="flex min-w-0 flex-col">
                       <span>{name(r.student)}</span>
-                      <span className="text-xs text-muted-foreground">
-                        {t("messages.parents", { names: r.guardians.map(name).join(", ") })}
-                      </span>
+                      {r.guardians.length > 0 && (
+                        <span className="text-xs text-muted-foreground">
+                          {t("messages.parents", { names: r.guardians.map(name).join(", ") })}
+                        </span>
+                      )}
+                      {r.unreachable.length > 0 && (
+                        <span className="text-xs text-muted-foreground">
+                          {t("messages.unreachable", { names: nameList(r.unreachable) })}
+                        </span>
+                      )}
                     </span>
                   </label>
                 </li>
