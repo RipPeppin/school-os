@@ -432,6 +432,206 @@ describePostgres("a family whose parents don't share every child (issue 972)", (
     expect(await noticesOf(daniel)).toBe(before);
   });
 
+  it("keeps staff whose only role comes from a group in the conversations they start", async () => {
+    const { newStaff } = DEMO;
+    const { core } = as(DEMO.principal);
+    const scope = { kind: "school" as const };
+    const role = await core.saveRole({ name: "Family contact", abilities: ["startConversations"] });
+    const group = await core.saveGroup({
+      name: "Family contacts",
+      members: { kind: "people", personIds: [newStaff] },
+      roles: [{ roleId: role.id, scope }],
+    });
+    try {
+      const [thread] = await as(newStaff).messaging.start({
+        sectionId: math,
+        studentIds: [shared],
+        subject: "Hello from Nura",
+        body: "Welcome.",
+      });
+      const { id, participantIds } = thread!;
+      expect(participantIds[0]).toBe(newStaff);
+      const before = await noticesOf(newStaff);
+      await as(DEMO.parent).messaging.send({ threadId: id, body: "Thank you." });
+      expect(await noticesOf(newStaff)).toBe(before + 1);
+      expect(await finds(newStaff, id, "Hello from Nura")).toMatchObject({
+        threads: true,
+        inbox: true,
+        search: true,
+        history: "ok",
+        star: "ok",
+      });
+      expect(await code(as(newStaff).messaging.send({ threadId: id, body: "Bye." }))).toBe("ok");
+    } finally {
+      await core.deleteGroup({ groupId: group.id });
+      await core.deleteRole({ roleId: role.id });
+    }
+  });
+
+  it("agrees with withAccess on who is staff, whatever gave or took their role", async () => {
+    const t = index.schoolSchema;
+    const access = await import("./access.ts");
+    const { startThreads } = await import("./messaging.ts");
+    const schoolId = data.school.id;
+    const school = { kind: "school" as const };
+    const oneClass = { kind: "classes" as const, sectionIds: [math] };
+    type Case = {
+      roles: ("teacher" | "admin" | "parent")[];
+      grant?: typeof school | typeof oneClass;
+      group?: { members?: "teachers"; scopes: (typeof school | typeof oneClass)[] };
+      person?: { disabled?: boolean; leftOn?: string };
+      covers?: true;
+      /** In it as a recipient, not as the one who started it. */
+      recipient?: true;
+      ownChild?: true;
+      /** Could they read it on main, where being in it was enough? Can they now? */
+      reads: { main: boolean; now: boolean };
+    };
+    const kept = { main: true, now: true };
+    const refused = { main: false, now: false };
+    // Allowed on main, and what issue 972 is about: no staff role left, and not their child.
+    const closed = { main: true, now: false };
+    const cases: Record<string, Case> = {
+      "a teacher": { roles: ["teacher"], reads: kept },
+      "a substitute": { roles: ["teacher"], covers: true, reads: kept },
+      "own role, school-wide": { roles: ["admin"], grant: school, reads: kept },
+      "own role, one class": { roles: ["admin"], grant: oneClass, reads: kept },
+      "group role, school-wide": { roles: [], group: { scopes: [school] }, reads: kept },
+      "group role, one class": { roles: [], group: { scopes: [oneClass] }, reads: kept },
+      "a teacher in the teachers' group": {
+        roles: ["teacher"],
+        group: { members: "teachers", scopes: [school] },
+        reads: kept,
+      },
+      "a teacher and parent": { roles: ["teacher", "parent"], reads: kept },
+      "a parent with a group role": {
+        roles: ["parent"],
+        group: { scopes: [school] },
+        reads: kept,
+      },
+      "a teacher with a leaving date": {
+        roles: ["teacher"],
+        person: { leftOn: "2026-12-01" },
+        reads: kept,
+      },
+      "a disabled teacher": { roles: ["teacher"], person: { disabled: true }, reads: refused },
+      "disabled, with a group role": {
+        roles: [],
+        group: { scopes: [school] },
+        person: { disabled: true },
+        reads: refused,
+      },
+      "last role removed": { roles: [], reads: refused },
+      "in a group that gives no role": { roles: [], group: { scopes: [] }, reads: refused },
+      "last role removed, still a parent": { roles: ["parent"], reads: closed },
+      "a parent, while only teachers get a group role": {
+        roles: ["parent"],
+        group: { members: "teachers", scopes: [school] },
+        reads: closed,
+      },
+      "last role removed, own child": { roles: ["parent"], ownChild: true, reads: kept },
+      "a recipient, not a parent of the child": {
+        roles: ["parent"],
+        recipient: true,
+        reads: closed,
+      },
+      "a recipient with a group role, not a parent of the child": {
+        roles: ["parent"],
+        group: { scopes: [school] },
+        recipient: true,
+        reads: closed,
+      },
+      "a recipient, own child": {
+        roles: ["parent"],
+        recipient: true,
+        ownChild: true,
+        reads: kept,
+      },
+    };
+    await db().insert(t.staffRole).values({ id: "role-972", schoolId, name: "Role 972" });
+    const found: Record<string, unknown> = {};
+    const wanted: Record<string, unknown> = {};
+    for (const [i, [name, c]] of Object.entries(cases).entries()) {
+      const id = PersonId.parse(`case-${i}`);
+      const [row] = await db()
+        .insert(t.person)
+        .values({
+          ...{ id, schoolId, givenName: name, familyName: "Case", roles: c.roles },
+          ...{ email: `${id}@example.com`, ...c.person },
+        })
+        .returning();
+      if (c.grant)
+        await db().insert(t.roleGrant).values({ roleId: "role-972", personId: id, scope: c.grant });
+      if (c.group)
+        await db()
+          .insert(t.staffGroup)
+          .values({
+            id: "group-972",
+            schoolId,
+            name: "Group 972",
+            members: c.group.members
+              ? { kind: c.group.members }
+              : { kind: "people", personIds: [id] },
+            roles: c.group.scopes.map((scope) => ({ roleId: "role-972", scope })),
+          });
+      if (c.covers)
+        await db()
+          .insert(t.coverGrant)
+          .values({
+            ...{ id, schoolId, sectionId: geometry, teacherId: id, grantedBy: DEMO.principal },
+            ...{ startsOn: "2026-01-01", endsOn: "2027-12-31" },
+          });
+      if (c.ownChild) await db().insert(t.guardianship).values(link(id, notShared));
+      access.forgetSchoolWide(schoolId);
+
+      const [teacher] = await db().select().from(t.person).where(eq(t.person.id, DEMO.teacher));
+      const [started] = await startThreads(
+        db(),
+        c.recipient ? teacher! : row!,
+        "2026-12-01T09:00:00",
+        [
+          {
+            ...{ schoolId, subject: name, studentId: notShared, body: "Hello." },
+            to: c.recipient ? [id, DEMO.parent] : [DEMO.parent],
+          },
+        ],
+      );
+      const threadId = started!.id;
+      const reply = await as(DEMO.parent).messaging.send({ threadId, body: "A reply." });
+      const read = (await code(as(id).messaging.history({ threadId }))) === "ok";
+      const inbox = await as(id)
+        .messaging.inbox({})
+        .then(
+          (r) => r.items.some((th) => th.id === threadId),
+          () => false,
+        );
+      const [viewer] = await access.withAccess(db(), [row!]);
+      const notices = await db().select().from(t.notice).where(eq(t.notice.recipientId, id));
+      found[name] = {
+        read,
+        inbox,
+        told: notices.length > 0,
+        shown: reply.participantIds.includes(id),
+      };
+      // Someone past their leaving date is told nothing (issue 925), on main too.
+      wanted[name] = {
+        read: c.reads.now,
+        inbox: c.reads.now,
+        told: c.reads.now && !c.person?.leftOn,
+        shown: c.reads.now,
+      };
+      // Whoever main let in and is staff today keeps what they started; nobody gains one.
+      const staff = access.isStaff(viewer!) && !c.person?.disabled;
+      const byStaff = c.recipient || c.ownChild ? c.reads.now : staff;
+      expect([name, c.reads.now]).toEqual([name, byStaff]);
+      expect([name, c.reads.now && !c.reads.main]).toEqual([name, false]);
+      await db().delete(t.staffGroup).where(eq(t.staffGroup.id, "group-972"));
+      await db().delete(t.guardianship).where(eq(t.guardianship.guardianId, id));
+    }
+    access.forgetSchoolWide(schoolId);
+    expect(found).toEqual(wanted);
+  });
+
   it("keeps a student's conversations open to their guardians after the student left", async () => {
     const t = index.schoolSchema;
     const id = "old-left";

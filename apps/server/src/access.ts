@@ -433,6 +433,16 @@ const childRows = batched(async (db: SchoolDb, ids: PersonId[]) =>
 );
 
 /**
+ * SQL: is this `person` (aliased `who`) staff, as `isStaff` sees them after `withAccess`? Beyond their
+ * stored roles, only a group filled by hand that gives a role can make them so: every other group holds
+ * only teachers (`membersOf`). shared-family.test.ts holds the two together.
+ */
+const whoIsStaff = sql`(who.roles && '{teacher,admin}' or ('student' <> all(who.roles) and exists (
+  select 1 from ${t.staffGroup} grp
+  where grp.members->>'kind' = 'people' and grp.members->'personIds' ? who.id and grp.roles <> '[]'
+)))`;
+
+/**
  * SQL: is this `threadParticipant` still in the conversation? Query it with its `messageThread` (issue
  * 972). Who may read it, who a reply reaches and whose notices of it stand all ask this. Being in it
  * once isn't enough: for one about children, a person must be a parent of every one of them, as
@@ -443,7 +453,7 @@ export const inConversation = sql<boolean>`exists (
   where who.id = ${t.threadParticipant.personId} and not who.disabled and (
     ${t.messageThread.studentId} is null
     -- startThreads, the only writer, puts the staff member who starts one first.
-    or (${t.threadParticipant.position} = 0 and ('teacher' = any(who.roles) or 'admin' = any(who.roles)))
+    or (${t.threadParticipant.position} = 0 and ${whoIsStaff})
     or not exists (
       select 1 from unnest(array_prepend(${t.messageThread.studentId}, ${t.messageThread.otherStudentIds})) child(id)
       where child.id <> who.id and not ('parent' = any(who.roles) and exists (
