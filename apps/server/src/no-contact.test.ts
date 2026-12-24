@@ -48,14 +48,14 @@ describePostgres("No school contact (issue 789)", () => {
     }
   };
   /** Runs `inside` while nobody else can write to this table, or read it with "access exclusive". */
-  const holding = (
+  const holding = <T>(
     table: "message" | "audit_entry",
     mode: "share" | "access exclusive",
-    inside: () => Promise<void>,
+    inside: () => Promise<T>,
   ) =>
     db().transaction(async (tx) => {
       await tx.execute(sql.raw(`lock table ${table} in ${mode} mode`));
-      await inside();
+      return inside();
     });
   /** Until this many statements wait for a lock. */
   const waiting = (n: number) =>
@@ -392,19 +392,19 @@ describePostgres("No school contact (issue 789)", () => {
   it("sends the family a plain notice when it is closed to the teacher who cancels", async () => {
     const t = index.schoolSchema;
     const { conferenceSlot: slot } = t;
-    const [open] = await db()
+    const [free] = await db()
       .select()
       .from(slot)
       .where(and(eq(slot.teacherId, DEMO.teacher), isNull(slot.studentId)))
       .orderBy(sql`${slot.startsAt} desc`)
       .limit(1);
-    await as(mother).conferences.book({ slotId: open!.id, studentId: layla });
+    await as(mother).conferences.book({ slotId: free!.id, studentId: layla });
     await db().insert(t.guardianship).values(linkTo("guardianship-792", DEMO.teacher));
     try {
       await during(DEMO.teacher, async () => {
         const threads = async () => (await db().select().from(t.messageThread)).length;
         const [before, notices] = [await threads(), (await as(mother).core.inbox()).length];
-        await as(DEMO.teacher).conferences.cancel({ slotId: open!.id });
+        await as(DEMO.teacher).conferences.cancel({ slotId: free!.id });
         expect(await threads()).toBe(before);
         const now = await as(mother).core.inbox();
         expect(now).toHaveLength(notices + 1);
@@ -524,15 +524,15 @@ describePostgres("No school contact (issue 789)", () => {
       );
     const reads = (who: PersonId, threadId: string) =>
       code(as(who).messaging.history({ threadId }));
-    expect(await reads(father, "old-both")).toBe("ok");
+    expect.soft(await reads(father, "old-both")).toBe("ok");
     await during(father, async () => {
-      expect(await reads(father, "old-both")).toBe("NOT_FOUND");
-      expect(await reads(father, "old-no-child")).toBe("NOT_FOUND");
-      expect(await reads(father, "old-nothing")).toBe("ok");
-      expect(await reads(father, "old-other-class")).toBe("ok");
-      expect(await reads(mother, "old-both")).toBe("ok");
+      expect.soft(await reads(father, "old-both")).toBe("NOT_FOUND");
+      expect.soft(await reads(father, "old-no-child")).toBe("NOT_FOUND");
+      expect.soft(await reads(father, "old-nothing")).toBe("ok");
+      expect.soft(await reads(father, "old-other-class")).toBe("ok");
+      expect.soft(await reads(mother, "old-both")).toBe("ok");
     });
-    expect(await reads(father, "old-both")).toBe("ok");
+    expect.soft(await reads(father, "old-both")).toBe("ok");
     await db()
       .delete(t.sectionMember)
       .where(and(eq(t.sectionMember.sectionId, future), eq(t.sectionMember.personId, layla)));
@@ -561,8 +561,8 @@ describePostgres("No school contact (issue 789)", () => {
     await db().insert(t.guardianship).values(linkTo("guardianship-791", staffParent));
     try {
       await during(staffParent, async () => {
-        expect(await reads(staffParent, `old-staff-${maryam}`)).toBe("NOT_FOUND");
-        expect(await reads(staffParent, `old-staff-${others}`)).toBe("ok");
+        expect.soft(await reads(staffParent, `old-staff-${maryam}`)).toBe("NOT_FOUND");
+        expect.soft(await reads(staffParent, `old-staff-${others}`)).toBe("ok");
       });
     } finally {
       await db().delete(t.guardianship).where(eq(t.guardianship.guardianId, staffParent));
@@ -576,32 +576,30 @@ describePostgres("No school contact (issue 789)", () => {
       (await as(DEMO.teacher).messaging.history({ threadId: id })).messages.map((m) => m.body);
 
     // A reply already let through is saved first; the restriction waits for it.
-    let [replied, closing]: Promise<unknown>[] = [];
-    let closedEarly = false;
-    await holding("message", "share", async () => {
-      replied = reply("Let through");
+    const passed = await holding("message", "share", async () => {
+      const replied = reply("Let through");
       await waiting(1);
-      closing = set(father, true);
-      closedEarly = await finishes(closing);
+      const closing = set(father, true);
+      return { replied, closing, early: await finishes(closing) };
     });
-    await closing;
-    expect([await replied, closedEarly]).toEqual(["ok", false]);
+    await passed.closing;
+    expect.soft([await passed.replied, passed.early]).toEqual(["ok", false]);
     expect(await bodies()).toContain("Let through");
     await set(father, false);
 
     // The restriction first: a reply and a new conversation wait, and then find it closed.
-    let started: ReturnType<typeof start> | undefined;
-    await holding("audit_entry", "share", async () => {
-      closing = set(father, true);
+    const late = await holding("audit_entry", "share", async () => {
+      const closing = set(father, true);
       await waiting(1);
-      replied = reply("Too late");
-      started = start(DEMO.teacher, [layla], "Meanwhile");
+      const replied = reply("Too late");
+      const started = start(DEMO.teacher, [layla], "Meanwhile");
       await finishes(Promise.all([replied, started]));
+      return { closing, replied, started };
     });
-    await closing;
-    expect(await replied).toBe("NOT_FOUND");
-    expect(await bodies()).not.toContain("Too late");
-    expect((await started)!.participantIds).toEqual([DEMO.teacher, mother]);
+    await late.closing;
+    expect.soft(await late.replied).toBe("NOT_FOUND");
+    expect.soft(await bodies()).not.toContain("Too late");
+    expect.soft((await late.started).participantIds).toEqual([DEMO.teacher, mother]);
     await set(father, false);
 
     // A read that began before it answers nothing once it is closed.
@@ -609,13 +607,13 @@ describePostgres("No school contact (issue 789)", () => {
       () => as(father).messaging.history({ threadId: id }),
       () => as(father).messaging.update({ threadId: id, starred: true }),
     ]) {
-      let answer: Promise<unknown> | undefined;
-      await holding("message", "access exclusive", async () => {
-        answer = code(read());
+      const { answer } = await holding("message", "access exclusive", async () => {
+        const reading = code(read());
         await waiting(1);
         await set(father, true);
+        return { answer: reading };
       });
-      expect(await answer).toBe("NOT_FOUND");
+      expect.soft(await answer).toBe("NOT_FOUND");
       await set(father, false);
     }
   });
@@ -623,16 +621,16 @@ describePostgres("No school contact (issue 789)", () => {
   it("asks again before each channel of a notice being delivered", async () => {
     const { createNotifications } = await import("./notifications.ts");
     const { notice } = index.schoolSchema;
-    for (const during of ["link", "email", "never"]) {
+    for (const closes of ["link", "email", "never"]) {
       held = [];
-      const { id } = await start(DEMO.teacher, [layla], `Slow ${during}`);
+      const { id } = await start(DEMO.teacher, [layla], `Slow ${closes}`);
       const jobs = held;
       held = undefined;
       const rows = await db().select().from(notice).where(eq(notice.recipientId, father));
       const his = rows.find((n) => n.path?.endsWith(id))!.id;
       const out: string[] = [];
       const slow = async (step: string) => {
-        if (step === during) await set(father, true);
+        if (step === closes) await set(father, true);
       };
       await createNotifications({
         schoolFor: index.schoolById,
@@ -644,11 +642,10 @@ describePostgres("No school contact (issue 789)", () => {
         },
         push: async () => void out.push("push"),
       }).deliver(jobs.find((j) => j.noticeId === his)!);
-      expect([during, out]).toEqual([
-        during,
-        { link: [], email: ["email"], never: ["email", "push"] }[during],
-      ]);
-      if (during !== "never") await set(father, false);
+      expect
+        .soft([closes, out])
+        .toEqual([closes, { link: [], email: ["email"], never: ["email", "push"] }[closes]]);
+      if (closes !== "never") await set(father, false);
     }
   });
 
