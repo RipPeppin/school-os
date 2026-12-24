@@ -5,9 +5,9 @@ import { signIn } from "./sign-in.ts";
 
 const teacher = "staff-math";
 
-/** Opens `path` as `viewer` in English and waits for the page heading. */
-async function open(page: Page, viewer: string, path = "/") {
-  await signIn(page, viewer);
+/** Opens `path` as `viewer` and waits for the page heading. */
+async function open(page: Page, viewer: string, path = "/", language = "en") {
+  await signIn(page, viewer, language);
   await page.goto(path);
   await expect(page.getByRole("main").getByRole("heading").first()).toBeVisible();
 }
@@ -107,8 +107,8 @@ test("phone bottom menu goes to a place by keyboard", async ({ page }) => {
 });
 
 /** The gradebook of the teacher's first class. */
-async function gradebook(page: Page) {
-  await open(page, teacher, "/classes");
+async function gradebook(page: Page, language = "en") {
+  await open(page, teacher, "/classes", language);
   const href = await page.locator('main a[href*="/classes/"]').first().getAttribute("href");
   await page.goto(`${href ?? "/classes"}/grades`);
   await expect(page.locator("[data-cell]").first()).toBeVisible();
@@ -139,6 +139,55 @@ test("gradebook: Enter saves a score and moves down the column", async ({ page }
   await expect(first).toHaveValue("7");
   await expect(first).toHaveAttribute("data-saving", "false");
 });
+
+for (const { name, width, language, text } of [
+  { name: "a phone", width: 375, language: "en", text: 100 },
+  { name: "a phone in Arabic", width: 375, language: "ar", text: 100 },
+  { name: "a phone with large text", width: 375, language: "en", text: 200 },
+  { name: "a small computer", width: 1000, language: "en", text: 100 },
+  { name: "a computer in Arabic", width: 1280, language: "ar", text: 100 },
+] as const)
+  test(`gradebook on ${name}: focus never stops behind the pinned names`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    // Every column held, without holding work other tests read.
+    await page.route("**/rpc/gradebook/section*", async (route) => {
+      const response = await route.fetch();
+      const body: { json: { lineItems: { id: string }[]; held: string[] } } = await response.json();
+      body.json.held = body.json.lineItems.map((li) => li.id);
+      await route.fulfill({ response, json: body });
+    });
+    await gradebook(page, language);
+    await page.addStyleTag({ content: `html { font-size: ${text}% }` });
+    if (text === 200) await expect(page.locator("html")).toHaveAttribute("data-large-text", "");
+    /** How much of what has the focus is behind the names, in pixels. */
+    const covered = () =>
+      page.evaluate(() => {
+        const names = document.querySelector("thead th")?.getBoundingClientRect();
+        const box = document.activeElement?.getBoundingClientRect();
+        if (!names || !box) throw new Error("no focus or no names");
+        return document.dir === "rtl" ? box.right - names.left : names.right - box.left;
+      });
+    const links = page.locator("thead th a");
+    const cells = page.locator('[data-cell^="0:"]');
+    for (const row of [links, cells]) {
+      const count = await row.count();
+      expect(count).toBeGreaterThan(5);
+      await row.last().focus();
+      for (let i = count - 2; i >= 0; i--) {
+        await page.keyboard.press("Shift+Tab");
+        await expect(row.nth(i)).toBeFocused();
+        // With large text a score's box is a little wider than the room beside the names.
+        expect(await covered(), `column ${i + 1}`).toBeLessThanOrEqual(text === 200 ? 8 : 1);
+      }
+    }
+    // Down the column, the scores stay where they are.
+    await cells.nth(2).focus();
+    const scrolled = () => page.locator("table").evaluate((el) => el.parentElement?.scrollLeft);
+    const before = await scrolled();
+    await page.keyboard.press("ArrowDown");
+    await expect(page.locator('[data-cell="1:2"]')).toBeFocused();
+    expect(await scrolled()).toBe(before);
+  });
 
 test("fast grading: Ctrl+Enter saves and moves to the next student", async ({ page }) => {
   await open(page, teacher);

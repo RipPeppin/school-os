@@ -6,7 +6,7 @@ import {
   useQueryClient,
   useSuspenseQuery,
 } from "@tanstack/react-query";
-import type { SectionId } from "@school-os/contract";
+import type { ApiClient, SectionId } from "@school-os/contract";
 import { useApi, type ApiCache } from "@school-os/contract/react";
 
 /** The viewer, with the school's today. */
@@ -146,7 +146,32 @@ export function useGrade() {
 
 export function useSetPosted() {
   const api = useApi();
-  return useMutation(api.assignments.setPosted.mutationOptions({ onSuccess: useRefreshWork() }));
+  const queryClient = useQueryClient();
+  const refresh = useRefreshWork();
+  return useMutation(
+    api.assignments.setPosted.mutationOptions({
+      // Into what the gradebook and this page keep, so neither says the opposite if its refresh fails.
+      onSuccess: async (assignment, { assignmentId, posted }) => {
+        const { sectionId } = assignment.lineItem;
+        const book = { queryKey: api.gradebook.section.key({ input: { sectionId } }) };
+        // An older answer still on its way would bring the old state back.
+        await queryClient.cancelQueries(book);
+        queryClient.setQueriesData<Awaited<ReturnType<ApiClient["gradebook"]["section"]>>>(
+          book,
+          (b) => {
+            if (!b?.lineItems.some((li) => li.id === assignmentId)) return b;
+            const others = b.held.filter((id) => id !== assignmentId);
+            return { ...b, held: posted ? others : [...others, assignmentId] };
+          },
+        );
+        queryClient.setQueryData(
+          api.assignments.queue.queryKey({ input: { assignmentId } }),
+          (queue) => queue && { ...queue, assignment },
+        );
+        return refresh();
+      },
+    }),
+  );
 }
 
 /** Give one student a different due date, or put them back on the class's (issue 197). */

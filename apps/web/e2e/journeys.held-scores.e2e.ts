@@ -36,7 +36,7 @@ test("a teacher grades in the gradebook, sees that families can't, and posts fro
     "Grades",
     csv(GRADES, `${fileId},${f.id(1)},${f.id("A1")},Sketch,Homework,10,2026-10-06,10,`),
   );
-  const teacher = await as(teacherId);
+  const teacher = await as(teacherId, { refused: 500 });
   const recipients: {
     section: { id: string };
     students: { student: { id: string }; guardians: { id: string }[] }[];
@@ -101,21 +101,40 @@ test("a teacher grades in the gradebook, sees that families can't, and posts fro
   await expect(teacher.getByText(/^Scores are held\./)).toBeVisible();
   await teacher.getByRole("button", { name: "Post scores" }).click();
   await expect(teacher.getByText(/^Scores are posted\./)).toBeVisible();
+  // Back, while the gradebook can't refresh: it says so, and still doesn't call posted scores held.
+  const refresh = "**/rpc/gradebook/section*";
+  const failed = teacher.getByText("What you see below may be out of date.");
+  const retry = teacher.getByRole("button", { name: "Try again" });
+  await teacher.route(refresh, (route) => route.fulfill({ status: 500 }));
   await teacher.goBack();
+  await expect(retry).toBeVisible();
+  await expect(failed).toBeVisible();
   await expect(column(teacher, "Mosaic")).toBeVisible();
   await expect(column(teacher, "Mosaic")).not.toContainText("Held from families");
   await expect(post(teacher, "Mosaic")).toHaveCount(0);
+  await teacher.unroute(refresh);
+  await retry.click();
+  await expect(retry).toHaveCount(0);
+  await expect(column(teacher, "Mosaic")).not.toContainText("Held from families");
 
   await parentOpensClass();
   await expect(work.filter({ hasText: "9 / 10" })).toBeVisible();
 
-  // Held again, the column says so again.
-  await open(teacher, `/classes/${sectionId}/assignments`);
+  // Held again, the column says so again, even when it can't refresh.
+  await teacher.getByRole("link", { name: "Assignments", exact: true }).click();
   await teacher.getByRole("link", { name: "Mosaic" }).first().click();
   await teacher.getByRole("button", { name: "Hold scores" }).click();
   await expect(teacher.getByText(/^Scores are held\./)).toBeVisible();
-  await open(teacher, gradebook);
+  await teacher.route(refresh, (route) => route.fulfill({ status: 500 }));
+  await teacher.goBack();
+  await teacher.goBack();
+  await expect(retry).toBeVisible();
+  await expect(held).toBeVisible();
   await expect(post(teacher, "Mosaic")).toBeVisible();
+  await teacher.unroute(refresh);
+  await retry.click();
+  await expect(retry).toHaveCount(0);
+  await expect(held).toBeVisible();
 
   // In the closed quarter the principal may still hold and post; the teacher reads whom to ask instead.
   const closedQuarter = async (page: Page) => {

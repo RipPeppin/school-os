@@ -114,6 +114,13 @@ export function GradebookPage({ sectionId }: { sectionId: string }) {
           })}
         </p>
       )}
+      {/* The last answer stays on screen: which work is held may have changed since. */}
+      {book.data && book.isRefetchError && (
+        <div className="flex flex-col gap-1">
+          <QueryError kind={errorKind(book.error)} onRetry={book.refetch} />
+          <p className="text-sm text-muted-foreground">{t("queryError.old")}</p>
+        </div>
+      )}
       {book.data ? (
         // A new period starts every cell from that period's scores.
         <GradebookGrid

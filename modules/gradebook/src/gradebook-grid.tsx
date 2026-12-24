@@ -36,7 +36,9 @@ type Book = {
   dueDates: DueDate[];
 };
 
-// Stays in view while the scores scroll. With large text on a phone it leaves them room.
+// Stays in view while the scores scroll. The scroller's `scroll-ps` keeps what gets the focus out from
+// behind it: as wide as this, and a link wider where there is room, because Chrome doesn't scroll for a
+// link that is partly in view. With large text on a phone this is narrower, to leave the scores room.
 const nameColumn =
   "sticky start-0 z-10 bg-card p-3 text-start font-medium large-text:max-w-[45vw] large-text:min-w-[45vw] large-text:px-2 large-text:wrap-anywhere";
 
@@ -78,7 +80,7 @@ export function GradebookGrid({
   }
 
   return (
-    <div className="overflow-x-auto rounded-xl border bg-card">
+    <div className="scroll-ps-40 sm:scroll-ps-60 overflow-x-auto rounded-xl border bg-card large-text:scroll-ps-[45vw]">
       <table ref={grid} className="w-full border-collapse text-sm">
         <caption className="sr-only">{t("classes.gradebook.caption")}</caption>
         <thead>

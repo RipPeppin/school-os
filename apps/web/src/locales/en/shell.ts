@@ -216,7 +216,7 @@ export const shell = {
     retry: "Try again",
     home: "Back to Home",
   },
-  queryError: { retry: "Try again" },
+  queryError: { retry: "Try again", old: "What you see below may be out of date." },
   print: {
     button: "Print",
     printed: "Printed {{date}}",
