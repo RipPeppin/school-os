@@ -1452,8 +1452,9 @@ export const gradebook = {
       keptRules: kept ? keptSince(kept, await rulesOf(db, section.id)) : null,
       lineItems,
       students,
-      left,
-      lastDays,
+      // Left out when nobody has gone.
+      ...(left.length && { left }),
+      ...(Object.keys(lastDays).length && { lastDays }),
       results,
       dueDates,
       averages,

@@ -228,10 +228,8 @@ it("takes no score for work due after a student's last day", async () => {
     ),
   );
   // Newest work first: the later piece is locked for them, the older one is not.
-  const [final, late, older] = container.querySelectorAll("tbody tr:first-child input");
-  expect([final, late, older].map((i) => (i as HTMLInputElement).readOnly)).toEqual([
-    false,
-    true,
-    false,
-  ]);
+  const [final, late, older] = container.querySelectorAll<HTMLInputElement>(
+    "tbody tr:first-child input",
+  );
+  expect([final, late, older].map((i) => i?.readOnly)).toEqual([false, true, false]);
 });
