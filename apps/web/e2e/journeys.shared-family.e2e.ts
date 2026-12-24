@@ -9,7 +9,7 @@ import {
   importClassWithTeacher,
   STUDENTS,
 } from "./import-files.ts";
-import { open, test } from "./people.ts";
+import { open, test, toast } from "./people.ts";
 
 // A father joins a family for one of its two children (issue 972): a teacher's message about the
 // other child is never his to read.
@@ -31,13 +31,14 @@ test("a teacher's message about a child reaches only that child's parents @staff
       STUDENTS,
       student(1, "Sami", "Mona", f.email("mona")),
       student(2, "Lina", "Mona", f.email("mona")),
+      student(3, "Noor", "Mona", f.email("mona")),
     ),
-    2,
+    3,
   );
   await importAll(
     office,
     "Class lists",
-    csv(CLASS_LIST, `${art.fileId},${f.id(1)}`, `${art.fileId},${f.id(2)}`),
+    csv(CLASS_LIST, ...[1, 2, 3].map((n) => `${art.fileId},${f.id(n)}`)),
   );
   // Sami again, by student ID, with a second parent.
   await office
@@ -58,7 +59,14 @@ test("a teacher's message about a child reaches only that child's parents @staff
   const idOf = (name: string) => parents.find((p) => p.givenName === name)?.id ?? `no ${name}`;
   const [mother, father] = [await as(idOf("Mona")), await as(idOf("Omar"), { refused: 404 })];
 
-  const write = async (page: Page, child: string, listed: string[], subject: string) => {
+  const write = async (
+    page: Page,
+    child: string,
+    listed: string[],
+    subject: string,
+    conversations: number,
+    ...also: string[]
+  ) => {
     await open(page, "/inbox?compose=true");
     const form = page.getByRole("form", { name: "New message" });
     await form.getByRole("combobox", { name: "Class" }).click();
@@ -71,14 +79,19 @@ test("a teacher's message about a child reaches only that child's parents @staff
       new RegExp(`Parents: (${names.join(", ")}|${names.toReversed().join(", ")})$`),
     );
     await box.check();
+    for (const more of also)
+      await form.getByRole("checkbox", { name: new RegExp(`^${more}`) }).check();
     await form.getByLabel("Subject").fill(subject);
     await form.getByRole("textbox", { name: "Message" }).fill(`About ${child}`);
     await form.getByRole("button", { name: "Send", exact: true }).click();
     await expect(page.getByRole("article").getByText(`About ${child}`)).toBeVisible();
+    await expect(
+      toast(page, `Sent in ${conversations} conversation${conversations === 1 ? "" : "s"}`),
+    ).toBeVisible();
     return new URL(page.url()).pathname + new URL(page.url()).search;
   };
   const [aboutLina, aboutSami] = [`Lina ${f.name}`, `Sami ${f.name}`];
-  const lina = await write(teacher, "Lina", ["Mona"], aboutLina);
+  const lina = await write(teacher, "Lina", ["Mona"], aboutLina, 1);
   await expect(teacher.getByRole("article")).not.toContainText("Omar");
 
   // Her mother reads it and answers. Omar finds nothing, even with the conversation's own link.
@@ -93,12 +106,24 @@ test("a teacher's message about a child reaches only that child's parents @staff
   await expect(father.getByText(/^This conversation doesn't exist/)).toBeVisible();
 
   // A message about Sami, whose parents they both are, reaches both.
-  await write(teacher, "Sami", ["Mona", "Omar"], aboutSami);
+  await write(teacher, "Sami", ["Mona", "Omar"], aboutSami, 1);
   for (const parent of ["Mona", "Omar"])
     await expect(teacher.getByRole("article")).toContainText(`${parent} ${f.name}`);
   for (const parent of [mother, father]) {
     await open(parent, "/inbox");
     await parent.getByRole("link", { name: aboutSami }).click();
     await expect(parent.getByRole("article").getByText("About Sami")).toBeVisible();
+  }
+
+  // All three at once: Lina and Noor, whose one parent is Mona, share a conversation and Sami has his
+  // own, so Mona gets two and Omar only Sami's.
+  const all = `Everyone ${f.name}`;
+  await write(teacher, "Lina", ["Mona"], all, 2, "Noor", "Sami");
+  for (const [parent, count] of [
+    [mother, 2],
+    [father, 1],
+  ] as const) {
+    await open(parent, "/inbox");
+    await expect(parent.getByRole("link", { name: all })).toHaveCount(count);
   }
 });

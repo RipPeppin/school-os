@@ -61,8 +61,9 @@ Also:
 The rule is fixed in the code, because it protects a child's privacy. The server applies it when it chooses who gets a message, and again on every read, reply, count, search and notice.
 
 - A conversation about a child is open to that child's own guardians and to the staff member who started it. A guardian's link decides, not the family record, and a link added or removed counts from the next request.
+- A notice of a message goes with the conversation: someone who can't read it any more no longer sees the notice, and an email or phone notification still waiting isn't sent.
 - A guardian who isn't the child's can't find an older conversation about them, even one they wrote in. The people still in it keep seeing those messages with the writer's name. Staff see who a reply reaches now.
-- A message to several children of one family makes one conversation only when they have the same guardians. Otherwise each group of children with the same guardians gets its own, so nobody reads about a child who isn't theirs. The conversation is recorded as about the first child, so a link removed later closes it only if it is that child's.
+- A message to several children of one family makes one conversation only when they have the same guardians. Otherwise each group of children with the same guardians gets its own. A guardian must be allowed to see every child it is about, so losing the link to one of them closes it. Conversations started before migration 0078 know only their first child, so for those only that child's link counts.
 - A conversation about no particular child stays with everyone in it.
 - Separate homes still get separate conversations. A guardian who takes no school notices still gets personal messages.
 - What is for the whole family stays with the family: emergency alerts, school-wide announcements and the count of families an announcement reaches. Those say nothing about one child.

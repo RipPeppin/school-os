@@ -113,7 +113,7 @@ test("a message is sent and comes back after a reload", async ({ page }) => {
   await compose.getByLabel("Message").fill(body);
   await compose.getByRole("button", { name: "Send" }).click();
   await expect(
-    page.getByRole("region", { name: "Notifications" }).getByText("Sent to 1 family"),
+    page.getByRole("region", { name: "Notifications" }).getByText("Sent in 1 conversation"),
   ).toBeVisible();
   await expect(page).toHaveURL(/[?&]c=/);
 

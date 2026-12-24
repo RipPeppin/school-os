@@ -5,6 +5,7 @@ import { parseCsv, PersonId, type SectionId } from "@school-os/contract";
 import { DEMO } from "@school-os/fake-data";
 import { and, eq, inArray } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
+import type { DeliveryJob } from "./notifications.ts";
 import { FAKE_SCHOOL_NOW, serverAs, suiteDatabases } from "./test-databases.ts";
 import { describePostgres } from "./testing.ts";
 
@@ -17,8 +18,13 @@ describePostgres("a family whose parents don't share every child (issue 972)", (
   let geometry: SectionId;
   const dbs = suiteDatabases("sharedfamily");
   const emails: string[] = [];
+  const pushes: string[] = [];
+  /** While set, delivery jobs wait here instead of running. */
+  let held: DeliveryJob[] | undefined;
+  let deliver: (job: DeliveryJob) => Promise<void>;
   /** Nadia and her husband are parents of all three children; the two below only of Abdur-Rahman. */
   const [shared, notShared] = [DEMO.student612, DEMO.studentHigh];
+  const daniel = PersonId.parse("staff-homeroom-4");
   const father = PersonId.parse("guardian-1");
   const second = PersonId.parse("guardian-972");
   /** Teaches at the school, and is in the family for the shared child only. */
@@ -46,12 +52,15 @@ describePostgres("a family whose parents don't share every child (issue 972)", (
     const notifications = createNotifications({
       schoolFor: index.schoolById,
       enqueue: async (batch) => {
-        for (const job of batch) await notifications.deliver(job);
+        if (held) held.push(...batch);
+        else for (const job of batch) await notifications.deliver(job);
       },
+      push: async (sub) => void pushes.push(sub.endpoint),
       email: async (mail) => void emails.push(mail.to),
       signInLink: async () => "link",
     });
     appModule.setNotifications(notifications);
+    deliver = (job) => notifications.deliver(job);
     const { seed } = await import("./db/seed.ts");
     data = await seed({ hostname: "localhost", databaseUrl: dbs.url("school") });
     const t = index.schoolSchema;
@@ -281,6 +290,146 @@ describePostgres("a family whose parents don't share every child (issue 972)", (
           ),
         );
     }
+  });
+
+  /** Runs `check` while `guardianId` isn't `studentId`'s guardian. */
+  async function without(guardianId: PersonId, studentId: PersonId, check: () => Promise<void>) {
+    const { guardianship: g } = index.schoolSchema;
+    const [row] = await db()
+      .delete(g)
+      .where(and(eq(g.guardianId, guardianId), eq(g.studentId, studentId)))
+      .returning();
+    try {
+      await check();
+    } finally {
+      await db().insert(g).values(row!);
+    }
+  }
+  /** Layla and Maryam have the same parents, so a message about both is one conversation. */
+  async function aboutSisters(subject: string) {
+    const { sectionMember: m } = index.schoolSchema;
+    const sisters = [notShared, DEMO.studentK5];
+    await db()
+      .insert(m)
+      .values(sisters.map((personId) => ({ sectionId: math, personId, kind: "student" as const })));
+    try {
+      const [thread, ...more] = await start(math, sisters, subject);
+      expect(more).toEqual([]);
+      return { ...thread!, other: sisters.find((id) => id !== thread!.studentId)! };
+    } finally {
+      await db()
+        .delete(m)
+        .where(and(eq(m.sectionId, math), inArray(m.personId, sisters)));
+    }
+  }
+
+  it("closes a conversation about two sisters to a parent who loses the link to either", async () => {
+    const subject = "Museum forms";
+    const { id, studentId, other, participantIds } = await aboutSisters(subject);
+    expect(participantIds).toEqual([DEMO.teacher, father, DEMO.parent]);
+    expect((await finds(father, id, subject)).history).toBe("ok");
+    for (const lost of [studentId!, other])
+      await without(father, lost, async () => {
+        expect(await finds(father, id, subject)).toMatchObject({
+          threads: false,
+          inbox: false,
+          search: false,
+          history: "NOT_FOUND",
+          star: "NOT_FOUND",
+        });
+        emails.length = 0;
+        const seen = await as(DEMO.teacher).messaging.send({ threadId: id, body: "One more." });
+        expect(seen.participantIds).toEqual([DEMO.teacher, DEMO.parent]);
+        expect(emails).toHaveLength(1);
+        expect((await finds(DEMO.parent, id, subject)).history).toBe("ok");
+      });
+    expect((await finds(father, id, subject)).history).toBe("ok");
+  });
+
+  it("drops a message's stored notice, email and push once the link is gone", async () => {
+    const { savePushSubscription } = await import("./notifications.ts");
+    for (const who of [father, DEMO.parent])
+      await savePushSubscription(db(), who, { endpoint: who, keys: { p256dh: "k", auth: "a" } });
+    const { notice } = index.schoolSchema;
+    const listed = async (who: PersonId, threadId: string) => {
+      const [row] = await db()
+        .select({ id: notice.id })
+        .from(notice)
+        .where(and(eq(notice.recipientId, who), eq(notice.path, `/inbox?c=${threadId}`)));
+      return (await as(who).core.inbox()).some((n) => n.id === row!.id);
+    };
+    const other = "notice-972";
+    const about = { schoolId: data.school.id, recipientId: father, path: "/calendar" };
+    await db()
+      .insert(notice)
+      .values({ ...about, id: other, title: "Trip", body: "Thursday" });
+    [emails.length, pushes.length] = [0, 0];
+    held = [];
+    try {
+      const { id, other: sister } = await aboutSisters("Held back");
+      expect(held).toHaveLength(2);
+      expect(await listed(father, id)).toBe(true);
+      await without(father, sister, async () => {
+        expect(await listed(father, id)).toBe(false);
+        expect(await listed(DEMO.parent, id)).toBe(true);
+        // Notices about anything else stay.
+        expect((await as(father).core.inbox()).map((n) => n.id)).toContain(other);
+        for (const job of held!) await deliver(job);
+      });
+      expect(emails).toHaveLength(1);
+      expect(pushes).toEqual([DEMO.parent]);
+      expect(await listed(father, id)).toBe(true);
+    } finally {
+      held = undefined;
+    }
+  });
+
+  it("still serves everyone else after a parent marks a conversation unread and loses the link", async () => {
+    const { id } = await aboutSisters("Marked unread");
+    expect((await as(father).messaging.update({ threadId: id, unread: true })).unread).toBe(true);
+    const open = async () => {
+      for (const who of [DEMO.teacher, DEMO.parent]) {
+        expect(await code(as(who).messaging.inbox({}))).toBe("ok");
+        const seen = await as(who).messaging.history({ threadId: id });
+        expect(Object.keys(seen.readAt)).not.toContain(father);
+      }
+    };
+    await open();
+    await without(father, notShared, open);
+  });
+
+  it("names only those a reply reaches once a parent's account is disabled, and keeps who wrote", async () => {
+    const t = index.schoolSchema;
+    const { id } = await aboutSisters("Disabled later");
+    await as(father).messaging.send({ threadId: id, body: "From their father" });
+    const his = eq(t.person.id, father);
+    await db().update(t.person).set({ disabled: true }).where(his);
+    try {
+      const seen = await as(DEMO.teacher).messaging.history({ threadId: id });
+      expect(seen.participantIds).toEqual([DEMO.teacher, DEMO.parent]);
+      expect(seen.participants.map((p) => p.id)).toContain(father);
+    } finally {
+      await db().update(t.person).set({ disabled: false }).where(his);
+    }
+  });
+
+  it("lets a teacher write to a class with their own child in it, without telling themself", async () => {
+    const own = PersonId.parse("student-2");
+    const me = as(daniel);
+    const section = (await me.messaging.recipients()).find((c) => c.section.id === "section-20")!;
+    const before = await noticesOf(daniel);
+    const threads = await me.messaging.start({
+      sectionId: section.section.id,
+      studentIds: section.students.map((s) => s.student.id),
+      subject: "Class trip",
+      body: "On Thursday.",
+    });
+    expect(threads.map((th) => th.studentId)).toContain(own);
+    for (const { participantIds } of threads) {
+      expect(participantIds[0]).toBe(daniel);
+      expect(new Set(participantIds).size).toBe(participantIds.length);
+    }
+    expect(await noticesOf(daniel)).toBe(before);
   });
 
   it("keeps a student's conversations open to their guardians after the student left", async () => {
