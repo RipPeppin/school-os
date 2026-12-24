@@ -108,13 +108,13 @@ const goesOut = (weekOf: string, s: Settings, at: string) =>
   runs(weekOf, s) && sendsAt(weekOf, s) > at ? sendsAt(weekOf, s) : at;
 
 /**
- * The items held from the memo they are in: their linked event was deleted, or their day or event is
- * over before it goes out. Worked out each time and never stored, so only a new date or link (or
- * none) lets such an item go.
+ * The items held from the memo they are in: their linked event or group was deleted, or their day or
+ * event is over before it goes out. Worked out each time and never stored, so only a new date, link or
+ * audience (or an undone deletion) lets such an item go.
  */
 export async function dateTrouble(
   db: SchoolDb,
-  rows: Pick<Row, "id" | "when" | "weekOf">[],
+  rows: Pick<Row, "id" | "when" | "weekOf" | "audience">[],
   s: Settings,
   at: string,
 ) {
@@ -126,8 +126,25 @@ export async function dateTrouble(
         )
       : [],
   );
-  const trouble = new Map<string, "eventGone" | "past">();
-  for (const { id, when, weekOf } of rows) {
+  const groupIds = rows.flatMap(({ audience }) =>
+    audience.scope === "group" ? [audience.groupId] : [],
+  );
+  const groups = new Set(
+    groupIds.length
+      ? (
+          await db
+            .select({ id: t.studentGroup.id })
+            .from(t.studentGroup)
+            .where(inArray(t.studentGroup.id, groupIds))
+        ).map((g) => g.id)
+      : [],
+  );
+  const trouble = new Map<string, "eventGone" | "groupGone" | "past">();
+  for (const { id, when, weekOf, audience } of rows) {
+    if (audience.scope === "group" && !groups.has(audience.groupId)) {
+      trouble.set(id, "groupGone");
+      continue;
+    }
     if (!when) continue;
     const out = goesOut(weekOf, s, at);
     if (when.kind === "day") {

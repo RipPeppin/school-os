@@ -954,3 +954,52 @@ test("weekly memo: a checker moves a sent item's day and takes it out, and a tea
   await taking.getByRole("button", { name: "Cancel" }).click();
   await expect(changing).toContainText("removed");
 });
+
+test("weekly memo: a part for a group's families and one for its staff reach only them (issue 609)", async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(30_000);
+  const week = "/memo?week=2027-06-07";
+  const [forFamilies, forStaff] = ["Journey: reading books", "Journey: reading rota"];
+  const main = page.getByRole("main");
+  await start(page, "staff-principal");
+  await go(page, week);
+  const adding = page.getByRole("dialog", { name: "Add to the memo" });
+  for (const [heading, to] of [
+    [forFamilies, "Reading intervention families"],
+    [forStaff, "Reading intervention staff"],
+  ] as const) {
+    await page.getByRole("button", { name: "Add to the memo" }).click();
+    await adding.getByLabel("Heading").fill(heading);
+    await adding.getByLabel("Text").fill("This week.");
+    await choose(page, adding, "For", to);
+    await adding.getByRole("button", { name: "Save" }).click();
+    await expect(adding).toHaveCount(0);
+    await expect(main.getByRole("listitem").filter({ hasText: heading })).toContainText(to);
+  }
+  await page.getByRole("button", { name: "Send it now" }).click();
+  await page
+    .getByRole("dialog", { name: "Send the memo now?" })
+    .getByRole("button", { name: "Send it now" })
+    .click();
+  await expect(toast(page, "The memo is out.")).toBeVisible();
+  await expect(main.getByText("Printing leaves out items for private groups.")).toBeVisible();
+
+  // A family in the group, one outside it, and the teacher who runs it.
+  for (const [personId, sees, hidden] of [
+    ["guardian-demo-1", [forFamilies], [forStaff]],
+    ["guardian-2", [], [forFamilies, forStaff]],
+    ["staff-homeroom-2", [forFamilies, forStaff], []],
+  ] as const) {
+    const context = await browser.newContext();
+    const theirs = await context.newPage();
+    await signIn(theirs, personId);
+    await theirs.goto(week);
+    await settled(theirs);
+    for (const heading of sees)
+      await expect(theirs.getByRole("heading", { name: heading })).toBeVisible();
+    for (const heading of hidden) await expect(theirs.getByText(heading)).toHaveCount(0);
+    await context.close();
+  }
+});
