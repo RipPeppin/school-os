@@ -1,4 +1,4 @@
-import type { PersonId, QuizAccommodation, SectionId } from "@school-os/contract";
+import { type PersonId, QuizAccommodation, type SectionId } from "@school-os/contract";
 import { useId } from "react";
 import { XIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -32,17 +32,18 @@ export const toDraft = (a: QuizAccommodation): AccommodationDraft => ({
   dueAt: a.dueAt ?? "",
 });
 
-const whole = (s: string, max: number) => {
-  const n = s.trim() === "" ? 0 : Number(s);
-  return Number.isInteger(n) && n >= 0 && n <= max ? n : null;
-};
+/** An empty box means none. */
+const extra = (typed: string) => (typed.trim() === "" ? 0 : Number(typed));
 
-/** The accommodation the draft describes, or null while a number is out of range. */
+/** The accommodation the draft describes, or null while the contract refuses it. */
 export function fromDraft(d: AccommodationDraft): QuizAccommodation | null {
-  const extraMinutes = whole(d.extraMinutes, 600);
-  const extraAttempts = whole(d.extraAttempts, 10);
-  if (extraMinutes === null || extraAttempts === null) return null;
-  return { studentId: d.studentId, extraMinutes, extraAttempts, dueAt: d.dueAt || null };
+  const parsed = QuizAccommodation.safeParse({
+    studentId: d.studentId,
+    extraMinutes: extra(d.extraMinutes),
+    extraAttempts: extra(d.extraAttempts),
+    dueAt: d.dueAt || null,
+  });
+  return parsed.success ? parsed.data : null;
 }
 
 /** The same list as text, for staff who may see it but not change it. */
@@ -139,8 +140,6 @@ export function Accommodations({
                       id={`${id}-minutes`}
                       type="number"
                       inputMode="numeric"
-                      min={0}
-                      max={600}
                       value={d.extraMinutes}
                       aria-invalid={bad || undefined}
                       aria-describedby={bad ? `${id}-error` : undefined}
@@ -153,8 +152,6 @@ export function Accommodations({
                       id={`${id}-attempts`}
                       type="number"
                       inputMode="numeric"
-                      min={0}
-                      max={10}
                       value={d.extraAttempts}
                       aria-invalid={bad || undefined}
                       aria-describedby={bad ? `${id}-error` : undefined}
@@ -173,7 +170,14 @@ export function Accommodations({
                     />
                   </Field>
                 </div>
-                {bad && <FieldError id={`${id}-error`}>{t("quizzes.accommodationBad")}</FieldError>}
+                {bad && (
+                  <FieldError id={`${id}-error`}>
+                    {t("quizzes.accommodationBad", {
+                      minutes: QuizAccommodation.shape.extraMinutes.maxValue,
+                      attempts: QuizAccommodation.shape.extraAttempts.maxValue,
+                    })}
+                  </FieldError>
+                )}
               </li>
             );
           })}

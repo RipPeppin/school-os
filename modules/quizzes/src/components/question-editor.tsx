@@ -1,3 +1,4 @@
+import { QUIZ_OPTIONS, QUIZ_PAIRS } from "@school-os/contract";
 import { PlusIcon, XIcon } from "lucide-react";
 import { useId, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -85,7 +86,6 @@ export function QuestionEditor({
                 id={`${id}-points`}
                 type="number"
                 inputMode="decimal"
-                min={0}
                 value={draft.points}
                 onChange={(e) => onChange({ points: e.target.value })}
               />
@@ -130,7 +130,7 @@ export function QuestionEditor({
                     variant="ghost"
                     size="icon-sm"
                     aria-label={t("quizzes.removeOption", { n: i + 1 })}
-                    disabled={draft.options.length <= 2}
+                    disabled={draft.options.length <= QUIZ_OPTIONS.min}
                     onClick={() => onChange({ options: draft.options.filter((_, j) => j !== i) })}
                   >
                     <XIcon aria-hidden />
@@ -138,7 +138,7 @@ export function QuestionEditor({
                 </div>
               ))}
               <p className="text-sm text-muted-foreground">{t("quizzes.optionsHelp")}</p>
-              {draft.options.length < 10 && (
+              {draft.options.length < QUIZ_OPTIONS.max && (
                 <Button
                   type="button"
                   variant="ghost"
@@ -209,7 +209,6 @@ export function QuestionEditor({
                   id={`${id}-tolerance`}
                   type="number"
                   inputMode="decimal"
-                  min={0}
                   value={draft.tolerance}
                   onChange={(e) => onChange({ tolerance: e.target.value })}
                 />
@@ -238,7 +237,7 @@ export function QuestionEditor({
                     variant="ghost"
                     size="icon-sm"
                     aria-label={t("quizzes.removePair", { n: i + 1 })}
-                    disabled={draft.pairs.length <= 2}
+                    disabled={draft.pairs.length <= QUIZ_PAIRS.min}
                     onClick={() => onChange({ pairs: draft.pairs.filter((_, j) => j !== i) })}
                   >
                     <XIcon aria-hidden />
@@ -246,7 +245,7 @@ export function QuestionEditor({
                 </div>
               ))}
               <p className="text-sm text-muted-foreground">{t("quizzes.pairsHelp")}</p>
-              {draft.pairs.length < 10 && (
+              {draft.pairs.length < QUIZ_PAIRS.max && (
                 <Button
                   type="button"
                   variant="ghost"
