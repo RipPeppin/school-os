@@ -10,9 +10,15 @@ test("two staff write one quiz: the older builder is told, loads theirs, and lat
 }) => {
   const title = `Journey: two builders ${crypto.randomUUID().slice(0, 8)}`;
   const teacher = await as("staff-math", { refused: 400 });
-  const principal = await as("staff-principal");
+  const principal = await as("staff-principal", { refused: 400 });
   const question = (page: Page) => page.getByLabel("Question", { exact: true });
   const save = (page: Page) => page.getByRole("button", { name: "Save questions" });
+  // A new quiz starts with one multiple-choice question, its first option marked right.
+  const write = async (page: Page, text: string) => {
+    await question(page).fill(text);
+    await page.getByRole("textbox", { name: "Option 1" }).fill("Yes");
+    await page.getByRole("textbox", { name: "Option 2" }).fill("No");
+  };
   const told = teacher.getByRole("group", { name: /This changed after you opened it/ });
 
   await open(teacher, "/classes/section-49/assignments");
@@ -30,13 +36,11 @@ test("two staff write one quiz: the older builder is told, loads theirs, and lat
 
   // The principal opens the same empty builder, and saves first.
   await open(principal, path);
-  await principal.getByRole("radio", { name: "True" }).check();
-  await question(principal).fill("The principal's question");
+  await write(principal, "The principal's question");
   await save(principal).click();
   await expect(toast(principal, "Questions saved")).toBeVisible();
 
-  await question(teacher).fill("The teacher's question");
-  await teacher.getByRole("radio", { name: "True" }).check();
+  await write(teacher, "The teacher's question");
   await save(teacher).press("Enter");
   await expect(told).toBeFocused();
   await expect(save(teacher)).toBeDisabled();
