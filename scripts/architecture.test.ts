@@ -337,7 +337,7 @@ const outerDbUses = (file: string, source: string): string[] => {
     const outer = start[1] ?? start[2] ?? "";
     // A callback that names its transaction `db` hides the outer one, so `db` there is right.
     const param = /^\s*(?:async\s*)?\(?\s*(\w+)/.exec(call)?.[1];
-    return [...new Set([outer, "context.db"])]
+    return [...new Set([outer, "context.db", "db"])]
       .filter((name) => name !== param)
       .filter((name) =>
         new RegExp(`(?<![\\w.]|\\.\\.)${name.replaceAll(".", "\\.")}(?!\\w|\\s*:)`).test(call),
@@ -364,6 +364,7 @@ describe("transactions", () => {
     const refused = [
       "await db.transaction(async (tx) => { await schoolNow(db); });",
       "await context.db.transaction(async (tx) => context.db.select());",
+      "const { db } = context; await context.db.transaction(async (tx) => db.select());",
       "await db.transaction(async (tx) => save({ db, id }));",
       "await change(db, async (tx) => read(db));",
     ];
@@ -371,6 +372,7 @@ describe("transactions", () => {
     const allowed = [
       "await db.transaction(async (tx) => send({ ...c, db: tx }));",
       "await c.db.transaction(async (db) => { await guard(db); });",
+      "const { db } = context; await context.db.transaction(async (db) => db.select());",
       'await db.transaction(async (tx) => log("db")); // db\nawait db.select();',
     ];
     expect(allowed.flatMap((source) => outerDbUses("x.ts", source))).toEqual([]);
