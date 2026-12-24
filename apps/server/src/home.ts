@@ -93,7 +93,7 @@ export const home = {
     });
     // Only the groups they run: a meeting for their own child carries that child's ID.
     const run: HomeMeeting[] = groups
-      .filter((e) => !e.studentIds)
+      .filter((e) => !e.studentIds && !e.calledOff)
       .map((e) => ({
         kind: "group",
         id: e.id,

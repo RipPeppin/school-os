@@ -6,6 +6,7 @@ import {
   canSeeStudent,
   type ErrorData,
   GROUP_EVENT,
+  type CallOff,
   groupFor,
   GroupPerson,
   holds,
@@ -23,6 +24,7 @@ import {
   arrayOverlaps,
   asc,
   eq,
+  gte,
   inArray,
   isNotNull,
   isNull,
@@ -63,7 +65,7 @@ const g = t.studentGroup;
 // present drops nulls, and a group with no schedule keeps its null.
 export const toGroup = (row: typeof g.$inferSelect) =>
   StudentGroup.parse({ ...present(row), schedule: row.schedule });
-const refuse = (reason: ErrorData["reason"], message: string) =>
+export const refuse = (reason: ErrorData["reason"], message: string) =>
   new ORPCError("BAD_REQUEST", { message, data: { reason } satisfies ErrorData });
 
 const each = (list: readonly (string | number)[]) =>
@@ -127,6 +129,27 @@ export async function classesToday(db: SchoolDb, studentIds: PersonId[], today: 
   return map;
 }
 
+/** Each group's meetings from `from` on that are called off and not put back, soonest first. */
+export async function callOffs(db: Pick<SchoolDb, "select">, from: string) {
+  const o = t.groupCallOff;
+  const rows = await db
+    .select({ groupId: o.groupId, date: o.date, reason: o.reason, changeId: o.changeId })
+    .from(o)
+    .where(and(isNull(o.putBackAt), gte(o.date, from)))
+    .orderBy(asc(o.date));
+  const byGroup = new Map<string, CallOff[]>();
+  for (const { groupId, date, reason, changeId } of rows)
+    byGroup.set(groupId, [
+      ...(byGroup.get(groupId) ?? []),
+      { date, changeId, ...(reason !== null && { reason }) },
+    ]);
+  return byGroup;
+}
+
+/** The days a group doesn't meet: the school's no-school days, and its own called-off ones. */
+export const daysOff = (closed: ReadonlySet<string>, off: CallOff[] = []) =>
+  off.length ? new Set([...closed, ...off.map((c) => c.date)]) : closed;
+
 /** Minutes after midnight as "HH:MM:SS"; the end of the day stays on the same date. */
 const clock = (minutes: number) => {
   const m = Math.min(minutes, 1439);
@@ -166,13 +189,15 @@ export async function groupMeetings(
   // Read the holidays only for someone with a group to show: most calendars have none.
   if (!mine.length) return [];
   const closed = await noSchoolDays(db, from, to);
+  const off = await callOffs(db, from);
   return mine.flatMap(({ group, s, childIds }) => {
     const runsStaff = group.ownerId === viewer.id || group.staffIds.includes(viewer.id);
     const only = studentId ? [studentId] : runsStaff ? undefined : childIds;
     const title = s.room ? `${group.name} (${s.room})` : group.name;
     const events: CalendarEvent[] = [];
     for (let day = from; day <= to; day = addDays(day, 1))
-      if (meetsOn(s, day, closed))
+      if (meetsOn(s, day, closed)) {
+        const calledOff = off.get(group.id)?.find((c) => c.date === day);
         events.push({
           id: `${GROUP_EVENT}${group.id}-${day}`,
           schoolId: group.schoolId,
@@ -183,7 +208,14 @@ export async function groupMeetings(
           audience: { scope: "school" },
           kind: "meeting",
           ...(only?.length && { studentIds: only }),
+          ...(calledOff && {
+            calledOff: {
+              group: group.name,
+              ...(calledOff.reason !== undefined && { reason: calledOff.reason }),
+            },
+          }),
         });
+      }
     return events;
   });
 }
@@ -305,6 +337,7 @@ async function listed(context: SignedIn, where?: SQL) {
   const wallNow = await schoolNow(db);
   // Every no-school day from today on, in one query however many groups there are.
   const closed = await noSchoolDays(db, today, addDays(today, 800));
+  const off = await callOffs(db, today);
   return {
     today,
     ...(manages && { kindsVersion: contentsVersion(kinds) }),
@@ -312,7 +345,14 @@ async function listed(context: SignedIn, where?: SQL) {
       ...v,
       // Only for those who may save over it.
       ...(manages && { version: versionOfGroup(v) }),
-      next: nextMeeting(v.schedule, wallNow, closed),
+      next: nextMeeting(v.schedule, wallNow, daysOff(closed, off.get(v.id))),
+      // Only days it still meets: a day dropped from its schedule since shows nothing.
+      calledOff: (off.get(v.id) ?? []).flatMap((c) => {
+        const { schedule } = v;
+        if (!schedule || !meetsOn(schedule, c.date, closed)) return [];
+        const day = { ...schedule, startsOn: c.date, endsOn: c.date };
+        return [{ ...c, over: nextMeeting(day, wallNow, closed) !== c.date }];
+      }),
       yourChildren: v.studentIds.filter((id) => mine.has(id)),
       yourStudents: v.studentIds.filter((id) =>
         (classes.get(id) ?? []).some((section) => facts.teaches.has(section)),
@@ -380,7 +420,7 @@ async function recordChange(
 }
 
 /** Someone who can't see the group gets the same answer as for one that doesn't exist. */
-async function cannotChange(context: SignedIn, id: string) {
+export async function cannotChange(context: SignedIn, id: string) {
   const { visible } = await visibleGroups(context, eq(g.id, id));
   return new ORPCError(visible.length ? "FORBIDDEN" : "NOT_FOUND");
 }

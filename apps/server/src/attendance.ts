@@ -36,7 +36,7 @@ import * as audit from "./audit.ts";
 import { addDays, noSchoolDays, school } from "./clock.ts";
 import { toPerson } from "./core.ts";
 import { excluded, schoolSchema as t, type SchoolDb } from "./db/index.ts";
-import { leftToOffice, settingsOf, toGroup } from "./groups.ts";
+import { callOffs, daysOff, leftToOffice, settingsOf, toGroup } from "./groups.ts";
 import { noticeText } from "./notice-text.ts";
 import { studentsOn as enrolledOn } from "./core.ts";
 
@@ -238,6 +238,7 @@ async function groupsWaiting({ db, schoolId, today }: SignedIn) {
   if (rows.length === 0) return [];
   const away = await awayOn(db, today);
   const closed = await noSchoolDays(db, today, today);
+  const off = await callOffs(db, today);
   const marks = await db
     .select({ groupId: m.groupId, studentId: m.studentId })
     .from(m)
@@ -252,6 +253,9 @@ async function groupsWaiting({ db, schoolId, today }: SignedIn) {
     );
   const groups = rows
     .map(toGroup)
+    // Nothing is asked about a called-off meeting, even one whose register was started (issue 964).
+    // Only while it has set days: with none, a call-off made before means nothing.
+    .filter((g) => !g.schedule || !off.get(g.id)?.some((c) => c.date === today))
     // As the register: one already started stays open on a day closed afterwards.
     .filter((g) =>
       meetsOn(g.schedule, today, marks.some((x) => x.groupId === g.id) ? undefined : closed),
@@ -619,11 +623,16 @@ export const attendance = {
     return {
       date: today,
       name: group.name,
-      // A closure added after the register was taken leaves it open to those who could see it.
+      // A closure or call-off after the register was taken leaves it open to those who could see it.
       meets: meetsOn(
         group.schedule,
         today,
-        marks.length ? undefined : await noSchoolDays(db, today, today),
+        marks.length
+          ? undefined
+          : daysOff(
+              await noSchoolDays(db, today, today),
+              group.schedule ? (await callOffs(db, today)).get(group.id) : [],
+            ),
       ),
       taken: students.length > 0 && unmarked.every((s) => own.some((o) => o.studentId === s.id)),
       codes: await codesOf(db),
@@ -649,7 +658,12 @@ export const attendance = {
         .from(m)
         .where(and(eq(m.groupId, group.id), eq(m.date, day)));
       // As groupToday: a register already started can still be corrected.
-      const closed = before.length ? undefined : await noSchoolDays(tx, day, day);
+      const closed = before.length
+        ? undefined
+        : daysOff(
+            await noSchoolDays(tx, day, day),
+            group.schedule ? (await callOffs(tx, day)).get(group.id) : [],
+          );
       if (!meetsOn(group.schedule, day, closed))
         throw new ORPCError("BAD_REQUEST", { message: "The group doesn't meet that day." });
       if (input.entries.some((e) => !group.studentIds.includes(e.studentId)))

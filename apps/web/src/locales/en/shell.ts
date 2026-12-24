@@ -282,6 +282,8 @@ export const shell = {
     groupKindInUse: "Nothing was saved: groups still use a kind you removed.",
     groupKindNames: "Nothing was saved: give each kind its own name.",
     groupAttendanceOff: "Nothing was saved: the school has turned off attendance for groups.",
+    groupNotMeeting:
+      "Nothing was saved: there is no meeting to change on that day. It may be over, or the group or school calendar changed. Look at the group again.",
     groupStudentNotYours:
       "Nothing was saved: you can't add or remove one of these students. Throw away your changes and choose again.",
     recordChanged:
