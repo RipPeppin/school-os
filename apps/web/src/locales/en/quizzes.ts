@@ -51,6 +51,8 @@ export const quizzes = {
     essay: "Write the question and give it points.",
   },
   attempts: "Attempts allowed",
+  mineNote:
+    "Students' attempts already handed in keep the questions and scores they have. The assignment's points become your questions' total.",
   pointsNote:
     "Saving sets the assignment's points to the questions' total. The best attempt counts.",
   notReady: "The teacher hasn't added the questions yet.",

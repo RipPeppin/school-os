@@ -17,10 +17,11 @@ import { FieldError, FieldGroup } from "@school-os/ui/components/field";
 import { Form, typedNumber, useSchoolForm } from "@school-os/ui/components/form";
 import { ListSkeleton } from "@school-os/ui/components/list-skeleton";
 import { PageSection } from "@school-os/ui/components/page";
+import { Reopenable, SaveProblem, useVersionedSave } from "@school-os/ui/components/save-problem";
 import { toast } from "@school-os/ui/components/toast";
 
 import { QuestionList } from "../components/question-list.tsx";
-import { useQuiz, useSaveQuiz, useWorkEditing } from "../hooks.ts";
+import { useLoadQuiz, useQuiz, useSaveQuiz, useWorkEditing } from "../hooks.ts";
 import {
   Accommodations,
   type AccommodationDraft,
@@ -52,14 +53,26 @@ export function QuizBuilderPage({
         {t("quizzes.back")}
       </Link>
       <ClosedNote closed={closed} />
-      {quiz.isError ? (
-        <ErrorText>{t("quizzes.loadFailed")}</ErrorText>
-      ) : quiz.isPending ? (
-        <ListSkeleton rows={4} />
+      {quiz.data === undefined ? (
+        quiz.isError ? (
+          <ErrorText>{t("quizzes.loadFailed")}</ErrorText>
+        ) : (
+          <ListSkeleton rows={4} />
+        )
       ) : (
         <>
           {canEdit ? (
-            <Builder sectionId={sectionId} assignmentId={assignmentId} quiz={quiz.data} />
+            <Reopenable current={{ quiz: quiz.data }}>
+              {(opened, reopen) => (
+                <Builder
+                  sectionId={sectionId}
+                  assignmentId={assignmentId}
+                  inUse={!!quiz.data}
+                  quiz={opened.quiz}
+                  reopen={reopen}
+                />
+              )}
+            </Reopenable>
           ) : (
             <ReadOnlyQuiz sectionId={sectionId} quiz={quiz.data} />
           )}
@@ -214,13 +227,19 @@ function Builder({
   sectionId,
   assignmentId,
   quiz,
+  inUse,
+  reopen,
 }: {
   sectionId: SectionId;
   assignmentId: string;
   quiz: Quiz | null;
+  /** There is a quiz now, which the one opened may not say. */
+  inUse: boolean;
+  reopen: (theirs: { quiz: Quiz | null }) => void;
 }) {
   const { t } = useTranslation();
   const save = useSaveQuiz();
+  const loadQuiz = useLoadQuiz(assignmentId);
   const starting: Typed = {
     // A new quiz starts with one empty question.
     questions: quiz?.questions ?? [null],
@@ -235,10 +254,24 @@ function Builder({
     values: starting,
     schema: QuizDraft,
     toInput: (typed) => draftOf(assignmentId, typed),
-    onSubmit: (draft) =>
-      save.mutateAsync(draft, {
-        onSuccess: () => toast.add({ title: t("quizzes.saved"), type: "success" }),
-      }),
+    onSubmit: (draft, version: string | undefined) =>
+      save.mutateAsync(
+        { ...draft, version },
+        {
+          onSuccess: (saved) => {
+            versioned.saved(saved.version);
+            toast.add({ title: t("quizzes.saved"), type: "success" });
+          },
+        },
+      ),
+  });
+  const versioned = useVersionedSave({
+    opened: quiz ? quiz.version : "",
+    error: save.error,
+    saving: save.isPending,
+    load: async () => ({ quiz: await loadQuiz() }),
+    reopen,
+    send: form.submit,
   });
   const { questions, accommodations } = form.values;
   // The question list and accommodations say what is wrong themselves; this is for the rest.
@@ -250,65 +283,66 @@ function Builder({
       title={t("quizzes.builderTitle")}
       description={t("quizzes.total", { count: quizPoints(questions.filter((q) => q !== null)) })}
     >
-      <Form of={form} className="flex flex-col gap-4">
-        <form.Control name="questions">
-          {({ error, tried }) => (
-            <>
-              <QuestionList
-                initial={quiz?.questions ?? []}
-                tried={tried}
-                onChange={(next) => form.set("questions", next)}
-              />
-              {listProblem(error, questions.includes(null))}
-            </>
-          )}
-        </form.Control>
-        <form.Number name="attempts" label={t("quizzes.attempts")} className="max-w-48" />
-        <FieldGroup>
-          <form.Number
-            name="timeLimit"
-            label={t("quizzes.timeLimit")}
-            help={t("quizzes.timeLimitHelp")}
-            className="max-w-60"
-          />
-          <form.Text
-            name="accessCode"
-            label={t("quizzes.accessCode")}
-            help={t("quizzes.accessCodeHelp")}
-            inputProps={{ autoComplete: "off" }}
-            className="max-w-60"
-          />
-          <form.Checkbox name="shuffle" label={t("quizzes.shuffle")} />
-          <form.Checkbox name="oneAtATime" label={t("quizzes.oneAtATime")} />
-          <p className="text-sm text-muted-foreground">{t("quizzes.watchNoteTeacher")}</p>
-        </FieldGroup>
-        <form.Control name="accommodations">
-          {({ error, tried }) => (
-            <>
-              <Accommodations
-                sectionId={sectionId}
-                drafts={accommodations}
-                onChange={(next) => form.set("accommodations", next)}
-                tried={tried}
-              />
-              {listProblem(
-                error,
-                accommodations.some((a) => fromDraft(a) === null),
-              )}
-            </>
-          )}
-        </form.Control>
-        <p className="text-sm text-muted-foreground">{t("quizzes.pointsNote")}</p>
-        {save.isError && (
-          <ErrorText>
-            {t(
-              errorKind(save.error) === "periodClosed"
-                ? "errors.periodClosed"
-                : "quizzes.saveFailed",
+      <Form of={form} onSubmit={versioned.save} className="flex flex-col gap-4">
+        {/* Still while the other version loads: what is typed now would be lost. */}
+        <div inert={versioned.loading} className="flex flex-col gap-4">
+          <form.Control name="questions">
+            {({ error, tried }) => (
+              <>
+                <QuestionList
+                  initial={quiz?.questions ?? []}
+                  tried={tried}
+                  onChange={(next) => form.set("questions", next)}
+                />
+                {listProblem(error, questions.includes(null))}
+              </>
             )}
-          </ErrorText>
-        )}
-        <Button type="submit" className="self-start" disabled={save.isPending}>
+          </form.Control>
+          <form.Number name="attempts" label={t("quizzes.attempts")} className="max-w-48" />
+          <FieldGroup>
+            <form.Number
+              name="timeLimit"
+              label={t("quizzes.timeLimit")}
+              help={t("quizzes.timeLimitHelp")}
+              className="max-w-60"
+            />
+            <form.Text
+              name="accessCode"
+              label={t("quizzes.accessCode")}
+              help={t("quizzes.accessCodeHelp")}
+              inputProps={{ autoComplete: "off" }}
+              className="max-w-60"
+            />
+            <form.Checkbox name="shuffle" label={t("quizzes.shuffle")} />
+            <form.Checkbox name="oneAtATime" label={t("quizzes.oneAtATime")} />
+            <p className="text-sm text-muted-foreground">{t("quizzes.watchNoteTeacher")}</p>
+          </FieldGroup>
+          <form.Control name="accommodations">
+            {({ error, tried }) => (
+              <>
+                <Accommodations
+                  sectionId={sectionId}
+                  drafts={accommodations}
+                  onChange={(next) => form.set("accommodations", next)}
+                  tried={tried}
+                />
+                {listProblem(
+                  error,
+                  accommodations.some((a) => fromDraft(a) === null),
+                )}
+              </>
+            )}
+          </form.Control>
+          <p className="text-sm text-muted-foreground">{t("quizzes.pointsNote")}</p>
+        </div>
+        <SaveProblem
+          of={versioned}
+          refused={t(
+            errorKind(save.error) === "periodClosed" ? "errors.periodClosed" : "quizzes.saveFailed",
+          )}
+          note={inUse && t("quizzes.mineNote")}
+        />
+        <Button type="submit" className="self-start" disabled={save.isPending || versioned.blocked}>
           {t("quizzes.save")}
         </Button>
       </Form>

@@ -823,7 +823,7 @@ describePostgres("server on PostgreSQL", () => {
         ])
           expect([bad, await outcome(assess(bad))]).toEqual([bad, "BAD_REQUEST"]);
         await assess([2, 2, 2]);
-        expect(await teacher.rubrics.save({ assignmentId, criteria })).toEqual({
+        expect(await teacher.rubrics.save({ assignmentId, criteria })).toMatchObject({
           assignmentId,
           criteria,
         });
@@ -849,7 +849,7 @@ describePostgres("server on PostgreSQL", () => {
       } finally {
         // Later tests compare the seeded school with its snapshots.
         await teacher.assignments.setPosted({ assignmentId, posted: true });
-        await server(DEMO.principal).rubrics.save(seeded);
+        await server(DEMO.principal).rubrics.save({ ...seeded, version: undefined });
         const { schoolDb, schoolSchema: t } = await import("./db/index.ts");
         await schoolDb(seedUrl)
           .delete(t.rubricPicks)

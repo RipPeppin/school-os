@@ -987,6 +987,9 @@ importers:
       '@fontsource/rubik':
         specifier: ^5.3.1
         version: 5.3.1
+      '@school-os/contract':
+        specifier: workspace:*
+        version: link:../contract
       '@tanstack/react-form':
         specifier: ^1.33.6
         version: 1.33.6(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)

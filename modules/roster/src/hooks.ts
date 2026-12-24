@@ -8,7 +8,7 @@ import {
   useSuspenseQuery,
 } from "@tanstack/react-query";
 import type { ApiClient, PersonId, SectionId } from "@school-os/contract";
-import { useApi, type ApiCache } from "@school-os/contract/react";
+import { type ApiCache, useApi, useKeptWhenGone } from "@school-os/contract/react";
 
 /** The viewer, with the school's today. */
 export function useMe() {
@@ -133,13 +133,11 @@ export function useSaveAssignment() {
 export function useLoadAssignment() {
   const api = useApi();
   const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (assignmentId: string) =>
-      queryClient.fetchQuery({
-        ...api.assignments.queue.queryOptions({ input: { assignmentId } }),
-        staleTime: 0,
-      }),
-  });
+  return (assignmentId: string) =>
+    queryClient.fetchQuery({
+      ...api.assignments.queue.queryOptions({ input: { assignmentId } }),
+      staleTime: 0,
+    });
 }
 
 export function useGrade() {
@@ -208,6 +206,11 @@ export function useGroup(id: string) {
   return useQuery({ ...api.groups.get.queryOptions({ input: { id } }), retry: false });
 }
 
+/** The group as last read, kept once it is deleted: its open editor stays until that is read. */
+export function useKeptGroup({ data, error }: ReturnType<typeof useGroup>) {
+  return useKeptWhenGone(data, error);
+}
+
 /** The families the viewer may message for a group they run or manage; empty otherwise. */
 export function useGroupRecipients(groupId: string, enabled: boolean) {
   const api = useApi();
@@ -221,6 +224,21 @@ export function useGroupRecipients(groupId: string, enabled: boolean) {
 export function useGroupRegisterToday(groupId: string, enabled: boolean) {
   const api = useApi();
   return useQuery({ ...api.attendance.groupToday.queryOptions({ input: { groupId } }), enabled });
+}
+
+/** Groups and kinds as stored now, for "load theirs". The list: a deleted group isn't an error there. */
+export function useLoadGroups() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return () => queryClient.fetchQuery({ ...api.groups.list.queryOptions(), staleTime: 0 });
+}
+
+/** The group as stored now, which also updates its page. */
+export function useLoadGroup() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return (id: string) =>
+    queryClient.fetchQuery({ ...api.groups.get.queryOptions({ input: { id } }), staleTime: 0 });
 }
 
 function useRefreshGroups() {

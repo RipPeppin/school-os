@@ -1,10 +1,9 @@
-import { changedVersion, errorKind } from "@school-os/contract";
+import { errorKind } from "@school-os/contract";
 import {
   CategoriesField,
   categoriesProblem,
   categoriesToSave,
   draftCategories,
-  useLoadTheirs,
 } from "@school-os/module-gradebook";
 import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
@@ -12,7 +11,7 @@ import { Button } from "@school-os/ui/components/button";
 import { ListSkeleton } from "@school-os/ui/components/list-skeleton";
 import { PageSection } from "@school-os/ui/components/page";
 import { QueryError } from "@school-os/ui/components/query-error";
-import { SaveProblem } from "@school-os/ui/components/save-problem";
+import { Reopenable, SaveProblem, useVersionedSave } from "@school-os/ui/components/save-problem";
 import { toast } from "@school-os/ui/components/toast";
 import {
   useSetStandardCategories,
@@ -21,14 +20,11 @@ import {
 } from "../hooks.ts";
 import { CheckSetting } from "./check-setting.tsx";
 
-const focus = (el: HTMLElement | null) => el?.focus();
-
 /** The categories new classes start with, and whether teachers may change their own classes' (issue 861). */
 export function CategorySection() {
   const { t } = useTranslation();
   const standard = useStandardCategories();
   const allow = useSetTeachersChangeCategories();
-  const { round, theirs } = useLoadTheirs(standard.refetch);
   return (
     <PageSection title={t("schoolSettings.categories.title")}>
       {standard.data ? (
@@ -48,9 +44,15 @@ export function CategorySection() {
               )
             }
           />
-          <div key={round} tabIndex={-1} ref={round ? focus : undefined} className="outline-none">
-            <StandardList opened={standard.data} theirs={theirs} />
-          </div>
+          <Reopenable current={standard.data}>
+            {(opened, reopen) => (
+              <StandardList
+                opened={opened}
+                load={async () => (await standard.refetch({ throwOnError: true })).data ?? null}
+                reopen={reopen}
+              />
+            )}
+          </Reopenable>
         </div>
       ) : standard.isError ? (
         <QueryError kind={errorKind(standard.error)} onRetry={standard.refetch} />
@@ -61,62 +63,59 @@ export function CategorySection() {
   );
 }
 
+type Standard = NonNullable<ReturnType<typeof useStandardCategories>["data"]>;
+
 function StandardList({
   opened,
-  theirs,
+  load,
+  reopen,
 }: {
-  opened: { categories: { name: string; weight: number }[]; version: string };
-  theirs: { load: () => void; pending: boolean; failed: boolean };
+  opened: Standard;
+  load: () => Promise<Standard | null>;
+  reopen: (theirs: Standard) => void;
 }) {
   const { t } = useTranslation();
-  // Kept from when the form opened, so a refresh doesn't pass someone else's change off as seen.
-  const [version, setVersion] = useState(opened.version);
   const [categories, setCategories] = useState(() => draftCategories(opened.categories));
   const save = useSetStandardCategories();
-  const changed = changedVersion(save.error);
-  const send = (over: string) => {
-    if (save.isPending || theirs.pending || categoriesProblem(categories)) return;
-    save.mutate(
-      {
-        categories: categoriesToSave(categories).map(({ name, weight }) => ({ name, weight })),
-        version: over,
-      },
-      {
-        onSuccess: (saved) => {
-          setVersion(saved.version);
-          toast.success(t("schoolSettings.saved"));
+  const versioned = useVersionedSave({
+    opened: opened.version,
+    error: save.error,
+    saving: save.isPending,
+    load,
+    reopen,
+    send: (version = opened.version) => {
+      if (categoriesProblem(categories)) return;
+      save.mutate(
+        {
+          categories: categoriesToSave(categories).map(({ name, weight }) => ({ name, weight })),
+          version,
         },
-      },
-    );
-  };
+        {
+          onSuccess: (saved) => {
+            versioned.saved(saved.version);
+            toast.success(t("schoolSettings.saved"));
+          },
+        },
+      );
+    },
+  });
   return (
     <form
       onSubmit={(e: FormEvent) => {
         e.preventDefault();
-        send(version);
+        versioned.save();
       }}
       className="flex flex-col gap-4"
     >
-      <div inert={theirs.pending}>
+      <div inert={versioned.loading}>
         <CategoriesField
           value={categories}
           onChange={setCategories}
           help={t("schoolSettings.categories.help")}
         />
       </div>
-      {save.isError && (
-        <SaveProblem
-          kind={errorKind(save.error)}
-          refused={t("schoolSettings.failed")}
-          theirs={theirs}
-          onSaveMine={() => changed !== undefined && send(changed)}
-        />
-      )}
-      <Button
-        type="submit"
-        className="self-start"
-        disabled={save.isPending || changed !== undefined}
-      >
+      <SaveProblem of={versioned} refused={t("schoolSettings.failed")} />
+      <Button type="submit" className="self-start" disabled={save.isPending || versioned.blocked}>
         {t("schoolSettings.categories.save")}
       </Button>
     </form>

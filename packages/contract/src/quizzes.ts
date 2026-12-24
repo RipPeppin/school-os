@@ -168,6 +168,8 @@ export const QuizDraft = z
     attempts: z.number().int().min(1).max(10),
     ...settings,
     accommodations: z.array(QuizAccommodation).max(500).default([]),
+    /** The version the builder opened with; `""` when there was no quiz yet. */
+    version: z.string().optional(),
   })
   .refine(
     (q) =>
@@ -189,6 +191,8 @@ export const Quiz = z.object({
   oneAtATime: z.boolean(),
   accessCode: z.string().nullable(),
   accommodations: z.array(QuizAccommodation),
+  /** Only for those who may save over it. */
+  version: z.string().optional(),
 });
 
 /** The attempts, time limit and own due date (null: the assignment's) one student gets. */

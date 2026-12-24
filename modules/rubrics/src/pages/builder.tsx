@@ -7,7 +7,7 @@ import {
   type SectionId,
 } from "@school-os/contract";
 import { ArrowDownIcon, ArrowLeftIcon, ArrowUpIcon, PlusIcon, XIcon } from "lucide-react";
-import { useId, useState, type FormEvent, type ReactNode } from "react";
+import { useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@school-os/ui/components/button";
 import { Card, CardContent } from "@school-os/ui/components/card";
@@ -17,9 +17,10 @@ import { FieldError } from "@school-os/ui/components/field";
 import { Input } from "@school-os/ui/components/input";
 import { ListSkeleton } from "@school-os/ui/components/list-skeleton";
 import { PageSection } from "@school-os/ui/components/page";
+import { Reopenable, SaveProblem, useVersionedSave } from "@school-os/ui/components/save-problem";
 import { toast } from "@school-os/ui/components/toast";
 
-import { useRubric, useSaveRubric, useWorkEditing } from "../hooks.ts";
+import { useLoadRubric, useRubric, useSaveRubric, useWorkEditing } from "../hooks.ts";
 
 /** Typed text, parsed on save, so a half-typed number doesn't jump around. */
 type LevelDraft = { key: string; title: string; points: string };
@@ -71,12 +72,23 @@ export function RubricBuilderPage({
         {t("rubrics.back")}
       </Link>
       <ClosedNote closed={closed} />
-      {rubric.isError ? (
-        <ErrorText>{t("rubrics.loadFailed")}</ErrorText>
-      ) : rubric.isPending ? (
-        <ListSkeleton rows={4} />
+      {!rubric.data ? (
+        rubric.isError ? (
+          <ErrorText>{t("rubrics.loadFailed")}</ErrorText>
+        ) : (
+          <ListSkeleton rows={4} />
+        )
       ) : canEdit ? (
-        <Builder assignmentId={assignmentId} rubric={rubric.data.rubric} />
+        <Reopenable current={{ rubric: rubric.data.rubric }}>
+          {(opened, reopen) => (
+            <Builder
+              assignmentId={assignmentId}
+              inUse={!!rubric.data?.rubric}
+              rubric={opened.rubric}
+              reopen={reopen}
+            />
+          )}
+        </Reopenable>
       ) : (
         <ReadOnlyRubric rubric={rubric.data.rubric} />
       )}
@@ -123,9 +135,23 @@ function ReadOnlyRubric({ rubric }: { rubric: Rubric | null }) {
   );
 }
 
-function Builder({ assignmentId, rubric }: { assignmentId: string; rubric: Rubric | null }) {
+function Builder({
+  assignmentId,
+  rubric,
+  inUse,
+  reopen,
+}: {
+  assignmentId: string;
+  rubric: Rubric | null;
+  /** There is a rubric now, which the one opened may not say. */
+  inUse: boolean;
+  reopen: (theirs: { rubric: Rubric | null }) => void;
+}) {
   const { t } = useTranslation();
   const save = useSaveRubric();
+  const loadRubric = useLoadRubric(assignmentId);
+  // What the last press asked for, so "save mine" does that again.
+  const removing = useRef(false);
   const [drafts, setDrafts] = useState<Draft[]>(() =>
     rubric ? rubric.criteria.map(fromCriterion) : [blank()],
   );
@@ -144,26 +170,42 @@ function Builder({ assignmentId, rubric }: { assignmentId: string; rubric: Rubri
       return next;
     });
 
+  const versioned = useVersionedSave({
+    opened: rubric ? rubric.version : "",
+    error: save.error,
+    saving: save.isPending,
+    load: async () => ({ rubric: (await loadRubric()).rubric }),
+    reopen,
+    send: (version) => {
+      const remove = removing.current;
+      if (!remove) {
+        setTried(true);
+        if (ready.length !== drafts.length || drafts.length === 0 || !(total > 0)) return;
+      }
+      save.mutate(
+        { assignmentId, criteria: remove ? [] : ready, version },
+        {
+          onSuccess: (saved) => {
+            versioned.saved(saved ? saved.version : "");
+            if (remove) {
+              setDrafts([blank()]);
+              setTried(false);
+            }
+            toast.add({ title: t(remove ? "rubrics.removed" : "rubrics.saved"), type: "success" });
+          },
+        },
+      );
+    },
+  });
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    setTried(true);
-    if (ready.length !== drafts.length || drafts.length === 0 || !(total > 0)) return;
-    save.mutate(
-      { assignmentId, criteria: ready },
-      { onSuccess: () => toast.add({ title: t("rubrics.saved"), type: "success" }) },
-    );
+    removing.current = false;
+    versioned.save();
   };
-  const remove = () =>
-    save.mutate(
-      { assignmentId, criteria: [] },
-      {
-        onSuccess: () => {
-          setDrafts([blank()]);
-          setTried(false);
-          toast.add({ title: t("rubrics.removed"), type: "success" });
-        },
-      },
-    );
+  const remove = () => {
+    removing.current = true;
+    versioned.save();
+  };
 
   return (
     <PageSection
@@ -171,81 +213,87 @@ function Builder({ assignmentId, rubric }: { assignmentId: string; rubric: Rubri
       description={t("rubrics.total", { count: total })}
     >
       <form onSubmit={submit} noValidate className="flex flex-col gap-4">
-        <ol className="flex flex-col gap-4">
-          {drafts.map((d, i) => (
-            <li key={d.key}>
-              <CriterionEditor
-                draft={d}
-                number={i + 1}
-                invalid={tried && criteria[i] === null}
-                onChange={(change) => update(d.key, change)}
-                controls={
-                  <div className="flex items-center">
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label={t("rubrics.up", { n: i + 1 })}
-                      disabled={i === 0}
-                      onClick={() => shift(i, -1)}
-                    >
-                      <ArrowUpIcon aria-hidden />
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label={t("rubrics.down", { n: i + 1 })}
-                      disabled={i === drafts.length - 1}
-                      onClick={() => shift(i, 1)}
-                    >
-                      <ArrowDownIcon aria-hidden />
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label={t("rubrics.remove", { n: i + 1 })}
-                      disabled={drafts.length === 1}
-                      onClick={() => setDrafts((ds) => ds.filter((x) => x.key !== d.key))}
-                    >
-                      <XIcon aria-hidden />
-                    </Button>
-                  </div>
-                }
-              />
-            </li>
-          ))}
-        </ol>
-        <Button
-          type="button"
-          variant="outline"
-          className="self-start"
-          disabled={drafts.length >= MAX_CRITERIA}
-          onClick={() => setDrafts((ds) => [...ds, blank()])}
-        >
-          <PlusIcon aria-hidden />
-          {t("rubrics.addCriterion")}
-        </Button>
+        {/* Still while the other version loads: what is typed now would be lost. */}
+        <div inert={versioned.loading} className="contents">
+          <ol className="flex flex-col gap-4">
+            {drafts.map((d, i) => (
+              <li key={d.key}>
+                <CriterionEditor
+                  draft={d}
+                  number={i + 1}
+                  invalid={tried && criteria[i] === null}
+                  onChange={(change) => update(d.key, change)}
+                  controls={
+                    <div className="flex items-center">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-sm"
+                        aria-label={t("rubrics.up", { n: i + 1 })}
+                        disabled={i === 0}
+                        onClick={() => shift(i, -1)}
+                      >
+                        <ArrowUpIcon aria-hidden />
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-sm"
+                        aria-label={t("rubrics.down", { n: i + 1 })}
+                        disabled={i === drafts.length - 1}
+                        onClick={() => shift(i, 1)}
+                      >
+                        <ArrowDownIcon aria-hidden />
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-sm"
+                        aria-label={t("rubrics.remove", { n: i + 1 })}
+                        disabled={drafts.length === 1}
+                        onClick={() => setDrafts((ds) => ds.filter((x) => x.key !== d.key))}
+                      >
+                        <XIcon aria-hidden />
+                      </Button>
+                    </div>
+                  }
+                />
+              </li>
+            ))}
+          </ol>
+          <Button
+            type="button"
+            variant="outline"
+            className="self-start"
+            disabled={drafts.length >= MAX_CRITERIA}
+            onClick={() => setDrafts((ds) => [...ds, blank()])}
+          >
+            <PlusIcon aria-hidden />
+            {t("rubrics.addCriterion")}
+          </Button>
+        </div>
         <p className="text-sm text-muted-foreground">{t("rubrics.pointsNote")}</p>
         {tried && ready.length === drafts.length && !(total > 0) && (
           <ErrorText>{t("rubrics.noPoints")}</ErrorText>
         )}
-        {save.isError && (
-          <ErrorText>
-            {t(
-              errorKind(save.error) === "periodClosed"
-                ? "errors.periodClosed"
-                : "rubrics.saveFailed",
-            )}
-          </ErrorText>
-        )}
+        <SaveProblem
+          of={versioned}
+          refused={t(
+            errorKind(save.error) === "periodClosed" ? "errors.periodClosed" : "rubrics.saveFailed",
+          )}
+          note={inUse && t("rubrics.mineNote")}
+        />
         <div className="flex flex-wrap gap-2">
-          <Button type="submit" disabled={save.isPending}>
+          <Button type="submit" disabled={save.isPending || versioned.blocked}>
             {t("rubrics.save")}
           </Button>
-          {rubric && (
-            <Button type="button" variant="outline" disabled={save.isPending} onClick={remove}>
+          {inUse && (
+            <Button
+              type="button"
+              variant="outline"
+              disabled={save.isPending || versioned.blocked}
+              onClick={remove}
+            >
               {t("rubrics.removeRubric")}
             </Button>
           )}

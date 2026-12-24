@@ -46,6 +46,8 @@ export const groups = {
   remove: "Remove",
   removeKind: "Remove {{name}}",
   kindInUse: "Groups use this kind, so it can't be removed.",
+  mineKinds:
+    "If you save yours, each kind is private or open as it is here, also one the other version made private.",
   openWarning:
     "Once this kind is open, every teacher, and staff who see every student, will see who is in its groups.",
   addKind: "Add a kind",

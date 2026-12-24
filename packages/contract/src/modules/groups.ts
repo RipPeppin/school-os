@@ -199,6 +199,8 @@ export const ListedGroup = StudentGroup.extend({
   yourChildren: z.array(PersonId),
   /** The students in it whom the viewer teaches. */
   yourStudents: z.array(PersonId),
+  /** Only for someone who manages groups. A save takes the one its editor opened with. */
+  version: z.string().optional(),
   /** May the viewer add and remove its students (`mayChangeStudents`)? */
   mayChangeStudents: z.boolean(),
 });
@@ -209,6 +211,8 @@ const GroupList = z.object({
   /** The school's today, to say "Today" and "Tomorrow". */
   today: z.iso.date(),
   kinds: z.array(GroupKind),
+  /** The list of kinds as it is now, for someone who manages groups. */
+  kindsVersion: z.string().optional(),
   /** May groups take attendance (issue 511)? Off until the school turns it on. */
   attendance: z.boolean(),
   /** May those who run an open group change its students (issue 963)? On until the school turns it off. */
@@ -229,6 +233,7 @@ const GroupInput = StudentGroup.omit({ schoolId: true, takesAttendance: true })
       .string()
       .regex(/^[a-z0-9-]{8,60}$/)
       .optional(),
+    version: z.string().optional(),
   });
 
 const ChangeId = z.string().regex(/^[a-z0-9-]{8,60}$/);
@@ -256,7 +261,8 @@ export const groupsProcedures = {
     .route({
       method: "POST",
       path: "/groups",
-      summary: "Make a group, or change one by its id. Needs manageGroups; logged (issue 483)",
+      summary:
+        "Make a group, or change one by its id. Needs manageGroups; logged (issue 483). With `version`, a change over newer ones is refused (recordChanged)",
     })
     .errors({ FORBIDDEN: {}, NOT_FOUND: {}, BAD_REQUEST: apiErrors.BAD_REQUEST })
     .input(GroupInput)
@@ -382,11 +388,11 @@ export const groupsProcedures = {
       method: "PUT",
       path: "/groups/kinds",
       summary:
-        "Set the school's group kinds. Needs manageGroups; a kind still in use can't be removed; logged (issue 483)",
+        "Set the school's group kinds. Needs manageGroups; a kind still in use can't be removed; logged (issue 483). With `version`, a save over newer changes is refused (recordChanged)",
     })
     .errors({ FORBIDDEN: {}, BAD_REQUEST: apiErrors.BAD_REQUEST })
-    .input(z.object({ kinds: z.array(GroupKind).min(1).max(20) }))
-    .output(z.object({ kinds: z.array(GroupKind) })),
+    .input(z.object({ kinds: z.array(GroupKind).min(1).max(20), version: z.string().optional() }))
+    .output(z.object({ kinds: z.array(GroupKind), version: z.string() })),
   allowAttendance: api
     .route({
       method: "PUT",
