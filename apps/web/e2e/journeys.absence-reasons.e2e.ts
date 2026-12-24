@@ -251,11 +251,15 @@ test("a teacher whose own child is absent gives the reason from their Home @staf
 
   const daniel = await as("staff-homeroom-4", { phone: true });
   await open(daniel, "/");
-  const today = daniel.getByRole("region", { name: "Your family today" });
-  await expect(today).toContainText("Layla was marked absent today");
-  await today.getByRole("button", { name: "Give a reason: Layla" }).tap();
-  await today.getByRole("button", { name: "Family travel" }).tap();
-  await expect(today.getByRole("status")).toContainText("Sent to the office: Family travel");
+  // Another journey can mark his other child, so look only at Layla's row.
+  const layla = daniel
+    .getByRole("region", { name: "Your family today" })
+    .getByRole("listitem")
+    .filter({ hasText: "Layla was marked absent today" });
+  await expect(layla).toBeVisible();
+  await layla.getByRole("button", { name: "Give a reason: Layla" }).tap();
+  await layla.getByRole("button", { name: "Family travel" }).tap();
+  await expect(layla.getByRole("status")).toContainText("Sent to the office: Family travel");
 
   const office = await as("staff-office");
   await open(office, "/");
@@ -269,5 +273,5 @@ test("a teacher whose own child is absent gives the reason from their Home @staf
   // Back at school: his Home is only about his work again.
   await mark("present");
   await open(daniel, "/");
-  await expect(today).toHaveCount(0);
+  await expect(layla).toHaveCount(0);
 });
