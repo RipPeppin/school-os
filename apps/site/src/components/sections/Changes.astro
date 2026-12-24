@@ -18,6 +18,9 @@ const choice = "inline-flex min-h-11 cursor-pointer items-center justify-center 
 
 <div id="changes" class="mx-auto max-w-5xl px-5 pt-10 pb-16 wrap-anywhere sm:px-8 sm:pt-14 [&_:focus-visible]:outline-2 [&_:focus-visible]:outline-offset-4 [&_:focus-visible]:outline-primary">
   <h1 class="text-4xl leading-[1.1] tracking-[-0.03em] @xl/page:text-6xl">What's new</h1>
+  <p class="mt-4 max-w-xl text-lg text-muted-foreground">
+    Dates show when we added each change to the app. Your school may install the update later.
+  </p>
   {!week.length ? (
     <p class="mt-6 text-lg text-muted-foreground">
       No changes to show here yet. See{" "}
@@ -88,7 +91,7 @@ const choice = "inline-flex min-h-11 cursor-pointer items-center justify-center 
             </a>
           ))}
         </nav>
-        <button hidden id="reset-day" class="min-h-11 cursor-pointer font-semibold text-primary underline underline-offset-4">Show full week</button>
+        <button hidden id="reset-day" class="min-h-11 cursor-pointer font-semibold text-primary underline underline-offset-4">Show all dates</button>
       </div>
       <p role="status" id="results" class="text-muted-foreground"></p>
       <div id="timeline">

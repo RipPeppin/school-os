@@ -4,15 +4,19 @@ test("browse a day, filter the timeline and jump back to an earlier week", async
   await page.goto("/changes/");
   const chart = page.getByRole("group", { name: "App changes by day" });
   await expect(chart.getByRole("button")).toHaveCount(7);
-  const bar = chart
-    .getByRole("button", { name: /\d+ app changes? on .+, [1-9]\d* highlights?$/ })
-    .last();
+  const bar = chart.getByRole("button").last();
+  await expect(bar).toHaveAccessibleName(/\d+ app changes? on .+, \d+ highlights?$/);
   await bar.press("Enter");
   await expect(bar).toHaveAttribute("aria-pressed", "true");
   const selected = page.locator("[data-row]:visible");
   await expect(selected).toHaveCount(1);
   await expect(selected).toHaveAttribute("data-row", (await bar.getAttribute("data-day")) ?? "");
-  await page.getByRole("button", { name: "Show full week" }).click();
+  if (await bar.and(chart.getByRole("button", { name: /, 0 highlights$/ })).count()) {
+    await expect(selected.getByText("No highlights for this day.")).toBeVisible();
+  } else {
+    await expect(selected.locator("article:visible")).toHaveCount(1);
+  }
+  await page.getByRole("button", { name: "Show all dates" }).click();
   await expect(bar).toBeFocused();
 
   const day = page
@@ -90,6 +94,7 @@ test.describe("without scripts", () => {
   test.use({ javaScriptEnabled: false });
   test("keeps week links, extra highlights and sources", async ({ page }) => {
     await page.goto("/changes/");
+    await expect(page.getByText(/Your school may install the update later/)).toBeVisible();
     await expect(page.getByRole("button", { name: "By category" })).toHaveCount(0);
     await page.getByRole("navigation", { name: "Browse weeks" }).getByRole("link").last().click();
     await expect(page.locator(":target")).toBeInViewport();

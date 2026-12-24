@@ -21,6 +21,15 @@ test("counts app changes and highlights separately across seven calendar days", 
   ]);
 });
 
+test("keeps the latest active day on the timeline even when there are no written highlights", () => {
+  const { week, weeks } = changeHistory({
+    activity: [{ date: "2027-01-08", prs: [5] }],
+    highlights: [],
+  });
+  expect(week.at(-1)).toEqual({ date: "2027-01-08", changes: 1, highlights: 0 });
+  expect(weeks.get("2027-01-04")).toEqual(["2027-01-08"]);
+});
+
 test("shows no chart or week links without history", () => {
   const { week, weeks } = changeHistory({ activity: [], highlights: [] });
   expect(week).toEqual([]);
