@@ -13,7 +13,7 @@ import {
   unavailableStandards,
 } from "@school-os/contract";
 import { Link } from "@tanstack/react-router";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@school-os/ui/components/button";
 import {
@@ -123,6 +123,8 @@ export function AssignmentForm({
     setUnit(chosen);
   };
   const [uploading, setUploading] = useState(false);
+  const noCategoriesId = useId();
+  const attachmentsError = useId();
 
   const form = useSchoolForm({
     values: {
@@ -241,8 +243,9 @@ export function AssignmentForm({
                     <Field data-invalid>
                       <span className="text-sm font-medium">{t("work.category")}</span>
                       <FieldError>
-                        {t("work.noCategories")}{" "}
+                        <span id={noCategoriesId}>{t("work.noCategories")}</span>{" "}
                         <Link
+                          aria-describedby={noCategoriesId}
                           to="/classes/$sectionId/grades"
                           params={{ sectionId }}
                           className="underline underline-offset-4"
@@ -297,6 +300,7 @@ export function AssignmentForm({
                     upload={files.upload}
                     hrefFor={files.url}
                     onUploadingChange={setUploading}
+                    {...(error && { describedBy: attachmentsError })}
                     labels={{
                       addFile: t("work.addFile"),
                       uploading: t("work.uploading"),
@@ -307,7 +311,7 @@ export function AssignmentForm({
                       remove: (name) => t("work.remove", { name }),
                     }}
                   />
-                  {error && <FieldError>{error}</FieldError>}
+                  {error && <FieldError id={attachmentsError}>{error}</FieldError>}
                 </Field>
               )}
             </form.Control>

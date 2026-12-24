@@ -211,9 +211,10 @@ const form = useSchoolForm({
 </Form>;
 ```
 
-- Parts: `Text`, `LongText`, `Number`, `DateTime`, `Checkbox`, `Choice`. Wrap anything else in `form.Control`, read `form.values` and write with `form.set`. Its wrong boxes need `aria-invalid`, or a `FieldError`, so the first mistake can be found.
+- Parts: `Text`, `LongText`, `Number`, `DateTime`, `Checkbox`, `Choice`. Wrap anything else in `form.Control`, read `form.values` and write with `form.set`. Its wrong boxes need `aria-invalid`, or a `Mistake`, so the first mistake can be found. A form that stays on screen once sent goes back with `form.reset(values)`.
 - The module does the rest: problems show on the first save and then on each change, in words from `locales/*/form.ts`; the first one gets the focus; a second save waits for the first; the starting values are held, so a refresh can't change an open form.
 - `check` adds a rule the contract doesn't have; to show it before a save, give the part the same text as `error`.
+- Put what closes the form in the mutation's `onSuccess` option (`save.mutateAsync(x, { onSuccess })`), never in `.then` or after `await`. That is enough only if closing unmounts the form (`{open && <Editor />}`): then a late answer is dropped. A form that stays mounted when closed must reset and close only if `unchanged()` (the third argument of `onSubmit`) is true, and otherwise only show the toast; keep everything it sends in `values`, so the answer is right.
 - Don't type a contract limit again (`maxLength`, `min`, `max`); the schema refuses and the module says so.
 
 ### Someone else changed it

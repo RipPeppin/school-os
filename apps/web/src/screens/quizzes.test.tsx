@@ -48,6 +48,11 @@ describeServer("the quiz builder", () => {
     await findText(
       "Write the question, give it points, fill in every option and tick the right one.",
     );
+    // The reason is read with the box the focus goes to, the new question's empty prompt.
+    const reason = document
+      .getElementById(document.activeElement?.getAttribute("aria-describedby") ?? "")
+      ?.textContent?.trim();
+    expect(reason).toMatch(/^Write the question/);
     expect((await school.client.quizzes.get({ assignmentId }))!.questions).toHaveLength(count);
 
     // Moving the new question to the top carries what was typed into it.
