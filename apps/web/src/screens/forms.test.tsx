@@ -86,3 +86,48 @@ describeServer("an announcement", () => {
     expect((await findField("Title")).value).toBe("");
   });
 });
+
+describeServer("a new discussion", () => {
+  it("says what is wrong under each box and posts once", async () => {
+    const school = fakeSchool(DEMO.teacher);
+    const [section] = await school.client.core.sections({});
+    const app = await renderApp(`/classes/${section!.id}/discussions`, school);
+    await click(await findButton("New discussion"));
+    const title = await findField("Title");
+    const prompt = await waitFor(
+      () => document.querySelector<HTMLElement>("[contenteditable=true]"),
+      "the editor",
+    );
+    await submit(title);
+    expect(described(title)).toBe("Give the discussion a title.");
+    await findText("Write the prompt students will answer.");
+    expect(document.activeElement).toBe(title);
+
+    await type(title, "Shapes at home");
+    await submit(title);
+    await waitFor(() => document.activeElement === prompt, "focus on the prompt");
+
+    await click(
+      await waitFor(
+        () =>
+          [...document.querySelectorAll("label")].find((l) => l.textContent?.startsWith("Graded")),
+        "Graded",
+      ),
+    );
+    const points = await findField("Points");
+    await type(points, "10001");
+    expect(described(points)).toBe("Enter 10000 or less.");
+    expect(described(await findField("Due"))).toBe("Fill this in.");
+    await act(async () => {
+      prompt.focus();
+      // The editor listens to its own document, not to the DOM's input events.
+      prompt.textContent = "Which shapes can you see at home?";
+      await new Promise((r) => setTimeout(r, 50));
+    });
+    await type(points, "5");
+    await type(await findField("Due"), "2026-12-18T15:00");
+    await submit(title, 2);
+    await waitFor(() => !document.body.contains(title), "the form to close");
+    expect(saves(app)).toBe(1);
+  });
+});

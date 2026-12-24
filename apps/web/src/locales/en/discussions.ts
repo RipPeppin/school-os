@@ -41,7 +41,6 @@ export const discussions = {
     category: "Category",
     points: "Points",
     due: "Due",
-    gradedBad: "Pick a category, give it points and set a due date.",
     title: "Title",
     titleMissing: "Give the discussion a title.",
     prompt: "Prompt",

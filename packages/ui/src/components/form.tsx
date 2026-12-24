@@ -328,7 +328,7 @@ function Control({
 }
 
 const BOXES =
-  "input:not([type=hidden], [type=file]), textarea, [role=combobox], [role=checkbox], a[href]";
+  "input:not([type=hidden], [type=file]), textarea, [contenteditable=true], [role=combobox], [role=checkbox], a[href]";
 
 /** Focuses the first mistake as the screen orders them. */
 function focusFirstMistake(form: HTMLFormElement) {
