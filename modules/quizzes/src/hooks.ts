@@ -14,6 +14,17 @@ export function useQuiz(assignmentId: string) {
   return useQuery(api.quizzes.get.queryOptions({ input: { assignmentId } }));
 }
 
+/** The quiz as stored now, for "load theirs". */
+export function useLoadQuiz(assignmentId: string) {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return () =>
+    queryClient.fetchQuery({
+      ...api.quizzes.get.queryOptions({ input: { assignmentId } }),
+      staleTime: 0,
+    });
+}
+
 /** Per question, how the class did, from each student's latest attempt (issue 200). */
 export function useQuizStats(assignmentId: string) {
   const api = useApi();

@@ -133,13 +133,11 @@ export function useSaveAssignment() {
 export function useLoadAssignment() {
   const api = useApi();
   const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (assignmentId: string) =>
-      queryClient.fetchQuery({
-        ...api.assignments.queue.queryOptions({ input: { assignmentId } }),
-        staleTime: 0,
-      }),
-  });
+  return (assignmentId: string) =>
+    queryClient.fetchQuery({
+      ...api.assignments.queue.queryOptions({ input: { assignmentId } }),
+      staleTime: 0,
+    });
 }
 
 export function useGrade() {

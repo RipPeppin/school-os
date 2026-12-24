@@ -38,6 +38,8 @@ export const lunch = {
     addWeek: "Add week",
     save: "Save menu",
     saved: "Menu saved.",
+    mineNote:
+      "Lunches already ordered stay ordered. If yours removes or moves a meal someone ordered, it isn't saved.",
     conflict:
       "Not saved: this week shares a day with another week, or you removed or moved a meal someone already ordered.",
     badDay: "Not saved: every meal's day must be in this week.",

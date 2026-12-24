@@ -2,7 +2,6 @@ import {
   type Assignment,
   AssignmentDraft,
   type Category,
-  changedVersion,
   errorKind,
   isScheduled,
   MAX_UNIT_ITEMS,
@@ -27,7 +26,7 @@ import {
 import { Field, FieldError, FieldGroup } from "@school-os/ui/components/field";
 import { Form, typedNumber, useSchoolForm } from "@school-os/ui/components/form";
 import { QueryError } from "@school-os/ui/components/query-error";
-import { SaveProblem } from "@school-os/ui/components/save-problem";
+import { SaveProblem, useVersionedSave } from "@school-os/ui/components/save-problem";
 import { toast } from "@school-os/ui/components/toast";
 import { AttachmentsField } from "@school-os/ui/components/work-attachments";
 import { deviceStorage, readDraft, useDraft } from "@school-os/ui/lib/drafts";
@@ -81,7 +80,7 @@ export function AssignmentForm({
 }) {
   const { t } = useTranslation();
   const save = useSaveAssignment();
-  const theirs = useLoadAssignment();
+  const loadAssignment = useLoadAssignment();
   const { today, school } = useMe();
   const files = useFiles();
   const editing = opened?.assignment;
@@ -125,8 +124,6 @@ export function AssignmentForm({
   };
   const [uploading, setUploading] = useState(false);
 
-  const changed = changedVersion(save.error);
-  const deleted = !!editing && [save.error, theirs.error].some((e) => errorKind(e) === "notFound");
   const form = useSchoolForm({
     values: {
       title,
@@ -159,7 +156,6 @@ export function AssignmentForm({
       unitId: unitGone ? t("work.unitGone", { title: unit.title }) : undefined,
     }),
     onSubmit: (checked, over: string | undefined) => {
-      theirs.reset();
       return save.mutateAsync(editing ? { ...checked, version: over } : checked, {
         onSuccess: () => {
           if (editing) {
@@ -192,28 +188,31 @@ export function AssignmentForm({
     forgetDescription();
     forgetVersion();
   };
-  const send = (over: string) => {
-    if (!uploading && !theirs.isPending && !deleted) form.submit(over);
-  };
-  const loadTheirs = () => {
-    if (!li || theirs.isPending) return;
-    theirs.mutate(li.id, {
-      onSuccess: (now) => {
-        forget();
-        onReload?.(now);
-      },
-    });
-  };
+  const versioned = useVersionedSave({
+    opened: opened?.version,
+    kept: [version, keepVersion],
+    isNew: !editing,
+    error: save.error,
+    saving: save.isPending,
+    load: async () => (li ? loadAssignment(li.id) : null),
+    reopen: (now) => {
+      forget();
+      onReload?.(now);
+    },
+    send: (over) => {
+      if (!uploading) form.submit(over);
+    },
+  });
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-xl">
-        <Form of={form} onSubmit={() => send(version)} className="flex flex-col gap-4">
+        <Form of={form} onSubmit={versioned.save} className="flex flex-col gap-4">
           <DialogHeader>
             <DialogTitle>{editing ? t("work.editTitle") : t("work.new")}</DialogTitle>
           </DialogHeader>
           {/* Still while the other version loads: what is typed now would be lost. */}
-          <FieldGroup inert={theirs.isPending}>
+          <FieldGroup inert={versioned.loading}>
             <form.Text
               name="title"
               label={t("work.title")}
@@ -348,10 +347,9 @@ export function AssignmentForm({
               unavailable={unavailable}
             />
           </FieldGroup>
-          {save.error && !unitGone && (
+          {!unitGone && (
             <SaveProblem
-              kind={deleted ? "notFound" : errorKind(save.error)}
-              isNew={!editing}
+              of={versioned}
               refused={t(
                 unavailable.length
                   ? "errors.standardUnavailable"
@@ -362,18 +360,12 @@ export function AssignmentForm({
                       : "work.notSaved",
               )}
               note={showsNow && t("work.mineShows")}
-              theirs={{ load: loadTheirs, pending: theirs.isPending, failed: theirs.isError }}
-              onSaveMine={() => {
-                if (changed === undefined) return;
-                keepVersion(changed);
-                send(changed);
-              }}
             />
           )}
           <DialogFooter>
             <Button
               type="submit"
-              disabled={save.isPending || uploading || growing || !!changed || deleted}
+              disabled={save.isPending || uploading || growing || versioned.blocked}
             >
               {t("work.save")}
             </Button>

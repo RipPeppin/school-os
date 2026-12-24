@@ -15,6 +15,17 @@ export function useRubric(assignmentId: string, studentId?: string) {
   );
 }
 
+/** The rubric as stored now, for "load theirs". */
+export function useLoadRubric(assignmentId: string) {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return () =>
+    queryClient.fetchQuery({
+      ...api.rubrics.get.queryOptions({ input: { assignmentId } }),
+      staleTime: 0,
+    });
+}
+
 /** A rubric changes the assignment's points, which show in the grading view and gradebook. */
 export function useSaveRubric() {
   const api = useApi();

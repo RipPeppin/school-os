@@ -35,6 +35,19 @@ export function useOrderLunch() {
   );
 }
 
+/** One week's menu as stored now, for "load theirs". */
+export function useLoadLunchWeek() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return async (startsOn: string) => {
+    const { weeks } = await queryClient.fetchQuery({
+      ...api.lunch.menus.queryOptions(),
+      staleTime: 0,
+    });
+    return weeks.find((w) => w.startsOn === startsOn) ?? null;
+  };
+}
+
 export function useSaveLunchWeek() {
   const api = useApi();
   const queryClient = useQueryClient();

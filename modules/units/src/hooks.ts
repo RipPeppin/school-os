@@ -60,18 +60,16 @@ export function useSaveUnit() {
 export function useLoadUnit(sectionId: string) {
   const api = useApi();
   const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: async (id: string) => {
-      // It may link work this screen hasn't heard of.
-      void queryClient.invalidateQueries({ queryKey: api.assignments.list.key() });
-      void queryClient.invalidateQueries({ queryKey: api.discussions.list.key() });
-      const units = await queryClient.fetchQuery({
-        ...api.units.list.queryOptions({ input: { sectionId } }),
-        staleTime: 0,
-      });
-      return units.find((u) => u.id === id) ?? null;
-    },
-  });
+  return async (id: string) => {
+    // It may link work this screen hasn't heard of.
+    void queryClient.invalidateQueries({ queryKey: api.assignments.list.key() });
+    void queryClient.invalidateQueries({ queryKey: api.discussions.list.key() });
+    const units = await queryClient.fetchQuery({
+      ...api.units.list.queryOptions({ input: { sectionId } }),
+      staleTime: 0,
+    });
+    return units.find((u) => u.id === id) ?? null;
+  };
 }
 
 export function useMoveUnit() {
