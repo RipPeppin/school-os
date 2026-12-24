@@ -7,6 +7,7 @@
 // child: the office marks a child whom everyone who runs the class or group is a parent of.
 import { ORPCError } from "@orpc/server";
 import {
+  holds,
   meetsOn,
   periodOn,
   runsGroup,
@@ -32,6 +33,7 @@ import {
   awayOn,
   memberOn,
 } from "./access.ts";
+import { absenceReasons, awayMark, reasonsBetween } from "./absence-reasons.ts";
 import * as audit from "./audit.ts";
 import { addDays, noSchoolDays, school } from "./clock.ts";
 import { toPerson } from "./core.ts";
@@ -319,10 +321,15 @@ async function registersToday(context: SignedIn) {
   };
 }
 
+/** Someone said why: the office, or a guardian (issue 769). */
+const isExplained = (a: { record: AttendanceRecord; given: unknown[] }) =>
+  Boolean(a.record.reason) || a.given.length > 0;
+
 /** The longest register export, so one request can't read every year at once. */
 const REGISTER_MAX_DAYS = 366;
 
 export const attendance = {
+  ...absenceReasons,
   forStudent: os.attendance.forStudent.handler(async ({ context, input }) => {
     const { db } = context;
     await can.seeStudent(context, input.studentId);
@@ -335,7 +342,13 @@ export const attendance = {
       .from(m)
       .where(and(eq(m.studentId, input.studentId), daily(), gte(m.date, from)))
       .orderBy(asc(m.date));
-    const records = rows.map(toRecord).reverse();
+    // The office's note can repeat what one parent said, so a parent who lives apart never gets it
+    // here (issue 769); nor do the student and teachers, who don't keep the register.
+    const readsReasons =
+      holds(context.viewer, "keepRegister") && !(await isOwnChild(context, input.studentId));
+    const records = rows
+      .map((row) => toRecord(readsReasons ? row : { ...row, reason: null }))
+      .reverse();
     const summary: Record<AttendanceStatus, number> = {
       present: 0,
       absent: 0,
@@ -513,18 +526,32 @@ export const attendance = {
             ),
           )
       : [];
+    const reasons = await reasonsBetween(context, today, today);
+    const givenFor = (id: PersonId) =>
+      reasons.filter((x) => x.studentId === id).map((x) => x.given);
     const absences = away
       .map((r) => ({
         record: toRecord(r.mark),
         student: toPerson(r.person),
+        given: givenFor(r.person.id),
         guardians: links.filter((l) => l.studentId === r.person.id).map((l) => toPerson(l.person)),
       }))
       .sort(
         (a, b) =>
-          Number(Boolean(a.record.reason)) - Number(Boolean(b.record.reason)) ||
+          Number(isExplained(a)) - Number(isExplained(b)) ||
           a.student.familyName.localeCompare(b.student.familyName),
       );
-    return { absences, ...(await registersToday(context)), otherAway };
+    const alsoGiven = [...new Set(reasons.map((x) => x.studentId))]
+      .filter((id) => !listed.has(id))
+      .flatMap((id) => {
+        const own = rows.filter((x) => x.person.id === id);
+        const mark = awayMark(own.map((x) => x.mark));
+        const [first] = own;
+        return mark && first
+          ? [{ record: toRecord(mark), student: toPerson(first.person), given: givenFor(id) }]
+          : [];
+      });
+    return { absences, alsoGiven, ...(await registersToday(context)), otherAway };
   }),
 
   correct: os.attendance.correct.handler(async ({ context, input }) => {
@@ -601,7 +628,16 @@ export const attendance = {
       .innerJoin(t.person, eq(t.person.id, m.studentId))
       .where(and(daily(), gte(m.date, input.from), lte(m.date, input.to)))
       .orderBy(asc(m.date), asc(t.person.familyName), asc(t.person.givenName));
-    return rows.map((r) => ({ record: toRecord(r.mark), student: toPerson(r.person) }));
+    const said = new Map<string, string[]>();
+    for (const { studentId, date, given } of await reasonsBetween(context, input.from, input.to)) {
+      const key = `${studentId} ${date}`;
+      said.set(key, [...(said.get(key) ?? []), given.reason]);
+    }
+    return rows.map((r) => ({
+      record: toRecord(r.mark),
+      student: toPerson(r.person),
+      familyReasons: said.get(`${r.mark.studentId} ${r.mark.date}`) ?? [],
+    }));
   }),
 
   groupToday: os.attendance.groupToday.handler(async ({ context, input }) => {

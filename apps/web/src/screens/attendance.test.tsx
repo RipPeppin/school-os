@@ -615,6 +615,41 @@ describeServer("absences the office and parents see", () => {
     expect(alert.closest("li")?.textContent).toContain("Tell the office why");
   });
 
+  it("keeps what a parent wrote when it can't be sent, and says sent only once the office has it", async () => {
+    const { school, student, guardians } = await unexplainedAbsence();
+    const parent = guardians[0]!;
+    school.viewAs(parent.id);
+    await renderApp(`/?student=${student.id}`, school);
+    await click(await findButton(`Give a reason: ${student.givenName}`));
+    const box = await findField("Or write another reason");
+    const form = box.closest("form")!;
+    expect(form.textContent).toContain("This goes to the school office");
+    await type(box, "  ");
+    await act(async () => form.requestSubmit());
+    await type(box, "Dentist");
+    school.network.offline = true;
+    await act(async () => form.requestSubmit());
+    await findText("We couldn't confirm that the office has it");
+    expect(queryText("Sent to the office:")).toBeFalsy();
+    // A ready-made reason that fails lands in the box, so it can be sent again.
+    await click(await findButton("Appointment"));
+    await waitFor(() => box.value === "Appointment", "the reason to stay");
+    await findText("We couldn't confirm that the office has it");
+    school.network.offline = false;
+    await act(async () => form.requestSubmit());
+    await findText("Sent to the office:");
+    const { mine } = await school.client.attendance.myAbsence({ studentId: student.id });
+    expect(mine).toBe("Appointment");
+  });
+
+  it("opens the office's message about the absence from the same row, not from a second one", async () => {
+    const school = fakeSchool(DEMO.parent);
+    await renderApp("/?student=student-demo-k5", school);
+    const link = await findText("Read the office's message");
+    expect(link.closest("li")?.textContent).toContain("was marked absent today");
+    expect(queryText("New message: Maryam absent today")).toBeFalsy();
+  });
+
   it("lets the office record a reason, trimmed, and shows the absence as explained", async () => {
     const { school, student, record } = await unexplainedAbsence();
     await renderApp("/", school);
