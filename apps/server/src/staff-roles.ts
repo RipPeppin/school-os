@@ -273,7 +273,8 @@ export const staffRoles = {
         .values({ ...group, schoolId })
         .onConflictDoUpdate({ target: t.staffGroup.id, set: values });
       return {
-        result: group,
+        // The saver passed checkGroup for it, so may have its version.
+        result: { ...group, version: versionOfGroup(group).version },
         audit: {
           schoolId,
           actorId: lock.actor.id,

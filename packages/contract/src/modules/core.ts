@@ -352,7 +352,7 @@ export const coreProcedures = {
     })
     .errors({ FORBIDDEN: {}, NOT_FOUND: {}, BAD_REQUEST: apiErrors.BAD_REQUEST })
     .input(StaffGroup.partial({ id: true }).extend({ version: z.string().optional() }))
-    .output(StaffGroup),
+    .output(StaffGroup.extend({ version: z.string() })),
   deleteGroup: api
     .route({
       method: "DELETE",

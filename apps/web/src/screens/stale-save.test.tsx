@@ -427,4 +427,98 @@ describeServer("an editor opened before someone else's change", () => {
     await findText(DELETED);
     expect((await name()).value).toBe("Last");
   });
+
+  /** Keeps `procedure`'s calls on their way until the returned function lets them land. */
+  const holding = (school: ReturnType<typeof fakeSchool>, procedure: string) => {
+    let answer = () => {};
+    school.network.heldOnly = procedure;
+    school.network.held = new Promise((resolve) => (answer = resolve));
+    return () => {
+      school.network.held = undefined;
+      return act(async () => answer());
+    };
+  };
+
+  it.each([false, true])(
+    "announcement: reopened while its save is on the way (someone else saved: %s)",
+    async (others) => {
+      const school = fakeSchool(DEMO.principal);
+      const { announcements } = school.client;
+      const audience = { scope: "section" as const, sectionId };
+      const title = `Held, others ${others}`;
+      const { id } = await announcements.create({ audience, title, body: "Friday" });
+      const stored = async () => (await announcements.list({ announcementId: id }))[0]!;
+      await renderApp(`/classes/${sectionId}/announcements`, school);
+      const message = () => findField("Message");
+      const urgent = () => field("#announcement-urgent");
+      const edit = async () => {
+        await click(await findButton(new RegExp(`^(Urgent: )?${title}`)));
+        await press("Edit announcement");
+      };
+
+      await edit();
+      await type(await message(), "First");
+      await click(await urgent());
+      const land = holding(school, "announcements/update");
+      await press("Save");
+      await press("Cancel");
+      await edit();
+      // What was sent, not the card from before it: saving again must not undo it.
+      expect((await message()).value).toBe("First");
+      expect((await urgent()).getAttribute("aria-checked")).toBe("true");
+      await type(await message(), "Second");
+      if (others) {
+        await land();
+        await eventually(async () => (await stored()).body === "First", "the first save");
+        await announcements.update({ id, title, body: "Theirs" });
+      }
+      await press("Save");
+      if (others) await findText(CHANGED);
+      else {
+        await land();
+        await eventually(async () => (await stored()).body === "Second", "the second save");
+      }
+      expect(await stored()).toMatchObject({
+        body: others ? "Theirs" : "Second",
+        urgent: !others,
+      });
+      expect(queryText(CHANGED)).toBe(others);
+    },
+  );
+
+  it.each([false, true])(
+    "staff group: reopened while its save is on the way (someone else saved: %s)",
+    async (others) => {
+      const school = fakeSchool(DEMO.principal);
+      const { core } = school.client;
+      const name = `Gate ${others}`;
+      const form = { name, members: { kind: "teachers" as const }, roles: [] };
+      const { id } = await core.saveGroup(form);
+      const stored = async () => (await core.permissions()).groups.find((g) => g.id === id)!.name;
+      await renderApp("/permissions", school);
+      const box = () => findField("Group name");
+
+      await press(`Edit ${name}`);
+      await type(await box(), `${name} first`);
+      const land = holding(school, "core/saveGroup");
+      await press("Save");
+      await press("Cancel");
+      await press(`Edit ${name}`);
+      expect((await box()).value).toBe(`${name} first`);
+      await type(await box(), `${name} second`);
+      if (others) {
+        await land();
+        await eventually(async () => (await stored()) === `${name} first`, "the first save");
+        await core.saveGroup({ ...form, id, name: `${name} theirs` });
+      }
+      await press("Save");
+      if (others) await findText(CHANGED);
+      else {
+        await land();
+        await eventually(async () => (await stored()) === `${name} second`, "the second save");
+      }
+      expect(await stored()).toBe(`${name} ${others ? "theirs" : "second"}`);
+      expect(queryText(CHANGED)).toBe(others);
+    },
+  );
 });

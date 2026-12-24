@@ -23,7 +23,11 @@ import {
 import { ErrorText } from "@school-os/ui/components/error-text";
 import { Form, useSchoolForm } from "@school-os/ui/components/form";
 import { QueryError } from "@school-os/ui/components/query-error";
-import { SaveProblem, useVersionedSave } from "@school-os/ui/components/save-problem";
+import {
+  SaveProblem,
+  savesOnTheWay,
+  useVersionedSave,
+} from "@school-os/ui/components/save-problem";
 import {
   Select,
   SelectContent,
@@ -47,6 +51,8 @@ import {
   useStaffGroups,
   useUpdateAnnouncement,
 } from "../hooks.ts";
+
+const saving = savesOnTheWay<{ urgent: boolean } & { version?: string | undefined }>();
 
 /**
  * Write or edit an announcement. A class notice comes with its audience; otherwise the poster picks
@@ -92,12 +98,19 @@ export function AnnouncementDialog({
   };
   // The notice as last loaded, when the person chose to see the other version.
   const [theirs, setTheirs] = useState<AnnouncementCard>();
+  // Closed and opened again while its own save is on the way.
+  const [earlier] = useState(() => saving.over(editing?.id, version));
   const shown = theirs ?? editing;
   const load = useLoadAnnouncement();
   const fields = useRef<HTMLDivElement>(null);
   // Everything chosen is in the form, so it can tell whether it still holds what was sent.
   const form = useSchoolForm({
-    values: { title, body, urgent: editing?.urgent ?? false, picked: "" },
+    values: {
+      title,
+      body,
+      urgent: earlier?.sent.urgent ?? editing?.urgent ?? false,
+      picked: "",
+    },
     schema: AnnouncementInput,
     toInput: (typed) => typed,
     check: (typed) => ({
@@ -125,10 +138,12 @@ export function AnnouncementDialog({
           { onSuccess: done(t("announcements.posted")) },
         );
       return (
-        update
-          .mutateAsync(
-            { id: editing.id, ...text, version: over },
-            { onSuccess: done(t("announcements.saved")) },
+        saving
+          .send(editing.id, { ...text, version: over }, earlier, (onto) =>
+            update.mutateAsync(
+              { id: editing.id, ...text, version: onto },
+              { onSuccess: done(t("announcements.saved")) },
+            ),
           )
           // Also for a closed dialog or newer typing: what is stored now is this person's own.
           .then((saved) => saved.version && keepVersion(saved.version))

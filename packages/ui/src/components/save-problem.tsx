@@ -9,6 +9,42 @@ import { cn } from "@school-os/ui/lib/utils";
 const focus = (el: HTMLElement | null) => el?.focus();
 
 /**
+ * The saves still on their way, for an editor that unmounts when closed. Opened again over the same
+ * version, it shows what was sent and saves over the version that comes back, so a person is never
+ * told their own save is someone else's. Anyone's save in between is still refused.
+ */
+export function savesOnTheWay<Sent extends { version?: string | undefined }>() {
+  const out = new Map<string, { sent: Sent; version: Promise<string | undefined> }>();
+  return {
+    /** Read once, as the editor opens. */
+    over: (id: string | undefined, version: string | undefined) => {
+      const save = id === undefined || version === undefined ? undefined : out.get(id);
+      return save?.sent.version === version ? save : undefined;
+    },
+    send<Saved extends { version?: string | undefined }>(
+      id: string,
+      sent: Sent,
+      earlier: { sent: Sent; version: Promise<string | undefined> } | undefined,
+      call: (version: string | undefined) => Promise<Saved>,
+    ) {
+      const answer =
+        earlier && earlier.sent.version === sent.version
+          ? earlier.version.then(call)
+          : call(sent.version);
+      // A save that failed changed nothing.
+      const version = answer.then(
+        (saved) => saved.version,
+        () => sent.version,
+      );
+      const save = { sent, version };
+      out.set(id, save);
+      void version.then(() => out.get(id) === save && out.delete(id));
+      return answer;
+    },
+  };
+}
+
+/**
  * An editor's save when someone else may have changed the record (issues 739, 983): the version it
  * opened with, and after a refusal the choice to load theirs or save mine over it. `<SaveProblem>`
  * shows it.

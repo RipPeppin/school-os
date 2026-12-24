@@ -21,7 +21,11 @@ import { ErrorText } from "@school-os/ui/components/error-text";
 import { FieldLegend, FieldSet } from "@school-os/ui/components/field";
 import { Form, useSchoolForm } from "@school-os/ui/components/form";
 import { PageSection } from "@school-os/ui/components/page";
-import { SaveProblem, useVersionedSave } from "@school-os/ui/components/save-problem";
+import {
+  SaveProblem,
+  savesOnTheWay,
+  useVersionedSave,
+} from "@school-os/ui/components/save-problem";
 import { toast } from "@school-os/ui/components/toast";
 import { useTranslation } from "react-i18next";
 
@@ -126,7 +130,7 @@ export function GroupsSection({ school, people }: { school: School; people: Pers
 }
 
 type OpenedGroup = School["groups"][number];
-const valuesOf = (group: OpenedGroup | undefined) => ({
+const valuesOf = (group: StaffGroup | undefined) => ({
   name: group?.name ?? "",
   kind: group?.members.kind ?? "people",
   personIds: group?.members.kind === "people" ? group.members.personIds : [],
@@ -135,6 +139,8 @@ const valuesOf = (group: OpenedGroup | undefined) => ({
     (group?.roles ?? []).map((r) => [r.roleId, draftOf(r.scope)]),
   ) as Partial<Record<string, ScopeDraft>>,
 });
+
+const saving = savesOnTheWay<StaffGroup & { version?: string | undefined }>();
 
 function GroupDialog({
   group: opened,
@@ -157,12 +163,14 @@ function GroupDialog({
   const [theirs, setTheirs] = useState<OpenedGroup>();
   const group = theirs ?? opened;
   const load = useLoadStaffGroup();
+  // Closed and opened again while its own save is on the way.
+  const [earlier] = useState(() => saving.over(opened?.id, opened?.version));
   const fields = useRef<HTMLDivElement>(null);
   // A role the chosen members can't hold drops out of the list, so out of the save too.
   const rolesFor = (kind: GroupMembers["kind"]) =>
     school.roles.filter((r) => mayManageRole(me.person, r) && groupMayHave({ kind }, r));
   const form = useSchoolForm({
-    values: valuesOf(opened),
+    values: valuesOf(earlier?.sent ?? opened),
     schema: StaffGroup.partial({ id: true }),
     toInput: ({ name, kind, personIds, gradeLevels, scopes }) => ({
       ...(group && { id: group.id }),
@@ -204,20 +212,25 @@ function GroupDialog({
         scopes: pick && t(pick),
       };
     },
-    onSubmit: (checked, over: string | undefined) =>
-      // As the mutation's option, so it doesn't close a dialog opened after this one.
-      save.mutateAsync(
-        { ...checked, version: over },
-        {
-          onSuccess: () => {
-            toast.add({
-              title: t("permissions.roleSaved", { role: checked.name }),
-              type: "success",
-            });
-            onClose();
+    onSubmit: (checked, over: string | undefined) => {
+      const send = (version: string | undefined) =>
+        save.mutateAsync(
+          { ...checked, version },
+          // As the mutation's option, so it doesn't close a dialog opened after this one.
+          {
+            onSuccess: () => {
+              toast.add({
+                title: t("permissions.roleSaved", { role: checked.name }),
+                type: "success",
+              });
+              onClose();
+            },
           },
-        },
-      ),
+        );
+      return opened
+        ? saving.send(opened.id, { ...checked, id: opened.id, version: over }, earlier, send)
+        : send(over);
+    },
   });
   const versioned = useVersionedSave({
     opened: opened?.version,
