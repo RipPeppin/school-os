@@ -1,0 +1,12 @@
+{
+  "date": "2026-12-24",
+  "kind": "fixed",
+  "en": {
+    "title": "Retry a stuck request in the demo",
+    "detail": "If a demo page waits too long for the database, it now shows an error so you can retry."
+  },
+  "ar": {
+    "title": "إعادة المحاولة عند تعلّق طلب في النسخة التجريبية",
+    "detail": "إذا طال انتظار صفحة في النسخة التجريبية لقاعدة البيانات، تظهر رسالة خطأ تتيح لك إعادة المحاولة."
+  }
+}
