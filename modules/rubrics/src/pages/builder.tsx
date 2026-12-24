@@ -71,10 +71,12 @@ export function RubricBuilderPage({
         {t("rubrics.back")}
       </Link>
       <ClosedNote closed={closed} />
-      {rubric.isError ? (
-        <ErrorText>{t("rubrics.loadFailed")}</ErrorText>
-      ) : rubric.isPending ? (
-        <ListSkeleton rows={4} />
+      {!rubric.data ? (
+        rubric.isError ? (
+          <ErrorText>{t("rubrics.loadFailed")}</ErrorText>
+        ) : (
+          <ListSkeleton rows={4} />
+        )
       ) : canEdit ? (
         <Builder assignmentId={assignmentId} rubric={rubric.data.rubric} />
       ) : (

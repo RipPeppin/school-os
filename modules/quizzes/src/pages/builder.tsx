@@ -53,10 +53,12 @@ export function QuizBuilderPage({
         {t("quizzes.back")}
       </Link>
       <ClosedNote closed={closed} />
-      {quiz.isError ? (
-        <ErrorText>{t("quizzes.loadFailed")}</ErrorText>
-      ) : quiz.isPending ? (
-        <ListSkeleton rows={4} />
+      {quiz.data === undefined ? (
+        quiz.isError ? (
+          <ErrorText>{t("quizzes.loadFailed")}</ErrorText>
+        ) : (
+          <ListSkeleton rows={4} />
+        )
       ) : (
         <>
           {canEdit ? (

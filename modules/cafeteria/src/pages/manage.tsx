@@ -90,10 +90,12 @@ export function LunchManagePage() {
         }
       />
       <Orderers />
-      {lunch.isPending ? (
-        <Skeleton className="h-40" />
-      ) : lunch.isError ? (
-        <QueryError kind={errorKind(lunch.error)} onRetry={lunch.refetch} />
+      {!lunch.data ? (
+        lunch.isError ? (
+          <QueryError kind={errorKind(lunch.error)} onRetry={lunch.refetch} />
+        ) : (
+          <Skeleton className="h-40" />
+        )
       ) : (
         <>
           {lunch.data.weeks.map((week) => (
@@ -205,6 +207,8 @@ function WeekEditor({ week, isNew = false }: { week: LunchWeek; isNew?: boolean 
   const [startsOn, setStartsOn] = useState(week.startsOn);
   const [rows, setRows] = useState(() => toRows(week));
   const [added, setAdded] = useState(0);
+  // As opened, like the rows: a refresh mustn't move one deadline under the other fields.
+  const [opened] = useState(week);
   const lastDay = addDays(startsOn, 6);
   const caterers = [...new Set(rows.map((r) => r.caterer).filter(Boolean))];
   const change = (key: string, patch: Partial<Row>) =>
@@ -260,7 +264,7 @@ function WeekEditor({ week, isNew = false }: { week: LunchWeek; isNew?: boolean 
               name="deadline"
               type="datetime-local"
               required
-              defaultValue={week.deadline}
+              defaultValue={opened.deadline}
             />
           </Field>
           {!isNew && (
@@ -270,7 +274,7 @@ function WeekEditor({ week, isNew = false }: { week: LunchWeek; isNew?: boolean 
                 id={`${ids}-reopen`}
                 name="reopenUntil"
                 type="datetime-local"
-                defaultValue={week.reopenUntil ?? ""}
+                defaultValue={opened.reopenUntil ?? ""}
                 aria-describedby={`${ids}-reopen-help`}
               />
               <p id={`${ids}-reopen-help`} className="text-sm text-muted-foreground">

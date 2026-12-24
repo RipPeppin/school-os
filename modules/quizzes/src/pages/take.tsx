@@ -30,8 +30,12 @@ export function QuizWork({
 }) {
   const { t } = useTranslation();
   const query = useQuizAttempts(assignmentId, studentId);
-  if (query.isError) return <ErrorText>{t("quizzes.loadFailed")}</ErrorText>;
-  if (!query.data) return <ListSkeleton rows={3} />;
+  if (!query.data)
+    return query.isError ? (
+      <ErrorText>{t("quizzes.loadFailed")}</ErrorText>
+    ) : (
+      <ListSkeleton rows={3} />
+    );
   const {
     questionCount,
     attempts,

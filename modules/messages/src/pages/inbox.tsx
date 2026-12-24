@@ -77,8 +77,10 @@ export function InboxPage({
   const canWrite = (recipients.data?.length ?? 0) > 0;
   // Principal and Office may open others' threads with a reason; the server checks it again.
   const canOversee = holds(me.person, "overseeMessages");
-  const open = selected.isSuccess ? selected.data : undefined;
   const absent = selected.isError && errorKind(selected.error) === "notFound";
+  // A failed refresh leaves the conversation open, with any reply being typed; a refusal closes it.
+  const refused = absent || (selected.isError && errorKind(selected.error) === "forbidden");
+  const open = refused ? undefined : selected.data;
   const detailOpen = compose || !!threadId;
   // Below md (no sidebar beside the page) an open chat fills the screen, like any messaging app.
   const chatOpen = !compose && !!open;
@@ -210,15 +212,15 @@ export function InboxPage({
 
         <div className={cn("min-w-0 lg:sticky lg:top-20", !detailOpen && "max-lg:hidden")}>
           {compose ? (
-            recipients.isPending ? (
-              <Skeleton className="h-48 rounded-xl" />
+            recipients.data ? (
+              <Compose classes={recipients.data} family={family} />
             ) : recipients.isError ? (
               <>
                 <BackLink />
                 <QueryError kind={errorKind(recipients.error)} onRetry={recipients.refetch} />
               </>
             ) : (
-              <Compose classes={recipients.data} family={family} />
+              <Skeleton className="h-48 rounded-xl" />
             )
           ) : open ? (
             <Conversation key={open.id + ":" + (anchor ?? "")} thread={open} anchor={anchor} />

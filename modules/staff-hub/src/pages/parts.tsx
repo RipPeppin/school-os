@@ -190,7 +190,8 @@ export function StaffOnly({ children }: { children: ReactNode }) {
         <p className="mt-2">{t("denied")}</p>
       </div>
     );
-  if (q.error) return <QueryError className="p-6" kind={errorKind(q.error)} onRetry={q.refetch} />;
+  if (q.error && !q.data)
+    return <QueryError className="p-6" kind={errorKind(q.error)} onRetry={q.refetch} />;
   if (!q.data) return <Loading />;
   return <Provide data={q.data}>{children}</Provide>;
 }
