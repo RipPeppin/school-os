@@ -673,7 +673,7 @@ test("each person sees a group's next meeting first, opens it, and does what the
   await expect(runner.getByRole("link", { name: `Take attendance: ${group}` })).toBeVisible();
   // Outlined as a button, and above the list so a phone needn't scroll past everyone.
   const write = runner.getByRole("link", { name: "Message the families" });
-  await expect(write).not.toHaveCSS("border-top-color", "rgba(0, 0, 0, 0)");
+  await expect(write).not.toHaveCSS("border-top-color", "rgba(0, 0, 0, 0)"); // design-system-allow: the computed "no colour"; proves the outline shows
   const list = main(runner).getByRole("region", { name: "3 students" });
   expect((await write.boundingBox())?.y).toBeLessThan((await list.boundingBox())?.y ?? 0);
   await runner.getByRole("link", { name: `Take attendance: ${group}` }).click();

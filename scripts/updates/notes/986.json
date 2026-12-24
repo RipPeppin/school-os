@@ -3,10 +3,10 @@
   "kind": "improved",
   "en": {
     "title": "See when each group meets next",
-    "detail": "Groups now shows each group’s next meeting first and skips days with no school. Every group has its own page. Families see only their own children there, and staff who may write to every family in a group can message them from it."
+    "detail": "Groups now shows each group’s next meeting first and skips days with no school. Every group has its own page. Families see only their own children there, and whoever runs or manages a group can message its families from it, if they may write to all of them."
   },
   "ar": {
     "title": "معرفة موعد الاجتماع القادم لكل مجموعة",
-    "detail": "تعرض المجموعات الآن الاجتماع القادم لكل مجموعة أولًا، وتتخطى الأيام التي لا دراسة فيها. لكل مجموعة صفحتها الخاصة. ترى الأسر فيها أبناءها فقط، ويمكن للموظفين الذين يحق لهم مراسلة كل أسرة في المجموعة مراسلتها من هناك."
+    "detail": "تعرض المجموعات الآن الاجتماع القادم لكل مجموعة أولًا، وتتخطى الأيام التي لا دراسة فيها. لكل مجموعة صفحتها الخاصة. ترى الأسر فيها أبناءها فقط، ويمكن لمن يدير المجموعة أو يتولى إدارة المجموعات مراسلة أسرها من هناك، إذا كان يحق له مراسلتها جميعًا."
   }
 }

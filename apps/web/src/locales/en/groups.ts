@@ -98,4 +98,5 @@ export const groups = {
   leaveKindsHelp: "Your changes to group kinds aren't saved.",
   leave: "Leave",
   stay: "Keep editing",
+  noFamily: "There is no family to write to here.",
 };

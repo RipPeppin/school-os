@@ -235,11 +235,27 @@ async function groupsWaiting({ db, schoolId, today }: SignedIn) {
     .select()
     .from(t.studentGroup)
     .where(eq(t.studentGroup.takesAttendance, true));
+  if (rows.length === 0) return [];
   const away = await awayOn(db, today);
   const closed = await noSchoolDays(db, today, today);
+  const marks = await db
+    .select({ groupId: m.groupId, studentId: m.studentId })
+    .from(m)
+    .where(
+      and(
+        inArray(
+          m.groupId,
+          rows.map((r) => r.id),
+        ),
+        eq(m.date, today),
+      ),
+    );
   const groups = rows
     .map(toGroup)
-    .filter((g) => meetsOn(g.schedule, today, closed))
+    // As the register: one already started stays open on a day closed afterwards.
+    .filter((g) =>
+      meetsOn(g.schedule, today, marks.some((x) => x.groupId === g.id) ? undefined : closed),
+    )
     .map((g) => ({ ...g, studentIds: g.studentIds.filter((id) => !away.has(id)) }));
   const left = await leftToOffice(db, groups);
   const waiting = groups.flatMap((g) =>
@@ -250,19 +266,6 @@ async function groupsWaiting({ db, schoolId, today }: SignedIn) {
       studentId,
     })),
   );
-  if (waiting.length === 0) return [];
-  const marks = await db
-    .select({ groupId: m.groupId, studentId: m.studentId })
-    .from(m)
-    .where(
-      and(
-        inArray(
-          m.groupId,
-          waiting.map((w) => w.groupId),
-        ),
-        eq(m.date, today),
-      ),
-    );
   return waiting.filter(
     (w) => !marks.some((x) => x.groupId === w.groupId && x.studentId === w.studentId),
   );

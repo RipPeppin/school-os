@@ -480,6 +480,10 @@ export function GroupPage({ groupId }: { groupId: string }) {
       {families.data?.some && (
         <p className="text-sm text-muted-foreground">{t("groups.notEveryFamily")}</p>
       )}
+      {/* Loaded only for who runs or manages it. Never says why, or about whom. */}
+      {families.data && !families.data.some && !mayMessage && students.length > 0 && (
+        <p className="text-sm text-muted-foreground">{t("groups.noFamily")}</p>
+      )}
       {(mayMessage || manages) && (
         <div className="flex flex-wrap gap-2">
           {mayMessage && (
@@ -993,7 +997,9 @@ export function kindsToSave(
   const kinds = rows.map((r) => {
     const was = before.find((k) => k.id === r.id);
     const name = r.name.trim();
-    return { ...r, name: was && name === shown(was) ? was.name : name };
+    // The box may still show the name in the language it opened in.
+    const same = was && [shown, ...shownIn].some((in_) => name === in_(was));
+    return { ...r, name: same ? was.name : name };
   });
   const clash = (names: string[]) =>
     new Set(names.map((n) => n.trim().toLowerCase())).size !== names.length;
@@ -1021,7 +1027,8 @@ function KindsForm({ kinds, groups }: { kinds: GroupKind[]; groups: StudentGroup
   const [problem, setProblem] = useState<string>();
   const words = (list: GroupKind[]) =>
     JSON.stringify(list.map((k) => [k.id, k.name.trim(), k.private]));
-  const unsaved = words(rows) !== words(kinds.map((k) => ({ ...k, name: kindName(k) })));
+  const edited = kindsToSave(rows, kinds, kindName, shownIn);
+  const unsaved = edited.kind !== "ok" || words(edited.kinds) !== words(kinds);
   // Asks before a link, the back button, a reload or a closed tab drops the changes.
   const leaving = useBlocker({
     shouldBlockFn: () => unsaved,
