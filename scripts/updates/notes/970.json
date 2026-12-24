@@ -1,0 +1,12 @@
+{
+  "date": "2026-12-23",
+  "kind": "fixed",
+  "en": {
+    "title": "A child listed once per parent is imported as one student",
+    "detail": "When a file has a new student on one row for each parent, with the same student ID, the office gets one student with every parent. If the rows disagree, the import asks first."
+  },
+  "ar": {
+    "title": "الطفل المذكور مرة لكل من والديه يُستورد طالبًا واحدًا",
+    "detail": "عندما يذكر الملف طالبًا جديدًا في سطر لكل من والديه، بالرقم نفسه، يحصل المكتب على طالب واحد مع والديه جميعًا. وإن اختلفت الأسطر، يسأل الاستيراد أولًا."
+  }
+}
