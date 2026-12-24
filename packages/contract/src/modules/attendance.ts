@@ -74,6 +74,8 @@ const Register = z.object({
       status: AttendanceStatus.nullable(),
       /** The viewer's own child, whom they may not mark (issue 119): someone else does. */
       ownChild: z.literal(true).optional(),
+      /** The office set this mark for the whole day itself, so a class's mark doesn't change the day. */
+      officeSet: AttendanceStatus.optional(),
     }),
   ),
 });
@@ -87,9 +89,18 @@ const Marks = z
        * student still has no mark in this register; without the flag a mark always replaces.
        */
       byDefault: z.literal(true).optional(),
+      /**
+       * Every mark for this student the person has seen on their screen: the one it showed, and any of
+       * their own still waiting there. The office's register sends it: any other mark is someone's newer
+       * one, so it stays and the answer's `changed` names the student (issue 1002). Without it a chosen
+       * mark always replaces, as a class's own does.
+       */
+      seen: z.array(AttendanceStatus).max(AttendanceStatus.options.length).optional(),
     }),
   )
   .max(200);
+/** `changed`: the students whose newer mark stayed (see `seen`), if any; every other mark is saved. */
+const Taken = z.object({ saved: z.number().int(), changed: z.array(PersonId).optional() });
 
 export const attendanceProcedures = {
   forStudent: api
@@ -132,7 +143,7 @@ export const attendanceProcedures = {
         date: z.iso.date(),
       }),
     )
-    .output(z.object({ saved: z.number().int() })),
+    .output(Taken),
   groupToday: api
     .route({
       method: "GET",
@@ -165,7 +176,7 @@ export const attendanceProcedures = {
     })
     .errors({ FORBIDDEN: {}, NOT_FOUND: {}, BAD_REQUEST: apiErrors.BAD_REQUEST })
     .input(z.object({ groupId: z.string(), entries: Marks, date: z.iso.date() }))
-    .output(z.object({ saved: z.number().int() })),
+    .output(Taken),
   absencesToday: api
     .route({
       method: "GET",
@@ -216,6 +227,8 @@ export const attendanceProcedures = {
       method: "POST",
       path: "/attendance/corrections",
       summary: "Change a mark or record its reason, on any day so far; audited",
+      description:
+        "Without status only the reason is saved: the mark stays as it is, and its class can still correct it. To change a mark, send status with was, the mark you read; the day's mark is then the office's, and classes no longer change it. A status that would replace another mark without was is refused as recordChanged.",
     })
     .errors({ FORBIDDEN: {}, BAD_REQUEST: apiErrors.BAD_REQUEST })
     .input(
@@ -224,7 +237,9 @@ export const attendanceProcedures = {
         date: z.iso.date(),
         /** Null for the daily register. */
         sectionId: SectionId.min(1).nullable(),
-        status: AttendanceStatus,
+        status: AttendanceStatus.optional(),
+        /** The mark you read, null for none. If someone changed it since, the save is refused. */
+        was: AttendanceStatus.nullable().optional(),
         reason: z.string().trim().min(1).max(500),
       }),
     )

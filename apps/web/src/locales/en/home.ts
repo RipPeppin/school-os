@@ -67,6 +67,7 @@ export const home = {
     reasonFor: "Reason {{name}} is away",
     saveReason: "Save",
     reasonSaved: "Reason saved",
+    markChanged: "{{name}}'s mark changed after you opened this page. It is now {{mark}}.",
     reasonNotSaved: "Couldn't save the reason. Try again.",
     exportRegister: "Export register",
     exportFailed: "Couldn't export the register. Try again.",

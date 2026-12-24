@@ -3755,10 +3755,10 @@ describePostgres("forbidden calls on PostgreSQL", () => {
       "attendance.correct": {
         actor: DEMO.office,
         call: async (c) => {
-          // Two different marks, so one of them is a change whatever the day held.
+          // The first is refused if the day already holds another mark; either way it then holds one.
           const day = { studentId: student, date: yesterday, sectionId: null, reason: "Audit" };
-          await c.attendance.correct({ ...day, status: "excused" });
-          await c.attendance.correct({ ...day, status: "absent" });
+          await c.attendance.correct({ ...day, status: "absent" }).catch(() => {});
+          await c.attendance.correct(day);
         },
         subject: student,
       },
