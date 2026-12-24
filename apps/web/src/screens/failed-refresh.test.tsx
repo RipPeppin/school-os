@@ -12,7 +12,6 @@ import {
   findButton,
   findField,
   findText,
-  queryText,
   renderApp,
   type,
   waitFor,
@@ -29,8 +28,8 @@ async function failRefresh(school: School, { queryClient }: App) {
   school.network.offline = false;
 }
 
-/** Types into a field, fails the refresh, and expects the same field still holding it. */
-async function survives(
+/** Types into a field, fails the refresh: what the same field holds, or that it was thrown away. */
+async function typedThenRefreshed(
   school: School,
   app: App,
   field: HTMLInputElement | HTMLTextAreaElement,
@@ -38,7 +37,7 @@ async function survives(
 ) {
   await type(field, value);
   await failRefresh(school, app);
-  expect([field.isConnected, field.value]).toEqual([true, value]);
+  return field.isConnected ? field.value : "the editor was closed";
 }
 
 async function geometry(viewer = DEMO.teacher) {
@@ -55,16 +54,15 @@ async function plainAssignment(school: School, sectionId: SectionId) {
 }
 
 const field = (selector: string) =>
-  waitFor(
-    () => document.querySelector<HTMLInputElement | HTMLTextAreaElement>(selector),
-    selector,
-  );
+  waitFor(() => document.querySelector<HTMLInputElement | HTMLTextAreaElement>(selector), selector);
 
 describeServer("a failed refresh keeps editors open", () => {
   it("the quiz builder", async () => {
     const { school, sectionId, quizId } = await geometry();
     const app = await renderApp(`/classes/${sectionId}/assignments/${quizId}/questions`, school);
-    await survives(school, app, await findField("Question"), "Half a question");
+    expect(
+      await typedThenRefreshed(school, app, await findField("Question"), "Half a question"),
+    ).toBe("Half a question");
   });
 
   it("the rubric builder", async () => {
@@ -72,13 +70,17 @@ describeServer("a failed refresh keeps editors open", () => {
     const id = await plainAssignment(school, sectionId);
     const app = await renderApp(`/classes/${sectionId}/assignments/${id}/rubric`, school);
     await findText("Add a criterion");
-    await survives(school, app, await field("form input"), "Shows the work");
+    expect(await typedThenRefreshed(school, app, await field("form input"), "Shows the work")).toBe(
+      "Shows the work",
+    );
   });
 
   it("the lunch weeks, with the deadline they opened with", async () => {
     const school = fakeSchool(DEMO.office);
     const app = await renderApp("/lunch/manage", school);
-    await survives(school, app, await findField("Meal"), "Lentil soup");
+    expect(await typedThenRefreshed(school, app, await findField("Meal"), "Lentil soup")).toBe(
+      "Lentil soup",
+    );
     const deadline = await field("input[name=deadline]");
     const opened = deadline.value;
     const week = (await school.client.lunch.menus({})).weeks[0]!;
@@ -109,14 +111,18 @@ describeServer("a failed refresh keeps editors open", () => {
     const { school, sectionId } = await geometry();
     const app = await renderApp(`/classes/${sectionId}/grades`, school);
     await click(await findButton("Grading rules"));
-    await survives(school, app, await findField("Missing work: percent given"), "60");
+    expect(
+      await typedThenRefreshed(school, app, await findField("Missing work: percent given"), "60"),
+    ).toBe("60");
   });
 
   it("a new assignment", async () => {
     const { school, sectionId } = await geometry();
     const app = await renderApp(`/classes/${sectionId}/assignments`, school);
     await click(await findButton("New assignment"));
-    await survives(school, app, await findField("Title"), "Essay draft");
+    expect(await typedThenRefreshed(school, app, await findField("Title"), "Essay draft")).toBe(
+      "Essay draft",
+    );
   });
 
   it("an essay mark", async () => {
@@ -138,7 +144,7 @@ describeServer("a failed refresh keeps editors open", () => {
     const app = await renderApp(`/classes/${sectionId}/assignments/${quizId}`, school);
     await click(await findButton(new RegExp(student!.familyName)));
     await findText("Because.");
-    await survives(school, app, await findField("Points"), "7");
+    expect(await typedThenRefreshed(school, app, await findField("Points"), "7")).toBe("7");
   });
 
   it("a student's quiz attempt", async () => {
@@ -155,26 +161,32 @@ describeServer("a failed refresh keeps editors open", () => {
     school.viewAs(DEMO.studentHigh);
     const app = await renderApp(`/work/${quizId}`, school);
     await click(await findButton(/^(Start the quiz|Try again)$/));
-    await survives(school, app, await field("textarea"), "First, the angles");
+    expect(
+      await typedThenRefreshed(school, app, await field("textarea"), "First, the angles"),
+    ).toBe("First, the angles");
   });
 
   it("a new message", async () => {
     const school = fakeSchool(DEMO.teacher);
     const app = await renderApp("/inbox?compose=true", school);
-    await survives(school, app, await findField("Subject"), "Field trip");
+    expect(await typedThenRefreshed(school, app, await findField("Subject"), "Field trip")).toBe(
+      "Field trip",
+    );
   });
 
   it("a reply in a conversation", async () => {
     const school = fakeSchool(DEMO.teacher);
     const [thread] = await school.client.messaging.threads({});
     const app = await renderApp(`/inbox?c=${thread!.id}`, school);
-    await survives(school, app, await field("#reply"), "See you then");
+    expect(await typedThenRefreshed(school, app, await field("#reply"), "See you then")).toBe(
+      "See you then",
+    );
   });
 
   it("conference times being offered", async () => {
     const school = fakeSchool(DEMO.teacher);
     const app = await renderApp("/conferences", school);
-    await survives(school, app, await findField("Minutes each"), "25");
+    expect(await typedThenRefreshed(school, app, await findField("Minutes each"), "25")).toBe("25");
   });
 
   it("calendar feed settings not yet saved", async () => {
@@ -198,7 +210,9 @@ describeServer("a failed refresh keeps editors open", () => {
   it("a memo time being typed", async () => {
     const school = fakeSchool(DEMO.principal);
     const app = await renderApp("/school-settings", school);
-    await survives(school, app, await field("input[type=time]"), "07:45");
+    expect(await typedThenRefreshed(school, app, await field("input[type=time]"), "07:45")).toBe(
+      "07:45",
+    );
   });
 
   it("a note sending a memo item back", async () => {
@@ -213,14 +227,37 @@ describeServer("a failed refresh keeps editors open", () => {
     school.viewAs(DEMO.principal);
     const app = await renderApp("/memo", school);
     await click(await findButton("Send back"));
-    await survives(school, app, await field("textarea"), "Add the time");
+    expect(await typedThenRefreshed(school, app, await field("textarea"), "Add the time")).toBe(
+      "Add the time",
+    );
   });
 
   it("an inline reply in Staff Hub's activity", async () => {
     const school = fakeSchool(DEMO.teacher);
     const app = await renderApp("/staff-hub?view=mentions", school);
     await click(await findButton(/^Reply/));
-    await survives(school, app, await field("textarea"), "Wednesday works");
+    expect(await typedThenRefreshed(school, app, await field("textarea"), "Wednesday works")).toBe(
+      "Wednesday works",
+    );
+  });
+
+  it("a message added to a similar conversation", async () => {
+    const school = fakeSchool(DEMO.teacher);
+    const { topics } = await school.client.staffHub.inbox({ phrase: "" });
+    const topic = topics.find((t) => t.channelId && t.canReply)!;
+    const app = await renderApp("/staff-hub", school);
+    await click(await findButton("New message"));
+    await click(
+      await findButton(new RegExp(topic.title), document.querySelector("[role=dialog]")!),
+    );
+    expect(
+      await typedThenRefreshed(
+        school,
+        app,
+        await field("[role=dialog] textarea"),
+        "One more thing",
+      ),
+    ).toBe("One more thing");
   });
 
   it("a reason for reviewing a report", async () => {
@@ -237,7 +274,14 @@ describeServer("a failed refresh keeps editors open", () => {
     await click(await findButton("More options"));
     await click(await findButton("Review reports"));
     await click(await findButton(/Case/));
-    await survives(school, app, await field("[role=dialog] textarea"), "Checking a complaint");
+    expect(
+      await typedThenRefreshed(
+        school,
+        app,
+        await field("[role=dialog] textarea"),
+        "Checking a complaint",
+      ),
+    ).toBe("Checking a complaint");
   });
 
   it("a scheduled message being edited", async () => {
@@ -260,6 +304,13 @@ describeServer("a failed refresh keeps editors open", () => {
     const app = await renderApp("/staff-hub", school);
     await click(await findButton("More options"));
     await click(await findButton(/Pending and scheduled/));
-    await survives(school, app, await field("[role=dialog] textarea"), "Bring two projectors");
+    expect(
+      await typedThenRefreshed(
+        school,
+        app,
+        await field("[role=dialog] textarea"),
+        "Bring two projectors",
+      ),
+    ).toBe("Bring two projectors");
   });
 });

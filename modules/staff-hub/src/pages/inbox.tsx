@@ -329,7 +329,8 @@ export function Activity({
   const [reply, write] = useState<{ id: string; quote: HubSend["quote"] } | null>(null);
   const state = useTopicState();
   if (!active) return null;
-  if (q.error && !q.data) return <QueryError className="p-4" kind={errorKind(q.error)} onRetry={q.refetch} />;
+  if (q.error && !q.data)
+    return <QueryError className="p-4" kind={errorKind(q.error)} onRetry={q.refetch} />;
   if (!q.data) return <Loading />;
   const rows = q.data.items;
   const inline = (m: HubMessage, quote: HubSend["quote"]) => write({ id: m.id, quote });
