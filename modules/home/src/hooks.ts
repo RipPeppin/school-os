@@ -84,6 +84,19 @@ export function useAnnouncements(studentId?: string, announcementId?: string) {
   });
 }
 
+/** One announcement as it is stored now; null once it is gone. */
+export function useLoadAnnouncement() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return async (announcementId: string) => {
+    const [now] = await queryClient.fetchQuery({
+      ...api.announcements.list.queryOptions({ input: { announcementId } }),
+      staleTime: 0,
+    });
+    return now ?? null;
+  };
+}
+
 /** How many families, or staff, a post to this audience reaches; nothing is fetched while it is unknown. */
 export function useAnnouncementReach(audience: AnnouncementAudience | null) {
   const api = useApi();

@@ -56,6 +56,19 @@ export function useDeleteRole() {
   );
 }
 
+/** One staff group as it is stored now; null once it is gone. */
+export function useLoadStaffGroup() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return async (groupId: string) => {
+    const now = await queryClient.fetchQuery({
+      ...api.core.permissions.queryOptions(),
+      staleTime: 0,
+    });
+    return now.groups.find((g) => g.id === groupId) ?? null;
+  };
+}
+
 /** Makes a staff group, or changes who is in one and the roles they get. */
 export function useSaveGroup() {
   const api = useApi();

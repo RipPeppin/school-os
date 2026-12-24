@@ -28,6 +28,7 @@ import {
 } from "./access.ts";
 import * as audit from "./audit.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
+import { contentsVersion, refuseStaleList } from "./versions.ts";
 
 const os = authed;
 
@@ -82,6 +83,33 @@ const GROUP = {
   name: t.staffGroup.name,
   members: t.staffGroup.members,
   roles: t.staffGroup.roles,
+};
+
+/** What the group editor saves, in one order: a list picked again in another order is the same. */
+const edited = ({ name, members, roles }: Omit<StaffGroup, "id">) => {
+  const sorted = <T extends string | number>(list: readonly T[]) => [...new Set(list)].toSorted();
+  return [
+    name,
+    members.kind === "people"
+      ? [members.kind, sorted(members.personIds)]
+      : members.kind === "gradeTeachers"
+        ? [members.kind, sorted(members.gradeLevels)]
+        : [members.kind],
+    roles
+      .map(({ roleId, scope }) => [
+        roleId,
+        scope.kind === "grades"
+          ? [scope.kind, sorted(scope.gradeLevels)]
+          : scope.kind === "classes"
+            ? [scope.kind, sorted(scope.sectionIds)]
+            : [scope.kind],
+      ])
+      .toSorted(([a], [b]) => String(a).localeCompare(String(b))),
+  ];
+};
+export const versionOfGroup = (group: Omit<StaffGroup, "id">) => {
+  const contents = edited(group);
+  return { version: contentsVersion(contents), contents };
 };
 
 /** Refuses someone who only manages roles a group they are in, or one with a role they can't give. */
@@ -206,7 +234,11 @@ export const staffRoles = {
       const before = groups.find((g) => g.id === input.id);
       if (input.id !== undefined && !before) throw new ORPCError("NOT_FOUND");
       if (before) await checkGroup(tx, lock, before);
-      const group = { ...input, id: before?.id ?? `group-${crypto.randomUUID()}` };
+      const { version, ...sent } = input;
+      const group = { ...sent, id: before?.id ?? `group-${crypto.randomUUID()}` };
+      // After the permission check: the refusal names the version.
+      if (before && version !== undefined)
+        refuseStaleList(versionOfGroup(before), edited(group), version);
       const given = await checkGroup(tx, lock, group);
       if (new Set(group.roles.map((r) => r.roleId)).size !== group.roles.length)
         throw refuse("A group can have each role once.");

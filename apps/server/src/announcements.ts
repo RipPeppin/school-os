@@ -35,6 +35,7 @@ import {
   can,
 } from "./access.ts";
 import { schoolNow as stamp } from "./clock.ts";
+import { contentsVersion, refuseStaleList } from "./versions.ts";
 import { peopleById, sectionsWhere } from "./core.ts";
 import { shared } from "./db/share.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
@@ -172,6 +173,23 @@ async function changeable(context: SignedIn, id: string) {
   const mine = await groupsForPosting(context.db, actor, row.audience);
   if (!canChangeAnnouncement(actor, row, mine)) throw new ORPCError("FORBIDDEN");
   return { actor, row };
+}
+
+/** What the edit form saves, in one order. */
+const edited = (a: { title: string; body: string; urgent: boolean }) => [a.title, a.body, a.urgent];
+const versionOfText = (a: Parameters<typeof edited>[0]) => {
+  const contents = edited(a);
+  return { version: contentsVersion(contents), contents };
+};
+
+/** Gives who may change a notice the version its edit form opens with. */
+async function withVersions({ db, viewer }: SignedIn, list: AnnouncementCard[]) {
+  const mine = list.some((a) => a.audience.scope === "staffGroup")
+    ? (await staffAudiencesOf(db, viewer)).groupIds
+    : [];
+  return list.map((a) =>
+    canChangeAnnouncement(viewer, a, mine) ? { ...a, version: versionOfText(a).version } : a,
+  );
 }
 
 /** A staff notice's sender sees who it reaches today, minus themselves, and who of them opened it. */
@@ -350,7 +368,9 @@ export const announcements = {
       .from(t.studentGroup)
       .orderBy(asc(t.studentGroup.name));
   }),
-  list: os.announcements.list.handler(({ context, input }) => announcementsFor(context, input)),
+  list: os.announcements.list.handler(async ({ context, input }) =>
+    withVersions(context, await announcementsFor(context, input)),
+  ),
   reach: os.announcements.reach.handler(async ({ context, input }) => {
     const { db } = context;
     await postable(db, context.viewer, input.audience, context.today);
@@ -400,22 +420,33 @@ export const announcements = {
   }),
   update: os.announcements.update.handler(async ({ context, input }) => {
     const { actor, row } = await changeable(context, input.id);
-    if (input.urgent && !row.urgent && !canMarkUrgent(actor)) throw new ORPCError("FORBIDDEN");
-    const [updated] = await context.db
-      .update(t.announcement)
-      .set({
-        title: input.title,
-        body: input.body,
-        urgent: input.urgent,
-        editedAt: await stamp(context.db),
-      })
-      .where(eq(t.announcement.id, row.id))
-      .returning();
-    // A read mark is for the text someone read: after a correction, everyone counts as unread again.
-    await context.db
-      .delete(t.announcementRead)
-      .where(eq(t.announcementRead.announcementId, row.id));
-    return mustExist((await cards(context.db, [mustExist(updated)]))[0]);
+    const updated = await context.db.transaction(async (tx) => {
+      const [now] = await tx
+        .select()
+        .from(t.announcement)
+        .where(eq(t.announcement.id, row.id))
+        .for("update");
+      if (!now) throw new ORPCError("NOT_FOUND");
+      if (input.version !== undefined)
+        refuseStaleList(versionOfText(now), edited(input), input.version);
+      // Against what is stored now: someone may have taken the mark off meanwhile.
+      if (input.urgent && !now.urgent && !canMarkUrgent(actor)) throw new ORPCError("FORBIDDEN");
+      const [saved] = await tx
+        .update(t.announcement)
+        .set({
+          title: input.title,
+          body: input.body,
+          urgent: input.urgent,
+          editedAt: await stamp(tx),
+        })
+        .where(eq(t.announcement.id, row.id))
+        .returning();
+      // A read mark is for the text someone read: after a correction, everyone counts as unread again.
+      await tx.delete(t.announcementRead).where(eq(t.announcementRead.announcementId, row.id));
+      return mustExist(saved);
+    });
+    const card = mustExist((await cards(context.db, [updated]))[0]);
+    return { ...card, version: versionOfText(updated).version };
   }),
   markRead: os.announcements.markRead.handler(async ({ context, input }) => {
     const { db } = context;
