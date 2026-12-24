@@ -348,7 +348,13 @@ function LeavingDialog({
         <section aria-live="polite" aria-busy={valid && !shown} className="flex flex-col gap-1.5">
           {valid && <h3 className="text-sm font-medium">{t("students.leaving.happens")}</h3>}
           {!valid ? null : shown ? (
-            <Happens preview={shown} name={name} lastDay={lastDay} list={list} />
+            <Happens
+              preview={shown}
+              name={name}
+              lastDay={lastDay}
+              locked={s.locked === true}
+              list={list}
+            />
           ) : preview.isError ? (
             <ErrorText>{t("students.leaving.noPreview")}</ErrorText>
           ) : (
@@ -386,11 +392,14 @@ function Happens({
   preview,
   name,
   lastDay,
+  locked,
   list,
 }: {
   preview: LeavingPreview;
   name: string;
   lastDay: string;
+  /** A locked account is off the lists already, whatever the date. */
+  locked: boolean;
   list: (items: string[]) => string;
 }) {
   const { t } = useTranslation();
@@ -399,7 +408,9 @@ function Happens({
   const gone = new Date(`${lastDay}T00:00:00Z`);
   gone.setUTCDate(gone.getUTCDate() + 1);
   const lines = [
-    t("students.leaving.offLists", { name, day: day(gone.toISOString().slice(0, 10), today) }),
+    locked
+      ? t("students.leaving.offListsLocked", { name })
+      : t("students.leaving.offLists", { name, day: day(gone.toISOString().slice(0, 10), today) }),
     ...(preview.stops.length
       ? [
           t("students.leaving.stops", {

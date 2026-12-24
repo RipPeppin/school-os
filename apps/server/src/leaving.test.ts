@@ -334,57 +334,58 @@ describePostgres("a student's last day (issue 948)", () => {
     expect([...again.cancelled, ...again.restored, ...again.lost]).toEqual([]);
   });
 
-  const threadIds = async () =>
-    new Set((await db().select().from(t().messageThread)).map((x) => x.id));
-
-  /** What the parent's inbox says about conferences, leaving out the threads `seen`. */
-  const familyMessages = async (seen: Set<string>) => {
-    const threads = await db().select().from(t().messageThread);
-    const mine = await db()
-      .select()
-      .from(t().threadParticipant)
-      .where(eq(t().threadParticipant.personId, DEMO.parent));
-    const bodies = await db().select().from(t().message);
-    return threads
-      .filter(
-        (x) =>
-          !seen.has(x.id) && /onference/.test(x.subject) && mine.some((p) => p.threadId === x.id),
-      )
-      .map((x) => `${x.subject} | ${bodies.find((m) => m.threadId === x.id)!.body}`)
+  /** The parent's notices about conferences, "title | body". */
+  const familyNotices = async () =>
+    (await as(DEMO.parent).core.inbox())
+      .filter((n) => /onference|اللقاء/.test(n.title))
+      .map((n) => `${n.title} | ${n.body}`)
       .toSorted();
-  };
+  const threadCount = async () => (await db().select().from(t().messageThread)).length;
 
-  it("tells the family when their conference is cancelled and when it is back, never why", async () => {
-    let seen = await threadIds();
+  it("tells the parents from the school when a conference is cancelled and back, never why", async () => {
+    const threads = await threadCount();
     await office().leavingPreview({ studentId: kid, lastDay: EARLY });
-    expect(await familyMessages(seen)).toEqual([]);
+    expect(await familyNotices()).toEqual([]);
     const saved = await office().setLeaving({
       studentId: kid,
       lastDay: EARLY,
       reason: "movedAway",
     });
-    expect(await familyMessages(seen)).toEqual([
-      expect.stringMatching(/^Conference cancelled: .*January 7, 2027 at 14:00/),
-    ]);
+    const teacher = data.people.find((p) => p.id === second)!;
+    const name = `${teacher.givenName} ${teacher.familyName}`;
+    const cancelled = `Conference cancelled: January 7 at 14:00 | Your conference with ${name} on January 7 at 14:00 is cancelled.`;
+    expect(await familyNotices()).toEqual([cancelled]);
     await office().undoLeaving({ studentId: kid, saveId: saved.saveId! });
-    expect(await familyMessages(seen)).toEqual([
-      expect.stringMatching(/^Conference back on: .*January 7, 2027 at 14:00 is back on\./),
-      expect.stringContaining("Conference cancelled"),
+    expect(await familyNotices()).toEqual([
+      `Conference back on: January 7 at 14:00 | Your conference with ${name} on January 7 at 14:00 is back on.`,
+      cancelled,
     ]);
-    expect((await familyMessages(seen)).join()).not.toMatch(/last day|leav|moved/i);
-    // Only the child's own parents, each alone.
-    const parents = data.guardianships.filter((g) => g.studentId === kid).map((g) => g.guardianId);
-    const readers = (await db().select().from(t().threadParticipant)).filter(
-      (r) => !seen.has(r.threadId),
+    // Nothing is written in the teacher's name.
+    expect(await threadCount()).toBe(threads);
+    // Only the child's own parents.
+    const rows = await db().select().from(t().notice);
+    const told = rows.filter((n) => n.recipientId.startsWith("guardian"));
+    expect(new Set(told.map((n) => n.recipientId))).toEqual(
+      new Set(data.guardianships.filter((g) => g.studentId === kid).map((g) => g.guardianId)),
     );
-    expect(
-      new Set(readers.map((r) => r.personId).filter((id) => id.startsWith("guardian"))),
-    ).toEqual(new Set(parents));
+    // In the parent's own language.
+    const mine = eq(t().person.id, DEMO.parent);
+    const [before] = await db().select().from(t().person).where(mine);
+    await db().update(t().person).set({ language: "ar" }).where(mine);
+    await db().delete(t().notice);
+    await set(EARLY);
+    await db().update(t().person).set({ language: before!.language }).where(mine);
+    expect(await familyNotices()).toEqual([
+      expect.stringMatching(
+        /^أُلغي اللقاء يوم 7 يناير الساعة 14:00 \| أُلغي لقاؤك مع .+ يوم 7 يناير الساعة 14:00\.$/,
+      ),
+    ]);
     // A meeting already past: nothing to say.
-    seen = await threadIds();
+    await set(null);
+    await db().delete(t().notice);
     clock.setNow("2027-01-08T15:00:00Z");
     await set("2026-11-30");
-    expect(await familyMessages(seen)).toEqual([]);
+    expect(await familyNotices()).toEqual([]);
   });
 
   it("refuses to overwrite a date or reason changed since the screen showed it", async () => {

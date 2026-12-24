@@ -303,16 +303,14 @@ export const conferences = {
 
 /**
  * A message from the teacher to each of the child's guardians, through the inbox they already use,
- * in the guardian's language; returns the notices to send once the change commits. `back`: a
- * cancelled conference is on again (issue 948).
+ * in the guardian's language; returns the notices to send once the change commits.
  */
-export async function tellFamily(
+async function tellFamily(
   tx: Writer,
   teacher: PersonRow,
   slot: { id: string; schoolId: string; startsAt: string; studentId: PersonId },
   defaultLanguage: (typeof t.school.$inferSelect)["defaultLanguage"],
   sentAt: string,
-  back = false,
 ) {
   const guardianIds = [
     ...new Set((await familiesOf(tx, [slot.studentId])).flatMap((f) => f.guardianIds)),
@@ -332,29 +330,16 @@ export async function tellFamily(
       year: "numeric",
       timeZone: "UTC",
     });
-  const childAr = child.arabicGivenName || child.givenName;
-  const teacherAr = teacher.arabicName || `${teacher.givenName} ${teacher.familyName}`;
-  const restored = {
-    en: {
-      subject: `Conference back on: ${child.givenName} with ${teacher.givenName} ${teacher.familyName}`,
-      body: `${child.givenName}'s conference on ${day("en-US")} at ${time} is back on.`,
-    },
-    ar: {
-      subject: `عاد لقاء ${childAr} مع ${teacherAr}`,
-      body: `عاد لقاء ${childAr} يوم ${day("ar-u-nu-latn")} الساعة ${time}.`,
-    },
-  };
-  const cancelled = {
+  const text = {
     en: {
       subject: `Conference cancelled: ${child.givenName} with ${teacher.givenName} ${teacher.familyName}`,
       body: `I've cancelled ${child.givenName}'s conference on ${day("en-US")} at ${time}.${here ? " Book another time on the Conferences page, or reply here." : ""}`,
     },
     ar: {
-      subject: `أُلغي لقاء ${childAr} مع ${teacherAr}`,
-      body: `ألغيتُ لقاء ${childAr} يوم ${day("ar-u-nu-latn")} الساعة ${time}.${here ? " احجز موعدًا آخر من صفحة لقاءات أولياء الأمور، أو ردّ هنا." : ""}`,
+      subject: `أُلغي لقاء ${child.arabicGivenName || child.givenName} مع ${teacher.arabicName || `${teacher.givenName} ${teacher.familyName}`}`,
+      body: `ألغيتُ لقاء ${child.arabicGivenName || child.givenName} يوم ${day("ar-u-nu-latn")} الساعة ${time}.${here ? " احجز موعدًا آخر من صفحة لقاءات أولياء الأمور، أو ردّ هنا." : ""}`,
     },
   };
-  const text = back ? restored : cancelled;
   const started = await startThreads(
     tx,
     teacher,

@@ -52,6 +52,26 @@ export const noticeText = {
       },
     ),
 
+  // To the family, from the school: no child's name on a locked phone, and never why.
+  familyConference: (teacher: Named, startsAt: string, back: boolean) => {
+    const time = startsAt.slice(11, 16);
+    const en = `${onDay(startsAt, "en-US")} at ${time}`;
+    const ar = `يوم ${onDay(startsAt, "ar-u-nu-latn")} الساعة ${time}`;
+    const name = `${teacher.givenName} ${teacher.familyName}`;
+    return both(
+      {
+        title: `Conference ${back ? "back on" : "cancelled"}: ${en}`,
+        body: `Your conference with ${name} on ${en} is ${back ? "back on" : "cancelled"}.`,
+      },
+      {
+        title: `${back ? "عاد اللقاء" : "أُلغي اللقاء"} ${ar}`,
+        body: back
+          ? `عاد لقاؤك مع ${arFull(teacher)} ${ar}.`
+          : `أُلغي لقاؤك مع ${arFull(teacher)} ${ar}.`,
+      },
+    );
+  },
+
   // Never the subject: it can quote private words onto a locked phone (issue 790).
   newMessage: (author: Named) =>
     both(

@@ -217,14 +217,9 @@ for (const { who, student, first, parent, family } of [
       await expect(main.getByText(/^Cancelled: lunch/).first()).toBeVisible();
       await expect(main.getByText(/^Cancelled: conference with Sara Mansour/)).toBeVisible();
 
-      // The family is told, and lunch says why next week has nothing to choose.
-      await open(home, "/inbox");
-      await expect(
-        home
-          .getByRole("main")
-          .getByText(new RegExp(`Conference cancelled: ${first} with Sara Mansour`))
-          .first(),
-      ).toBeVisible();
+      // The family's booking is gone, and lunch says why next week has nothing to choose.
+      await open(home, "/conferences");
+      await expect(times.getByText(/^Booked: /)).toHaveCount(0);
       await open(home, "/lunch");
       await expect(home.getByText("Last day is Thursday, December 10").first()).toBeVisible();
 
@@ -318,6 +313,9 @@ for (const { who, student, first, parent, family } of [
       await open(page, `/students/${student}`);
       await expect(main.getByText(/^Off class lists and attendance already/)).toBeVisible();
       await expect(main.getByText("Still in class until then", { exact: false })).toHaveCount(0);
+      await main.getByRole("button", { name: "Change" }).click();
+      await expect(dialog).toContainText(`${name} is already off class lists and attendance.`);
+      await expect(dialog).not.toContainText("From Saturday");
     } finally {
       host(student, "enable-person");
     }

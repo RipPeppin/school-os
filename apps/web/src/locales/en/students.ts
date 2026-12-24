@@ -45,6 +45,7 @@ export const students = {
     happens: "What happens",
     checking: "Checking…",
     noPreview: "Couldn’t check what would happen. Try again.",
+    offListsLocked: "{{name}} is already off class lists and attendance.",
     offLists: "From {{day}}, {{name}} is off class lists and attendance.",
     stops_one: "{{parents}} stops getting school news and alerts.",
     stops_other: "{{parents}} stop getting school news and alerts.",

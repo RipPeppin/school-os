@@ -6,8 +6,8 @@
 import type { LeavingBooking, LeavingReason, PersonId } from "@school-os/contract";
 import { and, asc, eq, gte, inArray, lt, gt, sql } from "drizzle-orm";
 import { record } from "./audit.ts";
-import { addDays, school, schoolNow } from "./clock.ts";
-import { tellFamily } from "./conferences.ts";
+import { addDays, schoolNow } from "./clock.ts";
+import { familiesOf } from "./messaging.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
 import { noticeText } from "./notice-text.ts";
 import type { NewNotice } from "./notifications.ts";
@@ -337,13 +337,13 @@ export async function changeLeaving(
         : [],
     ),
   ];
-  // The family hears of their own child's conference, as when a teacher cancels one: never why.
+  // The child's own parents hear of it from the school, not in the teacher's name, and never why.
   const conferences = [
     ...cancelled.map((e) => ({ e, again: false })),
     ...restored.map((e) => ({ e, again: true })),
   ].flatMap(({ e, again }) => (e.kind === "conference" ? [{ ...e, again }] : []));
   if (conferences.length) {
-    const { defaultLanguage } = await school(tx);
+    const parents = [...new Set((await familiesOf(tx, [studentId])).flatMap((f) => f.guardianIds))];
     const teachers = await tx
       .select()
       .from(t.person)
@@ -353,12 +353,14 @@ export async function changeLeaving(
           conferences.map((c) => c.teacherId),
         ),
       );
-    for (const { slotId, teacherId, startsAt, again } of conferences) {
+    for (const { teacherId, startsAt, again } of conferences) {
       const teacher = teachers.find((p) => p.id === teacherId);
-      if (!teacher) continue;
-      const met = { id: slotId, schoolId: student.schoolId, startsAt, studentId };
-      // oxlint-disable-next-line no-await-in-loop -- one transaction, one query at a time
-      notices.push(...(await tellFamily(tx, teacher, met, defaultLanguage, now, again)));
+      if (teacher)
+        notices.push({
+          ...noticeText.familyConference(teacher, startsAt, again),
+          path: "/conferences",
+          people: parents,
+        });
     }
   }
   const [cancelledNamed, restoredNamed, lostNamed] = await Promise.all([
