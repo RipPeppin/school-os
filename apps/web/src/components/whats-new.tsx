@@ -57,7 +57,7 @@ export function WhatsNew() {
         id={id}
         aria-labelledby={`${id}-title`}
         popover="auto"
-        className="fixed inset-auto start-3 bottom-3 m-0 max-h-[calc(100dvh-1.5rem)] w-96 max-w-[calc(100vw-1.5rem)] overflow-y-auto overscroll-contain rounded-xl border bg-popover text-sm wrap-anywhere text-popover-foreground shadow-xl"
+        className="fixed inset-auto start-3 bottom-3 m-0 max-h-[calc(100dvh-1.5rem)] w-96 max-w-[calc(100vw-1.5rem)] overflow-y-auto overscroll-contain rounded-xl border bg-popover text-sm wrap-anywhere text-popover-foreground shadow-xl max-md:inset-0 max-md:m-auto"
         onToggle={(event) => {
           if (event.newState !== "open") return;
           close.current?.focus();
