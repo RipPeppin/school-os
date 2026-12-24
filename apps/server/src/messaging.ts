@@ -4,6 +4,7 @@ import { ORPCError } from "@orpc/server";
 import {
   type MessageCursor,
   type MessageFilter,
+  holds,
   type Person,
   type PersonId,
   type SectionId,
@@ -300,9 +301,17 @@ export async function familiesOf(db: Pick<SchoolDb, "select">, studentIds: Perso
  */
 async function recipients(db: SchoolDb, person: Viewer, today: string) {
   if (!can.writeFirst(person)) return [];
-  const sections = (await sectionsWhere(db, undefined, today)).filter((s) =>
-    can.messageClass(person, s),
-  );
+  // A student who left is off a teacher's list (issue 947); those whose role starts conversations
+  // still reach the family, about records or a refund (issue 925).
+  const [all, here] = await Promise.all([
+    sectionsWhere(db, undefined, today, true),
+    sectionsWhere(db, undefined, today),
+  ]);
+  const sections = here
+    .map((s) =>
+      holds(person, "startConversations", s.id) ? (all.find((a) => a.id === s.id) ?? s) : s,
+    )
+    .filter((s) => can.messageClass(person, s));
   const studentIds = [...new Set(sections.flatMap((s) => s.studentIds))];
   const families = await familiesOf(db, studentIds);
   const people = await peopleById(db, [...studentIds, ...families.flatMap((f) => f.guardianIds)]);

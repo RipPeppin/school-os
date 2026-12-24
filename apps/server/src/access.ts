@@ -29,6 +29,7 @@ import {
   inArray,
   isNull,
   lte,
+  ne,
   or,
   gte,
   sql,
@@ -387,6 +388,20 @@ export async function stillAtSchool(db: Pick<SchoolDb, "select">, ids: PersonId[
   return ids.filter((id) => here.has(id));
 }
 
+const awayRows = shared((db: Pick<SchoolDb, "select">, today: string) =>
+  db
+    .select({ id: t.person.id })
+    .from(t.person)
+    .where(sql`not (${atSchool(today)})`),
+);
+
+/**
+ * Everyone `atSchool` leaves out on `day`, to take them off that day's lists of students (issue 947).
+ * Membership rows stay, so clearing a leaving date puts the student back.
+ */
+export const awayOn = async (db: Pick<SchoolDb, "select">, day: string) =>
+  new Set((await awayRows(db, day)).map((p) => p.id));
+
 /**
  * A parent's children through their guardianships, youngest first, children who left included:
  * their records stay open to the parent. For news, filter with `isAtSchool`.
@@ -411,8 +426,20 @@ const childRows = batched(async (db: SchoolDb, ids: PersonId[]) =>
 export const inForceOn = (startsOn: Column, endsOn: Column, day: string) =>
   and(or(isNull(startsOn), lte(startsOn, day)), or(isNull(endsOn), gte(endsOn, day)));
 
-const memberOn = (day: string | undefined) =>
-  day ? inForceOn(t.sectionMember.startsOn, t.sectionMember.endsOn, day) : undefined;
+/**
+ * The section_member rows that put someone on a class's lists on `day`: in force then, and for a
+ * student still at the school then (`atSchool`, issue 947). Without a day, everyone ever, for records.
+ */
+export const memberOn = (day: string | undefined) =>
+  day
+    ? and(
+        inForceOn(t.sectionMember.startsOn, t.sectionMember.endsOn, day),
+        or(
+          ne(t.sectionMember.kind, "student"),
+          sql`exists (select 1 from ${t.person} where ${t.person.id} = ${t.sectionMember.personId} and ${atSchool(day)})`,
+        ),
+      )
+    : undefined;
 
 /** IDs of the sections a person is in, as teacher or student; only those in force on `day` if given. */
 export async function sectionIdsOf(
@@ -592,7 +619,8 @@ async function canReadFile(v: Viewing, key: string) {
             inArray(t.sectionMember.sectionId, sectionIds),
             eq(t.sectionMember.kind, "student"),
             inArray(t.sectionMember.personId, family),
-            memberOn(today),
+            // A child who left keeps the files of their record (issue 947).
+            inForceOn(t.sectionMember.startsOn, t.sectionMember.endsOn, today),
           ),
         )
         .limit(1);

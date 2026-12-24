@@ -54,6 +54,8 @@ export function WorkPage({
   const { assignment, section, submission, result, standards } = query.data;
   const item = assignment.lineItem;
   const own = hasRole(me.person, "student") && (!studentId || studentId === me.person.id);
+  // Nothing is handed in after leaving the school (issue 947).
+  const left = me.students.find((s) => s.id === me.person.id)?.left;
   const graded = result?.score != null || result?.status === "excused";
 
   return (
@@ -113,7 +115,7 @@ export function WorkPage({
             <p>{t("work.discussionNoteFamily")}</p>
           ))}
         {assignment.submission === "quiz" && (
-          <QuizWork assignmentId={assignmentId} studentId={studentId} own={own} />
+          <QuizWork assignmentId={assignmentId} studentId={studentId} own={own && !left} />
         )}
         {submission && (
           <div className="flex flex-col gap-2 rounded-lg bg-muted p-3 text-sm">
@@ -132,7 +134,7 @@ export function WorkPage({
             <AttachmentList items={submission.attachments} hrefFor={files.url} />
           </div>
         )}
-        {own && assignment.submission === "online" && (
+        {own && !left && assignment.submission === "online" && (
           <HandIn assignmentId={assignmentId} again={Boolean(submission)} />
         )}
       </PageSection>

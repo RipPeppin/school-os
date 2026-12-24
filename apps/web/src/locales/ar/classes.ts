@@ -62,6 +62,9 @@ export const classes = {
     discussions: "النقاشات",
   },
   people: {
+    leaves: "آخر يوم {{date}}",
+    leftTitle: "انتهى قيدهم",
+    lastDay: "كان آخر يوم {{date}}",
     familyName: "اسم العائلة",
     givenName: "الاسم الأول",
     custody: "حضانة: راجِع الإدارة",
@@ -217,6 +220,9 @@ export const classes = {
     noMissing: "لا توجد واجبات ناقصة.",
   },
   grades: {
+    leftChild: "انتهى قيد {{name}} في المدرسة",
+    leftSelf: "انتهى قيدك في المدرسة",
+    leftDetail: "تبقى الدرجات والرسائل متاحة لك هنا.",
     titleSelf: "كيف أدائي",
     titleChild: "كيف أداء {{name}}",
     notAllowed: "هذه الصفحة للطلاب وأولياء الأمور.",

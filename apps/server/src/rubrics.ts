@@ -7,7 +7,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import { authed, can, ownStudentId } from "./access.ts";
 import { wasStudentOf } from "./core.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
-import { lineItemFor, setLineItemPoints } from "./gradebook.ts";
+import { lineItemFor, refuseAfterLeaving, setLineItemPoints } from "./gradebook.ts";
 
 const os = authed;
 
@@ -92,6 +92,7 @@ export const rubrics = {
     const row = await lineItemFor(db, input.assignmentId);
     await can.gradeWork(context, row.sectionId, studentId);
     if (!(await wasStudentOf(db, row.sectionId, studentId))) throw new ORPCError("NOT_FOUND");
+    await refuseAfterLeaving(db, { lineItemId: row.id, studentId });
     return db.transaction(async (tx) => {
       // Shared: assessments don't wait for each other, but a rubric change waits for them.
       const [rubric] = await tx

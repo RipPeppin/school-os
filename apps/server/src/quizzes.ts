@@ -27,7 +27,13 @@ import * as audit from "./audit.ts";
 import { now, schoolNow } from "./clock.ts";
 import { studentsOn } from "./core.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
-import { lineItemFor, recordQuizScore, resultOf, setLineItemPoints } from "./gradebook.ts";
+import {
+  lineItemFor,
+  recordQuizScore,
+  refuseAfterLeaving,
+  resultOf,
+  setLineItemPoints,
+} from "./gradebook.ts";
 
 const os = authed;
 type LineItemRow = typeof t.lineItem.$inferSelect;
@@ -329,6 +335,7 @@ export const quizzes = {
     const { db, schoolId, viewer } = context;
     const row = await quizWork(db, input.assignmentId);
     await can.gradeWork(context, row.sectionId, input.studentId);
+    await refuseAfterLeaving(db, { lineItemId: row.id, studentId: input.studentId });
     return audit.change(db, async (tx) => {
       await lockTaker(tx, row.id, input.studentId);
       const attempt = (await attemptsOf(tx, row.id, input.studentId))

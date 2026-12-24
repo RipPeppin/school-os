@@ -27,14 +27,23 @@ import { containsText } from "./search-query.ts";
 import {
   can,
   factsOf,
-  inForceOn,
   ownStudentId,
   sectionIdsOf,
   authed,
   type SignedIn,
+  atSchool,
+  memberOn,
 } from "./access.ts";
 import { addDays, schoolNow } from "./clock.ts";
-import { classesFor, present, sectionOf, sectionsWhere, studentsOn, wasStudentOf } from "./core.ts";
+import {
+  classesFor,
+  departedFrom,
+  present,
+  sectionOf,
+  sectionsWhere,
+  studentsOn,
+  wasStudentOf,
+} from "./core.ts";
 import { batched, byId, shared } from "./db/share.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
 import {
@@ -262,6 +271,8 @@ export async function toGradeFor(context: SignedIn) {
       and(
         inArray(t.lineItem.sectionId, ids),
         eq(t.result.status, "submitted"),
+        // Nobody waits on work from a student who left (issue 947).
+        sql`exists (select 1 from ${t.person} where ${t.person.id} = ${t.result.studentId} and ${atSchool(today)})`,
         // dueAtFor in SQL: each student's own date, or the class's (issue 197).
         sql`left(coalesce(${t.dueDate.dueAt}, ${t.lineItem.dueAt}), 10) <= ${today}`,
       ),
@@ -285,7 +296,7 @@ export const assignments = {
     const enrolled = and(
       eq(t.sectionMember.sectionId, input.sectionId),
       eq(t.sectionMember.kind, "student"),
-      inForceOn(t.sectionMember.startsOn, t.sectionMember.endsOn, today),
+      memberOn(today),
     );
     const [categories, items, [students], counts] = await Promise.all([
       db
@@ -420,14 +431,20 @@ export const assignments = {
     const row = await lineItemFor(db, input.assignmentId);
     await can.readWork(context, row.sectionId);
     const section = await sectionOf(db, row.sectionId);
-    const students = await studentsOn(db, section.id, context.today);
-    const [results, submissions, dueDates, standards] = await Promise.all([
+    const [here, departed, results, submissions, dueDates, standards] = await Promise.all([
+      studentsOn(db, section.id, context.today),
+      departedFrom(db, section.id, context.today),
       db.select().from(t.result).where(eq(t.result.lineItemId, row.id)),
       db.select().from(t.submission).where(eq(t.submission.lineItemId, row.id)),
       dueDatesOf(db, row.id),
       standardsOn(db, [row]),
     ]);
-    const entries = students
+    // Work due while they were still here stays correctable, marked as left (issue 947).
+    const gone = departed.filter(
+      (p) => p.leftOn && dueAtFor(row, p.id, dueDates).slice(0, 10) < p.leftOn,
+    );
+    const left = new Set(gone.map((p) => p.id));
+    const entries = [...here, ...gone]
       .map((s) => Person.parse(present(s)))
       .sort((a, b) => a.familyName.localeCompare(b.familyName))
       .map((student) => {
@@ -438,6 +455,7 @@ export const assignments = {
           dueAt: dueAtFor(row, student.id, dueDates),
           result: r ? toResult(r) : null,
           submission: s ? toSubmission(s) : null,
+          ...(left.has(student.id) && { left: true as const }),
         };
       });
     return {

@@ -153,6 +153,8 @@ const SignedComment = z.object({ text: z.string(), by: z.string().nullable() });
 export const ClassPage = z.object({
   section: Section.pick({ id: true, courseName: true }),
   teacherNames: z.array(z.string()),
+  /** Whose page this is, for staff; a student and their parents know. */
+  student: z.object({ name: z.string(), lastDay: z.string().optional() }).optional(),
   /** Null until something counts. Never show a missing grade as 0. */
   percent: z.number().nullable(),
   letter: z.string().nullable(),

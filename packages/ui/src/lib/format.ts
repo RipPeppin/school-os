@@ -34,6 +34,11 @@ export function shortDate(iso: string) {
   }).format(parse(iso));
 }
 
+/** "Dec 9" */
+export function monthDay(iso: string) {
+  return new Intl.DateTimeFormat(locale(), { month: "short", day: "numeric" }).format(parse(iso));
+}
+
 /** "Wednesday, December 9" */
 export function longDate(iso: string) {
   return new Intl.DateTimeFormat(locale(), {
