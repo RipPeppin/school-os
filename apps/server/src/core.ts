@@ -541,7 +541,7 @@ const enrolledIn = batched(async (db: SchoolDb, ids: PersonId[], sectionId: Sect
 );
 
 /** Students enrolled in the class on `day`. */
-export async function studentsOn(db: SchoolDb, sectionId: SectionId, day: string) {
+export async function studentsOn(db: SchoolDb, sectionId: SectionId, day: string, today = day) {
   const rows = await db
     .select({ person: t.person })
     .from(t.sectionMember)
@@ -550,7 +550,7 @@ export async function studentsOn(db: SchoolDb, sectionId: SectionId, day: string
       and(
         eq(t.sectionMember.sectionId, sectionId),
         eq(t.sectionMember.kind, "student"),
-        memberOn(day),
+        memberOn(day, today),
       ),
     );
   return rows.map((r) => r.person);

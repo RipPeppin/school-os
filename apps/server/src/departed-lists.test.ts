@@ -266,13 +266,170 @@ describePostgres("class lists and a student who left (issue 947)", () => {
       (w) => w.section.id === sectionId,
     );
     const lineItemId = first?.lineItem.id ?? "";
-    const before = await waiting();
     const mine = and(eq(result.studentId, student), eq(result.lineItemId, lineItemId));
     await db().update(result).set({ status: "submitted", score: null }).where(mine);
     const withMine = await waiting();
     await leave(TODAY);
-    expect(await waiting()).toBeLessThanOrEqual(before);
+    expect(await waiting()).toBeLessThan(withMine);
     await comeBack();
     expect(await waiting()).toBe(withMine);
+  });
+
+  const inBook = async (gradingPeriodId?: string) => {
+    const book = await teacher().gradebook.section({
+      sectionId,
+      ...(gradingPeriodId && { gradingPeriodId }),
+    });
+    return {
+      listed: has(book.students),
+      left: has(book.left ?? []),
+      lastDay: book.lastDays?.[student],
+    };
+  };
+  const newWork = async (title: string, submission: "online" | "quiz" = "online") => {
+    const [category] = (await teacher().assignments.list({ sectionId })).categories;
+    const saved = await teacher().assignments.save({
+      sectionId,
+      categoryId: category!.id,
+      title,
+      kind: submission === "quiz" ? "quiz" : "homework",
+      description: "",
+      dueAt: "2026-12-15T09:00:00",
+      pointsPossible: 10,
+      submission,
+      attachments: [],
+    });
+    return saved.lineItem.id;
+  };
+
+  it("owes a final grade to one who left during the quarter, and none for a later quarter", async () => {
+    const final = (gradingPeriodId: string) =>
+      code(
+        teacher().gradebook.setFinalGrade({
+          sectionId,
+          studentId: student,
+          gradingPeriodId,
+          percent: 80,
+        }),
+      );
+    await leave(TODAY);
+    expect(await inBook()).toEqual({ listed: false, left: true, lastDay: YESTERDAY });
+    expect(await final("q2")).toBe("ok");
+    await leave("2026-10-10");
+    expect(await final("q2")).toBe("BAD_REQUEST");
+    // Past the leaving check; the closed quarter has its own rule.
+    expect(await final("q1")).not.toBe("BAD_REQUEST");
+    await comeBack();
+  });
+
+  it("lets the teacher save a quiz that already had extra time for them", async () => {
+    const assignmentId = await newWork("Quiz with extra time", "quiz");
+    const draft = {
+      assignmentId,
+      questions: [{ kind: "essay" as const, id: "why", prompt: "Why?", points: 10 }],
+      attempts: 1,
+      timeLimit: null,
+      shuffle: false,
+      oneAtATime: false,
+      accommodations: [{ studentId: student, extraMinutes: 5, extraAttempts: 0, dueAt: null }],
+    };
+    await teacher().quizzes.save(draft);
+    await as(student).quizzes.start({ assignmentId });
+    await as(student).quizzes.submit({ assignmentId, answers: [{ kind: "essay", text: "So." }] });
+    await leave(TODAY);
+    expect(await code(teacher().quizzes.save(draft))).toBe("ok");
+    // Nor is the essay marked, for work due after they left.
+    const mark = () =>
+      code(
+        teacher().quizzes.mark({
+          assignmentId,
+          studentId: student,
+          attempt: 0,
+          points: [{ questionId: "why", points: 5 }],
+        }),
+      );
+    expect(await mark()).toBe("BAD_REQUEST");
+    await comeBack();
+    expect(await mark()).toBe("ok");
+  });
+
+  it("refuses a rubric assessment for work due after they left", async () => {
+    const assignmentId = await newWork("Rubric work");
+    await teacher().rubrics.save({
+      assignmentId,
+      criteria: [{ title: "Accuracy", levels: [{ title: "All", points: 10 }] }],
+    });
+    const assess = () =>
+      code(teacher().rubrics.assess({ assignmentId, studentId: student, picks: [0] }));
+    await leave(TODAY);
+    expect(await assess()).toBe("BAD_REQUEST");
+    await comeBack();
+    expect(await assess()).toBe("ok");
+  });
+
+  it("skips an imported score for work due after they left, and says why", async () => {
+    const lineItemId = await newWork("Imported later");
+    const { gradeMany } = await import("./gradebook.ts");
+    await leave(TODAY);
+    const kept = await db().transaction((tx) =>
+      gradeMany(
+        tx,
+        {
+          schoolId,
+          grader: {
+            id: DEMO.principal,
+            stillGrades: async () => {},
+            mayChangeClosed: async () => true,
+          },
+          importedFrom: "csv",
+        },
+        [{ lineItemId, studentId: student, edit: { score: 9 } }],
+      ),
+    );
+    expect(kept).toEqual([{ reason: "studentLeft" }]);
+    await comeBack();
+  });
+
+  it("leaves their work out of the class at a glance", async () => {
+    const { result } = index.schoolSchema;
+    const lineItemId =
+      (await teacher().gradebook.section({ sectionId })).results.find(
+        (r) => r.studentId === student,
+      )?.lineItemId ?? "";
+    await db()
+      .update(result)
+      .set({ status: "missing", score: null })
+      .where(and(eq(result.studentId, student), eq(result.lineItemId, lineItemId)));
+    const missing = async () =>
+      (await teacher().gradebook.glance({ sectionId })).missingByItem.find(
+        (m) => m.lineItem.id === lineItemId,
+      )?.missing ?? 0;
+    const before = await missing();
+    expect(before).toBeGreaterThan(0);
+    await leave(TODAY);
+    expect(await missing()).toBe(before - 1);
+    await comeBack();
+  });
+
+  // Last: disabling an account signs it out for good.
+  it("keeps a past quarter's list for anyone there for part of it, disabled since or not", async () => {
+    await leave("2026-10-10");
+    expect(await inBook("q1")).toEqual({ listed: true, left: false, lastDay: "2026-10-09" });
+    expect(await inBook()).toMatchObject({ listed: false, left: false });
+    await comeBack();
+    await cli("disable-person");
+    expect(await inBook("q1")).toMatchObject({ listed: true });
+    expect(await inBook()).toMatchObject({ listed: false, left: false });
+    const take = (date: string) =>
+      code(
+        teacher().attendance.take({
+          sectionId,
+          date,
+          entries: [{ studentId: student, status: "present" }],
+        }),
+      );
+    expect(await take(YESTERDAY)).toBe("ok");
+    expect(await take(TODAY)).toBe("FORBIDDEN");
+    await comeBack();
   });
 });

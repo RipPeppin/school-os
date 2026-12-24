@@ -981,13 +981,17 @@ async function scaleAndPeriod(db: SchoolDb, gradingPeriodId?: string) {
   const period = gradingPeriodId
     ? periods.find((p) => p.id === gradingPeriodId)
     : periodOn(periods, today);
+  const past = !!period && period.endsOn < today;
   return {
     scale: scoreScale,
     periodId: period?.id ?? "",
     closed: periodClosed(periods, period?.id, today),
     startsOn: period?.startsOn,
-    // The day whose class list a gradebook shows: today, or a past period's last day (issue 947).
-    listedOn: period && period.endsOn < today ? period.endsOn : today,
+    today,
+    // Whom this period's gradebook lists (issue 947): for a past one, anyone there for any part of
+    // it, disabled since or not; else those at the school today.
+    lists: (p: { disabled: boolean; leftOn: string | null }) =>
+      past ? p.leftOn === null || p.leftOn > period.startsOn : isAtSchool(p, today),
   };
 }
 
@@ -1221,16 +1225,30 @@ const byName = (a: { familyName: string; givenName: string; id: string }, b: typ
   a.id.localeCompare(b.id);
 
 /**
- * Every student who was ever in the class, so past students keep their results, less those who had
- * left the school by `day` (issue 947).
+ * Every student who was ever in the class, so past students keep their results, as the period
+ * lists them (issue 947). `left` are those who left the school during the running period: off its
+ * lists, and still owed a final grade. `lastDays` is for everyone among them who has gone.
  */
-async function studentsOf(db: SchoolDb, studentIds: PersonId[], day: string) {
-  if (!studentIds.length) return [];
-  const rows = await db.select().from(t.person).where(inArray(t.person.id, studentIds));
-  return rows
-    .filter((p) => isAtSchool(p, day))
-    .map(toPerson)
-    .sort(byName);
+async function studentsOf(
+  db: SchoolDb,
+  studentIds: PersonId[],
+  period: Pick<Awaited<ReturnType<typeof scaleAndPeriod>>, "today" | "startsOn" | "lists">,
+) {
+  const rows = studentIds.length
+    ? await db.select().from(t.person).where(inArray(t.person.id, studentIds))
+    : [];
+  const { today, startsOn } = period;
+  const goneDuring = (p: (typeof rows)[number]) =>
+    !period.lists(p) && !!p.leftOn && p.leftOn <= today && !!startsOn && p.leftOn > startsOn;
+  const people = (keep: (p: (typeof rows)[number]) => boolean) =>
+    rows.filter(keep).map(toPerson).sort(byName);
+  return {
+    students: people(period.lists),
+    left: people(goneDuring),
+    lastDays: Object.fromEntries(
+      rows.flatMap((p) => (p.leftOn && p.leftOn <= today ? [[p.id, lastDayOf(p.leftOn)]] : [])),
+    ),
+  };
 }
 
 // ---- Guards
@@ -1401,15 +1419,16 @@ export const gradebook = {
     const { db } = context;
     const section = await readableSection(context, input.sectionId);
     const period = await scaleAndPeriod(db, input.gradingPeriodId);
-    const [book, students, finals] = await Promise.all([
+    const [book, { students, left, lastDays }, finals] = await Promise.all([
       bookOf(db, [section.id], period),
-      studentsOf(db, section.studentIds, period.listedOn),
+      studentsOf(db, section.studentIds, period),
       finalGradesOf(db, [section.id], period.periodId),
     ]);
     const kept = book.kept.get(section.id);
     const { categories, rules, lineItems, results, dueDates } = forSection(book, section.id);
+    const everyone = [...students, ...left];
     const averages = Object.fromEntries(
-      students.map((s) => [
+      everyone.map((s) => [
         s.id,
         weightedPercent(
           categories,
@@ -1421,7 +1440,7 @@ export const gradebook = {
       ]),
     );
     const overrides = Object.fromEntries(
-      students.flatMap((s) => {
+      everyone.flatMap((s) => {
         const percent = finals(section.id, s.id);
         return percent === undefined ? [] : [[s.id, percent]];
       }),
@@ -1433,6 +1452,8 @@ export const gradebook = {
       keptRules: kept ? keptSince(kept, await rulesOf(db, section.id)) : null,
       lineItems,
       students,
+      left,
+      lastDays,
       results,
       dueDates,
       averages,
@@ -1747,7 +1768,7 @@ export const gradebook = {
       bookOf(db, [section.id], period),
       finalGradesOf(db, [section.id], period.periodId),
     ]);
-    const students = await studentsOf(db, section.studentIds, period.listedOn);
+    const { students } = await studentsOf(db, section.studentIds, period);
     const glance = classGlance(forSection(book, section.id), students, scale, (id) =>
       finals(section.id, id),
     );

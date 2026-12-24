@@ -391,19 +391,26 @@ export async function stillAtSchool(db: Pick<SchoolDb, "select">, ids: PersonId[
   return ids.filter((id) => here.has(id));
 }
 
-const awayRows = shared((db: Pick<SchoolDb, "select">, today: string) =>
+/**
+ * Who a list of `day` still has. A day already past goes by the leaving date alone: an account
+ * disabled since was still on that day's list.
+ */
+const onListOn = (day: string, today: string) =>
+  day < today ? or(isNull(t.person.leftOn), gt(t.person.leftOn, day)) : atSchool(day);
+
+const awayRows = shared((db: Pick<SchoolDb, "select">, day: string, today: string) =>
   db
     .select({ id: t.person.id })
     .from(t.person)
-    .where(sql`not (${atSchool(today)})`),
+    .where(sql`not (${onListOn(day, today)})`),
 );
 
 /**
  * Everyone `atSchool` leaves out on `day`, to take them off that day's lists of students (issue 947).
  * Membership rows stay, so clearing a leaving date puts the student back.
  */
-export const awayOn = async (db: Pick<SchoolDb, "select">, day: string) =>
-  new Set((await awayRows(db, day)).map((p) => p.id));
+export const awayOn = async (db: Pick<SchoolDb, "select">, day: string, today = day) =>
+  new Set((await awayRows(db, day, today)).map((p) => p.id));
 
 /**
  * A parent's children through their guardianships, youngest first, children who left included:
@@ -431,15 +438,16 @@ export const inForceOn = (startsOn: Column, endsOn: Column, day: string) =>
 
 /**
  * The section_member rows that put someone on a class's lists on `day`: in force then, and for a
- * student still at the school then (`atSchool`, issue 947). Without a day, everyone ever, for records.
+ * student still at the school then (issue 947). Without a day, everyone ever, for records. Pass
+ * `today` with a day that may be past.
  */
-export const memberOn = (day: string | undefined) =>
+export const memberOn = (day: string | undefined, today = day) =>
   day
     ? and(
         inForceOn(t.sectionMember.startsOn, t.sectionMember.endsOn, day),
         or(
           ne(t.sectionMember.kind, "student"),
-          sql`exists (select 1 from ${t.person} where ${t.person.id} = ${t.sectionMember.personId} and ${atSchool(day)})`,
+          sql`exists (select 1 from ${t.person} where ${t.person.id} = ${t.sectionMember.personId} and ${onListOn(day, today ?? day)})`,
         ),
       )
     : undefined;

@@ -198,7 +198,11 @@ export const quizzes = {
     const { db, schoolId, today } = context;
     const found = await quizWork(db, input.assignmentId);
     await can.gradeWork(context, found.sectionId);
-    const register = new Set((await studentsOn(db, found.sectionId, today)).map((p) => p.id));
+    // Those with an accommodation already keep it after leaving the class or school (issue 947).
+    const register = new Set([
+      ...(await studentsOn(db, found.sectionId, today)).map((p) => p.id),
+      ...((await quizOf(db, found.id))?.accommodations.map((a) => a.studentId) ?? []),
+    ]);
     if (input.accommodations.some((a) => !register.has(a.studentId)))
       throw new ORPCError("BAD_REQUEST", {
         message: "Accommodations are only for students in this class.",

@@ -105,6 +105,8 @@ export const classes = {
     student: "الطالب",
     average: "المعدل",
     finalGrade: "الدرجة النهائية",
+    lastDay: "آخر يوم {{date}}",
+    noScoreAfter: "لا تُسجَّل درجة لعمل موعده بعد آخر يوم للطالب.",
     finalGradeLabel: "الدرجة النهائية لـ {{student}}. اتركها فارغة لاستخدام المعدل.",
     outOf: "من {{points}}",
     cellLabel: "{{student}}، {{item}}",

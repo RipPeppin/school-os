@@ -90,6 +90,8 @@ export const classes = {
     student: "Student",
     average: "Average",
     finalGrade: "Final grade",
+    lastDay: "Last day {{date}}",
+    noScoreAfter: "Work due after a student’s last day takes no score.",
     finalGradeLabel: "Final grade for {{student}}. Leave blank to use the average.",
     outOf: "out of {{points}}",
     cellLabel: "{{student}}, {{item}}",

@@ -79,8 +79,10 @@ const entriesOf = (context: SignedIn, students: PersonRow[], marks: MarkRow[]) =
   );
 
 /** Students enrolled in the class on `day`, by family name. */
-const studentsOn = async (db: SchoolDb, sectionId: SectionId, day: string) =>
-  (await enrolledOn(db, sectionId, day)).sort((a, b) => a.familyName.localeCompare(b.familyName));
+const studentsOn = async (db: SchoolDb, sectionId: SectionId, day: string, today = day) =>
+  (await enrolledOn(db, sectionId, day, today)).sort((a, b) =>
+    a.familyName.localeCompare(b.familyName),
+  );
 
 const codesOf = async (db: SchoolDb) => (await school(db)).attendanceCodes;
 
@@ -131,7 +133,7 @@ async function groupRegister(
   const [row] = await (lock ? read.for("update") : read);
   if (!row) throw new ORPCError("NOT_FOUND");
   const group = toGroup(row);
-  const away = await awayOn(db, day);
+  const away = await awayOn(db, day, context.today);
   group.studentIds = group.studentIds.filter((id) => !away.has(id));
   const left = (await leftToOffice(db, [group])).get(group.id) ?? [];
   can.takeGroupRegister(context.viewer, group, left);
@@ -374,7 +376,7 @@ export const attendance = {
     const day = input.date;
     await checkMarks(db, today, day, input.entries);
     await can.takeRegister(context, section.id, day);
-    const onRegister = new Set((await studentsOn(db, section.id, day)).map((s) => s.id));
+    const onRegister = new Set((await studentsOn(db, section.id, day, today)).map((s) => s.id));
     if (input.entries.some((e) => !onRegister.has(e.studentId))) throw new ORPCError("FORBIDDEN");
     await Promise.all(input.entries.map((e) => can.markStudent(context, e.studentId)));
     if (input.entries.length === 0) return { saved: 0 };

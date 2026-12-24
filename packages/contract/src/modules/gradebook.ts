@@ -267,6 +267,14 @@ export const gradebookProcedures = {
         averages: z.record(z.string(), z.number().nullable()),
         /** The teacher's final grade per student ID, which students and parents see in place of the average (issue 203). */
         overrides: z.record(z.string(), z.number()),
+        left: z
+          .array(Person)
+          .optional()
+          .describe("Left the school during the running period: still owed a final grade."),
+        lastDays: z
+          .record(z.string(), z.string())
+          .optional()
+          .describe("Last day at school, by student ID, for those who have gone."),
       }),
     ),
   setFinalGrade: api

@@ -26,6 +26,12 @@ export function useClassRoster(sectionId: SectionId) {
   return useQuery(api.core.roster.queryOptions({ input: { sectionId } }));
 }
 
+/** Those who left the school while in the class, to name an accommodation made before (issue 947). */
+export function useClassDeparted(sectionId: SectionId) {
+  const api = useApi();
+  return useQuery(api.core.departed.queryOptions({ input: { sectionId } }));
+}
+
 /** The quiz as a student sees it, and their attempts. */
 export function useQuizAttempts(assignmentId: string, studentId: string | undefined) {
   const api = useApi();
