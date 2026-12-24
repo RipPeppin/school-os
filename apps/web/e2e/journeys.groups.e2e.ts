@@ -565,7 +565,8 @@ test("on Arabic phones the principal makes a team and its coach takes the regist
   await form.getByRole("button", { name: "إنشاء المجموعة" }).tap();
   await expect(form).toHaveCount(0);
   await principal.getByRole("button", { name: "إضافة طلاب" }).tap();
-  const students = principal.getByRole("dialog", { name: `من في ${team}؟` });
+  // The name is isolated, so a Latin one doesn't reorder the Arabic question.
+  const students = principal.getByRole("dialog", { name: `من في \u2068${team}\u2069؟` });
   await students.getByRole("searchbox", { name: "ابحث عن طالب" }).fill("رقية صديقي");
   await students.getByRole("checkbox", { name: /^رقية صديقي/ }).check();
   await students.getByRole("button", { name: "حفظ طالب واحد" }).tap();

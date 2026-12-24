@@ -71,13 +71,18 @@ function useFlash(personId: PersonId) {
 function FlashLine({ text, onUndo, busy }: { text: string; onUndo?: () => void; busy: boolean }) {
   const { t } = useTranslation();
   const button = useRef<HTMLButtonElement>(null);
+  const line = useRef<HTMLDivElement>(null);
   // A frame later: the pop-up that closed gives focus back to its trigger first.
   useEffect(() => {
-    const frame = requestAnimationFrame(() => button.current?.focus());
+    const frame = requestAnimationFrame(() => (button.current ?? line.current)?.focus());
     return () => cancelAnimationFrame(frame);
   }, []);
   return (
-    <div className="flex flex-wrap items-center gap-3 rounded-xl border bg-card p-3">
+    <div
+      ref={line}
+      tabIndex={-1}
+      className="flex flex-wrap items-center gap-3 rounded-xl border bg-card p-3 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    >
       <statusIcon.done aria-hidden="true" className="size-4 shrink-0" />
       <output className="min-w-0 break-words">{text}</output>
       {onUndo && (
@@ -381,6 +386,11 @@ function BackToGroups() {
  * person may see, with "Take attendance" as the one main button on a meeting day for its staff.
  */
 export function GroupPage({ groupId }: { groupId: string }) {
+  // A new page per group: what one group's page said, with its Undo, never shows on another's.
+  return <OneGroup key={groupId} groupId={groupId} />;
+}
+
+function OneGroup({ groupId }: { groupId: string }) {
   const { t, i18n } = useTranslation();
   const me = useMe();
   const query = useGroup(groupId);
@@ -510,7 +520,7 @@ export function GroupPage({ groupId }: { groupId: string }) {
       />
       {flash && flash.kind !== "deleted" && (
         <FlashLine
-          key={flash.kind}
+          key={flash.kind === "students" ? flash.changeId : flash.kind}
           text={
             flash.kind === "made"
               ? t("groups.made", { name: flash.name })
