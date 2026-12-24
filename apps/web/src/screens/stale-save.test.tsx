@@ -24,6 +24,7 @@ import {
 import i18n from "../lib/i18n.ts";
 import { queryCache } from "../lib/query-cache.ts";
 import { groups as arGroups } from "../locales/ar/groups.ts";
+import { saveDraft } from "@school-os/ui/lib/drafts";
 import { saveProblem as arSaveProblem } from "../locales/ar/saveProblem.ts";
 
 // The quiz, rubric, lunch week and group editors, opened before someone else's change (issue 983).
@@ -522,5 +523,486 @@ describeServer("an editor opened before someone else's change", () => {
     await press(THEIRS);
     await gone();
     expect((await first()).value).toBe("Theirs");
+  });
+
+  it("announcement: a draft keeps its version, loads theirs, then saves mine", async () => {
+    const school = fakeSchool(DEMO.teacher);
+    const { announcements } = school.client;
+    const audience = { scope: "section" as const, sectionId };
+    const { id } = await announcements.create({ audience, title: "Trip", body: "Friday" });
+    const stored = async () => (await announcements.list({ announcementId: id }))[0]!;
+    const theirs = (body: string) => announcements.update({ id, title: "Trip", body });
+    const app = await renderApp(`/classes/${sectionId}/announcements`, school);
+    const message = () => findField("Message");
+    const edit = async () => {
+      await click(await findButton(/^Trip/));
+      await press("Edit announcement");
+    };
+
+    await edit();
+    await type(await message(), "Mine");
+    await press("Cancel");
+    await theirs("Monday");
+    await act(() => app.queryClient.invalidateQueries());
+    // Opened again on the newer notice, the draft is still over what it was typed on.
+    await edit();
+    expect((await message()).value).toBe("Mine");
+    await press("Save");
+    await findText(CHANGED);
+    expect((await stored()).body).toBe("Monday");
+    await press(THEIRS);
+    await gone();
+    expect((await message()).value).toBe("Monday");
+    expect(document.activeElement?.contains(await message())).toBe(true);
+
+    await type(await message(), "Mine again");
+    await theirs("Tuesday");
+    await press("Save");
+    await findText(CHANGED);
+    await press(MINE);
+    await eventually(async () => (await stored()).body === "Mine again", "the save");
+  });
+
+  it("staff group: loads theirs, saves mine, and keeps the name when the group is deleted", async () => {
+    const school = fakeSchool(DEMO.principal);
+    const { core } = school.client;
+    const form = { name: "Hall duty", members: { kind: "teachers" as const }, roles: [] };
+    const { id } = await core.saveGroup(form);
+    const stored = async () => (await core.permissions()).groups.find((g) => g.id === id);
+    const app = await renderApp("/permissions", school);
+    const name = () => findField("Group name");
+
+    await press("Edit Hall duty");
+    await type(await name(), "Mine");
+    await core.saveGroup({ ...form, id, name: "Theirs" });
+    await press("Save");
+    await findText(CHANGED);
+    await press(THEIRS);
+    await gone();
+    expect((await name()).value).toBe("Theirs");
+    expect(document.activeElement?.contains(await name())).toBe(true);
+
+    await type(await name(), "Mine");
+    await core.saveGroup({ ...form, id, name: "Third" });
+    await press("Save");
+    await findText(CHANGED);
+    await press(MINE);
+    await eventually(async () => (await stored())?.name === "Mine", "the save");
+
+    await press("Edit Mine");
+    await type(await name(), "Last");
+    // Its only group, so the list behind the editor empties.
+    for (const other of (await core.permissions()).groups)
+      if (other.id !== id) await core.deleteGroup({ groupId: other.id });
+    await core.deleteGroup({ groupId: id });
+    await act(() => app.queryClient.invalidateQueries());
+    await press("Save");
+    await findText(DELETED);
+    expect((await name()).value).toBe("Last");
+  });
+
+  /** Keeps `procedure`'s calls on their way until the returned function lets them land. */
+  const holding = (school: ReturnType<typeof fakeSchool>, procedure: string) => {
+    let answer = () => {};
+    school.network.heldOnly = procedure;
+    school.network.held = new Promise((resolve) => (answer = resolve));
+    return () => {
+      school.network.held = undefined;
+      return act(async () => answer());
+    };
+  };
+  const shut = (el: Element) => el.getAttribute("aria-disabled") === "true";
+  const described = (el: Element) =>
+    document.getElementById(el.getAttribute("aria-describedby") ?? "")?.textContent;
+
+  it("announcement: Edit is off while its own save is on the way, and no old version returns", async () => {
+    const school = fakeSchool(DEMO.principal);
+    const { announcements } = school.client;
+    const audience = { scope: "section" as const, sectionId };
+    const { id } = await announcements.create({ audience, title: "Held", body: "Friday" });
+    const stored = async () => (await announcements.list({ announcementId: id }))[0]!.body;
+    await renderApp(`/classes/${sectionId}/announcements`, school);
+    const message = () => findField("Message");
+    const button = () => findButton("Edit announcement");
+    const show = async () => click(await findButton(/^Held/));
+    const back = () =>
+      waitFor(() => buttons("Edit announcement").find((b) => !shut(b)), "Edit to come back");
+    const save = async (body: string) => {
+      await type(await message(), body);
+      await press("Save");
+    };
+
+    await show();
+    await click(await button());
+    const land = holding(school, "announcements/update");
+    await save("First");
+    await press("Cancel");
+    await show();
+    expect(shut(await button())).toBe(true);
+    expect(described(await button())).toBe("Saving…");
+    await click(await button());
+    expect(document.querySelector("textarea")).toBeNull();
+    await land();
+
+    await click(await back());
+    await type(await message(), "Second");
+    await press("Cancel");
+    await show();
+    await click(await back());
+    expect((await message()).value).toBe("Second");
+    const fail = holding(school, "announcements/update");
+    await press("Save");
+    await press("Cancel");
+    await show();
+    expect(shut(await button())).toBe(true);
+    expect(queryText(CHANGED)).toBe(false);
+    school.network.refuse = "announcements/update";
+    await fail();
+    await click(await back());
+    school.network.refuse = undefined;
+    await press("Save");
+    await eventually(async () => (await stored()) === "Second", "the save after a failed one");
+    expect(queryText(CHANGED)).toBe(false);
+
+    await waitFor(() => !document.querySelector("textarea"), "the editor to close");
+    await show();
+    await click(await back());
+    await type(await message(), "Mine");
+    await announcements.update({ id, title: "Held", body: "Theirs" });
+    await press("Save");
+    await findText(CHANGED);
+    expect(await stored()).toBe("Theirs");
+  });
+
+  it("staff group: Edit is off but keeps focus while its own save is on the way", async () => {
+    const school = fakeSchool(DEMO.principal);
+    const { core } = school.client;
+    const form = { name: "Gate", members: { kind: "teachers" as const }, roles: [] };
+    const { id } = await core.saveGroup(form);
+    const stored = async () => (await core.permissions()).groups.find((g) => g.id === id)!.name;
+    await renderApp("/permissions", school);
+    const box = () => findField("Group name");
+    const button = (name: string) => findButton(`Edit ${name}`);
+    const back = (name: string) =>
+      waitFor(() => buttons(`Edit ${name}`).find((b) => !shut(b)), "Edit to come back");
+    const sendThenCancel = async (name: string, next: string) => {
+      // As a real click does, which this one doesn't.
+      const opener = await back(name);
+      opener.focus();
+      await click(opener);
+      await type(await box(), next);
+      const land = holding(school, "core/saveGroup");
+      await press("Save");
+      await press("Cancel");
+      expect(shut(await button(name))).toBe(true);
+      expect(described(await button(name))).toBe("Saving…");
+      await eventually(
+        async () => document.activeElement === (await button(name)),
+        "focus to return to Edit",
+      );
+      await click(await button(name));
+      expect(document.querySelector("[role=dialog]")).toBeNull();
+      return land;
+    };
+
+    await (
+      await sendThenCancel("Gate", "Gate one")
+    )();
+    const fail = await sendThenCancel("Gate one", "Lost");
+    school.network.refuse = "core/saveGroup";
+    await fail();
+    await click(await back("Gate one"));
+    school.network.refuse = undefined;
+    await type(await box(), "Gate two");
+    await press("Save");
+    await eventually(async () => (await stored()) === "Gate two", "the save");
+    expect(queryText(CHANGED)).toBe(false);
+
+    await click(await back("Gate two"));
+    await type(await box(), "Mine");
+    await core.saveGroup({ ...form, id, name: "Theirs" });
+    await press("Save");
+    await findText(CHANGED);
+    expect(await stored()).toBe("Theirs");
+    const land = holding(school, "core/permissions");
+    await press(THEIRS);
+    expect(shut(await findButton(MINE))).toBe(true);
+    await land();
+    await gone();
+  });
+
+  it("student group: a late save leaves the editor opened since", async () => {
+    const school = fakeSchool(DEMO.principal);
+    const { groups } = school.client;
+    const { id } = await groups.save({
+      name: "Gardeners",
+      kindId: "activity",
+      ownerId: DEMO.principal,
+      staffIds: [],
+      studentIds: [],
+      schedule: null,
+    });
+    const app = await renderApp(`/groups/${id}`, school);
+    await press("Change the group");
+    await type(await findField("Name"), "Growers");
+    const land = holding(school, "groups/save");
+    await press("Save");
+    await press("Close");
+    await press("Change the group");
+    await land();
+    await eventually(async () => app.queryClient.isMutating() === 0, "the first save to finish");
+    expect(await findField("Name")).toBeTruthy();
+  });
+
+  /** A section notice by the principal, and its class page or direct link, ready to edit. */
+  const notice = async (title: string, link = false) => {
+    const school = fakeSchool(DEMO.principal);
+    const { announcements } = school.client;
+    const audience = { scope: "section" as const, sectionId };
+    const { id } = await announcements.create({ audience, title, body: "Friday" });
+    const stored = async () => (await announcements.list({ announcementId: id }))[0]!;
+    const path = link ? `/?announcement=${id}` : `/classes/${sectionId}/announcements`;
+    const app = await renderApp(path, school);
+    const show = async () => click(await findButton(new RegExp(`^${title}`)));
+    const edit = async () => {
+      await show();
+      await click(
+        await waitFor(() => buttons("Edit announcement").find((b) => !shut(b)), "Edit to be ready"),
+      );
+    };
+    const theirs = (next: { title: string; body: string }) => announcements.update({ id, ...next });
+    return { school, app, id, stored, show, edit, theirs };
+  };
+  const value = async (label: string) => (await findField(label)).value;
+  const write = async (label: string, text: string) => type(await findField(label), text);
+
+  it.each([
+    [false, "Save"],
+    [true, "Save"],
+    [false, THEIRS],
+    [true, THEIRS],
+  ])(
+    "announcement: the only notice is deleted meanwhile, direct link %s, found by %s",
+    async (link, found) => {
+      const title = `Only ${link} ${found === THEIRS}`;
+      const { school, id, edit, theirs } = await notice(title, link);
+      const { announcements } = school.client;
+      for (const other of await announcements.list({}))
+        if (other.audience.scope === "section" && other.id !== id)
+          await announcements.delete({ id: other.id });
+      await edit();
+      await write("Message", "Mine");
+      if (found === THEIRS) {
+        await theirs({ title, body: "Theirs" });
+        await press("Save");
+        await findText(CHANGED);
+      }
+      await announcements.delete({ id });
+      await press(found);
+      await findText(DELETED);
+      await waitFor(() => !queryText(title), "the notice to leave the list");
+      expect(await value("Message")).toBe("Mine");
+    },
+  );
+
+  it.each([false, true])(
+    "announcement: a teacher can save after Urgent is taken off, editor left open: %s",
+    async (open) => {
+      const school = fakeSchool(DEMO.teacher);
+      const { announcements } = school.client;
+      const audience = { scope: "section" as const, sectionId };
+      const title = `Urgent ${open}`;
+      const { id } = await announcements.create({ audience, title, body: "Friday" });
+      const stored = async () => (await announcements.list({ announcementId: id }))[0]!;
+      const principal = async (urgent: boolean) => {
+        school.viewAs(DEMO.principal);
+        await announcements.update({ id, title, body: "Friday", urgent });
+        school.viewAs(DEMO.teacher);
+      };
+      await principal(true);
+      const app = await renderApp(`/classes/${sectionId}/announcements`, school);
+      const edit = async () => {
+        await click(await findButton(new RegExp(title)));
+        await press("Edit announcement");
+      };
+      await edit();
+      await write("Message", "Mine");
+      if (!open) await press("Cancel");
+      await principal(false);
+      if (!open) {
+        await act(() => app.queryClient.invalidateQueries());
+        await edit();
+      }
+      await press("Save");
+      await findText(CHANGED);
+      await press(MINE);
+      await eventually(async () => (await stored()).body === "Mine", "the save");
+      expect((await stored()).urgent).toBe(false);
+    },
+  );
+
+  it("announcement: after loading theirs, a draft never carries older text", async () => {
+    const { stored, edit, theirs } = await notice("Lost work");
+    await edit();
+    await write("Message", "Mine");
+    await theirs({ title: "Their title", body: "Their message" });
+    await press("Save");
+    await findText(CHANGED);
+    await press(THEIRS);
+    await gone();
+    await write("Message", "Mine on theirs");
+    await press("Cancel");
+    // The list behind shows theirs too.
+    await click(await findButton(/^Their title/));
+    await press("Edit announcement");
+    expect(await value("Title")).toBe("Their title");
+    expect(await value("Message")).toBe("Mine on theirs");
+    await press("Save");
+    await eventually(async () => (await stored()).body === "Mine on theirs", "the save");
+    expect((await stored()).title).toBe("Their title");
+  });
+
+  it.each([false, true])(
+    "announcement: a draft from before one object, on a notice edited since: %s",
+    async (edited) => {
+      const school = fakeSchool(DEMO.principal);
+      const { announcements } = school.client;
+      const audience = { scope: "section" as const, sectionId };
+      const title = `Old draft ${edited}`;
+      const { id } = await announcements.create({ audience, title, body: "Friday" });
+      if (edited) await announcements.update({ id, title, body: "Newer" });
+      await renderApp(`/classes/${sectionId}/announcements`, school);
+      saveDraft(localStorage, `announcement:${id}:body`, "Typed before");
+      await click(await findButton(new RegExp(`^${title}`)));
+      await press("Edit announcement");
+      expect(await value("Message")).toBe("Typed before");
+      await press("Save");
+      if (edited) await findText(CHANGED);
+      else await findText("Saved");
+      expect((await announcements.list({ announcementId: id }))[0]!.body).toBe(
+        edited ? "Newer" : "Typed before",
+      );
+    },
+  );
+
+  it.each(["", "announcements/list"])(
+    "announcement link: loading theirs keeps the editor, with %s failing",
+    async (failing) => {
+      const { school, edit, theirs } = await notice(`Linked ${failing.length}`, true);
+      await edit();
+      await write("Message", "Mine");
+      await theirs({ title: `Linked ${failing.length}`, body: "Theirs" });
+      await press("Save");
+      await findText(CHANGED);
+      const land = holding(school, "announcements/list");
+      await press(THEIRS);
+      expect(await value("Message")).toBe("Mine");
+      if (failing) school.network.lost = failing;
+      await land();
+      if (failing) await findText("The other version didn't load");
+      else await gone();
+      expect(await value("Message")).toBe(failing ? "Mine" : "Theirs");
+    },
+  );
+
+  // A refused read drops what its query held (issue 981): it must not be the page's own.
+  it("announcement link: loading theirs keeps the editor when it is refused", async () => {
+    const { school, edit, theirs } = await notice("Refused link", true);
+    await edit();
+    await write("Message", "Mine");
+    await theirs({ title: "Refused link", body: "Theirs" });
+    await press("Save");
+    await findText(CHANGED);
+    school.network.refuse = "announcements/list";
+    await press(THEIRS);
+    await findText("The other version didn't load");
+    expect(await value("Message")).toBe("Mine");
+  });
+
+  it("staff group: loading theirs keeps the editor when it is refused", async () => {
+    const school = fakeSchool(DEMO.principal);
+    const { core } = school.client;
+    const form = { name: "Refused duty", members: { kind: "teachers" as const }, roles: [] };
+    const { id } = await core.saveGroup(form);
+    await renderApp("/permissions", school);
+    await press("Edit Refused duty");
+    await write("Group name", "Mine");
+    await core.saveGroup({ ...form, id, name: "Their refused duty" });
+    await press("Save");
+    await findText(CHANGED);
+    school.network.refuse = "core/permissions";
+    await press(THEIRS);
+    await findText("The other version didn't load");
+    expect(await value("Group name")).toBe("Mine");
+  });
+
+  it("announcement: a save whose answer is lost is still the person's own", async () => {
+    const { school, stored, edit } = await notice("Answer lost");
+    await edit();
+    await write("Message", "First");
+    school.network.lost = "announcements/update";
+    await press("Save");
+    await press("Cancel");
+    await eventually(async () => (await stored()).body === "First", "the save to land");
+    school.network.lost = undefined;
+    await edit();
+    await write("Message", "Second");
+    await press("Save");
+    await eventually(async () => (await stored()).body === "Second", "the next save");
+    expect(queryText(CHANGED)).toBe(false);
+  });
+
+  it("staff group: a save whose answer is lost is still the person's own", async () => {
+    const school = fakeSchool(DEMO.principal);
+    const { core } = school.client;
+    await core.saveGroup({ name: "Bus", members: { kind: "teachers" }, roles: [] });
+    await renderApp("/permissions", school);
+    const open = async (name: string) =>
+      click(
+        await waitFor(
+          () => buttons(`Edit ${name}`).find((b) => !shut(b)),
+          `Edit ${name} to be ready`,
+        ),
+      );
+    await open("Bus");
+    await write("Group name", "Bus one");
+    school.network.lost = "core/saveGroup";
+    await press("Save");
+    await press("Cancel");
+    await findButton("Edit Bus one");
+    school.network.lost = undefined;
+    await open("Bus one");
+    await write("Group name", "Bus two");
+    await press("Save");
+    await findButton("Edit Bus two");
+    expect(queryText(CHANGED)).toBe(false);
+  });
+
+  it("student group: a late save leaves newer typing", async () => {
+    const school = fakeSchool(DEMO.principal);
+    const { groups } = school.client;
+    const { id } = await groups.save({
+      name: "Weavers",
+      kindId: "activity",
+      ownerId: DEMO.principal,
+      staffIds: [],
+      studentIds: [],
+      schedule: null,
+    });
+    const app = await renderApp(`/groups/${id}`, school);
+    await press("Change the group");
+    await write("Name", "Sent");
+    const land = holding(school, "groups/save");
+    await press("Save");
+    await press("Close");
+    await press("Change the group");
+    await press("Throw away changes");
+    await press("Change the group");
+    await write("Name", "Typed since");
+    await land();
+    await eventually(async () => app.queryClient.isMutating() === 0, "the first save to finish");
+    await press("Close");
+    await press("Change the group");
+    expect(await value("Name")).toBe("Typed since");
   });
 });

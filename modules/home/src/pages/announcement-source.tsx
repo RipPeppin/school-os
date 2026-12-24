@@ -7,20 +7,25 @@ import { QueryError } from "@school-os/ui/components/query-error";
 import { useAnnouncements, useMe } from "../hooks.ts";
 import { AnnouncementList } from "../widgets/announcement-list.tsx";
 
+/** Failures that say nothing about who may read the notice. */
+const lost = ["network", "server", "unknown"];
+
 export default function AnnouncementSource({ id }: { id: string }) {
   const { t } = useTranslation();
   const me = useMe();
   const query = useAnnouncements(undefined, id);
+  // Only once the server has answered since this page opened. A later load keeps what is shown, so
+  // that an editor opened from it stays; a refusal still replaces it.
+  const shown = query.isFetchedAfterMount && query.data;
   return (
     <Page width="narrow">
       <PageHeader title={t("home.announcements")} />
-      {/* A refresh keeps the notice, with its edit pop-up; `gcTime: 0` means a new visit has none. */}
-      {query.data ? (
-        <AnnouncementList items={query.data} today={me.today} full />
-      ) : query.isError ? (
+      {query.isError && !(shown && lost.includes(errorKind(query.error))) ? (
         <QueryError kind={errorKind(query.error)} onRetry={query.refetch} />
-      ) : (
+      ) : !shown ? (
         <ListSkeleton rows={1} />
+      ) : (
+        <AnnouncementList items={shown} today={me.today} full />
       )}
     </Page>
   );

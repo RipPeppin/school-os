@@ -1,6 +1,6 @@
 // The only file in this module that talks to the API (ADR 0002).
 // shortcut: home reads every area's procedures from here; move each area's hooks to its module when that module is ported.
-import { errorKind } from "@school-os/contract";
+import { canMarkUrgent, errorKind } from "@school-os/contract";
 import { useSyncExternalStore } from "react";
 import {
   onlineManager,
@@ -8,9 +8,11 @@ import {
   useQuery,
   useQueryClient,
   useSuspenseQuery,
+  useMutationState,
 } from "@tanstack/react-query";
 import type { AnnouncementAudience, MemoPreviewReader } from "@school-os/contract";
 import {
+  readNow,
   useApi,
   usePrintSettings,
   useRefreshForPrint as useRefreshScopesForPrint,
@@ -85,6 +87,22 @@ export function useAnnouncements(studentId?: string, announcementId?: string) {
   });
 }
 
+/** One announcement as it is stored now; null once it is gone. */
+export function useLoadAnnouncement() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  const refresh = useRefreshAnnouncements();
+  return async (announcementId: string) => {
+    const [now] = await readNow(
+      queryClient,
+      api.announcements.list.queryOptions({ input: { announcementId } }),
+    );
+    // The page behind shows the older text until then.
+    void refresh();
+    return now ?? null;
+  };
+}
+
 /** How many families, or staff, a post to this audience reaches; nothing is fetched while it is unknown. */
 export function useAnnouncementReach(audience: AnnouncementAudience | null) {
   const api = useApi();
@@ -128,9 +146,32 @@ export function useCreateAnnouncement() {
 
 export function useUpdateAnnouncement() {
   const api = useApi();
-  return useMutation(
-    api.announcements.update.mutationOptions({ onSuccess: useRefreshAnnouncements() }),
-  );
+  const me = useMe();
+  const load = useLoadAnnouncement();
+  // After a failure too: a save can land and its answer be lost.
+  const options = api.announcements.update.mutationOptions({
+    onSettled: useRefreshAnnouncements(),
+  });
+  return useMutation({
+    ...options,
+    mutationFn: async (input: Parameters<typeof api.announcements.update.call>[0]) => {
+      // Urgent that someone else took off since: sent again by a person who may not set it, every
+      // save would be refused.
+      const off =
+        input.urgent && !canMarkUrgent(me.person) && (await load(input.id))?.urgent === false;
+      return api.announcements.update.call(off ? { ...input, urgent: false } : input);
+    },
+  });
+}
+
+/** Whether an edit of this one is on its way: until then what is on screen is from before it. */
+export function useSavingAnnouncement(id: string | undefined) {
+  const mutationKey = useApi().announcements.update.mutationKey();
+  const sent = useMutationState({
+    filters: { mutationKey, status: "pending" },
+    select: ({ state }) => state.variables,
+  });
+  return sent.some((v) => typeof v === "object" && !!v && "id" in v && v.id === id);
 }
 
 export function useDeleteAnnouncement() {

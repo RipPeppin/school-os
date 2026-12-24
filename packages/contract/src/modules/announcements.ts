@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { apiErrors } from "../errors.ts";
 import { ByStudent, api, id, postRead } from "../procedure.ts";
 import { IsoDateTime, SchoolScoped } from "../record.ts";
 import { Audience, Person, PersonId } from "../schemas.ts";
@@ -47,6 +48,8 @@ export const AnnouncementCard = Announcement.extend({
   courseName: z.string().optional(),
   /** The staff group's or group's name for a group notice; unset once the group is deleted. */
   groupName: z.string().optional(),
+  /** Only for who may change it: send it with an edit, so newer changes aren't replaced unasked. */
+  version: z.string().optional(),
 });
 
 export type AnnouncementAudience = z.infer<typeof AnnouncementAudience>;
@@ -117,8 +120,8 @@ export const announcementsProcedures = {
   /** The author changes the text; the audience stays. */
   update: api
     .route({ method: "PATCH", path: "/announcements/{id}", summary: "Edit an announcement" })
-    .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
-    .input(AnnouncementInput.extend({ id }))
+    .errors({ FORBIDDEN: {}, NOT_FOUND: {}, BAD_REQUEST: apiErrors.BAD_REQUEST })
+    .input(AnnouncementInput.extend({ id, version: z.string().optional() }))
     .output(AnnouncementCard),
   /** A staff member opened a staff notice meant for them (issue 470). Family notices keep no read marks. */
   markRead: api

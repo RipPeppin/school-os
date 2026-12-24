@@ -5,7 +5,7 @@ import {
   isStaffNotice,
   holds,
 } from "@school-os/contract";
-import { useState } from "react";
+import { useState, useId } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@school-os/ui/components/button";
 import {
@@ -29,6 +29,7 @@ import {
   useMe,
   useRemindAnnouncement,
   useStaffGroups,
+  useSavingAnnouncement,
 } from "../hooks.ts";
 import { AnnouncementDialog } from "./announcement-form.tsx";
 
@@ -47,6 +48,7 @@ export function AnnouncementList({
   full = false,
   showAudience = true,
   quiet = false,
+  none,
 }: {
   items: AnnouncementCard[];
   today: string;
@@ -56,6 +58,8 @@ export function AnnouncementList({
   showAudience?: boolean;
   /** No card around each, for where other things come first. */
   quiet?: boolean;
+  /** What to say when there are none, if not the usual words. */
+  none?: string;
 }) {
   const { t } = useTranslation();
   const me = useMe();
@@ -65,6 +69,8 @@ export function AnnouncementList({
   const [editing, setEditing] = useState<AnnouncementCard | null>(null);
   const [confirming, setConfirming] = useState(false);
   const open = items.find((a) => a.id === openId) ?? null;
+  const saving = useSavingAnnouncement(open?.id);
+  const savingId = useId();
   const groups = useStaffGroups(
     open?.audience.scope === "staffGroup" &&
       holds(me.person, "postStaffChannel") &&
@@ -129,11 +135,19 @@ export function AnnouncementList({
     remove.reset();
   };
 
-  if (items.length === 0)
-    return <p className="text-sm text-muted-foreground">{t("announcements.none")}</p>;
+  // Never an early return: an open editor stays, with its text, when the last notice is deleted.
   return (
     <>
-      <ul className={cn("flex flex-col", quiet ? "divide-y border-y" : "gap-3")}>
+      {items.length === 0 && (
+        <p className="text-sm text-muted-foreground">{none ?? t("announcements.none")}</p>
+      )}
+      <ul
+        className={cn(
+          "flex flex-col",
+          quiet ? "divide-y border-y" : "gap-3",
+          items.length === 0 && "hidden",
+        )}
+      >
         {items.slice(0, limit).map((a) => {
           const Icon = a.urgent ? messageIcon.urgent : messageIcon.announcement;
           return (
@@ -231,8 +245,18 @@ export function AnnouncementList({
                     <Button variant="ghost" onClick={() => setConfirming(true)}>
                       {t("announcements.delete")}
                     </Button>
+                    {saving && (
+                      <p id={savingId} className="self-center text-sm text-muted-foreground">
+                        {t("announcements.saving")}
+                      </p>
+                    )}
+                    {/* Focusable while off, so it can be found and says why. */}
                     <Button
                       variant="outline"
+                      aria-describedby={saving ? savingId : undefined}
+                      disabled={saving}
+                      focusableWhenDisabled
+                      className="aria-disabled:opacity-50"
                       onClick={() => {
                         setEditing(open);
                         show(null);
