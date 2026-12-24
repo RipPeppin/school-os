@@ -659,8 +659,12 @@ export type ImportPlan = {
   changes: ImportChange[];
 };
 
+type Named = { givenName: string; familyName: string; existingId?: PersonId | undefined };
+/** A change while the plan is made: who it is about, named once every row's updates are known. */
+type Draft = Omit<ImportChange, "name" | "child"> & { name: string | Named; child?: Named };
+
 /** How much a row does to a student: their details, only their stored ID, or nothing. */
-const weight = (c: ImportChange) => (c.action === "skip" ? 0 : c.reason === "matched" ? 1 : 2);
+const weight = (c: Draft) => (c.action === "skip" ? 0 : c.reason === "matched" ? 1 : 2);
 
 /** What a commit adds, from the rows and the decided families. Storage-free, so every server adds the same. */
 export function planImport(
@@ -671,9 +675,7 @@ export function planImport(
   known: KnownRecords = {},
   sameAs: ReadonlyMap<number, PersonId> = new Map(),
 ): ImportPlan {
-  const changes: ImportChange[] = [];
-  const fullName = (p: { givenName: string; familyName: string }) =>
-    `${p.givenName} ${p.familyName}`.trim();
+  const changes: Draft[] = [];
   // One person per email address (sign-in finds people by it): a new guardian whose address someone
   // already has is added without it, keeping their phone.
   const taken = new Set(existing.flatMap((p) => normalizeEmail(p.email) ?? []));
@@ -689,6 +691,12 @@ export function planImport(
   const studentAt = new Map<PersonId, number>();
   const guardianAt = new Map<PersonId, number>();
   const updates = new Map<PersonId, ImportPlan["updates"][number]>();
+  /** Someone here goes by their account's name as the import leaves it, never by the file's. */
+  const nameOf = (p: Named) => {
+    const { givenName, familyName } =
+      (p.existingId && (updates.get(p.existingId) ?? here.byId.get(p.existingId))) || p;
+    return `${givenName} ${familyName}`.trim();
+  };
   const linking = new Set<string>();
   const linkedParents = new Set<PersonId>();
   const joining = new Set<string>();
@@ -773,11 +781,11 @@ export function planImport(
           [before.id],
           theirs.map(({ id }) => id),
         ).some((r) => !here.hasRef(r));
-      const change: ImportChange = {
+      const change: Draft = {
         line: s.line,
         record: "student",
         action: !before ? "create" : same && !matched ? "skip" : "update",
-        name: fullName(s),
+        name: s,
         ...(same ? { reason: matched ? "matched" : "unchanged" } : {}),
         ...(before && !same ? { gradeLevel: s.gradeLevel } : {}),
         ...(before && !same && edited.has(before.id) ? { flag: "editedSinceImport" as const } : {}),
@@ -810,7 +818,7 @@ export function planImport(
         line: g.line,
         record: "guardian",
         action: g.existingId ? "skip" : "create",
-        name: fullName(g),
+        name: g,
         ...(g.existingId ? { reason: "alreadyHere" } : {}),
       });
     }
@@ -830,8 +838,8 @@ export function planImport(
           line: Math.max(g.line, s.line),
           record: "link",
           action: "create",
-          name: fullName(g),
-          child: fullName(s),
+          name: g,
+          child: s,
           flag: "newLink",
         });
       }
@@ -845,7 +853,7 @@ export function planImport(
         line: p.line,
         record: "family",
         action: "update",
-        name: fullName(p),
+        name: p,
         reason: "joinsFamily",
       });
     }
@@ -862,7 +870,17 @@ export function planImport(
   const rowsSkipped = [...skipLines]
     .sort((a, b) => a - b)
     .map((line) => ({ line, code: "decidedSkip" as const }));
-  return { families: planned, updates: [...updates.values()], newParents, rowsSkipped, changes };
+  return {
+    families: planned,
+    updates: [...updates.values()],
+    newParents,
+    rowsSkipped,
+    changes: changes.map(({ child, name, ...c }) => ({
+      ...c,
+      name: typeof name === "string" ? name : nameOf(name),
+      ...(child && { child: nameOf(child) }),
+    })),
+  };
 }
 
 /** The whole commit decision: read the file, propose families, apply the office's decisions. */

@@ -343,6 +343,56 @@ describePostgres("import on PostgreSQL", () => {
     }
   });
 
+  it("names the accounts that end up linked, whatever name the file has for them", async () => {
+    const t = index.schoolSchema;
+    const office = await as(DEMO.office);
+    const file = (...rows: string[]) =>
+      [`student_id,${IMPORT_COLUMNS.join(",")}`, ...rows].join("\n");
+    const links = async () => {
+      const people = await schoolDb.select().from(t.person);
+      const names = new Map(people.map((p) => [p.id, `${p.givenName} ${p.familyName}`]));
+      const rows = await schoolDb.select().from(t.guardianship);
+      return new Map(
+        rows.map((l) => [l.id, [names.get(l.guardianId), names.get(l.studentId)] as const]),
+      );
+    };
+    const run = async (sheet: string) => {
+      const { uncertain } = await office.imports.preview({ csv: sheet, decisions: {} });
+      const decisions = Object.fromEntries(uncertain.map((u) => [u.id, "add" as const]));
+      const check = await office.imports.preview({ csv: sheet, decisions });
+      const before = await links();
+      await office.imports.commit({ csv: sheet, decisions });
+      const added = [...(await links())].filter(([id]) => !before.has(id)).map(([, pair]) => pair);
+      const listed = check.changes.filter((c) => c.record === "link").map((c) => [c.name, c.child]);
+      expect(listed).toEqual(added);
+      return added;
+    };
+    const anne = "Anne,North,anne968@example.org,";
+    await office.imports.commit({
+      decisions: {},
+      csv: file(
+        `N-A,Jo,North,4,${anne}`,
+        `N-B,Beth,North,4,${anne}`,
+        "N-C,Cara,North,2,Mark,South,mark968@example.org,",
+        "N-D,Dana,West,2,Mark,West,west968@example.org,",
+      ),
+    });
+    // Ordinary: the file has the names already here.
+    expect(await run(file("N-D,Dana,West,2,Mark,South,mark968@example.org,"))).toEqual([
+      ["Mark South", "Dana West"],
+    ]);
+    // The row says West, but the email is Mark South's.
+    expect(await run(file("N-B,Beth,North,4,Mark,West,mark968@example.org,"))).toEqual([
+      ["Mark South", "Beth North"],
+    ]);
+    // A later row, in another family, renames the child.
+    expect(
+      await run(
+        file("N-A,Beth,North,4,Mark,South,mark968@example.org,", `N-A,Joseph,North,4,${anne}`),
+      ),
+    ).toEqual([["Mark South", "Joseph North"]]);
+  });
+
   it("saves the value the check shows when a child's rows disagree, as one update", async () => {
     const t = index.schoolSchema;
     const office = await as(DEMO.office);

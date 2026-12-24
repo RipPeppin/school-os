@@ -369,6 +369,43 @@ describe("re-running an import", () => {
     }
   });
 
+  it("names people here as they will be after the import, on every line", () => {
+    const names = (plan: ReturnType<typeof importPlanFor>) =>
+      plan.changes.map((c) => [c.record, c.reason, c.name, c.child]);
+    // The email is Huda Najjar's.
+    const other = "Huda,Okafor,huda@example.org,";
+    const teacher: Person = { ...huda, roles: ["teacher"] };
+    expect(names(importPlanFor(withId(`S-8,Amal,Okafor,1,${other}`), [teacher], {}))).toEqual([
+      ["family", undefined, "Okafor family", undefined],
+      ["student", undefined, "Amal Okafor", undefined],
+      ["guardian", "becomesParent", "Huda Najjar", undefined],
+    ]);
+    // Joining a family, in a family read before the row that renames the child.
+    const maryam: Person = { ...yusuf, id: PersonId.parse("p-maryam"), givenName: "Maryam" };
+    const file = withId(
+      `S-1,Yusuf,Najjar,3,${other}`,
+      `S-2,Maryam,Najjar,3,${other}`,
+      "S-2,Miriam,Najjar,3,Sami,Haddad,sami@example.org,",
+    );
+    const here = {
+      refs: [
+        ...known.refs,
+        { kind: "person" as const, source: "csv", sourceId: "S-2", recordId: maryam.id },
+      ],
+      families: known.families,
+      links: [...known.links, { guardianId: huda.id, studentId: maryam.id }],
+    };
+    expect(names(importPlanFor(file, [yusuf, maryam, huda], {}, here))).toEqual([
+      ["student", "matched", "Yusuf Najjar", undefined],
+      ["student", undefined, "Miriam Najjar", undefined],
+      ["guardian", "alreadyHere", "Huda Najjar", undefined],
+      ["family", "joinsFamily", "Miriam Najjar", undefined],
+      ["family", undefined, "Haddad family", undefined],
+      ["guardian", undefined, "Sami Haddad", undefined],
+      ["link", undefined, "Sami Haddad", "Miriam Najjar"],
+    ]);
+  });
+
   it("lists someone here who becomes a parent once, by a link when there is one", () => {
     const teacher: Person = { ...huda, roles: ["teacher"] };
     const first = "S-8,Amal,Najjar,1,Huda,Najjar,huda@example.org,";
