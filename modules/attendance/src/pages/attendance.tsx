@@ -15,6 +15,7 @@ import { longDate, personName } from "@school-os/ui/lib/format";
 import { attendanceIcon } from "@school-os/ui/lib/icons";
 
 import {
+  type NewMark,
   type RegisterOf,
   useKeepsRegister,
   usePendingMarks,
@@ -108,7 +109,7 @@ function Register({ of }: { of: RegisterOf }) {
   };
   const keepsRegister = useKeepsRegister();
   /** The saved mark each choice was made over, so one that changed since shows beside the choice. */
-  const [over, setOver] = useState<Record<string, AttendanceStatus | undefined>>({});
+  const [over, setOver] = useState<Record<string, AttendanceStatus | null | undefined>>({});
   const replaces = (id: string) => {
     const saved = savedOf(id);
     return marks[id] && saved && saved !== marks[id] && saved !== over[id] ? saved : undefined;
@@ -118,9 +119,9 @@ function Register({ of }: { of: RegisterOf }) {
    * newer one unseen (issue 1002). A class's own staff send none: their mark, also one sent late, stands.
    */
   const wasOf = (id: string) => {
-    if (!keepsRegister) return {};
+    if (!keepsRegister) return undefined;
     const mark = waiting[id];
-    return { was: mark ? mark.was : (rowOf(id)?.status ?? null) };
+    return mark ? mark.was : (rowOf(id)?.status ?? null);
   };
   const statusOf = (id: string) => marks[id] ?? savedOf(id) ?? "present";
   /**
@@ -208,13 +209,13 @@ function Register({ of }: { of: RegisterOf }) {
               date: today.data.date,
               // Only what differs from the saved mark, so a register someone else also has open keeps
               // their marks. A student nobody marked goes as a default, which never replaces one.
-              entries: mine.flatMap(({ student: { id } }) => {
+              entries: mine.flatMap(({ student: { id } }): NewMark[] => {
                 const chosen = marks[id];
                 if (!chosen)
                   return savedOf(id) ? [] : [{ studentId: id, status: "present", byDefault: true }];
                 return chosen === savedOf(id) && settled(id)
                   ? []
-                  : [{ studentId: id, status: chosen, ...wasOf(id) }];
+                  : [{ studentId: id, status: chosen, was: wasOf(id) }];
               }),
             });
           }}

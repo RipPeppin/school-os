@@ -254,6 +254,57 @@ describeServer("a register two people have open", () => {
     await findButton("Save: 2 not present");
   });
 
+  it.each([
+    [
+      "a class",
+      async () => {
+        const register = await classRegister("staff-homeroom-2");
+        register.school.viewAs(DEMO.office);
+        return register;
+      },
+    ],
+    ["a group", () => groupRegister("office")],
+  ])("shows the office a mark changed meanwhile before it replaces it, in %s", async (_, open) => {
+    const { school, path, read, take } = await open();
+    const { date, entries } = await read();
+    const first = entries[0]!;
+    const mark = (status: AttendanceStatus) =>
+      take(date, [{ studentId: first.student.id, status }]);
+    await take(
+      date,
+      entries.map((e) => ({ studentId: e.student.id, status: "present" })),
+    );
+    await renderApp(path, school);
+    const row = await findGroup(nameOf(first));
+    await mark("tardy");
+    await click(await findMark("Excused", row));
+    expect(queryText("Already saved as")).toBe(false);
+    await click(await findButton("Save: 1 not present"));
+    await findText("Not saved: someone else changed a mark.");
+    await findText("Already saved as Late. Your mark replaces it when you save.");
+    expect((await read()).entries[0]?.status).toBe("tardy");
+    expect(shownIn(await findGroup(nameOf(first)))).toBe("Excused");
+    await click(await findButton("Save: 1 not present"));
+    await savedOnce(read, first.student.id, "excused");
+    await waitFor(() => !queryText("Already saved as"), "the note to go");
+  });
+
+  it("tells a class's teacher when the office set the day, so their mark counts for the class only", async () => {
+    const { school, path, read, take } = await classRegister("staff-homeroom-2");
+    const { date, entries } = await read();
+    const { student } = entries[1]!;
+    const { attendance } = fakeSchool(DEMO.office).client;
+    const { records } = await attendance.forStudent({ studentId: student.id });
+    const was = records.find((r) => r.date === date)?.status ?? null;
+    const day = { studentId: student.id, date, sectionId: null, reason: "Letter on file" };
+    await attendance.correct({ ...day, status: "excused", was });
+    await renderApp(path, school);
+    await findText("The office set Excused for the whole day.");
+    await take(date, [{ studentId: student.id, status: "present" }]);
+    const after = await attendance.forStudent({ studentId: student.id });
+    expect(after.records.find((r) => r.date === date)?.status).toBe("excused");
+  });
+
   it("keeps newer marks when a save that waited offline arrives, unless its mark was chosen", async () => {
     const { school, path, read } = await groupRegister("runner");
     school.queue.setOwner(DEMO.teacher);
@@ -775,5 +826,22 @@ describeServer("absences the office and parents see", () => {
     await findText("Reason saved");
     await waitFor(() => queryText("Reason given"), "the absence to show as explained");
     expect(await reasonOf()).toBe("Dentist");
+  });
+
+  it("saves the office's reason without the mark its page still shows, and says the mark changed", async () => {
+    const child = PersonId.parse("student-1");
+    await markInClass(child, "absent");
+    onTestFinished(() => markInClass(child, "present"));
+    const school = fakeSchool(DEMO.office);
+    await renderApp("/", school);
+    // Her father gave a reason above, so the office adds its own under Correct.
+    await click(await findButton("Correct: Layla Zaman"));
+    const reason = await findField("Reason Layla Zaman is away");
+    await markInClass(child, "tardy");
+    await type(reason, "Bus was late");
+    await act(async () => reason.closest("form")!.requestSubmit());
+    await findText("Layla Zaman's mark changed after you opened this page. It is now Late.");
+    const { records } = await school.client.attendance.forStudent({ studentId: child });
+    expect(records[0]).toMatchObject({ status: "tardy", reason: "Bus was late" });
   });
 });

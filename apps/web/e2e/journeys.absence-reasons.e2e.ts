@@ -281,3 +281,66 @@ test("a teacher whose own child is absent gives the reason from their Home @staf
   await open(daniel, "/");
   await expect(layla).toHaveCount(0);
 });
+
+test("the office's reason from a page opened earlier leaves the teacher's correction, and a changed mark is shown first @staffing", async ({
+  as,
+}) => {
+  const f = family();
+  const office = await as("staff-office", { refused: 400 });
+  const art = await importClassWithTeacher(office, await as("staff-principal"));
+  const child = csv(STUDENTS, `${f.id(1)},Huda,${f.name},5,Salma,${f.name},${f.email("salma")},`);
+  await open(office, "/import");
+  await importAll(office, "Students and families", child, 1);
+  await importAll(office, "Class lists", csv(CLASS_LIST, `${art.fileId},${f.id(1)}`));
+
+  const register = `/classes/${art.sectionId}/attendance`;
+  const teacher = await as(art.teacherId);
+  const huda = (page: Page) => page.getByRole("group", { name: /^Huda / });
+  /** Presses a mark; pressing the chosen one again means present. */
+  const mark = async (name: "Absent" | "Late") => {
+    await open(teacher, register);
+    await huda(teacher).getByRole("button", { name }).click();
+    await teacher.getByRole("button", { name: /^Save: / }).click();
+    await expect(toast(teacher, "Attendance saved")).toBeVisible();
+  };
+  await mark("Absent");
+
+  // The office's Home shows her absent. Before the office writes why, she arrives late.
+  await open(office, "/");
+  const row = office
+    .getByRole("region", { name: "Today's absences" })
+    .getByRole("listitem")
+    .filter({ hasText: `Huda ${f.name}` });
+  await expect(row).toContainText("Absent");
+  await mark("Late");
+  await row.getByLabel(`Reason Huda ${f.name} is away`).fill("Dentist, by phone");
+  await row.getByRole("button", { name: "Save" }).click();
+  await expect(toast(office, "Reason saved")).toBeVisible();
+  await expect(
+    toast(office, `Huda ${f.name}'s mark changed after you opened this page. It is now Late.`),
+  ).toBeVisible();
+  await expect(row).toHaveCount(0);
+
+  // The correction stands, and the next one still reaches the whole day: nobody is listed as away.
+  await open(teacher, register);
+  await expect(huda(teacher).getByRole("button", { name: "Late" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect(teacher.getByText(/^The office set/)).toHaveCount(0);
+  await open(office, register);
+  await mark("Late");
+  await expect(teacher.getByRole("group", { name: /^Huda .+ Present$/ })).toBeVisible();
+
+  // The office's register still shows Late. Its own mark waits until it has seen the newer one.
+  await huda(office).getByRole("button", { name: "Excused" }).click();
+  await office.getByRole("button", { name: "Save: 1 not present" }).click();
+  await expect(toast(office, /^Not saved: someone else changed a mark/)).toBeVisible();
+  await expect(office.getByText("Already saved as Present.")).toBeVisible();
+  await open(teacher, register);
+  await expect(teacher.getByRole("group", { name: /^Huda .+ Present$/ })).toBeVisible();
+  await office.getByRole("button", { name: "Save: 1 not present" }).click();
+  await expect(toast(office, "Attendance saved")).toBeVisible();
+  await open(teacher, register);
+  await expect(teacher.getByRole("group", { name: /^Huda .+ Excused$/ })).toBeVisible();
+});

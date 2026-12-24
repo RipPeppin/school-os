@@ -72,6 +72,13 @@ export function preloadAttendance({ api, queryClient }: ApiCache, sectionId: str
 const isUnconfirmed = (row: object) => "unconfirmed" in row && row.unconfirmed !== undefined;
 
 type Marks = Record<string, AttendanceStatus>;
+/** A mark to save, as the contract's `take` and `takeGroup` read it. */
+export type NewMark = {
+  studentId: PersonId;
+  status: AttendanceStatus;
+  byDefault?: true;
+  was?: AttendanceStatus | null | undefined;
+};
 /**
  * Shows the register as taken the moment it is saved; `onSaving` runs in the same update, so the
  * screen never shows the old marks in between. A refused save puts the register back and hands its
@@ -95,15 +102,9 @@ export function useTakeAttendance(
     "groupId" in of
       ? api.attendance.groupToday.queryKey({ input: of })
       : api.attendance.sectionToday.queryKey({ input: of });
-  type Entries = {
-    studentId: PersonId;
-    status: AttendanceStatus;
-    byDefault?: true;
-    was?: AttendanceStatus | null | undefined;
-  }[];
   return useMutation({
     // Both go through the offline queue (ADR 0003); a queued save resolves to undefined.
-    mutationFn: ({ date, entries }: { date: string; entries: Entries }) =>
+    mutationFn: ({ date, entries }: { date: string; entries: NewMark[] }) =>
       "groupId" in of
         ? api.attendance.takeGroup.call({ ...of, date, entries })
         : api.attendance.take.call({ ...of, date, entries }),
