@@ -652,7 +652,7 @@ describePostgres("No school contact (issue 789)", () => {
     ].join("\n");
     const kindergarten = data.sections.find((s) => s.id === "section-3")!;
     // Holds the second person, so the import stops with the first one changed.
-    const during = await db().transaction(async (tx) => {
+    const paused = await db().transaction(async (tx) => {
       await tx.select().from(person).where(eq(person.id, ids[1]!)).for("update");
       const importing = code(as(DEMO.office).imports.commitRecords({ kind: "staff", csv }));
       await waiting(1);
@@ -666,9 +666,9 @@ describePostgres("No school contact (issue 789)", () => {
       );
       return { importing, sending, sent: await finishes(sending) };
     });
-    expect([during.sent, await during.sending, await during.importing]).toEqual([true, "ok", "ok"]);
+    expect([paused.sent, await paused.sending, await paused.importing]).toEqual([true, "ok", "ok"]);
     const after = await db().select().from(person).where(inArray(person.id, ids));
-    expect(after.map((p) => p.title).toSorted()).toEqual(ids.map((id) => `New ${id}`).toSorted());
+    expect(new Set(after.map((p) => p.title))).toEqual(new Set(ids.map((id) => `New ${id}`)));
   });
 
   it("asks whether a notice stands only for one about a conversation", async () => {

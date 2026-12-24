@@ -1102,7 +1102,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
       // Those who sent announcements keep posting to staff; the department head role (issue 566).
       ...(await read("0051_staff_posting")),
       // Office turns "No school contact" on and off (issue 789).
-      ...(await read("0080_no_school_contact")).filter((s) => /^UPDATE/m.test(s)),
+      ...(await read("0080_no_school_contact")).filter((s) => /^UPDATE "staff_role"/m.test(s)),
     ];
     expect(inserts).toHaveLength(10);
     const state = async (tx: Pick<typeof db, "select">) => ({

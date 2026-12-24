@@ -264,8 +264,8 @@ export const AuditEntry = z.discriminatedUnion("action", [
     after: IsoDate.nullable(),
   }),
   /**
-   * "No school contact" was turned on or off for this guardian; the subject is the student (issue
-   * 789). Read only by those who may set it (access.ts: knowsNoContact).
+   * Messages between the school and this guardian about one child were stopped, or allowed again; the
+   * subject is the student (issue 789). Read only by those who may set it (access.ts: knowsNoContact).
    */
   AuditBase.extend({
     action: z.literal("student.noContact"),

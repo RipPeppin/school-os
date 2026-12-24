@@ -11,7 +11,7 @@ import {
 } from "./import-files.ts";
 import { open, test } from "./people.ts";
 
-// "No school contact" for one parent and one child (issue 789), as the office, the teacher and both parents.
+// "Stop messages" for one parent and one child (issue 789), as the office, the teacher and both parents.
 test.describe.configure({ timeout: 240_000 });
 
 test("the office closes one parent's conversations about one child, and opens them again @staffing", async ({
@@ -99,14 +99,14 @@ test("the office closes one parent's conversations about one child, and opens th
 
   // The office reads what stops and what stays, gives a reason, and turns it on.
   await open(office, `/students/${samiId}`);
-  await office.getByRole("button", { name: `Turn on no school contact for ${omar}` }).click();
-  const dialog = office.getByRole("dialog", { name: `No school contact with ${omar} about Sami` });
+  await office.getByRole("button", { name: `Stop messages about Sami: ${omar}` }).click();
+  const dialog = office.getByRole("dialog", { name: `Stop messages with ${omar} about Sami` });
   await expect(dialog.getByRole("heading", { name: "What stops" })).toBeVisible();
   await expect(dialog).toContainText("old ones too");
   await expect(dialog).toContainText("Some older messages about a brother or sister");
   await expect(dialog).toContainText("emergency alerts still reach Omar");
   await expect(dialog).toContainText("Nothing is deleted");
-  const save = dialog.getByRole("button", { name: "Turn on no school contact" });
+  const save = dialog.getByRole("button", { name: "Stop messages about Sami" });
   await save.click();
   const why = dialog.getByRole("textbox", { name: /^Reason/ });
   await expect(why).toBeFocused();
@@ -114,7 +114,7 @@ test("the office closes one parent's conversations about one child, and opens th
   await why.fill("Court order on file");
   await save.click();
   await expect(dialog).toBeHidden();
-  const allow = office.getByRole("button", { name: `Allow school contact again for ${omar}` });
+  const allow = office.getByRole("button", { name: `Allow messages about Sami again: ${omar}` });
   await expect(allow).toBeFocused();
   await expect(office.getByText("Reason: Court order on file")).toBeVisible();
 
@@ -139,7 +139,7 @@ test("the office closes one parent's conversations about one child, and opens th
     new RegExp(`Parents: Mona ${f.name}\\s*${cant}$`),
   );
   await expect(form.getByRole("checkbox", { name: /^Lina/ })).not.toHaveAccessibleName(/can't/);
-  await expect(teacher.getByRole("main")).not.toContainText(/no school contact|Court order/i);
+  await expect(teacher.getByRole("main")).not.toContainText(/messages stopped|Court order/i);
 
   // Mona keeps everything.
   await open(mother, "/inbox");
@@ -148,9 +148,11 @@ test("the office closes one parent's conversations about one child, and opens th
 
   // Turned off, with a reason: it all comes back.
   await allow.click();
-  const again = office.getByRole("dialog", { name: `Allow school contact with ${omar}` });
+  const again = office.getByRole("dialog", {
+    name: `Allow messages with ${omar} about Sami again`,
+  });
   await again.getByRole("textbox", { name: /^Reason/ }).fill("The order ended");
-  await again.getByRole("button", { name: "Allow school contact again" }).click();
+  await again.getByRole("button", { name: "Allow messages about Sami again" }).click();
   await expect(again).toBeHidden();
   await expect(office.getByText("Reason: Court order on file")).toHaveCount(0);
   await open(father, "/inbox");
@@ -161,8 +163,8 @@ test("the office closes one parent's conversations about one child, and opens th
   // The principal turns it on while the office has the same pop-up open: it keeps its meaning, so
   // pressing Save there can't turn it off.
   const turnOn = async (page: Page, reason: string) => {
-    await page.getByRole("button", { name: `Turn on no school contact for ${omar}` }).click();
-    const popUp = page.getByRole("dialog", { name: `No school contact with ${omar} about Sami` });
+    await page.getByRole("button", { name: `Stop messages about Sami: ${omar}` }).click();
+    const popUp = page.getByRole("dialog", { name: `Stop messages with ${omar} about Sami` });
     await popUp.getByRole("textbox", { name: /^Reason/ }).fill(reason);
     return popUp;
   };
@@ -170,9 +172,9 @@ test("the office closes one parent's conversations about one child, and opens th
   const principal = await as("staff-principal");
   await open(principal, `/students/${samiId}`);
   const first = await turnOn(principal, "From the principal");
-  await first.getByRole("button", { name: "Turn on no school contact" }).click();
+  await first.getByRole("button", { name: "Stop messages about Sami" }).click();
   await expect(first).toBeHidden();
-  const saveLate = late.getByRole("button", { name: "Turn on no school contact" });
+  const saveLate = late.getByRole("button", { name: "Stop messages about Sami" });
   // On a small phone with large text the error is below the fold, unless focus goes to it.
   await office.setViewportSize({ width: 360, height: 640 });
   await office.addStyleTag({ content: "html { font-size: 200% }" });

@@ -17,8 +17,8 @@ const focus = (el: HTMLElement | null) => el?.focus();
 type Guardian = StudentDetail["households"][number][number];
 
 /**
- * "No school contact" for one guardian and this student (issue 789): what is set, and the way to turn
- * it on or off. The server sends `noContact` only to people who may set it.
+ * "No school contact" for one guardian and this student (issue 789), on screen "Stop messages": what is
+ * set, and the way to turn it on or off. The server sends `noContact` only to people who may set it.
  */
 export function NoContact({
   guardian,
@@ -98,7 +98,7 @@ export function NoContact({
           setReasonOn(!set);
         }}
       >
-        {t(set ? "students.noContact.allow" : "students.noContact.stop")}
+        {t(set ? "students.noContact.allow" : "students.noContact.stop", names)}
       </Button>
       <Dialog
         open={was !== undefined}
@@ -159,7 +159,7 @@ export function NoContact({
                 </ErrorText>
               )}
               <Button type="submit" className="self-end" disabled={save.isPending}>
-                {t(was ? "students.noContact.allowSave" : "students.noContact.save")}
+                {t(was ? "students.noContact.allowSave" : "students.noContact.save", names)}
               </Button>
             </form>
           </DialogContent>

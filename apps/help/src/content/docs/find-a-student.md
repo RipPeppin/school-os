@@ -21,17 +21,17 @@ Students who left are under **Left the school**, at the end of the list. Search 
 
 Before the day, **Change** moves it and **Not leaving** clears it. Both book again what was cancelled, if the time is still free. After the day, **Came back to school** puts the student back in their classes; book conferences and lunch again. **Undo** takes back the last change.
 
-## When a parent must not have contact about a child
+## Stop messages between the school and one parent about one child
 
 Use this when, for example, a court order says so. It works for one parent and one child. The software never turns it on by itself.
 
-1. Open the student. Under the parent's name, tap **Turn on no school contact**.
+1. Open the student. Under the parent's name, tap **Stop messages about** with the child's name.
 2. Read **What stops** and **What stays**.
 3. Write the reason. Only staff who may change this see it.
-4. Tap **Turn on no school contact**.
+4. Tap **Stop messages about** with the child's name.
 
-The parent can no longer open, find, send or get messages about that child, old ones too. Some older messages about a brother or sister in the same class may be hidden too. Teachers see only that they can't write to this parent. Emergency alerts, school news, grades and attendance stay as they were.
+The student's page then shows **Messages stopped** under the parent's name. The parent can no longer open, find, send or get messages about that child, old ones too. Some older messages about a brother or sister in the same class may be hidden too. Teachers see only that they can't write to this parent. Emergency alerts, school news, grades and attendance stay as they were.
 
-To end it, tap **Allow school contact again**. All the messages come back.
+To end it, tap **Allow messages about** the child **again**. All the messages come back.
 
 A parent may still have the right to ask for the child's records. Answer such a request yourself, outside **Messages**.

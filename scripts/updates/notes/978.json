@@ -2,11 +2,11 @@
   "date": "2026-12-24",
   "kind": "new",
   "en": {
-    "title": "Close messages about one child to one parent",
-    "detail": "The office can turn on “No school contact” for one parent and one child, on the student’s page. That parent can no longer open, find, send or get messages about the child, old ones too. Nothing is deleted, and emergency alerts and school news still arrive."
+    "title": "Stop messages between the school and one parent about one child",
+    "detail": "The office can stop them on the student’s page. That parent can no longer open, find, send or get messages about the child, old ones too. Nothing is deleted, and emergency alerts and school news still arrive."
   },
   "ar": {
-    "title": "إغلاق الرسائل بشأن طفل أمام أحد والديه",
-    "detail": "يمكن للمكتب تفعيل «لا تواصل مع المدرسة» لوالد واحد وطفل واحد من صفحة الطالب. لا يستطيع هذا الوالد بعدها فتح الرسائل بشأن الطفل أو البحث فيها أو إرسالها أو استلامها، القديمة منها أيضًا. لا يُحذف شيء، وتستمر تنبيهات الطوارئ وأخبار المدرسة في الوصول."
+    "title": "إيقاف الرسائل بين المدرسة وأحد الوالدين بشأن طفل واحد",
+    "detail": "يمكن للمكتب إيقافها من صفحة الطالب. لا يستطيع هذا الوالد بعدها فتح الرسائل بشأن الطفل أو البحث فيها أو إرسالها أو استلامها، القديمة منها أيضًا. لا يُحذف شيء، وتستمر تنبيهات الطوارئ وأخبار المدرسة في الوصول."
   }
 }
