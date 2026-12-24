@@ -186,7 +186,10 @@ function Sidebar({
             <SheetTitle>{t("common.account")}</SheetTitle>
             <SheetDescription>{t("common.accountHint")}</SheetDescription>
           </SheetHeader>
-          <div ref={sheetRef} className="flex h-full w-full flex-col">
+          <div
+            ref={sheetRef}
+            className="flex h-full w-full flex-col overflow-y-auto overscroll-contain"
+          >
             {children}
           </div>
         </SheetContent>

@@ -181,11 +181,20 @@ test("What’s new fits an Arabic phone and returns to the account sheet", async
   await expect(recap.getByRole("link", { name: /عرض كل التحديثات/ })).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(trigger).toBeFocused();
+  // Turn the phone sideways. The account controls below the recap must still be reachable.
+  await page.setViewportSize({ width: 568, height: 320 });
   await trigger.click();
   await recap.getByRole("button", { name: "إغلاق" }).click();
   await expect(trigger).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(account).toBeFocused();
+  await account.click();
+  await page.getByRole("button", { name: "داكن" }).click();
+  const person = page.getByRole("button", { name: /Nadia/ });
+  await person.scrollIntoViewIfNeeded();
+  await expect(person).toBeInViewport({ ratio: 1 });
+  await person.click();
+  await page.getByRole("menuitem", { name: "تسجيل الخروج" }).click({ trial: true });
 });
 
 test("grade loop: held work, turned in, graded with a rubric, posted, seen by the parent", async ({
