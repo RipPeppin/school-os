@@ -781,6 +781,29 @@ describePostgres("attendance on PostgreSQL", () => {
       await principal().groups.delete({ id: group.id });
     });
 
+    it("the office's Home keeps a started register on a day closed afterwards (issue 962)", async () => {
+      const snowDay = {
+        title: "Snow day",
+        kind: "holiday" as const,
+        startsAt: `${today}T00:00:00`,
+        endsAt: `${today}T23:59:00`,
+        allDay: true,
+        audience: { scope: "school" as const },
+      };
+      const holiday = await principal().calendar.saveSchoolEvent(snowDay);
+      try {
+        expect(await waiting()).toEqual([]);
+        await principal().calendar.deleteSchoolEvent({ id: holiday.id });
+        expect(await take(parent, [other])).toBe("ok");
+        await principal().calendar.saveSchoolEvent(snowDay);
+        expect(await waiting()).toEqual([kids[0]]);
+      } finally {
+        const events = await principal().calendar.events({ from: today, to: today });
+        for (const e of events.filter((x) => x.title === "Snow day"))
+          await principal().calendar.deleteSchoolEvent({ id: e.id });
+      }
+    });
+
     it("the office marks that student and no other, and sees no other", async () => {
       const [child] = kids;
       expect(await waiting()).toEqual([child]);

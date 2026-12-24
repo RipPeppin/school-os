@@ -14,7 +14,7 @@ type Schedule = { room?: string | undefined; days: number[]; startsAt: number; e
 const schedule = (m: Schedule) => [m.room, m.days.join(","), m.startsAt, m.endsAt].join(" ");
 const fullName = (p: { givenName: string; familyName: string }) => p.givenName + " " + p.familyName;
 const personLink = (id: string) => "/staff-hub?person=" + encodeURIComponent(id);
-const groupLink = (id: string) => "/groups#group-" + encodeURIComponent(id);
+const groupLink = (id: string) => "/groups/" + encodeURIComponent(id);
 const classLink = (id: string) => "/classes/" + encodeURIComponent(id) + "/people";
 const topicLink = (id: string) => "/staff-hub?topic=" + encodeURIComponent(id);
 const postLink = (id: string) => "/staff-hub?message=" + encodeURIComponent(id);

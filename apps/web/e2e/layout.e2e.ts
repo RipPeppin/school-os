@@ -239,13 +239,15 @@ const screens: Record<string, Screen> = {
   },
   projects: { route: "/projects", viewer: principal, path: "/projects" },
   groups: { route: "/groups", viewer: principal, path: "/groups" },
+  group: { route: "/groups/$groupId", viewer: principal, path: "/groups/group-reading" },
+  "group settings": { route: "/groups/settings", viewer: principal, path: "/groups/settings" },
   surveys: { route: "/surveys", viewer: principal, path: "/surveys" },
   "group attendance": {
     route: "/groups/$groupId/attendance",
     viewer: teacher,
     // The school starts with group attendance off (issue 511): the principal turns it on first.
     path: async (page) => {
-      await open(page, principal, "/groups");
+      await open(page, principal, "/groups/settings");
       const allow = page.getByRole("checkbox", { name: "Groups can take attendance" });
       // The box shows the saved setting, so it turns checked only once the save comes back.
       if (!(await allow.isChecked())) await allow.click();

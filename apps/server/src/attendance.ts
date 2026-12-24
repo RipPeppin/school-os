@@ -33,7 +33,7 @@ import {
   memberOn,
 } from "./access.ts";
 import * as audit from "./audit.ts";
-import { addDays, school } from "./clock.ts";
+import { addDays, noSchoolDays, school } from "./clock.ts";
 import { toPerson } from "./core.ts";
 import { excluded, schoolSchema as t, type SchoolDb } from "./db/index.ts";
 import { leftToOffice, settingsOf, toGroup } from "./groups.ts";
@@ -235,10 +235,27 @@ async function groupsWaiting({ db, schoolId, today }: SignedIn) {
     .select()
     .from(t.studentGroup)
     .where(eq(t.studentGroup.takesAttendance, true));
+  if (rows.length === 0) return [];
   const away = await awayOn(db, today);
+  const closed = await noSchoolDays(db, today, today);
+  const marks = await db
+    .select({ groupId: m.groupId, studentId: m.studentId })
+    .from(m)
+    .where(
+      and(
+        inArray(
+          m.groupId,
+          rows.map((r) => r.id),
+        ),
+        eq(m.date, today),
+      ),
+    );
   const groups = rows
     .map(toGroup)
-    .filter((g) => meetsOn(g.schedule, today))
+    // As the register: one already started stays open on a day closed afterwards.
+    .filter((g) =>
+      meetsOn(g.schedule, today, marks.some((x) => x.groupId === g.id) ? undefined : closed),
+    )
     .map((g) => ({ ...g, studentIds: g.studentIds.filter((id) => !away.has(id)) }));
   const left = await leftToOffice(db, groups);
   const waiting = groups.flatMap((g) =>
@@ -249,19 +266,6 @@ async function groupsWaiting({ db, schoolId, today }: SignedIn) {
       studentId,
     })),
   );
-  if (waiting.length === 0) return [];
-  const marks = await db
-    .select({ groupId: m.groupId, studentId: m.studentId })
-    .from(m)
-    .where(
-      and(
-        inArray(
-          m.groupId,
-          waiting.map((w) => w.groupId),
-        ),
-        eq(m.date, today),
-      ),
-    );
   return waiting.filter(
     (w) => !marks.some((x) => x.groupId === w.groupId && x.studentId === w.studentId),
   );
@@ -275,19 +279,9 @@ async function groupsWaiting({ db, schoolId, today }: SignedIn) {
  */
 async function registersToday(context: SignedIn) {
   const { db, today: day } = context;
-  const holidays = await db
-    .select({ audience: t.calendarEvent.audience })
-    .from(t.calendarEvent)
-    .where(
-      and(
-        eq(t.calendarEvent.kind, "holiday"),
-        eq(t.calendarEvent.allDay, true),
-        lte(t.calendarEvent.startsAt, `${day}T23:59:59`),
-        gte(t.calendarEvent.endsAt, `${day}T00:00:00`),
-      ),
-    );
+  const closed = await noSchoolDays(db, day, day);
   const weekday = new Date(`${day}T00:00:00Z`).getUTCDay() || 7;
-  const classes = holidays.some((h) => h.audience.scope === "school")
+  const classes = closed.has(day)
     ? []
     : [...(await registersOf(db, day, sql`${weekday} = any(${t.section.days})`))];
   const waiting = [
@@ -625,7 +619,12 @@ export const attendance = {
     return {
       date: today,
       name: group.name,
-      meets: meetsOn(group.schedule, today),
+      // A closure added after the register was taken leaves it open to those who could see it.
+      meets: meetsOn(
+        group.schedule,
+        today,
+        marks.length ? undefined : await noSchoolDays(db, today, today),
+      ),
       taken: students.length > 0 && unmarked.every((s) => own.some((o) => o.studentId === s.id)),
       codes: await codesOf(db),
       entries: (await entriesOf(context, students, marks)).map((e) => ({
@@ -645,15 +644,17 @@ export const attendance = {
       const { group, office } = await groupRegister(inTx, input.groupId, true, input.date);
       const day = input.date;
       await checkMarks(tx, context.today, day, input.entries);
-      if (!meetsOn(group.schedule, day))
-        throw new ORPCError("BAD_REQUEST", { message: "The group doesn't meet that day." });
-      if (input.entries.some((e) => !group.studentIds.includes(e.studentId)))
-        throw new ORPCError("FORBIDDEN");
-      await Promise.all(input.entries.map((e) => can.markStudent(inTx, e.studentId)));
       const before = await tx
         .select()
         .from(m)
         .where(and(eq(m.groupId, group.id), eq(m.date, day)));
+      // As groupToday: a register already started can still be corrected.
+      const closed = before.length ? undefined : await noSchoolDays(tx, day, day);
+      if (!meetsOn(group.schedule, day, closed))
+        throw new ORPCError("BAD_REQUEST", { message: "The group doesn't meet that day." });
+      if (input.entries.some((e) => !group.studentIds.includes(e.studentId)))
+        throw new ORPCError("FORBIDDEN");
+      await Promise.all(input.entries.map((e) => can.markStudent(inTx, e.studentId)));
       const entries = toSave(input.entries, before);
       const saved = { saved: entries.length };
       if (entries.length === 0) return saved;

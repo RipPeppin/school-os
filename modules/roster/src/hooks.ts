@@ -200,6 +200,27 @@ export function useGroups() {
   return useQuery(api.groups.list.queryOptions());
 }
 
+/** One group, as far as the viewer may see it (issue 962). */
+export function useGroup(id: string) {
+  const api = useApi();
+  return useQuery({ ...api.groups.get.queryOptions({ input: { id } }), retry: false });
+}
+
+/** The families the viewer may message for a group they run or manage; empty otherwise. */
+export function useGroupRecipients(groupId: string, enabled: boolean) {
+  const api = useApi();
+  return useQuery({
+    ...api.messaging.groupRecipients.queryOptions({ input: { groupId } }),
+    enabled,
+  });
+}
+
+/** Today's register of a group, to show whether it still needs taking. */
+export function useGroupRegisterToday(groupId: string, enabled: boolean) {
+  const api = useApi();
+  return useQuery({ ...api.attendance.groupToday.queryOptions({ input: { groupId } }), enabled });
+}
+
 function useRefreshGroups() {
   const api = useApi();
   const queryClient = useQueryClient();
@@ -214,7 +235,9 @@ export function useSaveGroup() {
 
 export function useDeleteGroup() {
   const api = useApi();
-  const onSuccess = useRefreshGroups();
+  const queryClient = useQueryClient();
+  // Only the list: asking again for the page of a group just deleted would answer "not found".
+  const onSuccess = () => queryClient.invalidateQueries({ queryKey: api.groups.list.key() });
   return useMutation(api.groups.delete.mutationOptions({ onSuccess }));
 }
 

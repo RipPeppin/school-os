@@ -119,20 +119,34 @@ export const messagingProcedures = {
       summary: "The classes the signed-in person may write about, each with its families",
     })
     .output(z.array(RecipientClass)),
+  groupRecipients: api
+    .route({
+      method: "GET",
+      path: "/groups/{groupId}/recipients",
+      summary:
+        "A group's families, for the person who runs it or manages groups and may write to every one of them; otherwise none, with `some` when a family is out of their reach (issue 962)",
+    })
+    .errors({ NOT_FOUND: {} })
+    .input(z.object({ groupId: id }))
+    .output(z.object({ students: RecipientClass.shape.students, some: z.boolean() })),
   start: api
     .route({
       method: "POST",
       path: "/threads",
       summary: "Start conversations: one per family, so families never see each other",
     })
-    .errors({ FORBIDDEN: {} })
+    .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
     .input(
-      z.object({
-        sectionId: SectionId,
-        studentIds: z.array(PersonId).min(1).max(100),
-        subject: z.string().trim().min(1).max(200),
-        body: MessageBody,
-      }),
+      z
+        .object({
+          /** The class written about, or instead the group whose families these are. */
+          sectionId: SectionId.optional(),
+          groupId: id.optional(),
+          studentIds: z.array(PersonId).min(1).max(100),
+          subject: z.string().trim().min(1).max(200),
+          body: MessageBody,
+        })
+        .refine((i) => !i.sectionId !== !i.groupId, "Name a class or a group."),
     )
     .output(z.array(ThreadWithPeople)),
   send: api

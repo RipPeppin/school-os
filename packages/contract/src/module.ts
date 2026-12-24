@@ -15,7 +15,7 @@ export type ModuleNavItem = {
   /** The help page for this screen: apps/help/src/content/docs/<helpSlug>.md (#29). */
   helpSlug: string;
   /** Narrower than the module's roles, for example admins with one permission. Default: everyone in `roles`. */
-  visible?: (person: Person) => boolean;
+  visible?: (person: Person & { runsGroup?: true | undefined }) => boolean;
   /** Shows the module's unread count beside the label. */
   badge?: "unread-messages" | "unread-staff";
   /** One lowercase letter: `g` then this letter goes here (issue 475). Unique across all manifests. */
@@ -67,7 +67,10 @@ export type ModuleManifest = {
 };
 
 /** The menu entries this person sees, in manifest order. */
-export function navFor(manifests: readonly ModuleManifest[], person: Person): ModuleNavItem[] {
+export function navFor(
+  manifests: readonly ModuleManifest[],
+  person: Person & { runsGroup?: true | undefined },
+): ModuleNavItem[] {
   return manifests
     .filter((m) => m.roles.some((r) => person.roles.includes(r)))
     .flatMap((m) => m.nav)

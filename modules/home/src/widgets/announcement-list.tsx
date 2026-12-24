@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/react-router";
 import {
   type AnnouncementCard,
   canChangeAnnouncement,
@@ -189,6 +190,15 @@ export function AnnouncementList({
               <p dir="auto" className="whitespace-pre-line">
                 {open.body}
               </p>
+              {open.audience.scope === "group" && open.groupName && (
+                <Link
+                  to="/groups/$groupId"
+                  params={{ groupId: open.audience.groupId }}
+                  className="self-start font-medium underline underline-offset-4"
+                >
+                  {t("announcements.openGroup", { group: open.groupName })}
+                </Link>
+              )}
               {isStaffNotice(open.audience) && mayChange && <ReadMarks id={open.id} />}
               {mayChange &&
                 (confirming ? (

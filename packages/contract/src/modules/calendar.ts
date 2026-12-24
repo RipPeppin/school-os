@@ -84,6 +84,12 @@ export const CONFERENCE_EVENT = "conference-";
 /** The id prefix of a group's meeting on the calendar (issue 510); it comes from the group's schedule. */
 export const GROUP_EVENT = "group-meeting-";
 
+/** The group behind a meeting's event ID ("group-meeting-<group>-2026-12-09"), if it is one. */
+export const groupOfEvent = (eventId: string) =>
+  eventId.startsWith(GROUP_EVENT)
+    ? eventId.slice(GROUP_EVENT.length, -"-2026-12-09".length)
+    : undefined;
+
 /**
  * A shared event staff added by hand, which they may change: not a due date, project, personal
  * event, booked conference or group meeting.
