@@ -202,7 +202,9 @@ it("goes back to untried with the values a reset gives", async () => {
       values: { title: "Maps" },
       schema: z.object({ title: z.string().min(1) }),
       toInput: (typed) => typed,
-      onSubmit: () => form.reset({ title: "" }),
+      onSubmit: () => {
+        form.reset({ title: "" });
+      },
     });
     return (
       <Form of={form}>

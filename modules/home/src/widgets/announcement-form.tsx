@@ -1,6 +1,7 @@
 import {
   type AnnouncementAudience,
   type AnnouncementCard,
+  AnnouncementInput,
   type Audience,
   canAnnounce,
   canMarkUrgent,
@@ -8,7 +9,7 @@ import {
   mayPostToStaff,
 } from "@school-os/contract";
 import { PlusIcon } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@school-os/ui/components/button";
 import { Checkbox } from "@school-os/ui/components/checkbox";
@@ -20,7 +21,7 @@ import {
   DialogTitle,
 } from "@school-os/ui/components/dialog";
 import { ErrorText } from "@school-os/ui/components/error-text";
-import { Input } from "@school-os/ui/components/input";
+import { Form, useSchoolForm } from "@school-os/ui/components/form";
 import { QueryError } from "@school-os/ui/components/query-error";
 import {
   Select,
@@ -31,11 +32,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@school-os/ui/components/select";
-import { Textarea } from "@school-os/ui/components/textarea";
 import { toast } from "@school-os/ui/components/toast";
 import { gradeName } from "@school-os/ui/lib/format";
 import { useDraft } from "@school-os/ui/lib/drafts";
-import { statusIcon } from "@school-os/ui/lib/icons";
 
 import {
   useAnnouncementGroups,
@@ -46,8 +45,6 @@ import {
   useStaffGroups,
   useUpdateAnnouncement,
 } from "../hooks.ts";
-
-type Errors = { title?: string | undefined; body?: string | undefined };
 
 /**
  * Write or edit an announcement. A class notice comes with its audience; otherwise the poster picks
@@ -76,7 +73,6 @@ export function AnnouncementDialog({
   const [title, setTitle, forgetTitle] = useDraft(`${draft}:title`, editing?.title);
   const [body, setBody, forgetBody] = useDraft(`${draft}:body`, editing?.body);
   const [urgent, setUrgent] = useState(editing?.urgent ?? false);
-  const [errors, setErrors] = useState<Errors>({});
   const choosing = !fixed && !editing;
   const toFamilies = choosing && canAnnounce(me.person, { scope: "school" });
   const toStaff = choosing && canAnnounce(me.person, { scope: "staff" });
@@ -126,47 +122,43 @@ export function AnnouncementDialog({
   const reach = useAnnouncementReach(editing || !audience ? null : audience);
   const mayUrgent = canMarkUrgent(me.person) || editing?.urgent;
 
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    const found: Errors = {};
-    if (!title.trim()) found.title = t("announcements.errors.title");
-    if (!body.trim()) found.body = t("announcements.errors.message");
-    setErrors(found);
-    const first = Object.keys(found)[0];
-    if (first) {
-      document.getElementById(`announcement-${first}`)?.focus();
-      return;
-    }
-    if (!audience) return;
-    const done = (message: string) => () => {
-      toast.add({ title: message, type: "success" });
-      if (editing) {
-        forgetTitle();
-        forgetBody();
-      } else {
-        setTitle("");
-        setBody("");
-        setUrgent(false);
-        setChoice(undefined);
-      }
-      onOpenChange(false);
-    };
-    if (editing)
-      update.mutate(
-        { id: editing.id, title, body, urgent },
-        { onSuccess: done(t("announcements.saved")) },
-      );
-    else
-      create.mutate(
-        { audience, title, body, urgent },
-        { onSuccess: done(t("announcements.posted")) },
-      );
-  };
+  const form = useSchoolForm({
+    values: { title, body },
+    schema: AnnouncementInput,
+    toInput: (typed) => ({ ...typed, urgent }),
+    check: (typed) => ({
+      title: typed.title.trim() ? undefined : t("announcements.errors.title"),
+      body: typed.body.trim() ? undefined : t("announcements.errors.message"),
+    }),
+    onSubmit: (text) => {
+      if (!audience) return;
+      const done = (message: string) => () => {
+        toast.add({ title: message, type: "success" });
+        if (editing) {
+          forgetTitle();
+          forgetBody();
+        } else {
+          setTitle("");
+          setBody("");
+          setUrgent(false);
+          setChoice(undefined);
+          form.reset({ title: "", body: "" });
+        }
+        onOpenChange(false);
+      };
+      return editing
+        ? update.mutateAsync(
+            { id: editing.id, ...text },
+            { onSuccess: done(t("announcements.saved")) },
+          )
+        : create.mutateAsync({ audience, ...text }, { onSuccess: done(t("announcements.posted")) });
+    },
+  });
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
-        <form onSubmit={submit} noValidate className="flex flex-col gap-4">
+        <Form of={form} className="flex flex-col gap-4">
           <DialogHeader>
             <DialogTitle>{editing ? t("announcements.edit") : t("announcements.new")}</DialogTitle>
           </DialogHeader>
@@ -233,44 +225,19 @@ export function AnnouncementDialog({
             </div>
           )}
 
-          <div className="flex flex-col gap-1.5">
-            <label htmlFor="announcement-title" className="text-sm font-medium">
-              {t("announcements.title")}
-            </label>
-            <Input
-              id="announcement-title"
-              dir="auto"
-              maxLength={120}
-              value={title}
-              onChange={(e) => {
-                setTitle(e.target.value);
-                setErrors((prev) => ({ ...prev, title: undefined }));
-              }}
-              aria-invalid={!!errors.title || undefined}
-              aria-describedby={errors.title ? "announcement-title-error" : undefined}
-            />
-            <FieldError id="announcement-title-error">{errors.title}</FieldError>
-          </div>
-
-          <div className="flex flex-col gap-1.5">
-            <label htmlFor="announcement-body" className="text-sm font-medium">
-              {t("announcements.message")}
-            </label>
-            <Textarea
-              id="announcement-body"
-              dir="auto"
-              rows={5}
-              maxLength={5000}
-              value={body}
-              onChange={(e) => {
-                setBody(e.target.value);
-                setErrors((prev) => ({ ...prev, body: undefined }));
-              }}
-              aria-invalid={!!errors.body || undefined}
-              aria-describedby={errors.body ? "announcement-body-error" : undefined}
-            />
-            <FieldError id="announcement-body-error">{errors.body}</FieldError>
-          </div>
+          <form.Text
+            name="title"
+            label={t("announcements.title")}
+            inputProps={{ dir: "auto" }}
+            onChange={setTitle}
+          />
+          <form.LongText
+            name="body"
+            label={t("announcements.message")}
+            dir="auto"
+            rows={5}
+            onChange={setBody}
+          />
 
           {mayUrgent && (
             <label htmlFor="announcement-urgent" className="flex cursor-pointer gap-2">
@@ -318,7 +285,7 @@ export function AnnouncementDialog({
                   : t("announcements.post")}
             </Button>
           </DialogFooter>
-        </form>
+        </Form>
       </DialogContent>
     </Dialog>
   );
@@ -334,7 +301,13 @@ export function NewAnnouncementButton({ audience }: { audience?: Audience }) {
         <PlusIcon data-icon="inline-start" aria-hidden />
         {t("announcements.new")}
       </Button>
-      <AnnouncementDialog open={open} onOpenChange={setOpen} {...(audience ? { audience } : {})} />
+      {/* The form holds its first text: each class gets its own, with its own draft. */}
+      <AnnouncementDialog
+        key={audience?.scope === "section" ? audience.sectionId : "new"}
+        open={open}
+        onOpenChange={setOpen}
+        {...(audience ? { audience } : {})}
+      />
     </>
   );
 }
@@ -357,14 +330,4 @@ function useGradeLevels(choosing: boolean) {
   const sections = useSections();
   if (!choosing) return null;
   return [...new Set(sections.data?.map((s) => s.gradeLevel))].sort((a, b) => a - b);
-}
-
-function FieldError({ id, children }: { id: string; children: string | undefined }) {
-  if (!children) return null;
-  return (
-    <p id={id} className="flex items-center gap-1.5 text-sm text-destructive">
-      <statusIcon.destructive aria-hidden="true" className="size-4 shrink-0" />
-      {children}
-    </p>
-  );
 }

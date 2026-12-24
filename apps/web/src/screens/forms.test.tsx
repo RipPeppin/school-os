@@ -4,6 +4,7 @@
 import { expect, it } from "vitest";
 import { act } from "react";
 import {
+  choose,
   click,
   DEMO,
   describeServer,
@@ -53,5 +54,35 @@ describeServer("a staff link", () => {
     await click(await findButton("Add link"));
     expect((await findField("Title")).value).toBe("");
     expect(described(await findField("Title"))).toBe("");
+  });
+});
+
+describeServer("an announcement", () => {
+  it("says what is wrong, keeps the draft and posts once", async () => {
+    const app = await renderApp("/", fakeSchool(DEMO.principal));
+    await click(await findButton("New announcement"));
+    const title = await findField("Title");
+    const message = await findField("Message");
+    await submit(title);
+    expect(described(title)).toBe("Write a title.");
+    expect(described(message)).toBe("Write a message.");
+    expect(document.activeElement).toBe(title);
+
+    await type(title, "a".repeat(121));
+    expect(described(title)).toBe("Use no more than 120 characters.");
+    await type(title, "Early pickup");
+    await type(message, "School ends at noon on Friday.");
+    await click(await findButton("Cancel"));
+    await click(await findButton("New announcement"));
+    expect((await findField("Title")).value).toBe("Early pickup");
+    expect((await findField("Message")).value).toBe("School ends at noon on Friday.");
+
+    await choose("Send to", "Whole school");
+    await submit(await findField("Title"), 2);
+    await waitFor(() => !document.querySelector("[role=dialog]"), "the dialog to close");
+    expect(saves(app)).toBe(1);
+
+    await click(await findButton("New announcement"));
+    expect((await findField("Title")).value).toBe("");
   });
 });
