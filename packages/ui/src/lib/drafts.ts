@@ -1,12 +1,12 @@
 // Text people are still writing stays on the device, so a refresh or a dropped connection never
 // loses it (ADR 0003). Signing out wipes it.
-import { useState } from "react";
+import { useEffectEvent, useLayoutEffect, useState } from "react";
 
 const PREFIX = "school-os:draft:";
 export type DraftStorage = Pick<Storage, "getItem" | "setItem" | "removeItem" | "key" | "length">;
 
 let owner = "";
-const pending = new Map<string, object>();
+const pending = new Map<string, Set<() => void>>();
 /**
  * Drafts belong to the signed-in person, so on a shared device nobody opens another person's
  * half-written message. The app shell sets this before any screen reads a draft. Until it is set,
@@ -52,25 +52,51 @@ export async function saveWithDraft<T>(
   const storage = deviceStorage();
   if (!owner || !storage) return { result: await save(), draftUnchanged: true };
   const by = owner;
-  const token = {};
+  const receipt = new Set<() => void>();
   const draft = Object.entries(fields).map(([key, text]) => {
     const name = stored(key, by);
     return { name, text, saved: safely(() => storage.getItem(name)) };
   });
-  for (const { name } of draft) pending.set(name, token);
+  for (const { name } of draft) pending.set(name, receipt);
+  const invalidate = (event: StorageEvent) => {
+    for (const { name } of draft) {
+      if ((event.key === null || event.key === name) && pending.get(name) === receipt)
+        pending.delete(name);
+    }
+  };
+  globalThis.addEventListener?.("storage", invalidate);
   try {
     const result = await save();
     const draftUnchanged = draft.every(
       ({ name, saved, text }) =>
-        pending.get(name) === token &&
+        pending.get(name) === receipt &&
         (saved == null || saved === text) &&
         safely(() => storage.getItem(name)) === saved,
     );
-    if (draftUnchanged) for (const { name } of draft) safely(() => storage.removeItem(name));
+    if (draftUnchanged) {
+      for (const { name } of draft) safely(() => storage.removeItem(name));
+      if (owner === by) for (const cleared of receipt) cleared();
+    }
     return { result, draftUnchanged: draftUnchanged && owner === by };
   } finally {
-    for (const { name } of draft) if (pending.get(name) === token) pending.delete(name);
+    globalThis.removeEventListener?.("storage", invalidate);
+    for (const { name } of draft) if (pending.get(name) === receipt) pending.delete(name);
   }
+}
+
+/** A form reopened during a save may already have loaded the draft that the receipt clears. */
+export function useDraftReceipt(key: string, onCleared: () => void) {
+  const cleared = useEffectEvent(onCleared);
+  const name = stored(key);
+  useLayoutEffect(() => {
+    const receipt = pending.get(name);
+    if (!receipt) return undefined;
+    const notify = () => cleared();
+    receipt.add(notify);
+    return () => {
+      receipt.delete(notify);
+    };
+  }, [name]);
 }
 
 /** Return only keys belonging to the current person, without exposing another account's text. */

@@ -209,6 +209,21 @@ describe("useDraft", () => {
     expect(readDraft(storage, key)).toBe("Try again");
   });
 
+  it("keeps a draft retyped in another tab even if its final text matches", async () => {
+    const events = new EventTarget();
+    vi.stubGlobal("addEventListener", events.addEventListener.bind(events));
+    vi.stubGlobal("removeEventListener", events.removeEventListener.bind(events));
+    const key = "assignment:title";
+    saveDraft(storage, key, "Submitted");
+    const save = heldSave();
+    const receipt = saveWithDraft({ [key]: "Submitted" }, () => save.promise);
+    // Another tab edits the stored text and then types it back before the server answers.
+    events.dispatchEvent(Object.assign(new Event("storage"), { key: storage.key(0) }));
+    save.finish();
+    await expect(receipt).resolves.toMatchObject({ draftUnchanged: false });
+    expect(readDraft(storage, key)).toBe("Submitted");
+  });
+
   it("hands a function the saved draft, so a failed send goes back beside newer typing", () => {
     // `set` from a render before the person typed again, as a save's error callback holds it.
     const [, staleSet] = useFreshDraft("message:t1");

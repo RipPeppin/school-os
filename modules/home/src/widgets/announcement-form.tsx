@@ -34,7 +34,7 @@ import {
 } from "@school-os/ui/components/select";
 import { toast } from "@school-os/ui/components/toast";
 import { gradeName } from "@school-os/ui/lib/format";
-import { saveWithDraft, useDraft } from "@school-os/ui/lib/drafts";
+import { saveWithDraft, useDraft, useDraftReceipt } from "@school-os/ui/lib/drafts";
 
 import {
   useAnnouncementReach,
@@ -106,6 +106,13 @@ export function AnnouncementDialog({
       }
       onOpenChange(false);
     },
+  });
+  useDraftReceipt(`${draft}:title`, () => {
+    if (editing) return;
+    setTitle("");
+    setBody("");
+    form.set("title", "");
+    form.set("body", "");
   });
   const { urgent, picked } = form.values;
   const choosing = !fixed && !editing;

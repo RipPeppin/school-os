@@ -45,11 +45,12 @@ test("a saved assignment draft clears after closing the form during the save", a
     await teacher.keyboard.press("Escape");
     await expect(form).toBeHidden();
     expect(await storedDraft(teacher, "assignment:new:section-49:title")).toBe(title);
+    await add.click();
+    await expect(form.getByLabel("Title")).toHaveValue(title);
   } finally {
     save.release();
   }
   await expect.poll(() => storedDraft(teacher, "assignment:new:section-49:title")).toBeNull();
-  await add.click();
   await expect(form.getByLabel("Title")).toHaveValue("");
 });
 
@@ -72,12 +73,13 @@ test("a posted announcement draft clears after leaving the page during the save"
     await teacher.getByRole("link", { name: "Assignments", exact: true }).click();
     await expect(teacher).toHaveURL(/\/assignments$/);
     expect(await storedDraft(teacher, "announcement:section-49:title")).toBe(title);
+    await teacher.getByRole("link", { name: "Announcements", exact: true }).click();
+    await add.click();
+    await expect(form.getByLabel("Title")).toHaveValue(title);
   } finally {
     save.release();
   }
   await expect.poll(() => storedDraft(teacher, "announcement:section-49:title")).toBeNull();
-  await teacher.getByRole("link", { name: "Announcements", exact: true }).click();
-  await add.click();
   await expect(form.getByLabel("Title")).toHaveValue("");
   await expect(form.getByLabel("Message")).toHaveValue("");
 });

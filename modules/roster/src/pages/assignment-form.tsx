@@ -29,7 +29,13 @@ import { QueryError } from "@school-os/ui/components/query-error";
 import { SaveProblem, useVersionedSave } from "@school-os/ui/components/save-problem";
 import { toast } from "@school-os/ui/components/toast";
 import { AttachmentsField } from "@school-os/ui/components/work-attachments";
-import { deviceStorage, readDraft, saveWithDraft, useDraft } from "@school-os/ui/lib/drafts";
+import {
+  deviceStorage,
+  readDraft,
+  saveWithDraft,
+  useDraft,
+  useDraftReceipt,
+} from "@school-os/ui/lib/drafts";
 
 import {
   StandardsPicker,
@@ -176,6 +182,13 @@ export function AssignmentForm({
       toast.add({ title: t("work.saved"), type: "success" });
       if (draftUnchanged && unchanged()) onOpenChange(false);
     },
+  });
+  useDraftReceipt(`${draftKey}:title`, () => {
+    if (editing) return;
+    setTitle("");
+    setDescription("");
+    form.set("title", "");
+    form.set("description", "");
   });
   const { dueAt, assignedAt, submission } = form.values;
 
