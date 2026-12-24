@@ -854,12 +854,15 @@ function KindsForm({
   const asShown = (list: GroupKind[]) => list.map((k) => ({ ...k, name: kindName(k) }));
   // The list the boxes were filled from. A later refresh mustn't change what a name in them means.
   const [filled, setFilled] = useState(opened.kinds);
-  const [typed, setRows] = useState(() => asShown(opened.kinds));
-  // A kind someone else put a group in can't be left out, so it shows here too.
+  const [rows, setRows] = useState(() => asShown(opened.kinds));
+  // A kind someone else put a group in can't be left out, so it joins both lists as first shown.
   const missing = kinds.filter(
-    (k) => groups.some((g) => g.kindId === k.id) && !typed.some((r) => r.id === k.id),
+    (k) => groups.some((g) => g.kindId === k.id) && !rows.some((r) => r.id === k.id),
   );
-  const rows = [...typed, ...asShown(missing)];
+  if (missing.length > 0) {
+    setFilled([...filled.filter((f) => !missing.some((m) => m.id === f.id)), ...missing]);
+    setRows([...rows, ...asShown(missing)]);
+  }
   const [problem, setProblem] = useState<string>();
   const words = (list: GroupKind[]) =>
     JSON.stringify(list.map((k) => [k.id, k.name.trim(), k.private]));

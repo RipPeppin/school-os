@@ -31,6 +31,14 @@ const off = (el: Element) => el.hasAttribute("disabled");
 const press = async (name: string | RegExp) =>
   click(await waitFor(() => buttons(name).find((b) => !off(b)), `${name} to be ready`));
 const gone = () => waitFor(() => !queryText(CHANGED), "the choice to go");
+/** `waitFor` for a check that asks the server. */
+const eventually = async (check: () => Promise<boolean>, what: string) => {
+  for (let i = 0; i < 400; i++) {
+    if (await check()) return;
+    await act(() => new Promise((r) => setTimeout(r, 10)));
+  }
+  throw new Error(`Timed out waiting for ${what}.`);
+};
 const field = (selector: string) =>
   waitFor(() => document.querySelector<HTMLInputElement>(selector), selector);
 
@@ -68,7 +76,7 @@ describeServer("an editor opened before someone else's change", () => {
     // The next save is over its own.
     await type(await attempts(), "2");
     await press("Save questions");
-    await waitFor(async () => (await stored()).attempts === 2, "the save");
+    await eventually(async () => (await stored()).attempts === 2, "the save");
     expect(queryText(CHANGED)).toBe(false);
   });
 
@@ -167,7 +175,7 @@ describeServer("an editor opened before someone else's change", () => {
     await findText(CHANGED);
     await press(MINE);
     await gone();
-    await waitFor(
+    await eventually(
       async () => (await stored()).options.some((o) => o.name === "Added soup"),
       "the meal back",
     );
@@ -193,11 +201,21 @@ describeServer("an editor opened before someone else's change", () => {
     });
     await save();
     await findText(CHANGED);
-    const free = new Date(Date.parse(startsOn) + 28 * 86_400_000).toISOString().slice(0, 10);
-    await type(inLast("input[type=date]"), free);
+    const later = (days: number) =>
+      new Date(Date.parse(startsOn) + days * 86_400_000).toISOString().slice(0, 10);
+    // Another date is another week: the refusal goes with the date.
+    await type(inLast("input[type=date]"), later(28));
     await gone();
+    // Having loaded the week that was there, its version still doesn't follow to another date.
+    await type(inLast("input[type=date]"), startsOn);
     await save();
-    await waitFor(async () => (await weeks()).some((w) => w.startsOn === free), "the new week");
+    await findText(CHANGED);
+    await press(THEIRS);
+    await gone();
+    const free = later(35);
+    await type(inLast("input[type=date]"), free);
+    await save();
+    await eventually(async () => (await weeks()).some((w) => w.startsOn === free), "the new week");
     expect(queryText(CHANGED)).toBe(false);
   });
 
@@ -228,6 +246,62 @@ describeServer("an editor opened before someone else's change", () => {
     expect(stored.map((k) => k.name)).toEqual([...kinds.map((k) => k.name), "Camp"]);
   });
 
+  it("lunch week: a failed load of the other version keeps the draft", async () => {
+    const school = fakeSchool(DEMO.office);
+    const { lunch } = school.client;
+    await renderApp("/lunch/manage", school);
+    await type(await findField("Meal"), "My soup");
+    const week = (await lunch.menus({})).weeks[0]!;
+    // A deadline no earlier test in this file left: they share the school.
+    await lunch.saveWeek({ ...week, deadline: `${week.startsOn}T06:00`, version: undefined });
+    for (const price of document.querySelectorAll("input[type=number]"))
+      price.setAttribute("step", "any");
+    await press("Save menu");
+    await findText(CHANGED);
+    school.network.offline = true;
+    await press(THEIRS);
+    await findText("The other version didn't load");
+    expect((await findField("Meal")).value).toBe("My soup");
+  });
+
+  it.each(["untouched", "after editing another kind"])(
+    "group kinds: save mine in Arabic keeps the stored name of a kind that appeared, %s",
+    async (how) => {
+      const school = fakeSchool(DEMO.principal);
+      const { groups } = school.client;
+      const { kinds } = await groups.list({});
+      const without = kinds.filter((k) => k.id !== "programme");
+      const programme = kinds.find((k) => k.id === "programme")!;
+      for (const g of (await groups.list({})).groups)
+        if (g.kindId === "programme") await groups.delete({ id: g.id });
+      await groups.saveKinds({ kinds: without });
+      localStorage.setItem("language", "ar");
+      const app = await renderApp("/groups/settings", school);
+      await findText(arGroups.saveKinds);
+      await groups.saveKinds({ kinds: [...without, programme] });
+      await groups.save({
+        name: "Summer",
+        kindId: "programme",
+        ownerId: DEMO.principal,
+        staffIds: [],
+        schedule: null,
+      });
+      await act(() => app.queryClient.invalidateQueries());
+      const box = (n: number) => findField(arGroups.kindNameLabel.replace("{{n}}", String(n)));
+      expect((await box(without.length + 1)).value).toBe(arGroups.kinds.programme);
+      if (how !== "untouched") await type(await box(1), "Mine");
+      await press(arGroups.saveKinds);
+      // Untouched, the form holds what is stored, so there is nothing to choose.
+      if (how !== "untouched") {
+        await findText(arSaveProblem.saveMine);
+        await press(arSaveProblem.saveMine);
+      }
+      await findText(arGroups.kindsSaved);
+      const stored = (await groups.list({})).kinds;
+      expect(stored.find((k) => k.id === "programme")?.name).toBe(programme.name);
+    },
+  );
+
   it("group: loads theirs, and keeps what was typed when the group is deleted", async () => {
     const school = fakeSchool(DEMO.principal);
     const { groups } = school.client;
@@ -252,6 +326,8 @@ describeServer("an editor opened before someone else's change", () => {
     await press(THEIRS);
     await gone();
     expect((await findField("Name")).value).toBe("Theirs");
+    // The button that was pressed is gone; the focus stays in the form, not before "Delete group".
+    expect(document.activeElement).toBe((await findField("Name")).closest("form"));
     await type(await findField("Name"), "Mine again");
     await groups.delete({ id });
     await act(() => app.queryClient.invalidateQueries());

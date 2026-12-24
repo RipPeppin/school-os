@@ -195,7 +195,8 @@ export async function renderApp(
 }
 
 /** Retries `find` while the screen loads and settles, until it returns something. */
-export async function waitFor<T>(
+export async function waitFor<T extends (object & { then?: never }) | string | number | boolean>(
+  // Never a promise: it isn't awaited, so it would pass at once.
   find: () => T | null | undefined | false,
   what: string,
   ms = 4000,

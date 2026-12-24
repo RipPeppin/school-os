@@ -92,10 +92,12 @@ export function LunchManagePage() {
         }
       />
       <Orderers />
-      {lunch.isPending ? (
-        <Skeleton className="h-40" />
-      ) : lunch.isError ? (
-        <QueryError kind={errorKind(lunch.error)} onRetry={lunch.refetch} />
+      {!lunch.data ? (
+        lunch.isError ? (
+          <QueryError kind={errorKind(lunch.error)} onRetry={lunch.refetch} />
+        ) : (
+          <Skeleton className="h-40" />
+        )
       ) : (
         <>
           {lunch.data.weeks.map((week) => (

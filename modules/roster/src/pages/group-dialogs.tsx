@@ -1,6 +1,6 @@
 // The two pop-ups of a group (issue 963): make or change it, then "Who is in it?". What is typed stays
 // on the device, for this person only, until it is saved or thrown away.
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import * as z from "zod";
 import {
@@ -143,6 +143,7 @@ export function GroupDialog({
   const remove = useDeleteGroup();
   const loadGroup = useLoadGroup();
   const kindRadios = useId();
+  const element = useRef<HTMLFormElement>(null);
   const [kept, keep] = useKept(`group:${group?.id ?? "new"}`, GroupDraft);
   const [nameError, setNameError] = useState<string>();
   const [problem, setProblem] = useState<string>();
@@ -240,6 +241,8 @@ export function GroupDialog({
       save.reset();
       setNameError(undefined);
       setProblem(undefined);
+      // The button that had the focus goes away.
+      element.current?.focus();
     },
     send: submit,
   });
@@ -272,8 +275,10 @@ export function GroupDialog({
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-xl">
         <form
+          ref={element}
+          tabIndex={-1}
           noValidate
-          className="flex min-w-0 flex-col gap-5"
+          className="flex min-w-0 flex-col gap-5 outline-none"
           onSubmit={(e) => {
             e.preventDefault();
             versioned.save();
