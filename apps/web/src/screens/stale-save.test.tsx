@@ -206,12 +206,14 @@ describeServer("an editor opened before someone else's change", () => {
     // Another date is another week: the refusal goes with the date.
     await type(inLast("input[type=date]"), later(28));
     await gone();
-    // Having loaded the week that was there, its version still doesn't follow to another date.
+    // "Save mine" takes that week's version; if the save then fails, another date mustn't get it.
     await type(inLast("input[type=date]"), startsOn);
     await save();
     await findText(CHANGED);
-    await press(THEIRS);
-    await gone();
+    school.network.offline = true;
+    await press(MINE);
+    await findText("We couldn't tell if this was saved");
+    school.network.offline = false;
     const free = later(35);
     await type(inLast("input[type=date]"), free);
     await save();
