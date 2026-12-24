@@ -68,11 +68,43 @@ export function AnnouncementDialog({
   const create = useCreateAnnouncement();
   const update = useUpdateAnnouncement();
   const save = editing ? update : create;
-  const [picked, setChoice] = useState<string>();
   const draft = `announcement:${editing?.id ?? (fixed?.scope === "section" ? fixed.sectionId : "new")}`;
   const [title, setTitle, forgetTitle] = useDraft(`${draft}:title`, editing?.title);
   const [body, setBody, forgetBody] = useDraft(`${draft}:body`, editing?.body);
-  const [urgent, setUrgent] = useState(editing?.urgent ?? false);
+  // Everything chosen is in the form, so it can tell whether it still holds what was sent.
+  const form = useSchoolForm({
+    values: { title, body, urgent: editing?.urgent ?? false, picked: "" },
+    schema: AnnouncementInput,
+    toInput: (typed) => typed,
+    check: (typed) => ({
+      title: typed.title.trim() ? undefined : t("announcements.errors.title"),
+      body: typed.body.trim() ? undefined : t("announcements.errors.message"),
+    }),
+    onSubmit: (text, _, unchanged): Promise<unknown> | undefined => {
+      if (!audience) return undefined;
+      const done = (message: string) => () => {
+        toast.add({ title: message, type: "success" });
+        // The dialog stays mounted when closed: a late answer leaves what was typed since.
+        if (!unchanged()) return;
+        if (editing) {
+          forgetTitle();
+          forgetBody();
+        } else {
+          setTitle("");
+          setBody("");
+          form.reset({ title: "", body: "", urgent: false, picked: "" });
+        }
+        onOpenChange(false);
+      };
+      return editing
+        ? update.mutateAsync(
+            { id: editing.id, ...text },
+            { onSuccess: done(t("announcements.saved")) },
+          )
+        : create.mutateAsync({ audience, ...text }, { onSuccess: done(t("announcements.posted")) });
+    },
+  });
+  const { urgent, picked } = form.values;
   const choosing = !fixed && !editing;
   const toFamilies = choosing && canAnnounce(me.person, { scope: "school" });
   const toStaff = choosing && canAnnounce(me.person, { scope: "staff" });
@@ -122,39 +154,6 @@ export function AnnouncementDialog({
   const reach = useAnnouncementReach(editing || !audience ? null : audience);
   const mayUrgent = canMarkUrgent(me.person) || editing?.urgent;
 
-  const form = useSchoolForm({
-    values: { title, body },
-    schema: AnnouncementInput,
-    toInput: (typed) => ({ ...typed, urgent }),
-    check: (typed) => ({
-      title: typed.title.trim() ? undefined : t("announcements.errors.title"),
-      body: typed.body.trim() ? undefined : t("announcements.errors.message"),
-    }),
-    onSubmit: (text) => {
-      if (!audience) return undefined;
-      const done = (message: string) => () => {
-        toast.add({ title: message, type: "success" });
-        if (editing) {
-          forgetTitle();
-          forgetBody();
-        } else {
-          setTitle("");
-          setBody("");
-          setUrgent(false);
-          setChoice(undefined);
-          form.reset({ title: "", body: "" });
-        }
-        onOpenChange(false);
-      };
-      return editing
-        ? update.mutateAsync(
-            { id: editing.id, ...text },
-            { onSuccess: done(t("announcements.saved")) },
-          )
-        : create.mutateAsync({ audience, ...text }, { onSuccess: done(t("announcements.posted")) });
-    },
-  });
-
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
@@ -171,7 +170,7 @@ export function AnnouncementDialog({
               <Select
                 items={items}
                 value={choice ?? null}
-                onValueChange={(v) => v && setChoice(v)}
+                onValueChange={(v) => v && form.set("picked", v)}
                 disabled={items.length === 0}
               >
                 <SelectTrigger id="announcement-audience" className="w-full">
@@ -245,7 +244,7 @@ export function AnnouncementDialog({
                 id="announcement-urgent"
                 className="mt-0.5"
                 checked={urgent}
-                onCheckedChange={setUrgent}
+                onCheckedChange={(on) => form.set("urgent", on)}
                 aria-describedby="announcement-urgent-hint"
               />
               <span className="flex flex-col gap-0.5">

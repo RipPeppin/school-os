@@ -114,7 +114,11 @@ it("says nothing until a save, then follows each change, and links the words to 
   expect(onSubmit).not.toHaveBeenCalled();
 
   await press("Save");
-  expect(onSubmit).toHaveBeenCalledWith({ ...good, title: "Ok", count: 2 }, undefined);
+  expect(onSubmit).toHaveBeenCalledWith(
+    { ...good, title: "Ok", count: 2 },
+    undefined,
+    expect.any(Function),
+  );
 });
 
 it.each([
@@ -173,7 +177,7 @@ it("holds the first values: a background refresh leaves an untouched form alone"
   await render({ onSubmit, values: { ...good, title: "New", count: "9" } });
   expect([box("Title").value, box("Count").value]).toEqual(["Maps", "2"]);
   await press("Save");
-  expect(onSubmit).toHaveBeenCalledWith({ ...good, count: 2 }, undefined);
+  expect(onSubmit).toHaveBeenCalledWith({ ...good, count: 2 }, undefined, expect.any(Function));
 });
 
 it("shows a nested problem on the box that holds it", async () => {

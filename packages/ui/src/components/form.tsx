@@ -355,8 +355,11 @@ export function useSchoolForm<Values extends Record<string, unknown>, Output, Me
   schema: z.ZodType<Output>;
   /** What is typed, as the schema takes it. */
   toInput: (values: Values) => unknown;
-  /** Return the save's promise: until it settles, another save is ignored. */
-  onSubmit: (checked: Output, meta: Meta | undefined) => unknown;
+  /**
+   * Return the save's promise: until it settles, another save is ignored. `unchanged()` says the
+   * form still holds what this save sent, for a form that stays mounted when closed.
+   */
+  onSubmit: (checked: Output, meta: Meta | undefined, unchanged: () => boolean) => unknown;
   /** Rules the schema doesn't have, as words by field. */
   check?: (values: Values) => Partial<Record<keyof Values & string, string | undefined>>;
 }) {
@@ -392,7 +395,12 @@ export function useSchoolForm<Values extends Record<string, unknown>, Output, Me
         setRefusals((n) => n + 1);
         return;
       }
-      await onSubmit(result.data, meta as Meta | undefined);
+      const sent = JSON.stringify(value);
+      await onSubmit(
+        result.data,
+        meta as Meta | undefined,
+        () => JSON.stringify(api.state.values) === sent,
+      );
     },
   });
   const typed = useSelector(api.store, (s) => s.values) as Values;

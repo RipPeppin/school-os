@@ -215,10 +215,12 @@ function AddLinkButton({ groups }: { groups: { id: string; name: string }[] }) {
         ? t("home.links.errors.url")
         : undefined,
     }),
-    onSubmit: (link) =>
+    onSubmit: (link, _, unchanged) =>
       add.mutateAsync(link, {
         onSuccess: () => {
           toast.add({ title: t("home.links.added") });
+          // The dialog may since have been reopened for another link: leave that one alone.
+          if (!unchanged()) return;
           form.reset(EMPTY);
           setOpen(false);
         },

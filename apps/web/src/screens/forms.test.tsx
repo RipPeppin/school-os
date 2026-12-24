@@ -230,3 +230,98 @@ describeServer("a staff group", () => {
     expect((await findField("Group name")).value).toBe("Typed since");
   });
 });
+
+/** Holds one procedure's answer back until `land` is called. */
+function holding(school: ReturnType<typeof fakeSchool>, procedure: string) {
+  let answer = () => {};
+  school.network.heldOnly = procedure;
+  school.network.held = new Promise((resolve) => (answer = resolve));
+  return () => {
+    school.network.held = undefined;
+    return act(async () => answer());
+  };
+}
+const settled = ({ queryClient }: App) =>
+  waitFor(
+    () => queryClient.getMutationCache().getAll()[0]?.state.status !== "pending",
+    "the save to answer",
+  );
+const dialogGone = () =>
+  waitFor(() => !document.querySelector("[role=dialog]"), "the dialog to close");
+
+// These dialogs stay mounted when closed, so a save that lands late still finds them.
+describeServer.each([
+  {
+    what: "an announcement",
+    procedure: "announcements/create",
+    opener: "New announcement",
+    second: "Message",
+    typed: "School ends at noon.",
+    prepare: () => choose("Send to", "Whole school"),
+  },
+  {
+    what: "a staff link",
+    procedure: "links/create",
+    opener: "Add link",
+    second: "Address",
+    typed: "https://forms.example/late",
+    prepare: async () => {},
+  },
+])("$what saved slowly", ({ what, procedure, opener, second, typed, prepare }) => {
+  const send = async (refuse?: boolean) => {
+    const school = fakeSchool(DEMO.principal);
+    const app = await renderApp("/", school);
+    await click(await findButton(opener));
+    await prepare();
+    await type(await findField("Title"), `Late ${what}`);
+    await type(await findField(second), typed);
+    if (refuse) school.network.refuse = procedure;
+    const land = holding(school, procedure);
+    await submit(await findField("Title"));
+    await click(await findButton("Cancel"));
+    await click(await findButton(opener));
+    return { app, land };
+  };
+
+  it("leaves what was typed since", async () => {
+    const { app, land } = await send();
+    await type(await findField("Title"), "Typed since");
+    await land();
+    await settled(app);
+    expect((await findField("Title")).value).toBe("Typed since");
+    expect((await findField(second)).value).toBe(typed);
+  });
+
+  it("saves once, then clears what nobody touched", async () => {
+    const { app, land } = await send();
+    await submit(await findField("Title"));
+    await land();
+    await dialogGone();
+    expect(saves(app)).toBe(1);
+    await click(await findButton(opener));
+    expect((await findField("Title")).value).toBe("");
+  });
+
+  it("keeps the text of a save that failed", async () => {
+    const { app, land } = await send(true);
+    await land();
+    await settled(app);
+    expect((await findField("Title")).value).toBe(`Late ${what}`);
+  });
+});
+
+describeServer("an assignment with too many attachments", () => {
+  it("says so with the link box", async () => {
+    const school = fakeSchool(DEMO.teacher);
+    const [section] = await school.client.core.sections({});
+    await renderApp(`/classes/${section!.id}/assignments`, school);
+    await click(await findButton("New assignment"));
+    const link = await findField("Link");
+    for (let i = 0; i < 11; i++) {
+      await type(link, `https://forms.example/${i}`);
+      await click(await findButton("Add link"));
+    }
+    await submit(await findField("Title"));
+    expect(described(link)).toBe("Add no more than 10 items.");
+  });
+});
