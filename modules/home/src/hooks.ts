@@ -248,10 +248,7 @@ export function usePinLink() {
 /** One week's memo as the signed-in person may see it (issue 481). */
 export function useMemoWeek(weekOf: string | undefined, enabled = true) {
   const api = useApi();
-  return useQuery({
-    ...api.memo.week.queryOptions({ input: { weekOf } }),
-    enabled,
-  });
+  return useQuery({ ...api.memo.week.queryOptions({ input: { weekOf } }), enabled });
 }
 
 function useRefreshMemo() {

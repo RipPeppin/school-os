@@ -8,11 +8,11 @@ export { useWorkEditing } from "@school-os/contract/react";
 /** The rubric, and a student's picked levels when one is given (the signed-in student by default). */
 export function useRubric(assignmentId: string, studentId?: string) {
   const api = useApi();
-  return useQuery({
-    ...api.rubrics.get.queryOptions({
+  return useQuery(
+    api.rubrics.get.queryOptions({
       input: { assignmentId, ...(studentId && { studentId: PersonId.parse(studentId) }) },
     }),
-  });
+  );
 }
 
 /** A rubric changes the assignment's points, which show in the grading view and gradebook. */

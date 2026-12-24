@@ -1,6 +1,7 @@
 // The server's one clock, and the school's own day and wall time. Everything that asks "now" or
 // "today" reads it here, so a test can pin it (to the fake school's 2026-12-09, or past a due date).
 import { ORPCError } from "@orpc/server";
+import { and, eq, gte, lte, sql } from "drizzle-orm";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
 import { shared } from "./db/share.ts";
 
@@ -55,3 +56,30 @@ export const schoolToday = async (db: Pick<SchoolDb, "select">) =>
 
 /** The school's wall-clock time now. */
 export const schoolNow = async (db: SchoolDb) => wallTimeIn((await school(db)).timeZone);
+
+/**
+ * The no-school days from `from` to `to`: each day a school-wide, all-day holiday on the calendar
+ * covers. Groups don't meet then, and the memo and the day's registers count it as no school.
+ */
+export async function noSchoolDays(db: Pick<SchoolDb, "select">, from: string, to: string) {
+  const e = t.calendarEvent;
+  const holidays = await db
+    .select({ startsAt: e.startsAt, endsAt: e.endsAt })
+    .from(e)
+    .where(
+      and(
+        eq(e.kind, "holiday"),
+        eq(e.allDay, true),
+        sql`${e.audience}->>'scope' = 'school'`,
+        lte(e.startsAt, `${to}T23:59:59`),
+        gte(e.endsAt, `${from}T00:00:00`),
+      ),
+    );
+  const days = new Set<string>();
+  for (const h of holidays) {
+    const last = h.endsAt.slice(0, 10) < to ? h.endsAt.slice(0, 10) : to;
+    const first = h.startsAt.slice(0, 10) > from ? h.startsAt.slice(0, 10) : from;
+    for (let day = first; day <= last; day = addDays(day, 1)) days.add(day);
+  }
+  return days;
+}

@@ -11,9 +11,7 @@ export { useWorkEditing } from "@school-os/contract/react";
 /** The quiz with its answers, for the class's staff. Null before it has questions. */
 export function useQuiz(assignmentId: string) {
   const api = useApi();
-  return useQuery({
-    ...api.quizzes.get.queryOptions({ input: { assignmentId } }),
-  });
+  return useQuery(api.quizzes.get.queryOptions({ input: { assignmentId } }));
 }
 
 /** Per question, how the class did, from each student's latest attempt (issue 200). */
@@ -37,11 +35,11 @@ export function useClassDeparted(sectionId: SectionId) {
 /** The quiz as a student sees it, and their attempts. */
 export function useQuizAttempts(assignmentId: string, studentId: string | undefined) {
   const api = useApi();
-  return useQuery({
-    ...api.quizzes.take.queryOptions({
+  return useQuery(
+    api.quizzes.take.queryOptions({
       input: { assignmentId, ...(studentId && { studentId: PersonId.parse(studentId) }) },
     }),
-  });
+  );
 }
 
 /** A quiz's questions change its points; an attempt changes the result. Both show elsewhere. */

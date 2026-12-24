@@ -63,7 +63,15 @@ export function useUnreadCount() {
 
 export function useRecipients() {
   const api = useApi();
-  return useQuery({ ...api.messaging.recipients.queryOptions() });
+  return useQuery(api.messaging.recipients.queryOptions());
+}
+
+/** A group's name and the families the viewer may write to from its page (issue 962). */
+export function useGroupFamilies(groupId: string) {
+  const api = useApi();
+  const group = useQuery(api.groups.get.queryOptions({ input: { id: groupId } }));
+  const families = useQuery(api.messaging.groupRecipients.queryOptions({ input: { groupId } }));
+  return { name: group.data?.groups[0]?.name, group, families };
 }
 
 /** Every change refreshes the thread list, so the menu count follows at once. */

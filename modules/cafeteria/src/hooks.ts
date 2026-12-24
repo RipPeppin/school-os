@@ -22,7 +22,7 @@ export function useMe() {
 /** Menus for weeks that haven't ended, who the viewer orders for, and their orders. */
 export function useLunch() {
   const api = useApi();
-  return useQuery({ ...api.lunch.menus.queryOptions() });
+  return useQuery(api.lunch.menus.queryOptions());
 }
 
 export function useOrderLunch() {

@@ -540,4 +540,26 @@ describeServer("more standards than one page", () => {
       await untag();
     },
   );
+
+  it("drops the old rows when loading again is refused", async () => {
+    const { school, tag } = await openCoverage("C403");
+    const untag = await tag("Z.110");
+    let calls = 0;
+    let fail = () => {};
+    const second = new Promise<void>((resolve) => (fail = resolve));
+    Object.defineProperty(school.network, "held", {
+      configurable: true,
+      get: () => (++calls > 1 ? second : undefined),
+    });
+    await click(await findButton("Show more"));
+    await waitFor(() => calls > 1, "the second load to start");
+    school.network.refuse = "standards/coverage";
+    await act(async () => fail());
+    await findText("You don't have permission to do that.");
+    await findButton("Try again");
+    expect(queryText("Z.99")).toBe(false);
+    expect(queryText("Loading…")).toBe(false);
+    school.network.refuse = undefined;
+    await untag();
+  });
 });

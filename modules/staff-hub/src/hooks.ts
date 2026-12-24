@@ -688,18 +688,12 @@ export function usePrefetchTopic() {
   }, [api, client]);
 }
 export function useScheduled(after: { at: string; clientId: string } | undefined) {
-  return useQuery({
-    ...useApi().staffHub.scheduled.queryOptions({ input: { after } }),
-    gcTime: 0,
-  });
+  return useQuery({ ...useApi().staffHub.scheduled.queryOptions({ input: { after } }), gcTime: 0 });
 }
 export function useReports(
   before: { id: string; reportedAt: string; reviewed: boolean } | undefined,
 ) {
-  return useQuery({
-    ...useApi().staffHub.reports.queryOptions({ input: { before } }),
-    gcTime: 0,
-  });
+  return useQuery({ ...useApi().staffHub.reports.queryOptions({ input: { before } }), gcTime: 0 });
 }
 export function useUploads() {
   return useFiles();

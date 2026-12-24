@@ -175,6 +175,20 @@ describeServer("a failed refresh keeps editors open", () => {
     );
   });
 
+  it("a new message to a group's families", async () => {
+    const school = fakeSchool(DEMO.principal);
+    const { groups } = await school.client.groups.list({});
+    let groupId = "";
+    for (const { id } of groups) {
+      const { students } = await school.client.messaging.groupRecipients({ groupId: id });
+      if (students.some((s) => s.guardians.length)) groupId = id;
+    }
+    const app = await renderApp(`/inbox?compose=true&group=${groupId}`, school);
+    expect(
+      await typedThenRefreshed(school, app, await findField("Subject"), "Practice moved"),
+    ).toBe("Practice moved");
+  });
+
   it("a reply in a conversation", async () => {
     const school = fakeSchool(DEMO.teacher);
     const [thread] = await school.client.messaging.threads({});

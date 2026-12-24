@@ -430,7 +430,7 @@ export function useSetDrillSelfMark() {
 /** How the weekly memo goes out (issue 858). */
 export function useMemoSettings() {
   const api = useApi();
-  return useQuery({ ...api.memo.settings.queryOptions() });
+  return useQuery(api.memo.settings.queryOptions());
 }
 
 export function useSetMemoSettings() {

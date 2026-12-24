@@ -112,7 +112,7 @@ export function useSetFeedSettings() {
 /** Conference slots (issue 205): a teacher's own, or a parent's children's teachers' open slots and bookings. */
 export function useConferenceSlots() {
   const api = useApi();
-  return useQuery({ ...api.conferences.list.queryOptions() });
+  return useQuery(api.conferences.list.queryOptions());
 }
 
 /** Offer, book or cancel a conference slot; each refreshes the slots and the calendar. */

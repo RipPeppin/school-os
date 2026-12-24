@@ -316,7 +316,7 @@ export async function lookup(c: SignedIn, q: SearchTerms, hub?: HubDirectory, le
           id,
           title,
           kind: "group",
-          href: "/groups#group-" + encodeURIComponent(id),
+          href: "/groups/" + encodeURIComponent(id),
           ...(intent === "meeting" &&
             schedule && { answer: { kind: "meeting", meeting: schedule } }),
         },

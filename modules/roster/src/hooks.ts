@@ -47,10 +47,7 @@ export function useClassGlance(sectionId: string) {
 export function useRoster(sectionId: string) {
   const api = useApi();
   // A refusal won't change on retry, so "Class not found" shows at once.
-  return useQuery({
-    ...api.core.roster.queryOptions({ input: { sectionId } }),
-    retry: false,
-  });
+  return useQuery({ ...api.core.roster.queryOptions({ input: { sectionId } }), retry: false });
 }
 
 /** Students who were in the class until they left the school. */
@@ -88,9 +85,7 @@ export function preloadAssignments({ api, queryClient }: ApiCache, sectionId: st
 /** A class's assignments, newest due first, with how many turned each in, and its categories. */
 export function useAssignments(sectionId: string) {
   const api = useApi();
-  return useQuery({
-    ...api.assignments.list.queryOptions({ input: { sectionId } }),
-  });
+  return useQuery(api.assignments.list.queryOptions({ input: { sectionId } }));
 }
 
 /** The class's units, for putting new work in one. */
@@ -207,6 +202,27 @@ export function useGroups() {
   return useQuery(api.groups.list.queryOptions());
 }
 
+/** One group, as far as the viewer may see it (issue 962). */
+export function useGroup(id: string) {
+  const api = useApi();
+  return useQuery({ ...api.groups.get.queryOptions({ input: { id } }), retry: false });
+}
+
+/** The families the viewer may message for a group they run or manage; empty otherwise. */
+export function useGroupRecipients(groupId: string, enabled: boolean) {
+  const api = useApi();
+  return useQuery({
+    ...api.messaging.groupRecipients.queryOptions({ input: { groupId } }),
+    enabled,
+  });
+}
+
+/** Today's register of a group, to show whether it still needs taking. */
+export function useGroupRegisterToday(groupId: string, enabled: boolean) {
+  const api = useApi();
+  return useQuery({ ...api.attendance.groupToday.queryOptions({ input: { groupId } }), enabled });
+}
+
 function useRefreshGroups() {
   const api = useApi();
   const queryClient = useQueryClient();
@@ -221,7 +237,9 @@ export function useSaveGroup() {
 
 export function useDeleteGroup() {
   const api = useApi();
-  const onSuccess = useRefreshGroups();
+  const queryClient = useQueryClient();
+  // Only the list: asking again for the page of a group just deleted would answer "not found".
+  const onSuccess = () => queryClient.invalidateQueries({ queryKey: api.groups.list.key() });
   return useMutation(api.groups.delete.mutationOptions({ onSuccess }));
 }
 
