@@ -6,7 +6,7 @@ import {
   Outlet,
   type RouterHistory,
 } from "@tanstack/react-router";
-import { AlertTemplate, SectionId } from "@school-os/contract";
+import { AlertTemplate, PersonId, SectionId } from "@school-os/contract";
 import { ListSkeleton } from "@school-os/ui/components/list-skeleton";
 import type { ApiCache } from "@school-os/contract/react";
 import { preloadAttendance } from "@school-os/module-attendance";
@@ -47,6 +47,11 @@ const CalendarPage = lazy(
   () => import("@school-os/module-calendar/pages/calendar.tsx"),
   "CalendarPage",
 );
+const StudentsPage = lazy(
+  () => import("@school-os/module-roster/pages/students.tsx"),
+  "StudentsPage",
+);
+const StudentPage = lazy(() => import("@school-os/module-roster/pages/student.tsx"), "StudentPage");
 const InboxPage = lazy(() => import("@school-os/module-messages/pages/inbox.tsx"), "InboxPage");
 const StaffHubPage = lazy(
   () => import("@school-os/module-staff-hub/pages/staff-hub.tsx"),
@@ -146,6 +151,28 @@ const classesRoute = createRoute({
   component: lazy(() => import("@school-os/module-roster/pages/classes.tsx"), "ClassesPage"),
 });
 
+// Everyone at school, and one student's page (issue 946). The search stays out of the address.
+const studentsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/students",
+  validateSearch: z.object({ view: z.literal("left").optional().catch(undefined) }),
+  component: showing(StudentsPage, function Students() {
+    return <StudentsPage view={studentsRoute.useSearch().view} />;
+  }),
+});
+
+const studentRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/students/$studentId",
+  params: {
+    parse: (raw) => ({ studentId: PersonId.parse(raw["studentId"]) }),
+    stringify: ({ studentId }) => ({ studentId }),
+  },
+  component: showing(StudentPage, function Student() {
+    return <StudentPage studentId={studentRoute.useParams().studentId} />;
+  }),
+});
+
 const gradesRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/grades",
@@ -229,10 +256,20 @@ const inboxRoute = createRoute({
     c: id,
     message: id,
     compose: z.literal(true).optional().catch(undefined),
+    // The family a new message starts with, from a student's page (issue 946).
+    section: id,
+    student: id,
   }),
   component: showing(InboxPage, function Inbox() {
-    const { c, compose, message } = inboxRoute.useSearch();
-    return <InboxPage threadId={c} anchor={message} compose={compose} />;
+    const { c, compose, message, section, student } = inboxRoute.useSearch();
+    return (
+      <InboxPage
+        threadId={c}
+        anchor={message}
+        compose={compose}
+        family={section && student ? { section, student } : undefined}
+      />
+    );
   }),
 });
 
@@ -438,6 +475,8 @@ const routeTree = rootRoute.addChildren([
   memoRoute,
   moreRoute,
   classesRoute,
+  studentsRoute,
+  studentRoute,
   calendarRoute,
   conferencesRoute,
   lunchRoute,

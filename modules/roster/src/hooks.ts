@@ -1,12 +1,13 @@
 // The only file in this module that talks to the API (ADR 0002).
 import {
+  keepPreviousData,
   useMutation,
   useQueries,
   useQuery,
   useQueryClient,
   useSuspenseQuery,
 } from "@tanstack/react-query";
-import type { ApiClient, SectionId } from "@school-os/contract";
+import type { ApiClient, PersonId, SectionId } from "@school-os/contract";
 import { useApi, type ApiCache } from "@school-os/contract/react";
 
 /** The viewer, with the school's today. */
@@ -232,4 +233,23 @@ export function useSetGroupAttendance() {
   const api = useApi();
   const onSuccess = useRefreshGroups();
   return useMutation(api.groups.setAttendance.mutationOptions({ onSuccess }));
+}
+
+/** Students for the office (issue 946): everyone, or those matching a name or a parent's name. */
+export function useStudents(query: string) {
+  const api = useApi();
+  return useQuery({
+    ...api.students.list.queryOptions({ input: query ? { query } : {} }),
+    // The last results stay while the next search is on its way.
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function useStudent(studentId: PersonId, allowed: boolean) {
+  const api = useApi();
+  return useQuery({
+    ...api.students.get.queryOptions({ input: { studentId } }),
+    enabled: allowed,
+    retry: false,
+  });
 }

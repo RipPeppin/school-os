@@ -2,6 +2,7 @@ import {
   and,
   arrayContains,
   asc,
+  type Column,
   eq,
   inArray,
   isNotNull,
@@ -39,7 +40,23 @@ function matches(field: SQL, text: string, fuzzy: boolean) {
   );
 }
 
-async function approved(c: SignedIn, q: SearchTerms, fuzzy: boolean) {
+/** Does a person's name, in English or Arabic and across the two scripts, match? */
+export function personNameMatches(
+  table: Record<"givenName" | "familyName" | "arabicName", Column>,
+  text: string,
+  fuzzy: boolean,
+) {
+  const fullName = sql`${table.givenName} || ' ' || ${table.familyName} || ' ' || coalesce(${table.arabicName}, '')`;
+  const key = searchKey(text);
+  const sounds = sql`search_sounds(${key}::text)`;
+  const crossScript =
+    fuzzy && key.length >= 3 && /\p{Script=Arabic}/u.test(key)
+      ? sql`length(${sounds})>=3 and search_sounds(${fullName}) like '%' || ${sounds} || '%'`
+      : undefined;
+  return { fullName, key, crossScript, where: or(matches(fullName, text, fuzzy), crossScript) };
+}
+
+export async function approved(c: SignedIn, q: SearchTerms, fuzzy: boolean) {
   const { text, grade, intent } = q;
   const byTarget = new Map<string, string[]>();
   if (text) {
@@ -123,13 +140,8 @@ export async function lookup(c: SignedIn, q: SearchTerms, hub?: HubDirectory, le
                 )
               : undefined,
           );
-    const fullName = sql`${p.givenName} || ' ' || ${p.familyName} || ' ' || coalesce(${p.arabicName}, '')`;
-    const key = searchKey(text);
-    const sounds = sql`search_sounds(${key}::text)`;
-    const crossScript =
-      !legacy && key.length >= 3 && /\p{Script=Arabic}/u.test(key)
-        ? sql`length(${sounds})>=3 and search_sounds(${fullName}) like '%' || ${sounds} || '%'`
-        : undefined;
+    const name = personNameMatches(p, text, !legacy);
+    const { key, crossScript, fullName } = name;
     const people = await db
       .select({
         id: p.id,
@@ -165,13 +177,7 @@ export async function lookup(c: SignedIn, q: SearchTerms, hub?: HubDirectory, le
               : undefined,
           ),
           grade !== undefined ? eq(p.gradeLevel, grade) : undefined,
-          text
-            ? or(
-                matches(fullName, text, !legacy),
-                crossScript,
-                inArray(sql`${p.id}`, aliases.ids("person")),
-              )
-            : undefined,
+          text ? or(name.where, inArray(sql`${p.id}`, aliases.ids("person"))) : undefined,
         ),
       )
       .orderBy(asc(p.familyName), asc(p.givenName), asc(p.id));

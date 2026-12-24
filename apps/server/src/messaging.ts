@@ -298,9 +298,9 @@ export async function familiesOf(db: Pick<SchoolDb, "select">, studentIds: Perso
  * Classes a person may write about: a teacher their own, and staff those their roles cover.
  * Parents and students reply only. Families are reached through their child.
  */
-async function recipients(db: SchoolDb, person: Viewer, today: string) {
+export async function recipients(db: SchoolDb, person: Viewer, today: string, only?: SectionId[]) {
   if (!can.writeFirst(person)) return [];
-  const sections = (await sectionsWhere(db, undefined, today)).filter((s) =>
+  const sections = (await sectionsWhere(db, only, today)).filter((s) =>
     can.messageClass(person, s),
   );
   const studentIds = [...new Set(sections.flatMap((s) => s.studentIds))];

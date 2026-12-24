@@ -39,10 +39,13 @@ export function InboxPage({
   threadId,
   anchor,
   compose = false,
+  family,
 }: {
   threadId?: string | undefined;
   anchor?: string | undefined;
   compose?: boolean | undefined;
+  /** Who a new message starts with, when one of the recipients. */
+  family?: { section: string; student: string } | undefined;
 }) {
   const { t } = useTranslation();
   const me = useMe();
@@ -215,7 +218,7 @@ export function InboxPage({
                 <QueryError kind={errorKind(recipients.error)} onRetry={recipients.refetch} />
               </>
             ) : (
-              <Compose classes={recipients.data} />
+              <Compose classes={recipients.data} family={family} />
             )
           ) : open ? (
             <Conversation key={open.id + ":" + (anchor ?? "")} thread={open} anchor={anchor} />
