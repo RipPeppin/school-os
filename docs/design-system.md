@@ -211,7 +211,7 @@ const form = useSchoolForm({
 </Form>;
 ```
 
-- Parts: `Text`, `LongText`, `Number`, `DateTime`, `Checkbox`, `Choice`. Wrap anything else in `form.Control`, read `form.values` and write with `form.set`. Its wrong boxes need `aria-invalid`, or a `FieldError`, so the first mistake can be found.
+- Parts: `Text`, `LongText`, `Number`, `DateTime`, `Checkbox`, `Choice`. Wrap anything else in `form.Control`, read `form.values` and write with `form.set`. Its wrong boxes need `aria-invalid`, or a `Mistake`, so the first mistake can be found. A form that stays on screen once sent goes back with `form.reset(values)`.
 - The module does the rest: problems show on the first save and then on each change, in words from `locales/*/form.ts`; the first one gets the focus; a second save waits for the first; the starting values are held, so a refresh can't change an open form.
 - `check` adds a rule the contract doesn't have; to show it before a save, give the part the same text as `error`.
 - Don't type a contract limit again (`maxLength`, `min`, `max`); the schema refuses and the module says so.
