@@ -52,6 +52,8 @@ export const calendar = {
     when: "الموعد",
     calendar: "التقويم",
     class: "الصف",
+    group: "المجموعة",
+    openGroup: "فتح المجموعة",
     openClass: "افتح الصف",
     seeGrades: "اطّلع على الدرجات",
   },

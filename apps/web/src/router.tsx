@@ -259,15 +259,18 @@ const inboxRoute = createRoute({
     // The family a new message starts with, from a student's page (issue 946).
     section: id,
     student: id,
+    // Or a group whose families it goes to, from the group's page (issue 962).
+    group: id,
   }),
   component: showing(InboxPage, function Inbox() {
-    const { c, compose, message, section, student } = inboxRoute.useSearch();
+    const { c, compose, message, section, student, group } = inboxRoute.useSearch();
     return (
       <InboxPage
         threadId={c}
         anchor={message}
         compose={compose}
         family={section && student ? { section, student } : undefined}
+        groupId={group}
       />
     );
   }),
@@ -293,6 +296,22 @@ const groupsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/groups",
   component: lazy(() => import("@school-os/module-roster/pages/groups.tsx"), "GroupsPage"),
+});
+
+const groupSettingsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/groups/settings",
+  component: lazy(() => import("@school-os/module-roster/pages/groups.tsx"), "GroupSettingsPage"),
+});
+
+const GroupPage = lazy(() => import("@school-os/module-roster/pages/groups.tsx"), "GroupPage");
+const groupRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/groups/$groupId",
+  component: showing(GroupPage, function Group() {
+    const { groupId } = groupRoute.useParams();
+    return <GroupPage key={groupId} groupId={groupId} />;
+  }),
 });
 
 const groupAttendanceRoute = createRoute({
@@ -485,6 +504,8 @@ const routeTree = rootRoute.addChildren([
   staffHubRoute,
   projectsRoute,
   groupsRoute,
+  groupSettingsRoute,
+  groupRoute,
   surveysRoute,
   groupAttendanceRoute,
   gradesRoute,

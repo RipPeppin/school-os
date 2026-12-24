@@ -69,6 +69,8 @@ export const messages = {
   to: "To",
   chosen_one: "({{count}} chosen)",
   chosen_other: "({{count}} chosen)",
+  toGroup: "To the families of {{group}}. Each family gets its own conversation.",
+  groupNone: "You can't message this group's families.",
   familyHint: "Each family gets its own conversation, so families never see each other's names.",
   chooseClass: "Choose a class",
   chooseClassFirst: "Choose a class to see its students.",

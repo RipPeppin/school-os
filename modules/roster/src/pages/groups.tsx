@@ -1,5 +1,5 @@
-import { useSourceTarget } from "@school-os/ui/lib/source-target";
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
+import { ArrowLeftIcon, ChevronRightIcon, LockIcon } from "lucide-react";
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -12,11 +12,11 @@ import {
   type GroupKind,
   type GroupPerson,
   type GroupSchedule,
+  type ListedGroup,
   type PersonId,
   type StudentGroup,
 } from "@school-os/contract";
 import { Alert, AlertDescription } from "@school-os/ui/components/alert";
-import { Badge } from "@school-os/ui/components/badge";
 import { Button, buttonVariants } from "@school-os/ui/components/button";
 import {
   Dialog,
@@ -39,11 +39,15 @@ import { ListSkeleton } from "@school-os/ui/components/list-skeleton";
 import { Page, PageHeader } from "@school-os/ui/components/page";
 import { QueryError } from "@school-os/ui/components/query-error";
 import { toast } from "@school-os/ui/components/toast";
-import { clock, gradeName, personName } from "@school-os/ui/lib/format";
+import { clock, gradeName, longDate, personName } from "@school-os/ui/lib/format";
+import { statusIcon } from "@school-os/ui/lib/icons";
 
 import {
   useAllowGroupAttendance,
   useDeleteGroup,
+  useGroup,
+  useGroupRecipients,
+  useGroupRegisterToday,
   useGroups,
   useMe,
   useSaveGroup,
@@ -53,8 +57,8 @@ import {
 
 const DAYS = [1, 2, 3, 4, 5, 6, 7] as const;
 // 2024-01-01 was a Monday, so day n of the week is January n.
-const dayName = (day: number, lang: string) =>
-  new Intl.DateTimeFormat(lang, { weekday: "short" }).format(new Date(2024, 0, day));
+const dayName = (day: number, lang: string, weekday: "short" | "long" = "short") =>
+  new Intl.DateTimeFormat(lang, { weekday }).format(new Date(2024, 0, day));
 const toMinutes = (value: string) => {
   const [h = "", m = ""] = value.split(":");
   return Number(h) * 60 + Number(m);
@@ -75,44 +79,142 @@ function useKindName() {
   return kindNameIn(useTranslation().t);
 }
 
-/**
- * Groups that aren't classes (issue 483): who is in each, who runs it and when it meets. Each
- * person sees what the server lets them; whoever manages groups makes and changes them.
- */
-export function GroupsPage() {
-  const target = useSourceTarget();
+/** "Today, 3:30 PM to 4:30 PM · Gym": when a group meets next, or why it has nothing to show. */
+function useWhen(today: string) {
   const { t, i18n } = useTranslation();
-  const me = useMe();
-  const groups = useGroups();
-  const kindName = useKindName();
-  const [editing, setEditing] = useState<StudentGroup | "new" | null>(null);
-  const [editingKinds, setEditingKinds] = useState(false);
-  const manages = mayManageGroups(me.person);
-  const allow = useAllowGroupAttendance();
-  const setAttendance = useSetGroupAttendance();
-  const failed = () => toast.add({ title: t("groups.saveFailed"), type: "error" });
+  const day = (date: string) => {
+    const away = (Date.parse(date) - Date.parse(today)) / 86_400_000;
+    if (away === 0) return t("groups.today");
+    if (away === 1) return t("groups.tomorrow");
+    // Past a week a weekday alone would read as this week's.
+    return new Intl.DateTimeFormat(i18n.language, {
+      weekday: "long",
+      ...(away >= 7 && { month: "long", day: "numeric" }),
+      timeZone: "UTC",
+    }).format(new Date(`${date}T00:00:00Z`));
+  };
+  const hours = (s: GroupSchedule) =>
+    t("groups.hours", { from: clock(s.startsAt), to: clock(s.endsAt) });
+  return {
+    day,
+    hours,
+    none: (s: GroupSchedule | null) => t(s ? "groups.noMore" : "groups.noSchedule"),
+    line: (g: ListedGroup) =>
+      g.next && g.schedule
+        ? [`${day(g.next)}${t("groups.comma")}${hours(g.schedule)}`, g.schedule.room]
+            .filter(Boolean)
+            .join(" · ")
+        : t(g.schedule ? "groups.noMore" : "groups.noSchedule"),
+  };
+}
 
-  const data = groups.data;
-  const byId = new Map(data?.people.map((p) => [p.id, p]));
-  const names = (ids: PersonId[]) =>
+/** Soonest next meeting first; groups with none last, by name. */
+const bySoonest = (lang: string) => (a: ListedGroup, b: ListedGroup) =>
+  (a.next ?? "9999").localeCompare(b.next ?? "9999") ||
+  (a.next ? (a.schedule?.startsAt ?? 0) - (b.schedule?.startsAt ?? 0) : 0) ||
+  a.name.localeCompare(b.name, lang);
+
+const useList = () => {
+  const { i18n } = useTranslation();
+  return (items: string[]) =>
+    new Intl.ListFormat(i18n.language, { type: "conjunction" }).format(items);
+};
+
+/** The named people's names, in the reader's order. */
+// Names only fill rows drawn once the groups have loaded.
+function useNames(people: GroupPerson[] = []) {
+  const { i18n } = useTranslation();
+  const byId = new Map(people.map((p) => [p.id, p]));
+  return (ids: PersonId[]) =>
     ids
       .flatMap((id) => {
         const p = byId.get(id);
         return p ? [personName(p)] : [];
       })
       .toSorted((a, b) => a.localeCompare(b, i18n.language));
-  const list = (items: string[]) =>
-    new Intl.ListFormat(i18n.language, { type: "conjunction" }).format(items);
-  const when = (s: GroupSchedule | null) =>
-    s
-      ? [
-          list(s.days.map((d) => dayName(d, i18n.language))),
-          `${clock(s.startsAt)}–${clock(s.endsAt)}`,
-          s.room,
-        ]
-          .filter(Boolean)
-          .join(" · ")
-      : t("groups.noSchedule");
+}
+
+type Section = {
+  id: string;
+  title?: string | undefined;
+  /** Why the section is empty, when it shows anyway. */
+  empty?: string | undefined;
+  note?: string | undefined;
+  groups: ListedGroup[];
+  /** Who is in a row: names of the viewer's own, or how many. */
+  who: (g: ListedGroup) => string | undefined;
+};
+
+/**
+ * Groups that aren't classes (issue 483), each with its next meeting (issue 962). Parents see which
+ * of their children are in each, staff the ones they run and then their students', and whoever sees
+ * them all, by kind. The server decides what each person gets.
+ */
+export function GroupsPage() {
+  const { t, i18n } = useTranslation();
+  const me = useMe();
+  const groups = useGroups();
+  const kindName = useKindName();
+  const list = useList();
+  const [making, setMaking] = useState(false);
+  const manages = mayManageGroups(me.person);
+  const data = groups.data;
+  const names = useNames(data?.people);
+  const when = useWhen(data?.today ?? "");
+
+  const count = (g: ListedGroup) => t("groups.students", { count: g.studentIds.length });
+  const byKind = manages || holds(me.person, "viewStudents");
+  const teacher = hasRole(me.person, "teacher");
+
+  const sections = (): Section[] => {
+    if (!data) return [];
+    const sorted = data.groups.toSorted(bySoonest(i18n.language));
+    if (byKind) {
+      const known = new Set(data.kinds.map((k) => k.id));
+      return [...data.kinds, undefined].map((kind) => ({
+        id: kind?.id ?? "other",
+        title: kindName(kind),
+        note: kind?.private === false ? undefined : t("groups.privateKindNote"),
+        groups: sorted.filter((g) => (kind ? g.kindId === kind.id : !known.has(g.kindId))),
+        who: count,
+      }));
+    }
+    const runs = sorted.filter((g) => runsGroup(me.person.id, g));
+    const rest = sorted.filter((g) => !runs.includes(g));
+    const taught = rest.filter((g) => g.yourStudents.length > 0);
+    const children = rest.filter((g) => !taught.includes(g) && g.yourChildren.length > 0);
+    const others = rest.filter((g) => !taught.includes(g) && !children.includes(g));
+    // A family or a student has one plain list.
+    const headed = teacher || runs.length > 0;
+    return [
+      {
+        id: "run",
+        title: t("groups.youRun"),
+        empty: teacher ? t("groups.runNone") : undefined,
+        groups: runs,
+        who: count,
+      },
+      {
+        id: "students",
+        title: t("groups.yourStudentsIn"),
+        groups: taught,
+        who: (g) => list(names(g.yourStudents)),
+      },
+      {
+        id: "children",
+        title: headed ? t("groups.yourChildrenIn") : undefined,
+        groups: children,
+        who: (g) => list(names(g.yourChildren)),
+      },
+      {
+        id: "others",
+        title: headed ? t("groups.otherGroups") : undefined,
+        groups: others,
+        who: (g) => (teacher ? count(g) : undefined),
+      },
+    ];
+  };
+  const shown = sections().filter((s) => s.groups.length > 0 || s.empty);
 
   return (
     <Page>
@@ -120,38 +222,9 @@ export function GroupsPage() {
         title={t("groups.title")}
         description={t("groups.description")}
         actions={
-          manages &&
-          data && (
-            <>
-              <Button variant="outline" onClick={() => setEditingKinds(true)}>
-                {t("groups.kindsTitle")}
-              </Button>
-              <Button onClick={() => setEditing("new")}>{t("groups.new")}</Button>
-            </>
-          )
+          manages && data && <Button onClick={() => setMaking(true)}>{t("groups.new")}</Button>
         }
       />
-      {manages && data && (
-        <div className="flex max-w-2xl items-start gap-3 rounded-xl border bg-card p-4">
-          <input
-            id="allow-group-attendance"
-            type="checkbox"
-            className="mt-0.5 size-4 shrink-0 accent-primary"
-            aria-describedby="allow-group-attendance-help"
-            checked={data.attendance}
-            disabled={allow.isPending}
-            onChange={(e) => allow.mutate({ allowed: e.target.checked }, { onError: failed })}
-          />
-          <div>
-            <label htmlFor="allow-group-attendance" className="font-medium">
-              {t("groups.allowAttendance")}
-            </label>
-            <p id="allow-group-attendance-help" className="text-sm text-muted-foreground">
-              {t("groups.allowAttendanceHelp")}
-            </p>
-          </div>
-        </div>
-      )}
       {!data ? (
         groups.isError ? (
           <QueryError kind={errorKind(groups.error)} onRetry={groups.refetch} />
@@ -163,104 +236,380 @@ export function GroupsPage() {
           {t(
             manages
               ? "groups.emptyManager"
-              : hasRole(me.person, "teacher") || holds(me.person, "viewStudents")
+              : teacher || holds(me.person, "viewStudents")
                 ? "groups.empty"
-                : "groups.emptyFamily",
+                : hasRole(me.person, "parent")
+                  ? "groups.emptyFamily"
+                  : hasRole(me.person, "student")
+                    ? "groups.emptyStudent"
+                    : "groups.emptyRole",
           )}
         </p>
       ) : (
-        <ul className="grid gap-4 md:grid-cols-2">
-          {data.groups.map((group) => {
-            const kind = data.kinds.find((k) => k.id === group.kindId);
-            const students = names(group.studentIds);
-            return (
-              <li
-                key={group.id}
-                {...target("group-" + group.id)}
-                className="flex flex-col gap-3 rounded-xl border bg-card p-4"
-              >
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div className="flex min-w-0 flex-col gap-1">
-                    <h2 className="font-heading text-lg font-semibold">
-                      <bdi>{group.name}</bdi>
-                    </h2>
-                    <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-                      <Badge variant="secondary">{kindName(kind)}</Badge>
-                      {kind?.private !== false && <span>{t("groups.private")}</span>}
-                    </p>
-                  </div>
-                  {manages && (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      aria-label={t("groups.editNamed", { name: group.name })}
-                      onClick={() => setEditing(group)}
-                    >
-                      {t("groups.edit")}
-                    </Button>
-                  )}
-                </div>
-                <dl className="grid gap-x-4 gap-y-1 text-sm sm:grid-cols-[auto_1fr]">
-                  <dt className="text-muted-foreground">{t("groups.when")}</dt>
-                  <dd>{when(group.schedule)}</dd>
-                  <dt className="text-muted-foreground">{t("groups.runBy")}</dt>
-                  <dd>
-                    <bdi>{list(names([...new Set([group.ownerId, ...group.staffIds])]))}</bdi>
-                  </dd>
-                  <dt className="text-muted-foreground">
-                    {t("groups.students", { count: students.length })}
-                  </dt>
-                  <dd>{students.length ? <bdi>{list(students)}</bdi> : t("groups.noStudents")}</dd>
-                </dl>
-                {data.attendance && (group.ownerId === me.person.id || manages) && (
-                  <label className="flex min-h-6 items-center gap-3 text-sm">
-                    <input
-                      type="checkbox"
-                      className="size-4 accent-primary"
-                      aria-label={t("groups.takesAttendanceNamed", { name: group.name })}
-                      checked={group.takesAttendance}
-                      disabled={setAttendance.isPending}
-                      onChange={(e) =>
-                        setAttendance.mutate(
-                          { id: group.id, on: e.target.checked },
-                          { onError: failed },
-                        )
-                      }
-                    />
-                    {t("groups.takesAttendance")}
-                  </label>
-                )}
-                {data.attendance &&
-                  group.takesAttendance &&
-                  (runsGroup(me.person.id, group) || data.officeMarks.includes(group.id)) && (
-                    <Link
-                      to="/groups/$groupId/attendance"
-                      params={{ groupId: group.id }}
-                      aria-label={t("groups.takeAttendanceNamed", { name: group.name })}
-                      className={buttonVariants({ variant: "outline", className: "self-start" })}
-                    >
-                      {t("groups.takeAttendance")}
-                    </Link>
-                  )}
-              </li>
-            );
-          })}
-        </ul>
+        shown.map((section) => (
+          <section
+            key={section.id}
+            aria-labelledby={section.title ? `groups-${section.id}` : undefined}
+            aria-label={section.title ? undefined : t("groups.title")}
+            className="flex flex-col gap-2"
+          >
+            {section.title && (
+              <h2 id={`groups-${section.id}`} className="font-heading text-lg font-semibold">
+                <bdi>{section.title}</bdi>
+              </h2>
+            )}
+            {section.groups.length === 0 ? (
+              <p className="rounded-xl border border-dashed p-4 text-muted-foreground">
+                {section.empty}
+              </p>
+            ) : (
+              <ul className="divide-y overflow-hidden rounded-xl border bg-card">
+                {section.groups.map((group) => {
+                  const who = section.who(group);
+                  return (
+                    <li key={group.id}>
+                      <Link
+                        to="/groups/$groupId"
+                        params={{ groupId: group.id }}
+                        className="flex min-h-11 items-center gap-3 p-4 outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+                      >
+                        <span className="flex min-w-0 flex-1 flex-col break-words">
+                          <span className="font-medium">
+                            <bdi>{group.name}</bdi>
+                          </span>
+                          <span className="text-sm text-muted-foreground">{when.line(group)}</span>
+                          {who && (
+                            <span className="text-sm text-muted-foreground">
+                              <bdi>{who}</bdi>
+                            </span>
+                          )}
+                        </span>
+                        {data.kinds.find((k) => k.id === group.kindId)?.private !== false && (
+                          <span className="flex shrink-0 items-center gap-1 text-sm text-muted-foreground">
+                            <LockIcon aria-hidden="true" className="size-4" />
+                            {t("groups.privateShort")}
+                          </span>
+                        )}
+                        <ChevronRightIcon
+                          aria-hidden="true"
+                          className="size-4 shrink-0 text-muted-foreground rtl:rotate-180"
+                        />
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+            {section.note && section.groups.length > 0 && (
+              <p className="text-sm text-muted-foreground">{section.note}</p>
+            )}
+          </section>
+        ))
       )}
-      {editing && data && (
+      {manages && data && (
+        <Link
+          to="/groups/settings"
+          className="self-start text-sm font-medium text-primary underline"
+        >
+          {t("groups.settingsTitle")}
+        </Link>
+      )}
+      {making && data && (
         <GroupDialog
-          group={editing === "new" ? undefined : editing}
+          group={undefined}
           kinds={data.kinds}
           people={data.people}
-          onClose={() => setEditing(null)}
+          onClose={() => setMaking(false)}
         />
       )}
-      {editingKinds && data && (
-        <KindsDialog
+    </Page>
+  );
+}
+
+/** The back link every page below Groups starts with. */
+function BackToGroups() {
+  const { t } = useTranslation();
+  return (
+    <Link
+      to="/groups"
+      className="inline-flex min-h-6 items-center gap-1 self-start text-sm text-primary underline"
+    >
+      <ArrowLeftIcon aria-hidden="true" className="size-4 rtl:rotate-180" />
+      {t("groups.title")}
+    </Link>
+  );
+}
+
+/**
+ * One group (issue 962): when it meets next, the weekly times, who runs it and the students this
+ * person may see, with "Take attendance" as the one main button on a meeting day for its staff.
+ */
+export function GroupPage({ groupId }: { groupId: string }) {
+  const { t, i18n } = useTranslation();
+  const me = useMe();
+  const query = useGroup(groupId);
+  const kindName = useKindName();
+  const list = useList();
+  const navigate = useNavigate();
+  const setAttendance = useSetGroupAttendance();
+  const [editing, setEditing] = useState(false);
+  const data = query.data;
+  const group = data?.groups[0];
+  const names = useNames(data?.people);
+  const when = useWhen(data?.today ?? "");
+
+  const manages = mayManageGroups(me.person);
+  const runs = !!group && runsGroup(me.person.id, group);
+  const families = useGroupRecipients(groupId, !!group && (runs || manages));
+  const takes =
+    !!data?.attendance && !!group?.takesAttendance && (runs || data.officeMarks.includes(group.id));
+  const register = useGroupRegisterToday(groupId, takes);
+
+  if (!data || !group)
+    return (
+      <Page>
+        <BackToGroups />
+        {query.isError ? (
+          <QueryError kind={errorKind(query.error)} onRetry={query.refetch} />
+        ) : (
+          <ListSkeleton rows={3} />
+        )}
+      </Page>
+    );
+
+  const kind = data.kinds.find((k) => k.id === group.kindId);
+  const isPrivate = kind?.private !== false;
+  // Whoever gets the whole list; everyone else gets only theirs, and never a count (docs/privacy.md).
+  const everyone =
+    runs ||
+    manages ||
+    holds(me.person, "viewStudents") ||
+    (hasRole(me.person, "teacher") && !isPrivate);
+  const byId = new Map(data.people.map((p) => [p.id, p]));
+  const students = group.studentIds
+    .flatMap((id) => byId.get(id) ?? [])
+    .toSorted((a, b) => personName(a).localeCompare(personName(b), i18n.language));
+  const heading = everyone
+    ? t("groups.students", { count: students.length })
+    : group.yourStudents.length > 0
+      ? t("groups.yourStudentsInIt")
+      : group.yourChildren.length > 0
+        ? t("groups.yourChildrenInIt")
+        : t("groups.youAreIn");
+  const parents = new Map(
+    families.data?.map((f) => [f.student.id, list(f.guardians.map(personName))]),
+  );
+  const s = group.schedule;
+  const weekly = s
+    ? [
+        t("groups.everyWeek", {
+          days: list(s.days.map((d) => dayName(d, i18n.language, "long"))),
+          hours: when.hours(s),
+        }),
+        s.startsOn && s.startsOn > data.today && t("groups.from", { date: longDate(s.startsOn) }),
+        s.endsOn && t("groups.until", { date: longDate(s.endsOn) }),
+      ]
+        .filter(Boolean)
+        .join(t("groups.comma"))
+    : undefined;
+  const nextDetail =
+    group.next && s
+      ? [
+          s.room,
+          Date.parse(group.next) - Date.parse(data.today) > 86_400_000 && longDate(group.next),
+        ]
+          .filter(Boolean)
+          .join(" · ")
+      : undefined;
+  const taking = takes && register.data?.meets && register.data.entries.length > 0;
+
+  return (
+    <Page>
+      <BackToGroups />
+      <PageHeader
+        title={group.name}
+        description={`${kindName(kind)} · ${t("groups.runByNames", {
+          names: list(names([...new Set([group.ownerId, ...group.staffIds])])),
+        })}`}
+        actions={
+          taking &&
+          (register.data?.taken ? (
+            <span className="flex flex-wrap items-center gap-2 text-sm">
+              <statusIcon.done aria-hidden="true" className="size-4" />
+              {t("groups.attendanceTaken")}
+              <Link
+                to="/groups/$groupId/attendance"
+                params={{ groupId: group.id }}
+                aria-label={t("groups.changeAttendanceNamed", { name: group.name })}
+                className={buttonVariants({ variant: "outline", size: "sm" })}
+              >
+                {t("groups.change")}
+              </Link>
+            </span>
+          ) : (
+            <Link
+              to="/groups/$groupId/attendance"
+              params={{ groupId: group.id }}
+              aria-label={t("groups.takeAttendanceNamed", { name: group.name })}
+              className={buttonVariants({})}
+            >
+              {t("groups.takeAttendance")}
+            </Link>
+          ))
+        }
+      />
+      <section aria-labelledby="group-next" className="rounded-xl border bg-card p-4 sm:p-5">
+        <h2 id="group-next" className="text-sm text-muted-foreground">
+          {t("groups.nextMeeting")}
+        </h2>
+        <p className="font-heading text-xl font-bold">
+          {group.next && s
+            ? `${when.day(group.next)}${t("groups.comma")}${when.hours(s)}`
+            : when.none(s)}
+        </p>
+        {nextDetail && <p className="text-muted-foreground break-words">{nextDetail}</p>}
+        {weekly && <p className="mt-3 text-sm text-muted-foreground">{weekly}</p>}
+      </section>
+      <section aria-labelledby="group-students" className="flex flex-col gap-2">
+        <h2 id="group-students" className="font-heading text-lg font-semibold">
+          {heading}
+        </h2>
+        {students.length === 0 ? (
+          <p className="rounded-xl border border-dashed p-4 text-muted-foreground">
+            {t("groups.noStudents")}
+          </p>
+        ) : (
+          <ul className="divide-y rounded-xl border bg-card">
+            {students.map((p) => (
+              <li key={p.id} className="flex flex-col p-4 break-words">
+                <span className="font-medium">
+                  <bdi>{personName(p)}</bdi>
+                </span>
+                <span className="text-sm text-muted-foreground">
+                  <bdi>
+                    {[p.gradeLevel !== undefined && gradeName(p.gradeLevel), parents.get(p.id)]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </bdi>
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+        {isPrivate && (
+          <p className="flex items-start gap-2 text-sm text-muted-foreground">
+            <LockIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+            {t(
+              everyone || group.yourStudents.length > 0 ? "groups.private" : "groups.privateFamily",
+            )}
+          </p>
+        )}
+      </section>
+      {data.attendance && (group.ownerId === me.person.id || manages) && (
+        <label className="flex min-h-6 items-center gap-3 text-sm">
+          <input
+            type="checkbox"
+            className="size-4 accent-primary"
+            aria-label={t("groups.takesAttendanceNamed", { name: group.name })}
+            checked={group.takesAttendance}
+            disabled={setAttendance.isPending}
+            onChange={(e) =>
+              setAttendance.mutate(
+                { id: group.id, on: e.target.checked },
+                {
+                  onError: () => toast.add({ title: t("groups.saveFailed"), type: "error" }),
+                },
+              )
+            }
+          />
+          {t("groups.takesAttendance")}
+        </label>
+      )}
+      {(!!families.data?.length || manages) && (
+        <div className="flex flex-wrap gap-2">
+          {!!families.data?.length && (
+            <Link
+              to="/inbox"
+              search={{ compose: true, group: group.id }}
+              className={buttonVariants({ variant: "outline" })}
+            >
+              {t("groups.messageFamilies")}
+            </Link>
+          )}
+          {manages && (
+            <Button variant="outline" onClick={() => setEditing(true)}>
+              {t("groups.changeGroup")}
+            </Button>
+          )}
+        </div>
+      )}
+      {editing && (
+        <GroupDialog
+          group={group}
           kinds={data.kinds}
-          groups={data.groups}
-          onClose={() => setEditingKinds(false)}
+          people={data.people}
+          onClose={() => setEditing(false)}
+          onDeleted={() => void navigate({ to: "/groups" })}
         />
+      )}
+    </Page>
+  );
+}
+
+/** The school's group kinds and its attendance switch, for people who manage groups (issue 962). */
+export function GroupSettingsPage() {
+  const { t } = useTranslation();
+  const me = useMe();
+  const groups = useGroups();
+  const allow = useAllowGroupAttendance();
+  const manages = mayManageGroups(me.person);
+  const data = groups.data;
+
+  return (
+    <Page>
+      <BackToGroups />
+      <PageHeader title={t("groups.settingsTitle")} description={t("groups.kindsHelp")} />
+      {!manages ? (
+        <QueryError kind="forbidden" onRetry={groups.refetch} />
+      ) : !data ? (
+        groups.isError ? (
+          <QueryError kind={errorKind(groups.error)} onRetry={groups.refetch} />
+        ) : (
+          <ListSkeleton rows={3} />
+        )
+      ) : (
+        <>
+          <section aria-labelledby="group-kinds" className="flex max-w-2xl flex-col gap-3">
+            <h2 id="group-kinds" className="font-heading text-lg font-semibold">
+              {t("groups.kindsTitle")}
+            </h2>
+            <KindsForm kinds={data.kinds} groups={data.groups} />
+          </section>
+          <div className="flex max-w-2xl items-start gap-3 rounded-xl border bg-card p-4">
+            <input
+              id="allow-group-attendance"
+              type="checkbox"
+              className="mt-0.5 size-4 shrink-0 accent-primary"
+              aria-describedby="allow-group-attendance-help"
+              checked={data.attendance}
+              disabled={allow.isPending}
+              onChange={(e) =>
+                allow.mutate(
+                  { allowed: e.target.checked },
+                  { onError: () => toast.add({ title: t("groups.saveFailed"), type: "error" }) },
+                )
+              }
+            />
+            <div>
+              <label htmlFor="allow-group-attendance" className="font-medium">
+                {t("groups.allowAttendance")}
+              </label>
+              <p id="allow-group-attendance-help" className="text-sm text-muted-foreground">
+                {t("groups.allowAttendanceHelp")}
+              </p>
+            </div>
+          </div>
+        </>
       )}
     </Page>
   );
@@ -335,11 +684,13 @@ function GroupDialog({
   kinds,
   people,
   onClose,
+  onDeleted,
 }: {
   group: StudentGroup | undefined;
   kinds: GroupKind[];
   people: GroupPerson[];
   onClose: () => void;
+  onDeleted?: () => void;
 }) {
   const { t, i18n } = useTranslation();
   const me = useMe();
@@ -597,6 +948,7 @@ function GroupDialog({
                       onSuccess: () => {
                         toast.add({ title: t("groups.deleted", { name: group.name }) });
                         onClose();
+                        onDeleted?.();
                       },
                     },
                   )
@@ -647,15 +999,7 @@ export function kindsToSave(
  * still use can't be removed, and making a private kind open warns first, since it shows that
  * kind's members to more staff (docs/privacy.md).
  */
-function KindsDialog({
-  kinds,
-  groups,
-  onClose,
-}: {
-  kinds: GroupKind[];
-  groups: StudentGroup[];
-  onClose: () => void;
-}) {
+function KindsForm({ kinds, groups }: { kinds: GroupKind[]; groups: StudentGroup[] }) {
   const { t, i18n } = useTranslation();
   const kindName = useKindName();
   const save = useSaveGroupKinds();
@@ -682,106 +1026,92 @@ function KindsDialog({
       {
         onSuccess: () => {
           toast.add({ title: t("groups.kindsSaved"), type: "success" });
-          onClose();
         },
       },
     );
   };
 
   return (
-    <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-xl">
-        <form
-          noValidate
-          className="flex flex-col gap-5"
-          onSubmit={(e) => {
-            e.preventDefault();
-            submit();
-          }}
+    <form
+      noValidate
+      className="flex flex-col gap-5 rounded-xl border bg-card p-4"
+      onSubmit={(e) => {
+        e.preventDefault();
+        submit();
+      }}
+    >
+      <ul className="flex flex-col gap-4">
+        {rows.map((row, i) => {
+          const inUse = groups.some((g) => g.kindId === row.id);
+          const wasPrivate = kinds.find((k) => k.id === row.id)?.private === true;
+          return (
+            <li key={row.id} className="flex flex-col gap-2">
+              <div className="flex flex-wrap items-center gap-3">
+                <Input
+                  className="min-w-40 flex-1"
+                  dir="auto"
+                  maxLength={60}
+                  aria-label={t("groups.kindNameLabel", { n: i + 1 })}
+                  value={row.name}
+                  onChange={(e) => update(row.id, { name: e.target.value })}
+                />
+                <label className="flex min-h-6 items-center gap-2">
+                  <input
+                    type="checkbox"
+                    className="size-4 accent-primary"
+                    aria-label={t("groups.kindPrivateNamed", { name: row.name || i + 1 })}
+                    checked={row.private}
+                    onChange={(e) => update(row.id, { private: e.target.checked })}
+                  />
+                  {t("groups.kindPrivate")}
+                </label>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={inUse || rows.length === 1}
+                  aria-label={t("groups.removeKind", { name: row.name || i + 1 })}
+                  aria-describedby={inUse ? `${ids}-${row.id}-used` : undefined}
+                  onClick={() => setRows(rows.filter((r) => r.id !== row.id))}
+                >
+                  {t("groups.remove")}
+                </Button>
+              </div>
+              {inUse && (
+                <p id={`${ids}-${row.id}-used`} className="text-sm text-muted-foreground">
+                  {t("groups.kindInUse")}
+                </p>
+              )}
+              {wasPrivate && !row.private && (
+                <Alert>
+                  <AlertDescription>{t("groups.openWarning")}</AlertDescription>
+                </Alert>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      {rows.length < 20 && (
+        <Button
+          type="button"
+          variant="outline"
+          className="self-start"
+          onClick={() =>
+            // A new kind starts private, the safer choice. No crypto.randomUUID: it needs HTTPS.
+            setRows([
+              ...rows,
+              { id: `kind-${Date.now().toString(36)}-${rows.length}`, name: "", private: true },
+            ])
+          }
         >
-          <DialogHeader>
-            <DialogTitle>{t("groups.kindsTitle")}</DialogTitle>
-            <DialogDescription>{t("groups.kindsHelp")}</DialogDescription>
-          </DialogHeader>
-          <ul className="flex flex-col gap-4">
-            {rows.map((row, i) => {
-              const inUse = groups.some((g) => g.kindId === row.id);
-              const wasPrivate = kinds.find((k) => k.id === row.id)?.private === true;
-              return (
-                <li key={row.id} className="flex flex-col gap-2">
-                  <div className="flex flex-wrap items-center gap-3">
-                    <Input
-                      className="min-w-40 flex-1"
-                      dir="auto"
-                      maxLength={60}
-                      aria-label={t("groups.kindNameLabel", { n: i + 1 })}
-                      value={row.name}
-                      onChange={(e) => update(row.id, { name: e.target.value })}
-                    />
-                    <label className="flex min-h-6 items-center gap-2">
-                      <input
-                        type="checkbox"
-                        className="size-4 accent-primary"
-                        aria-label={t("groups.kindPrivateNamed", { name: row.name || i + 1 })}
-                        checked={row.private}
-                        onChange={(e) => update(row.id, { private: e.target.checked })}
-                      />
-                      {t("groups.kindPrivate")}
-                    </label>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      disabled={inUse || rows.length === 1}
-                      aria-label={t("groups.removeKind", { name: row.name || i + 1 })}
-                      aria-describedby={inUse ? `${ids}-${row.id}-used` : undefined}
-                      onClick={() => setRows(rows.filter((r) => r.id !== row.id))}
-                    >
-                      {t("groups.remove")}
-                    </Button>
-                  </div>
-                  {inUse && (
-                    <p id={`${ids}-${row.id}-used`} className="text-sm text-muted-foreground">
-                      {t("groups.kindInUse")}
-                    </p>
-                  )}
-                  {wasPrivate && !row.private && (
-                    <Alert>
-                      <AlertDescription>{t("groups.openWarning")}</AlertDescription>
-                    </Alert>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-          {rows.length < 20 && (
-            <Button
-              type="button"
-              variant="outline"
-              className="self-start"
-              onClick={() =>
-                // A new kind starts private, the safer choice. No crypto.randomUUID: it needs HTTPS.
-                setRows([
-                  ...rows,
-                  { id: `kind-${Date.now().toString(36)}-${rows.length}`, name: "", private: true },
-                ])
-              }
-            >
-              {t("groups.addKind")}
-            </Button>
-          )}
-          {problem && <ErrorText>{problem}</ErrorText>}
-          {save.isError && <ErrorText>{t("groups.saveFailed")}</ErrorText>}
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={onClose}>
-              {t("groups.cancel")}
-            </Button>
-            <Button type="submit" disabled={save.isPending}>
-              {t("groups.saveKinds")}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+          {t("groups.addKind")}
+        </Button>
+      )}
+      {problem && <ErrorText>{problem}</ErrorText>}
+      {save.isError && <ErrorText>{t("groups.saveFailed")}</ErrorText>}
+      <Button type="submit" className="self-start" disabled={save.isPending}>
+        {t("groups.saveKinds")}
+      </Button>
+    </form>
   );
 }

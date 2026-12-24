@@ -10,6 +10,7 @@ import {
   holds,
   mayManageGroups,
   meetsOn,
+  nextMeeting,
   type PersonId,
   runsGroup,
   StudentGroup,
@@ -27,11 +28,12 @@ import {
   mustExist,
   namedInGroups,
   present,
+  type SignedIn,
   type Viewing,
   goneFrom,
 } from "./access.ts";
 import * as audit from "./audit.ts";
-import { addDays } from "./clock.ts";
+import { addDays, noSchoolDays, schoolNow } from "./clock.ts";
 import { shared } from "./db/share.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
 
@@ -95,7 +97,7 @@ export async function groupMeetings(
   const kids = new Set((await factsOf(v)).children.map((c) => c.studentId));
   const gone = await goneFrom(v);
   const rows = (await scheduledGroups(db)).map(toGroup);
-  return rows.flatMap((group) => {
+  const mine = rows.flatMap((group) => {
     const s = group.schedule;
     const members = group.studentIds.filter((id) => !gone.has(id));
     const childIds = members.filter((id) => kids.has(id));
@@ -105,13 +107,18 @@ export async function groupMeetings(
         group.staffIds.includes(viewer.id) ||
         members.includes(viewer.id) ||
         childIds.length > 0;
-    if (!s || !shown) return [];
+    return s && shown ? [{ group, s, childIds }] : [];
+  });
+  // Read the holidays only for someone with a group to show: most calendars have none.
+  if (!mine.length) return [];
+  const closed = await noSchoolDays(db, from, to);
+  return mine.flatMap(({ group, s, childIds }) => {
     const runsStaff = group.ownerId === viewer.id || group.staffIds.includes(viewer.id);
     const only = studentId ? [studentId] : runsStaff ? undefined : childIds;
     const title = s.room ? `${group.name} (${s.room})` : group.name;
     const events: CalendarEvent[] = [];
     for (let day = from; day <= to; day = addDays(day, 1))
-      if (meetsOn(s, day))
+      if (meetsOn(s, day, closed))
         events.push({
           id: `${GROUP_EVENT}${group.id}-${day}`,
           schoolId: group.schoolId,
@@ -186,55 +193,79 @@ export async function leftToOffice(db: SchoolDb, of: StudentGroup[]) {
   );
 }
 
-export const groups = {
-  list: os.groups.list.handler(async ({ context }) => {
-    const { db, viewer } = context;
-    const { visible, kinds, attendance } = await visibleGroups(context);
-    const named = new Set(visible.flatMap((v) => [v.ownerId, ...v.staffIds, ...v.studentIds]));
-    const manages = mayManageGroups(viewer);
-    const away = await awayOn(db, context.today);
-    const staffGroups = manages ? await db.select().from(t.staffGroup) : [];
-    const inStaffGroups = new Set(namedInGroups(staffGroups));
-    // Someone who manages groups picks from every student and staff member; anyone else gets names only for what they see.
-    const columns = {
-      id: t.person.id,
-      givenName: t.person.givenName,
-      familyName: t.person.familyName,
-      arabicName: t.person.arabicName,
-      roles: t.person.roles,
-      gradeLevel: t.person.gradeLevel,
-      title: t.person.title,
-    };
-    // Same people as groupPlace: students, teachers, admins and staff groups' members, plus anyone named.
-    const people = manages
+/** The groups the viewer may see (those matching `where`), with what their pages show. */
+async function listed(context: SignedIn, where?: SQL) {
+  const { db, viewer, today } = context;
+  const { visible, kinds, attendance } = await visibleGroups(context, where);
+  const named = new Set(visible.flatMap((v) => [v.ownerId, ...v.staffIds, ...v.studentIds]));
+  const manages = mayManageGroups(viewer);
+  const away = await awayOn(db, context.today);
+  const staffGroups = manages ? await db.select().from(t.staffGroup) : [];
+  const inStaffGroups = new Set(namedInGroups(staffGroups));
+  // Someone who manages groups picks from every student and staff member; anyone else gets names only for what they see.
+  const columns = {
+    id: t.person.id,
+    givenName: t.person.givenName,
+    familyName: t.person.familyName,
+    arabicName: t.person.arabicName,
+    roles: t.person.roles,
+    gradeLevel: t.person.gradeLevel,
+    title: t.person.title,
+  };
+  // Same people as groupPlace: students, teachers, admins and staff groups' members, plus anyone named.
+  const people = manages
+    ? await db
+        .select(columns)
+        .from(t.person)
+        .where(
+          or(
+            arrayOverlaps(t.person.roles, [...GROUP_ROLES]),
+            inArray(t.person.id, [...named, ...inStaffGroups]),
+          ),
+        )
+    : named.size
       ? await db
           .select(columns)
           .from(t.person)
-          .where(
-            or(
-              arrayOverlaps(t.person.roles, [...GROUP_ROLES]),
-              inArray(t.person.id, [...named, ...inStaffGroups]),
-            ),
-          )
-      : named.size
-        ? await db
-            .select(columns)
-            .from(t.person)
-            .where(inArray(t.person.id, [...named]))
-        : [];
-    const left = holds(viewer, "keepRegister")
-      ? await leftToOffice(
-          db,
-          visible.filter((v) => attendance && v.takesAttendance),
-        )
-      : new Map<string, PersonId[]>();
-    return {
-      groups: visible,
-      kinds,
-      attendance,
-      officeMarks: [...left].flatMap(([id, students]) => (students.length > 0 ? [id] : [])),
-      people: people.filter((p) => !away.has(p.id)).map((p) => GroupPerson.parse(present(p))),
-    };
+          .where(inArray(t.person.id, [...named]))
+      : [];
+  const left = holds(viewer, "keepRegister")
+    ? await leftToOffice(
+        db,
+        visible.filter((v) => attendance && v.takesAttendance),
+      )
+    : new Map<string, PersonId[]>();
+  const facts = await factsOf(context);
+  const mine = new Set<PersonId>(facts.children.map((c) => c.studentId));
+  const classes = await classesToday(db, [...new Set(visible.flatMap((v) => v.studentIds))], today);
+  const now = await schoolNow(db);
+  // Every no-school day from today on, in one query however many groups there are.
+  const closed = await noSchoolDays(db, today, addDays(today, 800));
+  return {
+    today,
+    groups: visible.map((v) => ({
+      ...v,
+      next: nextMeeting(v.schedule, now, closed),
+      yourChildren: v.studentIds.filter((id) => mine.has(id)),
+      yourStudents: v.studentIds.filter((id) =>
+        (classes.get(id) ?? []).some((section) => facts.teaches.has(section)),
+      ),
+    })),
+    kinds,
+    attendance,
+    officeMarks: [...left].flatMap(([id, students]) => (students.length > 0 ? [id] : [])),
+    people: people.filter((p) => !away.has(p.id)).map((p) => GroupPerson.parse(present(p))),
+  };
+}
+
+export const groups = {
+  list: os.groups.list.handler(({ context }) => listed(context)),
+
+  get: os.groups.get.handler(async ({ context, input }) => {
+    const found = await listed(context, eq(g.id, input.id));
+    // One they may not see answers as one that doesn't exist.
+    if (found.groups.length === 0) throw new ORPCError("NOT_FOUND");
+    return found;
   }),
 
   save: os.groups.save.handler(async ({ context, input }) => {

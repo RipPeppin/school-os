@@ -2,7 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import type { FormEvent } from "react";
 import { useTranslation } from "react-i18next";
-import type { CalendarEvent } from "@school-os/contract";
+import { groupOfEvent, type CalendarEvent } from "@school-os/contract";
 import { Button } from "@school-os/ui/components/button";
 import {
   Dialog,
@@ -68,6 +68,20 @@ export function EventDialog({
                 <span aria-hidden="true" className={cn("size-3 rounded-full", calOf(event).bg)} />
                 <bdi>{calOf(event).label}</bdi>
               </dd>
+              {groupOfEvent(event.id) && (
+                <>
+                  <dt className="text-muted-foreground">{t("calendar.detail.group")}</dt>
+                  <dd>
+                    <Link
+                      to="/groups/$groupId"
+                      params={{ groupId: groupOfEvent(event.id) ?? "" }}
+                      className="font-medium underline underline-offset-4"
+                    >
+                      {t("calendar.detail.openGroup")}
+                    </Link>
+                  </dd>
+                </>
+              )}
               {/* Another teacher's class: no link, since the teacher can't open it. */}
               {event.audience.scope === "section" &&
                 calOf(event).key !== OTHER_TEACHERS_CAL_KEY && (

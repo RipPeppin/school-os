@@ -40,6 +40,8 @@ export const calendar = {
     when: "When",
     calendar: "Calendar",
     class: "Class",
+    group: "Group",
+    openGroup: "Open group",
     openClass: "Open the class",
     seeGrades: "See grades",
   },
