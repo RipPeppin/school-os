@@ -12,9 +12,9 @@ import { useGiveReason, useReasonWords } from "../hooks.ts";
 export const toldOffice = (absence: MyAbsence) =>
   absence.mine !== null || absence.household.length > 0;
 
-/** Brings the form that just opened into view, above a phone's bottom menu. Focus stays on its button. */
-const reveal = (form: HTMLFormElement | null) =>
-  form?.scrollIntoView?.({
+/** Brings the form that just opened, or its error, into view above a phone's bottom menu. Focus stays. */
+const reveal = (shown: HTMLElement | null) =>
+  shown?.scrollIntoView?.({
     block: "nearest",
     behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
   });
@@ -153,7 +153,9 @@ export function AbsenceReason({
             </div>
           </div>
           {failed && (
-            <ErrorText>{unsure ? t("attendance.give.unsure") : t(`errors.${failed}`)}</ErrorText>
+            <ErrorText ref={reveal} className="scroll-mb-4">
+              {unsure ? t("attendance.give.unsure") : t(`errors.${failed}`)}
+            </ErrorText>
           )}
         </form>
       )}

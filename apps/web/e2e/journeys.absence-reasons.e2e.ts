@@ -1,4 +1,4 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 import {
   choose,
   CLASS_LIST,
@@ -212,20 +212,26 @@ test("the principal changes the ready-made reasons, and long ones fit a phone in
 
   // In English the form opens below the screen's edge, so it scrolls up by itself: who reads it, and
   // the first choice, end above the bottom menu.
-  const english = await as("guardian-demo-1", { phone: true });
+  const english = await as("guardian-demo-1", { phone: true, refused: 500 });
   await english.setViewportSize({ width: 360, height: 740 });
   await open(english, "/?student=student-demo-k5");
   const opener = english.getByRole("button", { name: "Give a reason: Maryam" });
   await opener.tap();
   const first = english.getByRole("button", { name: "Sick", exact: true });
-  const bottom = async () => {
-    const box = await first.boundingBox();
+  const bottom = async (shown: Locator) => {
+    const box = await shown.boundingBox();
     return box ? box.y + box.height : Infinity;
   };
   const menu = await english.locator("[data-phone-bar]").boundingBox();
-  await expect.poll(bottom).toBeLessThanOrEqual(menu?.y ?? 0);
+  await expect.poll(() => bottom(first)).toBeLessThanOrEqual(menu?.y ?? 0);
   await expect(english.getByText(/^This goes to the school office/)).toBeInViewport({ ratio: 1 });
   await expect(opener.or(english.getByRole("button", { name: "Close: Maryam" }))).toBeFocused();
+
+  // A send that fails says so above the menu too, or she would think the office has it.
+  await english.route("**/rpc/attendance/giveReason", (route) => route.fulfill({ status: 500 }));
+  await first.tap();
+  const error = english.getByText(/^We couldn't confirm that the office has it/);
+  await expect.poll(() => bottom(error)).toBeLessThanOrEqual(menu?.y ?? 0);
 
   await reasons.fill("Sick\nAppointment\nFamily travel");
   await save.click();
