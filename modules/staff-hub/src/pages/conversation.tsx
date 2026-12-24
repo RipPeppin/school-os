@@ -73,10 +73,14 @@ export function Conversation(props: Props) {
    * The last page that loaded stays while the next one of its conversation loads or fails, so the
    * unsent reply does too: on a shared device it is nowhere else (issue 997). `draft` is the topic the
    * reply is for. `hidden`: the next page was refused, so nothing shows until the school answers again.
+   * `cursor`: where it last answered or refused.
    */
-  const [shown, show] = useState<{ data: HistoryPage; draft: string; hidden: boolean } | null>(
-    null,
-  );
+  const [shown, show] = useState<{
+    data: HistoryPage;
+    draft: string;
+    hidden: boolean;
+    cursor: HubHistory;
+  } | null>(null);
   const query = useHistory(cursor, tailRef);
   const go = (next: HubHistory) => {
     tailRef.current = false;
@@ -91,9 +95,11 @@ export function Conversation(props: Props) {
   } else if (data && (data !== shown?.data || shown.hidden)) {
     const { id } = data.topic;
     const draft = messageId ? (shown?.data.topic.id === id ? shown.draft : id) : (topicId ?? id);
-    show({ data, draft, hidden: false });
-  } else if (!data && gone && shown && !shown.hidden) {
-    show(cursor.anchor ? { ...shown, hidden: true } : null);
+    show({ data, draft, hidden: false, cursor });
+  } else if (!data && gone && shown && !(shown.hidden && shown.cursor === cursor)) {
+    // One link that never opened can be refused by itself. Any other refusal means access is lost.
+    const link = cursor.anchor && !shown.hidden && shown.cursor !== cursor;
+    show(link ? { ...shown, hidden: true, cursor } : null);
   }
   // An unavailable message says nothing about a topic supplied alongside it
   // in the URL. The live destination check handles access loss for saved drafts.

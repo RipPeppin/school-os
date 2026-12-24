@@ -1243,3 +1243,117 @@ for (const phone of [false, true])
     await expect(reply).toHaveValue("");
     expect(await saved()).not.toContain("Half of another");
   });
+
+test("on a shared device, an unsent reply ends when they are taken out of the channel, also at a linked message (issue 997)", async ({
+  as,
+}) => {
+  const principal = await as("staff-principal");
+  await open(principal, "/staff-hub");
+  const reader = await as("staff-math", { refused: 404 });
+  const both = ["staff-principal", "staff-math"];
+  const { id: channelId } = z.object({ id: z.string() }).parse(
+    await call(principal, "channel", {
+      kind: "create",
+      name: "Journey 997 keys",
+      mode: "managed",
+      members: both,
+      settings: {
+        purpose: "",
+        history: "all",
+        since: null,
+        start: "members",
+        reply: "members",
+        archived: false,
+        idleDays: 0,
+      },
+    }),
+  );
+  const audience = async () =>
+    z
+      .object({ channels: z.array(z.object({ id: z.string(), audience: z.string() })) })
+      .parse(await call(principal, "directory", {}))
+      .channels.find((channel) => channel.id === channelId)?.audience;
+  const members = async (people: string[]) =>
+    call(principal, "channel", {
+      kind: "members",
+      channelId,
+      members: people,
+      audience: await audience(),
+      discloseHistory: true,
+    });
+
+  const title = "Who has the hall key?";
+  const { topicId } = await send(
+    principal,
+    "staff-principal",
+    { kind: "channel", channelId, title, audience: await audience() },
+    title,
+  );
+  const history = async () => HistoryPage.parse(await call(principal, "history", { topicId }));
+  const { topic, messages } = await history();
+  await call(principal, "send", {
+    clientId: crypto.randomUUID(),
+    senderId: "staff-principal",
+    target: { kind: "topic", topicId, audience: topic.audience },
+    body: "Still looking.",
+    files: [],
+    quote: { messageId: messages[0]?.id, passage: title, sourceEditedAt: null },
+    mentions: [],
+    everyone: false,
+    poll: null,
+    silent: false,
+    scheduledAt: null,
+  });
+
+  const reply = reader.getByRole("textbox", { name: /^Reply/ });
+  const closed = reader.getByText(/^This conversation is unavailable/);
+  const toQuote = button(reader, "Jump to quote");
+  const back = button(reader, "Back to reply");
+  const loads = "**/rpc/staffHub/history";
+  const text = "Half a reply about the key";
+  await open(reader, `/staff-hub?topic=${topicId}`);
+  await shareDevice(reader);
+  const steps = [
+    "linked message",
+    "linked message, then Back",
+    "refused link, then Back",
+    "refused link, then Back once taken out",
+  ];
+  for (const where of steps) {
+    await test.step(where, async () => {
+      await open(reader, `/staff-hub?topic=${topicId}`);
+      await reply.fill(text);
+      const refused = where.startsWith("refused");
+      const takenOutFirst = where.endsWith("once taken out");
+      if (refused) {
+        await reader.route(loads, (route) => route.fulfill({ status: 403 }));
+        await toQuote.click();
+        await expect(closed).toBeVisible();
+        await reader.unroute(loads);
+        if (!takenOutFirst) await button(reader, "Back").click();
+      } else {
+        // The same linked message opened again.
+        await toQuote.click();
+        await expect(back).toBeVisible();
+        await button(reader, "Latest").click();
+        await expect(back).toHaveCount(0);
+        await toQuote.click();
+        await expect(back).toBeVisible();
+      }
+      if (!takenOutFirst) await expect(reply).toHaveValue(text);
+      await members(["staff-principal"]);
+      await expect(closed).toBeVisible();
+      if (takenOutFirst || where === "linked message, then Back") {
+        const asked = reader.waitForResponse(loads);
+        await button(reader, "Back").click();
+        await asked;
+        await expect(closed).toBeVisible();
+      }
+      await expect(reply).toHaveCount(0);
+      await members(both);
+      // Without a new page load, which would empty the box anyway.
+      await reader.evaluate(() => void window.dispatchEvent(new Event("visibilitychange")));
+      await expect(reply).toHaveValue("");
+    });
+  }
+});
