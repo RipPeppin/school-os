@@ -61,9 +61,8 @@ export function ReadOnlyAccommodations({
       <h3 className="font-medium">{t("quizzes.accommodations")}</h3>
       <ul className="flex flex-col gap-1">
         {accommodations.map((a) => {
-          const student = [...(roster.data ?? []), ...(departed.data ?? [])].find(
-            (s) => s.id === a.studentId,
-          );
+          const has = (s: { id: string }) => s.id === a.studentId;
+          const student = roster.data?.find(has) ?? departed.data?.find(has);
           return (
             <li key={a.studentId}>
               <bdi className="font-medium">{student ? personName(student) : a.studentId}</bdi> ·{" "}
@@ -99,7 +98,7 @@ export function Accommodations({
   const ids = useId();
   const students = roster.data ?? [];
   const nameOf = (id: string) => {
-    const s = [...students, ...(departed.data ?? [])].find((x) => x.id === id);
+    const s = students.find((x) => x.id === id) ?? departed.data?.find((x) => x.id === id);
     return s ? personName(s) : id;
   };
   const unused = students.filter((s) => !drafts.some((d) => d.studentId === s.id));
