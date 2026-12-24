@@ -45,8 +45,14 @@ describePostgres("why a child is away, from a parent (issue 769)", () => {
     as(who).attendance.giveReason({ studentId, date: day, reason });
   const mine = (who: PersonId, studentId = child) => as(who).attendance.myAbsence({ studentId });
   /** The office's word on the day. */
-  const setDay = (status: AttendanceStatus, reason = "Set by a test") =>
-    as(DEMO.office).attendance.correct({ studentId: child, date, sectionId: null, status, reason });
+  const setDay = async (status: AttendanceStatus, reason = "Set by a test") => {
+    const [now] = await db()
+      .select()
+      .from(t().attendanceMark)
+      .where(eq(t().attendanceMark.id, `${child}:day:${date}`));
+    const day = { studentId: child, date, sectionId: null };
+    await as(DEMO.office).attendance.correct({ ...day, status, was: now?.status ?? null, reason });
+  };
   /** What a class says, with the daily register following its first class, as `take` leaves it. */
   const take = (sectionId: SectionId, status: AttendanceStatus) =>
     as(DEMO.principal).attendance.take({

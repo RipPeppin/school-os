@@ -8,7 +8,7 @@ import { Input } from "@school-os/ui/components/input";
 import { toast } from "@school-os/ui/components/toast";
 import { downloadCsv } from "@school-os/ui/lib/csv";
 import { toCsv } from "@school-os/contract";
-import { useCorrectAttendance, useFetchRegister } from "../hooks.ts";
+import { useFetchRegister, useSaveReason } from "../hooks.ts";
 
 /** Records why a student is away; the server keeps the change in the audit log. */
 export function ReasonForm({
@@ -22,9 +22,19 @@ export function ReasonForm({
 }) {
   const { t } = useTranslation();
   const [reason, setReason] = useState("");
-  const correct = useCorrectAttendance({
-    onSuccess: () => {
-      toast.add({ title: t("home.office.reasonSaved"), type: "success" });
+  const save = useSaveReason({
+    onSuccess: ({ status }) => {
+      toast.add({
+        title: t("home.office.reasonSaved"),
+        // The row may have left the list for this, so say why.
+        ...(status !== record.status && {
+          description: t("home.office.markChanged", {
+            name,
+            mark: t(`attendance.status.${status}`),
+          }),
+        }),
+        type: "success",
+      });
       onSaved?.();
     },
     onError: () => toast.add({ title: t("home.office.reasonNotSaved"), type: "error" }),
@@ -35,11 +45,10 @@ export function ReasonForm({
       onSubmit={(e) => {
         e.preventDefault();
         if (!reason.trim()) return;
-        correct.mutate({
+        save.mutate({
           studentId: record.studentId,
           date: record.date,
           sectionId: record.sectionId,
-          status: record.status,
           reason: reason.trim(),
         });
       }}
@@ -53,7 +62,7 @@ export function ReasonForm({
         className="h-8 w-36"
         required
       />
-      <Button type="submit" variant="outline" size="sm" disabled={correct.isPending}>
+      <Button type="submit" variant="outline" size="sm" disabled={save.isPending}>
         {t("home.office.saveReason")}
       </Button>
     </form>

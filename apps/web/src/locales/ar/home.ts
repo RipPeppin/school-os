@@ -74,6 +74,7 @@ export const home = {
     reasonFor: "سبب غياب {{name}}",
     saveReason: "حفظ",
     reasonSaved: "حُفظ السبب",
+    markChanged: "تغيّرت حالة {{name}} بعد أن فتحت هذه الصفحة. الحالة الآن: {{mark}}.",
     reasonNotSaved: "تعذّر حفظ السبب. حاول مرة أخرى.",
     exportRegister: "تصدير السجل",
     exportFailed: "تعذّر تصدير السجل. حاول مرة أخرى.",

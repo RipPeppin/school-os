@@ -26,6 +26,13 @@ export const attendance = {
     unsure:
       "We couldn't confirm that the office has it. Your reason is still here. Check your connection and send it again.",
   },
+  left: {
+    title: "Some marks are not the ones you chose",
+    why: "Someone else changed these marks too, so theirs stay. Any other marks you saved are in.",
+    chose: "{{name}}: you chose {{mark}}",
+    choseOne: "A student: you chose {{mark}}",
+    open: "Open the register",
+  },
   saveAllPresent: "Save: everyone present",
   save_one: "Save: {{count}} not present",
   save_other: "Save: {{count}} not present",
