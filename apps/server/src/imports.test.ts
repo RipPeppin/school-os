@@ -745,6 +745,48 @@ describePostgres("import on PostgreSQL", () => {
     });
   });
 
+  it("asks again when leaving rows out changes a question, and links only as the last answers say", async () => {
+    const office = await as(DEMO.office);
+    for (const [last, links] of [
+      ["same", ["Emma-Ali", "Sam-Ali", "Will-Ali"]],
+      ["add", ["Emma-Ali", "Sam-Ali", "Will-Ali"]],
+    ] as const) {
+      const at = `${last}x970`;
+      const sheet = withIds(
+        `,Ali,Twins${at},4,Sam,A${at},a1${at}@example.org,`,
+        `,Ali,Twins${at},4,Emma,B${at},a2${at}@example.org,`,
+        `T1${at},Ali,Twins${at},4,Will,C${at},a3${at}@example.org,`,
+        `T2${at},Ali,Twins${at},4,John,D${at},a4${at}@example.org,`,
+        `T2${at},Bo,Other${at},5,Joy,E${at},a5${at}@example.org,`,
+      );
+      const first = (await office.imports.preview({ csv: sheet, decisions: {} })).uncertain;
+      expect(first.map((u) => [u.kind, u.lines])).toEqual([
+        ["sameIdDifferentDetails", [5, 6]],
+        ["sameNameNoId", [2, 3]],
+      ]);
+      const answers = { [first[0]!.id]: "skip" as const, [first[1]!.id]: "same" as const };
+      const check = await office.imports.preview({ csv: sheet, decisions: answers });
+      const open = check.uncertain.filter((u) => !(u.id in answers));
+      expect(open.map((u) => [u.kind, u.lines])).toEqual([["sameNameNoId", [2, 3, 4]]]);
+      expect(check.changes).toEqual([]);
+      const before = await everything();
+      expect(await code(office.imports.commit({ csv: sheet, decisions: answers }))).toBe(
+        "BAD_REQUEST",
+      );
+      expect(await everything()).toEqual(before);
+
+      const decisions = { ...answers, [open[0]!.id]: last };
+      const report = await office.imports.commit({ csv: sheet, decisions });
+      const after = await everything();
+      const name = (id: string) => after.people.find((p) => p.id === id)!.givenName;
+      const added = after.links.filter((l) => !before.links.some((o) => o.id === l.id));
+      expect(added.map((l) => `${name(l.guardianId)}-${name(l.studentId)}`).sort()).toEqual(links);
+      const children = last === "same" ? 1 : 3;
+      expect(new Set(added.map((l) => l.studentId)).size).toBe(children);
+      expect(report).toMatchObject({ studentsAdded: children, guardiansAdded: 3 });
+    }
+  });
+
   it("names the accounts that end up linked, whatever name the file has for them", async () => {
     const t = index.schoolSchema;
     const office = await as(DEMO.office);

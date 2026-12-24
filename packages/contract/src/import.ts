@@ -139,6 +139,7 @@ export type ProposedFamily = {
 };
 
 export type Uncertain = {
+  /** Names exactly this question. If its rows or who they are compared with change, it is another one. */
   id: string;
   kind:
     | "sameSurnameNoContact"
@@ -379,6 +380,23 @@ export function proposeFamilies(
     families.filter((f) => rowsOf(f).every((r) => here.byId.has(keyOfRow(r)))),
   );
   const uncertain: Uncertain[] = [];
+  /**
+   * Asks about some rows. An answer is kept by the question's ID, so the ID holds all that the answer is
+   * about: the rows, which of them are one family, who of them is here, and `about`, what they share or
+   * the person here they may be.
+   */
+  const ask = (kind: Uncertain["kind"], asked: ImportRow[], detail: string, about?: string) => {
+    const byFamily = groupBy(asked, (r) => familyKeyOf(r.line));
+    const people = new Set(asked.map(keyOfRow).filter((key) => here.byId.has(key)));
+    const lines = [...byFamily.values()].map((some) => some.map((r) => r.line).join(","));
+    uncertain.push({
+      id: keyOf(kind, about, lines.join("|"), ...people),
+      kind,
+      lines: asked.map((r) => r.line),
+      familyKeys: [...byFamily.keys()],
+      detail,
+    });
+  };
   // Two families with the same surname and no shared contact may be one family with old details.
   for (let a = 0; a < families.length; a++) {
     for (let b = a + 1; b < families.length; b++) {
@@ -387,14 +405,9 @@ export function proposeFamilies(
       const theirs = got(surnames.get(fb));
       const shared = [...got(surnames.get(fa))].find((s) => s && theirs.has(s));
       if (shared && !(settled.has(fa) && settled.has(fb))) {
-        uncertain.push({
-          id: `surname-${fa.key}-${fb.key}`,
-          kind: "sameSurnameNoContact",
-          lines: [...fa.rowLines, ...fb.rowLines],
-          familyKeys: [fa.key, fb.key],
-          // Show the surname as the file wrote it, not lowercased.
-          detail: got(bySurname.get(shared)).guardian.familyName,
-        });
+        // Show the surname as the file wrote it, not lowercased.
+        const { familyName } = got(bySurname.get(shared)).guardian;
+        ask("sameSurnameNoContact", [...rowsOf(fa), ...rowsOf(fb)], familyName);
       }
     }
   }
@@ -409,41 +422,21 @@ export function proposeFamilies(
         );
     }
     for (const [phone, names] of phones) {
-      if (names.size > 1)
-        uncertain.push({
-          id: `phone-${f.key}-${phone}`,
-          kind: "sharedPhoneDifferentSurnames",
-          lines: f.rowLines,
-          familyKeys: [f.key],
-          detail: phone,
-        });
+      if (names.size > 1) ask("sharedPhoneDifferentSurnames", rowsOf(f), phone, phone);
     }
   }
-  const familyKeysOf = (some: ImportRow[]) => [...new Set(some.map((r) => familyKeyOf(r.line)))];
   const byStudent = groupBy(rows, keyOfRow);
   for (const [key, same] of byStudent) {
     if (here.byId.has(key)) continue;
     // A student who may already be in school-os: same name and grade. One question per student, and the
     // matching row first: the question names its student.
     const alike = same.find((r) => here.studentLike(r));
-    if (alike)
-      uncertain.push({
-        id: `dup-${alike.line}`,
-        kind: "possibleDuplicate",
-        lines: [...new Set([alike, ...same])].map((r) => r.line),
-        familyKeys: familyKeysOf(same),
-        detail: got(here.studentLike(alike)).id,
-      });
+    const student = alike && here.studentLike(alike);
+    if (student) ask("possibleDuplicate", [...new Set([alike, ...same])], student.id, student.id);
     // A new student's ID on rows with another name or grade: one student, or a wrong ID in the file.
     const sourceId = same.find((r) => r.student.sourceId)?.student.sourceId;
     if (sourceId && new Set(same.map((r) => rowKey(r.student))).size > 1)
-      uncertain.push({
-        id: `id-${sourceId}`,
-        kind: "sameIdDifferentDetails",
-        lines: same.map((r) => r.line),
-        familyKeys: familyKeysOf(same),
-        detail: sourceId,
-      });
+      ask("sameIdDifferentDetails", same, sourceId, sourceId);
   }
   // Rows with one name and grade that nothing tells apart: no ID, no shared contact and nobody like them
   // here. One child with two homes, or two children. One student with an ID may be theirs; of two, which?
@@ -458,13 +451,7 @@ export function proposeFamilies(
     const named = new Set(alike.map(keyOfRow).filter((key) => !unnamed.has(key)));
     if (!unnamed.size || unnamed.size + Number(named.size === 1) < 2) continue;
     const asked = alike.filter((r) => named.size === 1 || unnamed.has(keyOfRow(r)));
-    uncertain.push({
-      id: `name-${got(asked[0]).line}`,
-      kind: "sameNameNoId",
-      lines: asked.map((r) => r.line),
-      familyKeys: familyKeysOf(asked),
-      detail: `${first.student.givenName} ${first.student.familyName}`,
-    });
+    ask("sameNameNoId", asked, `${first.student.givenName} ${first.student.familyName}`);
   }
   // A guardian here listed only with children they don't already have: perhaps another person with
   // the same contact, or a second household. Asked once per guardian; a new sibling beside a known child isn't.
@@ -486,14 +473,8 @@ export function proposeFamilies(
         : here.sameStudents(r.student).some((p) => theirs.has(p.id));
     };
     if (mine.some(theirChild)) continue;
-    const first = got(mine[0]);
-    uncertain.push({
-      id: `guardian-${id}`,
-      kind: "guardianOtherChildren",
-      lines: mine.map((r) => r.line),
-      familyKeys: familyKeysOf(mine),
-      detail: `${first.guardian.givenName} ${first.guardian.familyName}`.trim(),
-    });
+    const { givenName, familyName } = got(mine[0]).guardian;
+    ask("guardianOtherChildren", mine, `${givenName} ${familyName}`.trim(), id);
   }
   return { families, uncertain };
 }
@@ -1086,7 +1067,8 @@ export function planImport(
 
 /**
  * Leaves out the rows the office said to, and reads the rest as if the file never had them: they may have
- * joined two families. That can ask more, so it goes on until no answer leaves out another row.
+ * joined two families. That can ask more, or change a question, whose old answer then no longer counts, so
+ * it goes on until no answer leaves out another row.
  */
 function proposeAccepted(
   file: ImportRow[],
