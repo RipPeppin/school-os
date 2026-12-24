@@ -216,6 +216,10 @@ const form = useSchoolForm({
 - `check` adds a rule the contract doesn't have; to show it before a save, give the part the same text as `error`.
 - Don't type a contract limit again (`maxLength`, `min`, `max`); the schema refuses and the module says so.
 
+### Someone else changed it
+
+An editor of a saved record, which two people can have open, saves with `useVersionedSave` and shows `<SaveProblem>` (`@school-os/ui/components/save-problem`); wrap it in `<Reopenable>` when "load theirs" should start it again. The server returns the record's `version` to people who may edit it and refuses an older one (`apps/server/src/versions.ts`). Keep the editor mounted when its query drops a deleted record (`useKeptWhenGone`), or what was typed is lost.
+
 ## Large text
 
 `large-text:` styles apply only while `<html>` has `data-large-text`: the text is larger than 16px and the window is narrower than 40rem. [`large-text.ts`](../packages/ui/src/lib/large-text.ts) sets it, because a media or container query never sees the root font size.
