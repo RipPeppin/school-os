@@ -229,6 +229,7 @@ export const memo = {
   addedApproved: "أُضيف إلى المذكرة.",
   saved: "حُفظ.",
   failed: "لم يُحفظ. حاول مرة أخرى.",
+  chooseAgain: "لم يُحفظ. لم تعد تلك المجموعة موجودة: اختر لمن هذا البند.",
   errors: {
     heading: "اكتب عنوانًا.",
     body: "اكتب النص.",

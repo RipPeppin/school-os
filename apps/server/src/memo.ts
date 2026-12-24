@@ -37,7 +37,7 @@ import {
 } from "./access.ts";
 import { reachedBy, reachFilter } from "./announcements.ts";
 import * as audit from "./audit.ts";
-import { settingsOf, visibleGroups } from "./groups.ts";
+import { settingsOf } from "./groups.ts";
 import { seenSchoolEvents } from "./calendar.ts";
 import { addDays, school as schoolRow, schoolNow as stamp } from "./clock.ts";
 import { peopleById } from "./core.ts";
@@ -47,6 +47,8 @@ import { eatersOf } from "./lunch.ts";
 import {
   addByAt,
   awaitingCheck,
+  seenGroups,
+  toldAbout,
   changeNotice,
   dateTrouble,
   lockMemo,
@@ -95,39 +97,6 @@ async function groupMustExist(
     .from(table)
     .where(eq(table.id, audience.groupId));
   if (!group) throw new ORPCError("NOT_FOUND");
-}
-
-const toldOf = new WeakMap<SignedIn, Promise<string[] | undefined>>();
-
-/**
- * The groups that aren't classes this person may be told of: all of them for those who could post to
- * one, and otherwise the open ones and those the Groups page shows them. Undefined: all of them.
- */
-function seenGroups(context: SignedIn) {
-  let ids = toldOf.get(context);
-  if (!ids) {
-    const posts = (["families", "staff"] as const).some((to) =>
-      canAnnounce(context.viewer, { scope: "group", groupId: "", to }),
-    );
-    ids = posts ? Promise.resolve(undefined) : openAndVisible(context);
-    toldOf.set(context, ids);
-  }
-  return ids;
-}
-
-async function openAndVisible(context: SignedIn) {
-  const g = t.studentGroup;
-  const { visible, kinds } = await visibleGroups(context);
-  const open = await context.db
-    .select({ id: g.id })
-    .from(g)
-    .where(
-      inArray(
-        g.kindId,
-        kinds.filter((k) => !k.private).map((k) => k.id),
-      ),
-    );
-  return [...open, ...visible].map((group) => group.id);
 }
 
 /** The rows of an audience column that name no group hidden from this person. Undefined: all. */
@@ -903,7 +872,12 @@ export const memo = {
       if (!done) throw new ORPCError("CONFLICT");
       // With the week's claim: it is never left sent with nobody told.
       await context.storeNotices?.(tx, done.notices);
-      return { published: done.published, moved: done.moved };
+      // Counted as this person sees them: a private group's item isn't in the numbers.
+      const [published, moved] = await Promise.all([
+        toldAbout({ ...context, db: tx }, done.published),
+        toldAbout({ ...context, db: tx }, done.moved),
+      ]);
+      return { published: published.length, moved: moved.length };
     });
   }),
   sendPlan: os.memo.sendPlan.handler(async ({ context, input }) => {
@@ -913,10 +887,12 @@ export const memo = {
     const { memoSettings } = await schoolRow(db);
     const at = await stamp(db);
     const ready = mustExist(await readyIn(db, weekOf, memoSettings, at));
-    const rows = await db.select().from(t.memoItem).where(ready);
+    // The numbers are only of what this person may be told of; sending takes the hidden ones too.
+    const shown = await unhidden(context, t.memoItem.audience);
+    const rows = await db.select().from(t.memoItem).where(and(ready, shown));
     const unchecked = await db.$count(
       t.memoItem,
-      and(await movable(db, weekOf, memoSettings, at), not(ready)),
+      and(await movable(db, weekOf, memoSettings, at), not(ready), shown),
     );
     const reach = await reachOfParts(db, rows, context.today);
     const links = await guardianLinks(db, reach.guardiansOf);

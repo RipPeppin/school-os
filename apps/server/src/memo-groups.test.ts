@@ -202,4 +202,71 @@ describePostgres("memo items for a group on PostgreSQL", () => {
     expect(await titles(DEMO.student612, week)).toContain("Later readers");
     expect(await titles(otherParent, week)).toEqual([]);
   });
+
+  it("counts for each checker only the items they may be told of", async () => {
+    const principal = as(DEMO.principal);
+    const checker = as(DEMO.billing);
+    const hifdh = { scope: "group", groupId: "group-hifdh", to: "families" } as const;
+    const { runMemo } = await import("./memo-schedule.ts");
+    const { createNotifications } = await import("./notifications.ts");
+    const notifications = createNotifications({
+      schoolFor: index.schoolById,
+      enqueue: async () => {},
+      email: async () => {},
+      signInLink: async () => "link",
+    });
+    const sweep = async (instant: string) => {
+      setNow(instant);
+      await runMemo((await index.schoolForHost("localhost"))!, notifications);
+    };
+    /** Their notices that name this date, without the memo itself. */
+    const notices = async (who: string, date: string) =>
+      (await as(who).core.inbox())
+        .filter((n) => `${n.title} ${n.body}`.includes(date) && !n.title.startsWith("Memo, week"))
+        .map((n) => n.title);
+    // Starts sending by itself from now.
+    await sweep("2026-12-07T15:00:00Z");
+    // What the seed and earlier tests left unsent moves into April: clear it.
+    await sweep("2027-04-05T13:00:00Z");
+    for (const weekOf of ["2027-04-05", "2027-04-12"])
+      for (const item of (await principal.memo.week({ weekOf })).items)
+        if (item.status !== "published") await principal.memo.remove({ id: item.id });
+
+    // Two weeks: an item of each kind, and only a private group's.
+    const week = "2027-04-05";
+    const hidden = await add(DEMO.office, week, "April private", families);
+    const open = await add(DEMO.office, week, "April open", hifdh);
+    await add(DEMO.office, "2027-04-12", "Only private", families);
+    await sweep("2027-04-08T20:30:00Z"); // The day before, 4:30 pm in New York.
+    expect(await notices(DEMO.billing, "2027-04-09")).toEqual(["Memo items to check: 1"]);
+    expect(await notices(DEMO.principal, "2027-04-09")).toEqual(["Memo items to check: 2"]);
+    for (const { id } of [hidden, open]) await principal.memo.remove({ id });
+    await sweep("2027-04-15T20:30:00Z");
+    expect(await notices(DEMO.billing, "2027-04-16")).toEqual([]);
+    expect(await notices(DEMO.principal, "2027-04-16")).toEqual(["Memo items to check: 1"]);
+
+    const next = "2027-04-19";
+    for (const [heading, audience] of [
+      ["Ready private", families],
+      ["Ready open", hifdh],
+    ] as const) {
+      const made = await add(DEMO.office, next, heading, audience);
+      await principal.memo.review({ id: made.id, decision: { kind: "approve" } });
+    }
+    await add(DEMO.office, next, "Waiting private", families);
+    expect(await checker.memo.sendPlan({ weekOf: next })).toMatchObject({
+      parts: 1,
+      unchecked: 0,
+    });
+    expect(await principal.memo.sendPlan({ weekOf: next })).toMatchObject({
+      parts: 2,
+      unchecked: 1,
+    });
+    expect(await checker.memo.publish({ weekOf: next })).toEqual({ published: 1, moved: 0 });
+    // The hidden items went out and moved all the same.
+    expect(await titles(DEMO.parent, next)).toEqual(["Ready open", "Ready private"]);
+    expect(await notices(DEMO.billing, next)).toEqual([]);
+    expect(await notices(DEMO.principal, next)).toEqual([`Memo items moved: 1, week of ${next}`]);
+    setNow("2026-12-07T15:00:00Z");
+  });
 });

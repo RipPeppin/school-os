@@ -889,12 +889,17 @@ function PublishedMemo({
   const body =
     items.length === 0 && takenOut.length === 0 ? (
       <p className="text-sm text-muted-foreground">
-        {titled ? t("memo.none") : t("memo.nothingForYou")}
+        {/* A writer's copy may have lost items, so it can't say there is nothing. */}
+        {printed && forWriters
+          ? t("memo.printLeavesOut")
+          : titled
+            ? t("memo.none")
+            : t("memo.nothingForYou")}
       </p>
     ) : (
       <div className="flex flex-col gap-6">
-        {/* On screen only: says why a writer's printed copy is shorter than this. */}
-        {!printed && forWriters && items.some((i) => i.privateGroup) && (
+        {/* Every writer's printout says it, whether or not they may know there was such an item. */}
+        {forWriters && (printed || items.some((i) => i.privateGroup)) && (
           <p className="text-sm text-muted-foreground">{t("memo.printLeavesOut")}</p>
         )}
         {parts.map((part) => (
@@ -1299,10 +1304,14 @@ function ItemDialog({
       });
       onClose();
     };
+    const onError = (error: unknown) => {
+      if (errorKind(error) === "notFound" && sent.audience.scope === "group")
+        void others.query.refetch();
+    };
     if (editing)
       change.mutate(
         { id: editing.id, version: state.version, ...sent },
-        { onSuccess: done(t("memo.saved")) },
+        { onSuccess: done(t("memo.saved")), onError },
       );
     else
       add.mutate(
@@ -1313,6 +1322,7 @@ function ItemDialog({
               ? t("memo.addedApproved")
               : t("memo.added"),
           ),
+          onError,
         },
       );
   };
@@ -1346,6 +1356,11 @@ function ItemDialog({
     ],
   });
   // Refused, and the item is in neither week: it moved, so saving from here can't work.
+  // Refused for a group audience: the group was deleted while the pop-up was open.
+  const groupGone =
+    save.isError &&
+    errorKind(save.error) === "notFound" &&
+    save.variables?.audience.scope === "group";
   const moved =
     Boolean(editing) &&
     !live &&
@@ -1364,7 +1379,7 @@ function ItemDialog({
     if (unsureSave(kind)) return t(editing ? "saveProblem.unsure" : "memo.unsureNew");
     // Once the pop-up shows the newer item, its notice at the top says it.
     if (kind === "recordChanged") return news ? undefined : t("memo.notReloaded");
-    return t("memo.failed");
+    return t(groupGone ? "memo.chooseAgain" : "memo.failed");
   };
   const message = problem();
   // The Save button is off while a save runs, so without this keyboard focus falls to the page.
@@ -1381,6 +1396,9 @@ function ItemDialog({
     ...groups.map((g) => ({ value: `group-${g.id}`, label: g.name })),
     ...otherGroups,
   ];
+  // The deleted group stays chosen, under a name that says so, until another is picked.
+  if (groupGone && !audiences.some((a) => a.value === choice))
+    audiences.push({ value: choice, label: t("memo.held.groupGone") });
   const readers = MemoReaders.options.map((r) => ({ value: r, label: t(`memo.readers.${r}`) }));
   const dateKinds = (["none", "day", "event"] as const).map((k) => ({
     value: k,

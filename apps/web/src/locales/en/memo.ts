@@ -209,6 +209,7 @@ export const memo = {
   addedApproved: "Added to the memo.",
   saved: "Saved.",
   failed: "That didn't save. Try again.",
+  chooseAgain: "Not saved. That group is gone: choose who this is for.",
   errors: {
     heading: "Write a heading.",
     body: "Write the text.",

@@ -22,7 +22,7 @@ Any staff member can add an item. Your school can limit this to people it choose
 
 1. Tap **Add to the memo**.
 2. Write a short heading and the text. Choose who the item is for. For the whole school or one grade, also choose **Parents and students**, **Parents only** or **Students only**.
-   If you post announcements to families or to all staff, you can also send an item to a group's families or its staff. It reaches whoever is in the group when the memo goes out. Printing by someone who writes or checks the memo leaves out items for private groups.
+   If you post announcements to families or to all staff, you can also send an item to a group's families or its staff. It reaches whoever is in the group now: someone who joins later can read it too, and someone who leaves no longer can. Printing by someone who writes or checks the memo leaves out items for private groups.
    If it happens on a day, choose **A day**, or **A calendar event** to show that event's own day and time. If people have something to do, choose a button. If the form says some readers can’t see the event, they get the item without its date.
 3. Tap **Send for review**. Where the school checks no items, tap **Save**.
 
