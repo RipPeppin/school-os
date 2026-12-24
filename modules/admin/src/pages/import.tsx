@@ -299,6 +299,8 @@ function Review({
     const r = row(line);
     return r ? `${r.student.givenName} ${r.student.familyName}` : "";
   };
+  // The import plans again when it runs, by the same rules, so this is all it has to do.
+  const toImport = changes?.filter((c) => c.action !== "skip").length;
   const fileError = errors.find((e) => e.line === 1);
 
   if (fileError)
@@ -411,7 +413,9 @@ function Review({
         </ul>
       </PageSection>
 
-      {changes && <PlanTable changes={changes} records={["student", "guardian", "family"]} />}
+      {changes && (
+        <PlanTable changes={changes} records={["student", "guardian", "family", "link"]} />
+      )}
 
       <div className="sticky bottom-[var(--phone-bar,0px)] flex flex-col gap-3 border-t bg-background py-4">
         <p className="text-sm text-muted-foreground">{t("import.noMessages")}</p>
@@ -419,10 +423,8 @@ function Review({
         {checkFailed && <ErrorText>{t("import.checkFailed")}</ErrorText>}
         <div className="flex flex-wrap items-center gap-3">
           {changes ? (
-            <Button onClick={onImport} disabled={importing || data.rows.length === 0}>
-              {importing
-                ? t("import.importing")
-                : t("import.importButton", { count: data.rows.length })}
+            <Button onClick={onImport} disabled={importing || toImport === 0}>
+              {importing ? t("import.importing") : t("import.importButton", { count: toImport })}
             </Button>
           ) : (
             <Button onClick={onCheck} disabled={left > 0 || checking || data.rows.length === 0}>
@@ -432,7 +434,12 @@ function Review({
           <Button variant="ghost" onClick={onBack}>
             {t("import.chooseAnother")}
           </Button>
-          {left > 0 && <output className="text-sm">{t("import.left", { count: left })}</output>}
+          {/* Always here, so a screen reader hears the reason when it appears. */}
+          <output className="text-sm">
+            {left > 0
+              ? t("import.left", { count: left })
+              : toImport === 0 && t("import.nothingToImport")}
+          </output>
         </div>
       </div>
     </div>
@@ -482,6 +489,7 @@ function Done({
         )}
         <li>{t("import.doneGuardians", { count: report.guardiansAdded })}</li>
         <li>{t("import.doneFamilies", { count: report.familiesAdded })}</li>
+        {report.linksAdded > 0 && <li>{t("import.doneLinks", { count: report.linksAdded })}</li>}
         {report.rowsSkipped.length > 0 && (
           <li>
             {t("import.doneSkipped", {

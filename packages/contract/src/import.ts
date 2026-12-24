@@ -73,6 +73,8 @@ export const IMPORT_REASONS = [
   "alreadyEnrolled",
   "notInSchool",
   "askOffice",
+  "matched",
+  "joinsFamily",
 ] as const;
 export type ImportReason = (typeof IMPORT_REASONS)[number];
 
@@ -87,15 +89,18 @@ export type ImportRef = {
 /** What a run will do, or did, to one record: the preview's lists and counts. */
 export type ImportChange = {
   line: number;
-  record: "student" | "guardian" | "family";
+  /** A `link` gives a parent access to a child who is already here. */
+  record: "student" | "guardian" | "family" | "link";
   action: "create" | "update" | "skip";
   name: string;
+  /** For a link: the child. `name` is the parent. */
+  child?: string | undefined;
   reason?: ImportReason | undefined;
   flag?: ImportFlag | undefined;
 };
 
-/** Why the preview points a change out (#22): the person was edited in school-os since their last import, or the grade is in a closed grading period, whose averages it moves. */
-export type ImportFlag = "editedSinceImport" | "closedPeriod";
+/** Why the preview points a change out (#22): the person was edited in school-os since their last import, the grade is in a closed grading period, whose averages it moves, or a parent gets access to a child already here. */
+export type ImportFlag = "editedSinceImport" | "closedPeriod" | "newLink";
 
 /** A file row that can't import, with its problem code or "decidedSkip". */
 export type SkippedRow = { line: number; code: ImportProblem; detail?: string | undefined };
@@ -498,6 +503,8 @@ function peopleHere(people: Person[], refs: ImportRef[]) {
   return {
     byId,
     sameStudents,
+    /** Whether a run already stored this ref, so the next one keeps it as it is. */
+    hasRef: (r: ImportRef) => refAt.has(keyOf(r.source, r.sourceId)),
     /** The student a row was imported as, if they're still here: by its source ID, or else by its row key. */
     knownStudent(s: ImportRow["student"]) {
       if (s.sourceId) return personOf(refAt.get(keyOf("csv", s.sourceId)));
@@ -615,6 +622,16 @@ export function importRefsFor(
 
 export type FamilyLinks = Pick<Family, "id" | "studentIds" | "guardianIds">;
 
+/** What is already here besides the people: a run lists and writes only what these don't have. */
+export type KnownRecords = {
+  refs?: ImportRef[];
+  families?: FamilyLinks[];
+  /** Which parent is linked to which child. */
+  links?: readonly { guardianId: PersonId; studentId: PersonId }[];
+  /** People edited in school-os since their last import: their updates are flagged. */
+  edited?: readonly string[];
+};
+
 export type ImportPlan = {
   families: {
     name: string;
@@ -639,12 +656,7 @@ export function planImport(
   families: ProposedFamily[],
   skipLines: Set<number>,
   existing: Person[] = [],
-  known: {
-    refs?: ImportRef[];
-    families?: FamilyLinks[];
-    /** People edited in school-os since their last import: their updates are flagged. */
-    edited?: readonly string[];
-  } = {},
+  known: KnownRecords = {},
   sameAs: ReadonlyMap<number, PersonId> = new Map(),
 ): ImportPlan {
   const changes: ImportChange[] = [];
@@ -655,6 +667,14 @@ export function planImport(
   const taken = new Set(existing.flatMap((p) => normalizeEmail(p.email) ?? []));
   const here = peopleHere(existing, known.refs ?? []);
   const edited = new Set(known.edited);
+  const links = new Set(known.links?.map((l) => keyOf(l.guardianId, l.studentId)));
+  /** Already sees the child: the link is there, and so is the parent role it needs. */
+  const linked = (guardianId: PersonId, studentId: PersonId) => {
+    const guardian = here.byId.get(guardianId);
+    return !!guardian && hasRole(guardian, "parent") && links.has(keyOf(guardianId, studentId));
+  };
+  const updating = new Set<string>();
+  const linking = new Set<string>();
   const rowsAt = new Map<number, number[]>();
   rows.forEach((r, i) => rowsAt.set(r.line, [...(rowsAt.get(r.line) ?? []), i]));
   const firstFamily = earliestIn(known.families ?? []);
@@ -713,7 +733,8 @@ export function planImport(
         taken.add(g.email);
         return g;
       });
-    const existingFamilyId = firstFamily(childIds.map((id) => familyWith.get(id)))?.id;
+    const family = firstFamily(childIds.map((id) => familyWith.get(id)));
+    const existingFamilyId = family?.id;
     const name = `${got(famRows[0]).guardian.familyName || got(famRows[0]).student.familyName} family`;
     if (!existingFamilyId)
       changes.push({ line: got(famRows[0]).line, record: "family", action: "create", name });
@@ -724,12 +745,29 @@ export function planImport(
         before.givenName === s.givenName &&
         before.familyName === s.familyName &&
         before.gradeLevel === s.gradeLevel;
+      // New IDs from the file to store, so the next run finds this child and their parents without asking.
+      const theirs = guardians.flatMap((g) =>
+        before && g.existingId && linked(g.existingId, before.id) ? [{ g, id: g.existingId }] : [],
+      );
+      const matched =
+        before &&
+        importRefsFor(
+          { name, students: [s], guardians: theirs.map(({ g }) => g) },
+          [before.id],
+          theirs.map(({ id }) => id),
+        ).some((r) => !here.hasRef(r));
+      if (before && (!same || matched)) {
+        // A child with two homes is on two rows: one update, unless the rows disagree.
+        const update = keyOf(before.id, s.givenName, s.familyName, s.gradeLevel);
+        if (updating.has(update)) continue;
+        updating.add(update);
+      }
       changes.push({
         line: s.line,
         record: "student",
-        action: !before ? "create" : same ? "skip" : "update",
+        action: !before ? "create" : same && !matched ? "skip" : "update",
         name: fullName(s),
-        ...(same ? { reason: "unchanged" } : {}),
+        ...(same ? { reason: matched ? "matched" : "unchanged" } : {}),
         ...(before && !same && edited.has(before.id) ? { flag: "editedSinceImport" as const } : {}),
       });
     }
@@ -741,6 +779,38 @@ export function planImport(
         name: fullName(g),
         ...(g.existingId ? { reason: "alreadyHere" } : {}),
       });
+    const newlyLinked = new Set<PersonId>();
+    for (const s of students)
+      for (const g of guardians) {
+        // A child the run adds comes with their parents, so only a child already here is listed.
+        if (!s.existingId || (g.existingId && linked(g.existingId, s.existingId))) continue;
+        newlyLinked.add(s.existingId);
+        if (g.existingId) newlyLinked.add(g.existingId);
+        const pair = keyOf(g.existingId ?? `line ${g.line}`, s.existingId);
+        if (linking.has(pair)) continue;
+        linking.add(pair);
+        changes.push({
+          line: Math.max(g.line, s.line),
+          record: "link",
+          action: "create",
+          name: fullName(g),
+          child: fullName(s),
+          flag: "newLink",
+        });
+      }
+    // Someone here who joins the family without a new link, which would already say so.
+    for (const p of family ? [...students, ...guardians] : []) {
+      const id = p.existingId;
+      if (!id || newlyLinked.has(id)) continue;
+      if (family?.studentIds.includes(id) || family?.guardianIds.includes(id)) continue;
+      changes.push({
+        line: p.line,
+        record: "family",
+        action: "update",
+        name: fullName(p),
+        reason: "joinsFamily",
+      });
+    }
     planned.push({ name, existingFamilyId, students, guardians });
   }
   const rowsSkipped = [...skipLines]
@@ -754,12 +824,7 @@ export function importPlanFor(
   csv: string,
   existing: Person[],
   decisions: Record<string, Decision>,
-  known: {
-    refs?: ImportRef[];
-    families?: FamilyLinks[];
-    /** People edited in school-os since their last import: their updates are flagged. */
-    edited?: readonly string[];
-  } = {},
+  known: KnownRecords = {},
   mapping: ColumnMapping = {},
 ): ImportPlan & { undecided: number } {
   const { rows, problems } = readRows(csv, mapping);

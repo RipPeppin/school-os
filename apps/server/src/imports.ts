@@ -60,11 +60,14 @@ const editedSinceImport = async (db: Pick<SchoolDb, "select">) =>
 
 /** Everything the import rules compare a file with: people, where imports put them, and families. */
 async function known(db: Pick<SchoolDb, "select">) {
-  const [people, refs, familyRows, members, edited] = await Promise.all([
+  const [people, refs, familyRows, members, links, edited] = await Promise.all([
     db.select().from(t.person),
     db.select().from(t.importRef),
     db.select().from(t.family),
     db.select().from(t.familyMember),
+    db
+      .select({ guardianId: t.guardianship.guardianId, studentId: t.guardianship.studentId })
+      .from(t.guardianship),
     editedSinceImport(db),
   ]);
   const membersOf = byId(members, (m) => m.familyId);
@@ -77,7 +80,7 @@ async function known(db: Pick<SchoolDb, "select">) {
     guardianIds: of(f.id, "guardian"),
     studentIds: of(f.id, "student"),
   }));
-  return { people: people.map(toPerson), refs, families, edited };
+  return { people: people.map(toPerson), refs, families, links, edited };
 }
 
 /** Staff, sections, enrolment and grades: what the import rules compare a file with. */
@@ -472,7 +475,8 @@ export const imports = {
         const students = fam.students.map((s) => ({
           id: s.existingId ?? newId(),
           isNew: !s.existingId,
-          update: updates.some((c) => c.line === s.line),
+          // A "matched" student only gets their new ID stored, with the refs below.
+          update: updates.some((c) => c.line === s.line && !c.reason),
           values: { givenName: s.givenName, familyName: s.familyName, gradeLevel: s.gradeLevel },
         }));
         const guardianRows = fam.guardians.map((g) => ({ g, id: g.existingId ?? newId() }));
@@ -585,9 +589,10 @@ export const imports = {
       );
       const report = {
         studentsAdded: added.length,
-        studentsUpdated: students.filter((s) => s.update).length,
+        studentsUpdated: updates.length,
         guardiansAdded: newGuardians.length,
         familiesAdded: families.length,
+        linksAdded: plan.changes.filter((c) => c.record === "link").length,
       };
       const guardiansReused = reused.length;
       // shortcut: the old in-browser fake emitted student.enrolled per student; the server has no event bus yet, so add it with webhooks.

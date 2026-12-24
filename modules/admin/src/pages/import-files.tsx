@@ -3,6 +3,7 @@
 import {
   csvTable,
   type ImportChange,
+  type ImportFlag,
   type ImportReason,
   MAX_IMPORT_BYTES,
   type RecordChange,
@@ -28,8 +29,9 @@ export type Change = {
   record: RecordChange["record"] | ImportChange["record"];
   action: "create" | "update" | "skip";
   name: string;
+  child?: string | undefined;
   reason?: ImportReason | undefined;
-  flag?: "editedSinceImport" | "closedPeriod" | undefined;
+  flag?: ImportFlag | undefined;
 };
 
 /** A CSV field, quoted when it needs to be. */
@@ -128,6 +130,13 @@ export function PlanTable({
   const { t } = useTranslation();
   const count = (record: Change["record"], action: Change["action"]) =>
     changes.filter((c) => c.record === record && c.action === action).length;
+  const who = (c: Change) =>
+    c.child !== undefined
+      ? t("import.linkWho", { line: c.line, name: c.name, child: c.child })
+      : c.line
+        ? t("import.lineWho", { line: c.line, name: c.name })
+        : c.name;
+  const keyOf = (c: Change) => `${c.record}-${c.line}-${c.name}-${c.child ?? ""}`;
   const flagged = changes.flatMap((c) => (c.flag ? [{ ...c, flag: c.flag }] : []));
   return (
     <PageSection title={t("import.planTitle")} description={t("import.planHelp")}>
@@ -137,9 +146,8 @@ export function PlanTable({
           <AlertDescription>
             <ul className="flex flex-col gap-1">
               {flagged.map((c) => (
-                <li key={`${c.record}-${c.line}-${c.name}`}>
-                  {c.line ? t("import.lineWho", { line: c.line, name: c.name }) : c.name} ·{" "}
-                  {t(`import.flag.${c.flag}`)}
+                <li key={keyOf(c)}>
+                  {who(c)} · {t(`import.flag.${c.flag}`)}
                 </li>
               ))}
             </ul>
@@ -182,9 +190,8 @@ export function PlanTable({
               </summary>
               <ul className="mt-2 flex flex-col gap-1 text-sm">
                 {list.map((c) => (
-                  <li key={`${c.record}-${c.line}-${c.name}`}>
-                    {c.line ? t("import.lineWho", { line: c.line, name: c.name }) : c.name} ·{" "}
-                    {t(`import.recordOne.${c.record}`)}
+                  <li key={keyOf(c)}>
+                    {who(c)} · {t(`import.recordOne.${c.record}`)}
                     {c.reason && ` · ${t(`import.reason.${c.reason}`)}`}
                     {c.flag && ` · ${t(`import.flag.${c.flag}`)}`}
                   </li>

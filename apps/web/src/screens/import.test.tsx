@@ -48,13 +48,13 @@ describeServer("importing students and families", () => {
     for (const group of groups()) await click(group.querySelector("button")!);
     expect(queryText("more to import")).toBe(false);
     await click(check()!);
-    await findButton(/^Import \d+ students?$/);
+    await findButton(/^Import \d+ changes?$/);
 
     // Changing a decision throws the checked plan away, so the import can't run on a stale one.
     await click(groups()[0]!.querySelectorAll("button")[1]!);
-    expect(buttons(/^Import \d+ students?$/)).toHaveLength(0);
+    expect(buttons(/^Import \d+ changes?$/)).toHaveLength(0);
     await click(check()!);
-    await click(await findButton(/^Import \d+ students?$/));
+    await click(await findButton(/^Import \d+ changes?$/));
     await findText("Import finished");
   });
 
