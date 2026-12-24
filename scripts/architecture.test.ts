@@ -243,24 +243,25 @@ const WHOLE_DATABASE = new Set(["apps/server/src/db/seed.ts", "apps/server/src/a
 /** Writes in one server file to a table another file owns, through Drizzle or in raw SQL. */
 const strayWrites = (file: string, source: string): string[] => {
   if (WHOLE_DATABASE.has(file)) return [];
-  const aliases = new Map(
-    [...source.matchAll(/\bconst (\w+) = (?:t|\w*[sS]chema)\.(\w+);/g)].map(
-      ([, name = "", table = ""]) => [name, table],
-    ),
+  const code = source.replace(/(?<=^|\s)\/\/.*|\/\*[\s\S]*?\*\//gm, (m) =>
+    m.replace(/[^\n]/g, " "),
   );
+  const aliases = [...code.matchAll(/\bconst (\w+) = (?:t|\w*[sS]chema)\.(\w+);/g)];
   const camel = (name: string) => name.replace(/_(\w)/g, (_, c: string) => c.toUpperCase());
   const writes = [
-    ...source.matchAll(/\.(?:insert|update|delete)\(\s*((?:\w+\.)?\w+)\s*,?\s*\)/g),
-    ...source.matchAll(
-      /\b(?:insert\s+into|update|delete\s+from)\s+(?:\$\{\s*)?"?((?:\w+\.)?\w+)"?\s*\}?(?=\s*(?:\(|set\b|where\b|as\b|`))/gi,
+    ...code.matchAll(/\.(?:insert|update|delete)\(\s*((?:\w+\.)?\w+)\s*,?\s*\)/g),
+    ...code.matchAll(
+      /\b(?:insert\s+into|update|delete\s+from)\s+(?:only\s+)?(?:\$\{\s*)?((?:"?\w+"?\.)?"?\w+)/gi,
     ),
   ];
   return writes.flatMap((write) => {
-    const name = (write[1] ?? "").split(".").at(-1) ?? "";
-    const table = aliases.get(name) ?? camel(name);
+    const name = (write[1] ?? "").replaceAll('"', "").split(".").at(-1) ?? "";
+    // The nearest alias above the write: two functions may use one short name for two tables.
+    const alias = aliases.findLast((a) => a[1] === name && a.index < write.index);
+    const table = alias?.[2] ?? camel(name);
     const writers = Object.hasOwn(WRITERS, table) ? WRITERS[table] : undefined;
     if (!writers || writers.includes(file)) return [];
-    const line = source.slice(0, write.index).split("\n").length;
+    const line = code.slice(0, write.index).split("\n").length;
     return [
       `${file}:${line}: writes ${table}, which ${writers[0]} owns. Call or add a function there, ` +
         "so its rules, locks and audit entries apply (ADR 0005). Reading it is fine.",
@@ -290,12 +291,19 @@ describe("table owners", () => {
       "await tx.execute(sql`update ${t.result} set score = 1`);",
       "await tx.execute(sql`insert into line_item (id) values (1)`);",
       'await tx.execute(sql`delete from "result" where id = 1`);',
+      "await tx.execute(sql`update ${t.result} r set score = 1`);",
+      "await tx.execute(sql`insert into ${t.result} select 1`);",
+      "await tx.execute(sql`delete from result r using quiz q where true`);",
+      'await tx.execute(sql`update only "public"."result" set score = 1`);',
+      "const r = t.result;\nawait tx.update(r).set(x);\nconst r = t.quizAttempt;",
     ];
     expect(refused.filter((source) => strayWrites(file, source).length !== 1)).toEqual([]);
     const allowed = [
       "await db.select().from(t.quiz).innerJoin(t.lineItem, eq(t.lineItem.id, t.quiz.lineItemId));",
       "await tx.insert(t.quizAttempt).values(x);",
       "await tx.select().from(t.result).for('update');",
+      "const r = t.result;\nconst r = t.quizAttempt;\nawait tx.update(r).set(x);",
+      "// an update result (see below)",
       "cache.delete(id);",
     ];
     expect(allowed.flatMap((source) => strayWrites(file, source))).toEqual([]);
