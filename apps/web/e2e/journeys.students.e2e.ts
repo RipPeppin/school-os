@@ -137,6 +137,7 @@ for (const { who, student, first, parent, family } of [
   test(`@staffing ${who} sets a student's last day, changes it, clears it and undoes`, async ({
     as,
   }) => {
+    test.slow(); // One long task from start to end: about 25 seconds on CI.
     try {
       // The family orders a lunch, for the save to cancel.
       const home = await as(parent);
@@ -310,7 +311,8 @@ for (const { who, student, first, parent, family } of [
       await expect(start).toBeVisible();
       await open(page, "/classes/section-50/people");
       await expect(main.getByRole("table")).toContainText(surname);
-      await expect(departed).toHaveCount(0);
+      // The other role's student may be under it: the two run side by side in this class.
+      await expect(departed.filter({ hasText: surname })).toHaveCount(0);
 
       // Locked out with a date still to come: off the lists already.
       await open(page, `/students/${student}`);
