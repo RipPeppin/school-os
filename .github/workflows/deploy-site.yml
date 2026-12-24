@@ -21,7 +21,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          # Full history: the What's new page reads the merges of the last 12 weeks.
+          # What's new reads app merges across the full history.
           fetch-depth: 0
           persist-credentials: false
       - uses: pnpm/action-setup@v6

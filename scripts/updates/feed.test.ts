@@ -1,0 +1,222 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { getUpdates, type Highlight } from "./feed.ts";
+
+const git = vi.hoisted(() => vi.fn<() => { status?: number; stdout: string }>());
+vi.mock("node:child_process", () => ({ spawnSync: git }));
+
+let root: string;
+let dir: string;
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), "school-updates-"));
+  dir = join(root, "scripts/updates");
+  mkdirSync(join(dir, "notes"), { recursive: true });
+  writeFileSync(join(root, "pnpm-workspace.yaml"), "");
+  vi.spyOn(process, "cwd").mockReturnValue(join(root, "apps/site"));
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+  git.mockReset();
+  rmSync(root, { recursive: true, force: true });
+});
+
+function history(...log: string[]) {
+  mkdirSync(join(root, ".git"));
+  git
+    .mockReturnValueOnce({ status: 0, stdout: "false\n" })
+    .mockReturnValueOnce({ status: 0, stdout: log.join("") });
+}
+const day = "2026-12-23";
+const record = (subject: string, body: string, files: string, date = day, sha = "abcdef") =>
+  ["", sha, date + "T23:55:00-05:00", subject, body, "\n" + files + "\n"].join("\0");
+const note = {
+  date: "2026-12-20",
+  kind: "new",
+  en: { title: "School calendar", detail: "See events for your class." },
+  ar: { title: "التقويم المدرسي", detail: "اطّلع على فعاليات صفك." },
+} satisfies Omit<Highlight, "prs">;
+const file = (name: string, data: unknown) => writeFileSync(join(dir, name), JSON.stringify(data));
+
+test("counts distinct app merges and squashes on their own calendar day, including Sundays", () => {
+  history(
+    record(
+      "Merge pull request #1 from a/b",
+      "feat: show attendance at once",
+      "apps/web/src/main.tsx",
+    ),
+    record("fix(grades)!: keep early work (#2)", "", "modules/gradebook/a.ts", "2026-12-20"),
+    record("Merge pull request #3 from a/b", "perf: batch saves", "apps/server/src/a.ts"),
+    record("feat: support exporting grades (#4)", "", "packages/contract/src/grades.ts"),
+    record("fix: menu (#5)", "", "packages/ui/src/menu.tsx"),
+    record("feat: direct push", "", "modules/a.ts"),
+    record("feat: duplicate (#4)", "", "modules/a.ts", "2026-12-19"),
+    record("feat: old (#6)", "", "apps/web/src/main.tsx", "2026-08-01"),
+  );
+  expect(getUpdates().activity).toEqual([
+    { date: day, prs: [1, 3, 4, 5] },
+    { date: "2026-12-20", prs: [2] },
+    { date: "2026-08-01", prs: [6] },
+  ]);
+  expect(git).toHaveBeenLastCalledWith(
+    "git",
+    expect.arrayContaining(["--first-parent", "--diff-merges=first-parent"]),
+    expect.objectContaining({ cwd: root }),
+  );
+});
+
+test("excludes tests, tools, site, docs, CI, opt-outs and app paths in commit prose", () => {
+  history(
+    record(
+      "Merge pull request #1 from a/b",
+      "feat: announcements\napps/web/src/a.ts",
+      "apps/site/src/index.astro",
+    ),
+    record("test: menus (#2)", "", "apps/web/src/main.tsx"),
+    record(
+      "fix: tests (#3)",
+      "",
+      "apps/web/e2e/a.ts\napps/server/src/testing.ts\nmodules/a/src/foo.test.tsx\npackages/ui/src/__tests__/menu.ts",
+    ),
+    record(
+      "feat: docs (#4)",
+      "",
+      "docs/grades.md\n.github/workflows/build.yml\nscripts/dev.ts\napps/server/load.ts\nmodules/a/scripts/dev.ts",
+    ),
+    record("fix: grades [skip updates] (#5)", "", "apps/server/src/grades.ts"),
+  );
+  expect(getUpdates()).toEqual({ activity: [], highlights: [] });
+});
+
+test("groups one task per day, keeps different actions and omits commit text and unproven timings", () => {
+  history(
+    record(
+      "Merge pull request #42 from a/b",
+      "fix: save PRIVATE $(exit 1)",
+      "modules/attendance/src/hooks.ts",
+    ),
+    record("fix(attendance): saving PRIVATE (#41)", "", "apps/web/src/main.tsx"),
+    record("feat: add attendance export (#40)", "", "apps/web/src/main.tsx"),
+    record("perf: load attendance 50% faster (#39)", "", "apps/server/src/attendance.ts"),
+    record("fix: save attendance (#38)", "", "apps/web/src/main.tsx", "2026-12-20"),
+  );
+  const updates = getUpdates();
+  expect(updates.highlights).toHaveLength(4);
+  expect(updates.highlights[0]).toMatchObject({
+    kind: "fixed",
+    prs: [41, 42],
+    en: { detail: expect.stringContaining("saving attendance") },
+    ar: { detail: expect.stringContaining("حفظ الحضور") },
+  });
+  expect(updates.highlights[1]).toMatchObject({
+    kind: "new",
+    prs: [40],
+    en: { detail: expect.stringContaining("exporting attendance") },
+  });
+  expect(JSON.stringify(updates)).not.toMatch(/PRIVATE|exit|50%|benchmark|fix:|feat:/);
+  expect(git).toHaveBeenCalledTimes(2);
+});
+
+test("names school behavior, distinguishes offline work and leaves unknown internals in activity", () => {
+  history(
+    record("feat: a page for each student (#51)", "", "modules/roster/src/page.tsx"),
+    record(
+      "feat: take out or put back a sent item in the memo (#52)",
+      "",
+      "apps/server/src/memo.ts",
+    ),
+    record("fix: show teacher announcements on Home (#53)", "", "modules/home/src/hooks.ts"),
+    record("fix: save grades offline (#54)", "", "modules/gradebook/src/hooks.ts"),
+    record("fix: save grades (#55)", "", "modules/gradebook/src/hooks.ts"),
+    record("fix: database connection (#56)", "", "apps/server/src/db/index.ts"),
+  );
+  const { highlights, activity } = getUpdates();
+  expect(activity).toEqual([{ date: day, prs: [51, 52, 53, 54, 55, 56] }]);
+  expect(highlights.map((h) => h.en.detail)).toEqual([
+    "Each student has a page of their own.",
+    "A sent memo item can be taken out and put back.",
+    "Announcements from teachers now appear on Home.",
+    "Fixed a problem with saving grades without an internet connection.",
+    "Fixed a problem with saving grades.",
+  ]);
+  expect(highlights.map((h) => h.ar.detail)).toContain("لكل طالب الآن صفحة خاصة به.");
+});
+
+test("honors the exact backfill boundary and counts each reviewed source on its own merge day", () => {
+  file("highlights.json", [{ ...note, prs: [70, 500] }]);
+  file("notes/951.json", note);
+  history(
+    record("feat: add attendance export (#951)", "", "apps/web/src/main.tsx"),
+    record("fix: grades (#950)", "", "apps/web/src/main.tsx"),
+    record(
+      "Merge pull request #939 from a/b",
+      "feat: site",
+      "apps/site/src/nav.ts",
+      day,
+      "f2ecef4988d388da646db25823137d36eab4d666",
+    ),
+    record("fix: attendance (#920)", "", "modules/attendance/src/hooks.ts"),
+    record("docs: help (#500)", "", "apps/help/src/content/docs/a.md", "2026-12-12"),
+    record("Calendar (#70)", "", "modules/calendar/src/main.ts", "2026-12-09"),
+  );
+  const result = getUpdates();
+  expect(result.highlights.map((item) => item.prs)).toEqual([[951], [950], [70, 500]]);
+  expect(result.highlights[0]).toEqual({ ...note, prs: [951], date: day });
+  expect(result.activity).toEqual([
+    { date: day, prs: [951, 950, 920] },
+    { date: "2026-12-12", prs: [500] },
+    { date: "2026-12-09", prs: [70] },
+  ]);
+});
+
+test("Docker without .git and shallow clones have only the bundled notes and known activity", () => {
+  expect(getUpdates()).toEqual({ highlights: [], activity: [] });
+  const item = {
+    ...note,
+    prs: [1, 2],
+    kind: "faster",
+    benchmark: {
+      before: [42, 41],
+      after: [20, 23],
+      unit: "ms",
+      source: "/how-its-built/#performance",
+      en: "Class test",
+      ar: "اختبار الصف",
+    },
+  } satisfies Highlight;
+  file("highlights.json", [item]);
+  file("notes/3.json", note);
+  const expected = {
+    highlights: [item, { ...note, prs: [3] }],
+    activity: [{ date: note.date, prs: [1, 2, 3] }],
+  };
+  expect(getUpdates()).toEqual(expected);
+  expect(git).not.toHaveBeenCalled();
+  mkdirSync(join(root, ".git"));
+  git.mockReturnValueOnce({ stdout: "true\n" });
+  expect(getUpdates()).toEqual(expected);
+  expect(git).toHaveBeenCalledTimes(1);
+});
+
+test("rejects ambiguous sources, invalid dates, missing translations and unsafe benchmark links", () => {
+  file("highlights.json", [{ ...note, prs: [1, 1] }]);
+  expect(getUpdates).toThrow(/Duplicate/);
+  for (const invalid of [
+    { date: "2026-02-30" },
+    { ar: { title: "", detail: "" } },
+    {
+      benchmark: {
+        before: [1],
+        after: [0],
+        unit: "ms",
+        source: "javascript:alert(1)",
+        en: "Test",
+        ar: "تجربة",
+      },
+    },
+  ]) {
+    file("highlights.json", [{ ...note, prs: [1], ...invalid }]);
+    expect(getUpdates).toThrow(/invalid|too_small/i);
+  }
+});
