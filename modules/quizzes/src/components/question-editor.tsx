@@ -98,6 +98,8 @@ export function QuestionEditor({
               dir="auto"
               rows={2}
               value={draft.prompt}
+              // So focus goes to the empty prompt, not to the box above it.
+              aria-invalid={(invalid && !draft.prompt.trim()) || undefined}
               aria-describedby={draft.kind === "blank" ? `${id}-prompt-help` : undefined}
               onChange={(e) => onChange({ prompt: e.target.value })}
             />

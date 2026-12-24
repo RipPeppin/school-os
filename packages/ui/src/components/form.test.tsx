@@ -175,3 +175,44 @@ it("holds the first values: a background refresh leaves an untouched form alone"
   await press("Save");
   expect(onSubmit).toHaveBeenCalledWith({ ...good, count: 2 }, undefined);
 });
+
+it("shows a nested problem on the box that holds it", async () => {
+  function Nested() {
+    const form = useSchoolForm({
+      values: { day: "" },
+      schema: z.object({ graded: z.object({ day: z.string().min(1) }) }),
+      toInput: (typed) => ({ graded: typed }),
+      onSubmit: () => {},
+    });
+    return (
+      <Form of={form}>
+        <form.Text name="day" label="Day" />
+        <button type="submit">Save</button>
+      </Form>
+    );
+  }
+  await act(async () => root.render(<Nested />));
+  await press("Save");
+  expect(described("Day")).toEqual(["form.required"]);
+});
+
+it("goes back to untried with the values a reset gives", async () => {
+  function Sent() {
+    const form = useSchoolForm({
+      values: { title: "Maps" },
+      schema: z.object({ title: z.string().min(1) }),
+      toInput: (typed) => typed,
+      onSubmit: () => form.reset({ title: "" }),
+    });
+    return (
+      <Form of={form}>
+        <form.Text name="title" label="Title" />
+        <button type="submit">Save</button>
+      </Form>
+    );
+  }
+  await act(async () => root.render(<Sent />));
+  await press("Save");
+  expect(box("Title").value).toBe("");
+  expect(box("Title").getAttribute("aria-invalid")).toBeNull();
+});
