@@ -53,10 +53,12 @@ export function QuizBuilderPage({
         {t("quizzes.back")}
       </Link>
       <ClosedNote closed={closed} />
-      {quiz.isError ? (
-        <ErrorText>{t("quizzes.loadFailed")}</ErrorText>
-      ) : quiz.isPending ? (
-        <ListSkeleton rows={4} />
+      {quiz.data === undefined ? (
+        quiz.isError ? (
+          <ErrorText>{t("quizzes.loadFailed")}</ErrorText>
+        ) : (
+          <ListSkeleton rows={4} />
+        )
       ) : (
         <>
           {canEdit ? (
@@ -65,6 +67,7 @@ export function QuizBuilderPage({
                 <Builder
                   sectionId={sectionId}
                   assignmentId={assignmentId}
+                  inUse={!!quiz.data}
                   quiz={opened.quiz}
                   reopen={reopen}
                 />
@@ -224,11 +227,14 @@ function Builder({
   sectionId,
   assignmentId,
   quiz,
+  inUse,
   reopen,
 }: {
   sectionId: SectionId;
   assignmentId: string;
   quiz: Quiz | null;
+  /** There is a quiz now, which the one opened may not say. */
+  inUse: boolean;
   reopen: (theirs: { quiz: Quiz | null }) => void;
 }) {
   const { t } = useTranslation();
@@ -334,7 +340,7 @@ function Builder({
           refused={t(
             errorKind(save.error) === "periodClosed" ? "errors.periodClosed" : "quizzes.saveFailed",
           )}
-          note={quiz && t("quizzes.mineNote")}
+          note={inUse && t("quizzes.mineNote")}
         />
         <Button type="submit" className="self-start" disabled={save.isPending || versioned.blocked}>
           {t("quizzes.save")}

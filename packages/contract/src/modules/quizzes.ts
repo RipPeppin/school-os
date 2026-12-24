@@ -29,7 +29,8 @@ export const quizzesProcedures = {
     .route({
       method: "PUT",
       path: "/assignments/{assignmentId}/quiz",
-      summary: "Set a quiz's questions. The assignment's points become the questions' total. With `version`, a save over newer changes is refused (recordChanged)",
+      summary:
+        "Set a quiz's questions. The assignment's points become the questions' total. With `version`, a save over newer changes is refused (recordChanged)",
     })
     .errors({ FORBIDDEN: apiErrors.FORBIDDEN, NOT_FOUND: {}, BAD_REQUEST: apiErrors.BAD_REQUEST })
     .input(QuizDraft)

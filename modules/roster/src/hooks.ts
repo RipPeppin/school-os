@@ -221,6 +221,13 @@ export function useGroupRegisterToday(groupId: string, enabled: boolean) {
   return useQuery({ ...api.attendance.groupToday.queryOptions({ input: { groupId } }), enabled });
 }
 
+/** Groups and kinds as stored now, for "load theirs". The list: a deleted group isn't an error there. */
+export function useLoadGroups() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return () => queryClient.fetchQuery({ ...api.groups.list.queryOptions(), staleTime: 0 });
+}
+
 function useRefreshGroups() {
   const api = useApi();
   const queryClient = useQueryClient();

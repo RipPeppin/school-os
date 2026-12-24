@@ -72,14 +72,21 @@ export function RubricBuilderPage({
         {t("rubrics.back")}
       </Link>
       <ClosedNote closed={closed} />
-      {rubric.isError ? (
-        <ErrorText>{t("rubrics.loadFailed")}</ErrorText>
-      ) : rubric.isPending ? (
-        <ListSkeleton rows={4} />
+      {!rubric.data ? (
+        rubric.isError ? (
+          <ErrorText>{t("rubrics.loadFailed")}</ErrorText>
+        ) : (
+          <ListSkeleton rows={4} />
+        )
       ) : canEdit ? (
         <Reopenable current={{ rubric: rubric.data.rubric }}>
           {(opened, reopen) => (
-            <Builder assignmentId={assignmentId} rubric={opened.rubric} reopen={reopen} />
+            <Builder
+              assignmentId={assignmentId}
+              inUse={!!rubric.data.rubric}
+              rubric={opened.rubric}
+              reopen={reopen}
+            />
           )}
         </Reopenable>
       ) : (
@@ -131,10 +138,13 @@ function ReadOnlyRubric({ rubric }: { rubric: Rubric | null }) {
 function Builder({
   assignmentId,
   rubric,
+  inUse,
   reopen,
 }: {
   assignmentId: string;
   rubric: Rubric | null;
+  /** There is a rubric now, which the one opened may not say. */
+  inUse: boolean;
   reopen: (theirs: { rubric: Rubric | null }) => void;
 }) {
   const { t } = useTranslation();
@@ -271,13 +281,13 @@ function Builder({
           refused={t(
             errorKind(save.error) === "periodClosed" ? "errors.periodClosed" : "rubrics.saveFailed",
           )}
-          note={rubric && t("rubrics.mineNote")}
+          note={inUse && t("rubrics.mineNote")}
         />
         <div className="flex flex-wrap gap-2">
           <Button type="submit" disabled={save.isPending || versioned.blocked}>
             {t("rubrics.save")}
           </Button>
-          {rubric && (
+          {inUse && (
             <Button
               type="button"
               variant="outline"

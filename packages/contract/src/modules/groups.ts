@@ -213,7 +213,8 @@ export const groupsProcedures = {
     .route({
       method: "POST",
       path: "/groups",
-      summary: "Make a group, or change one by its id. Needs manageGroups; logged (issue 483). With `version`, a change over newer ones is refused (recordChanged)",
+      summary:
+        "Make a group, or change one by its id. Needs manageGroups; logged (issue 483). With `version`, a change over newer ones is refused (recordChanged)",
     })
     .errors({ FORBIDDEN: {}, NOT_FOUND: {}, BAD_REQUEST: apiErrors.BAD_REQUEST })
     .input(GroupInput)
