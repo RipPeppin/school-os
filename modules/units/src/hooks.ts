@@ -1,7 +1,7 @@
 // The only file in this module that talks to the API (ADR 0002).
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { mayInClass } from "@school-os/contract";
-import { useApi } from "@school-os/contract/react";
+import { useApi, readNow } from "@school-os/contract/react";
 
 /** The viewer, the students they see (themself or their children) and the school's today. */
 export function useMe() {
@@ -64,10 +64,7 @@ export function useLoadUnit(sectionId: string) {
     // It may link work this screen hasn't heard of.
     void queryClient.invalidateQueries({ queryKey: api.assignments.list.key() });
     void queryClient.invalidateQueries({ queryKey: api.discussions.list.key() });
-    const units = await queryClient.fetchQuery({
-      ...api.units.list.queryOptions({ input: { sectionId } }),
-      staleTime: 0,
-    });
+    const units = await readNow(queryClient, api.units.list.queryOptions({ input: { sectionId } }));
     return units.find((u) => u.id === id) ?? null;
   };
 }

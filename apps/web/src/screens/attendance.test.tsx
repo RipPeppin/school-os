@@ -534,7 +534,7 @@ describeServer("a register two people have open", () => {
     await renderApp(path, school);
     await findGroup(nameOf(first));
     await take(date, [{ studentId: first.student.id, status: "absent" }]);
-    school.network.refuse = "attendance/groupToday";
+    school.network.broken = "attendance/groupToday";
     await click(await findMark("Late", await findGroup(nameOf(second))));
     await click(await findButton("Save: 1 not present"));
     // The server kept Absent and the screen can't know, so it says so and offers a reload.
@@ -550,15 +550,15 @@ describeServer("a register two people have open", () => {
     await click(await findMark("Present", row));
     expect(pressed()).toBe(1);
     // Marks not saved yet outlive the reload, which shows what the server has.
-    school.network.refuse = undefined;
+    school.network.broken = undefined;
     await click(retry);
     await waitFor(() => !queryText("Try again"), "the register to reload");
     const excused = await findMark("Excused", await findGroup(nameOf(third)));
     expect(excused.getAttribute("aria-pressed")).toBe("true");
-    school.network.refuse = "attendance/groupToday";
+    school.network.broken = "attendance/groupToday";
     await click(await findButton("Save: 2 not present"));
     await findButton("Try again");
-    school.network.refuse = undefined;
+    school.network.broken = undefined;
     expect((await read()).entries.map((e) => e.status)).toEqual(["present", "tardy", "excused"]);
   });
 
@@ -573,7 +573,7 @@ describeServer("a register two people have open", () => {
     const { router } = await renderApp(path, school);
     await findGroup(names[0]!);
     await take(date, [{ studentId: entries[0]!.student.id, status: "absent" }]);
-    school.network.refuse = "attendance/groupToday";
+    school.network.broken = "attendance/groupToday";
     await click(await findButton("Save: everyone present"));
     await findButton("Try again");
     /** The mark each row shows; none for a row nobody could check. */
@@ -601,12 +601,12 @@ describeServer("a register two people have open", () => {
     await findButton("Try again");
 
     // To another register of these students, which has none of this, and back.
-    Object.assign(school.network, { offline: false, refuse: undefined });
+    Object.assign(school.network, { offline: false, broken: undefined });
     await act(() => router.navigate({ to: other }));
     await findButton("Save: everyone present");
     expect(await shown()).toEqual(["Present", "Present", "Present"]);
     expect(queryText("Try again")).toBe(false);
-    Object.assign(school.network, { offline: true, refuse: "attendance/groupToday" });
+    Object.assign(school.network, { offline: true, broken: "attendance/groupToday" });
     await act(() => router.navigate({ to: path }));
     expect(await shown()).toEqual(["none", "Late", "none"]);
     await findButton("Try again");
@@ -617,7 +617,7 @@ describeServer("a register two people have open", () => {
     expect(school.queue.pending()).toEqual([]);
     expect(await shown()).toEqual(["none", "none", "none"]);
 
-    school.network.refuse = undefined;
+    school.network.broken = undefined;
     await click(await findButton("Try again"));
     await waitFor(() => !queryText("Try again"), "the register to reload");
     expect(await shown()).toEqual(["Absent", "Late", "Present"]);
@@ -626,7 +626,7 @@ describeServer("a register two people have open", () => {
   it("keeps marks nobody could check blank when a second save is refused", async () => {
     const { school, names, shown } = await cannotReload();
     await click(await findMark("Late", await findGroup(names[1]!)));
-    school.network.refuse = "attendance/takeGroup";
+    Object.assign(school.network, { broken: undefined, refuse: "attendance/takeGroup" });
     await click(await findButton("Save chosen marks"));
     await findText("Attendance wasn't saved");
     // Late is the teacher's own unsaved choice again.
@@ -681,12 +681,12 @@ describeServer("a register two people have open", () => {
 
   it("shows no mark for a save another tab took out while the register can't reload", async () => {
     const { school, takeOut, mark } = await otherTab("refused");
-    school.network.refuse = "attendance/groupToday";
+    school.network.broken = "attendance/groupToday";
     await takeOut();
     const retry = await findButton("Try again");
     expect(await mark()).toBe("none");
     // The other tab's save was refused, so the school has no mark: Present is only the default.
-    school.network.refuse = undefined;
+    school.network.broken = undefined;
     await click(retry);
     await waitFor(() => !queryText("Try again"), "the register to reload");
     expect(await mark()).toBe("Present");
@@ -710,7 +710,7 @@ describeServer("a register two people have open", () => {
     const { FAKE_SCHOOL_NOW } = await import("../../../server/src/test-databases.ts");
     setNow(new Date(new Date(FAKE_SCHOOL_NOW).getTime() + 24 * 60 * 60 * 1000));
     try {
-      school.network.refuse = undefined;
+      school.network.broken = undefined;
       await click(await findButton("Try again"));
       await findText("December 10");
       expect(await shown()).toEqual(["Present", "Present", "Present"]);
@@ -745,12 +745,12 @@ describeServer("a register two people have open", () => {
     await renderApp(path, school);
     await findGroup(nameOf(first));
     await take(date, [{ studentId: first.student.id, status: "absent" }]);
-    school.network.refuse = "attendance/groupToday";
+    school.network.broken = "attendance/groupToday";
     await click(await findButton("Save: everyone present"));
     await findButton("Try again");
     await click(await findMark("Present", await findGroup(nameOf(first))));
     await click(await findButton("Save chosen marks"));
-    school.network.refuse = undefined;
+    school.network.broken = undefined;
     const saved = await savedOnce(read, first.student.id, "present");
     expect(saved.taken).toBe(true);
   });

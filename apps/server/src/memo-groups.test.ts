@@ -165,6 +165,45 @@ describePostgres("memo items for a group on PostgreSQL", () => {
     await principal.groups.saveKinds({ kinds });
   });
 
+  it("gives a staff member who sees a group only through their own child its families' items alone", async () => {
+    const principal = as(DEMO.principal);
+    const teacherParent = PersonId.parse(DEMO.teacherParent);
+    const scope = { kind: "school" } as const;
+    const { id: roleId } = await principal.core.saveRole({
+      name: "Draft checker",
+      abilities: ["reviewMemo", "readNotices"],
+      confirmed: true,
+    });
+    await principal.core.giveRole({ roleId, personId: teacherParent, scope });
+    const { schoolId: _, ...group } = reading;
+    const save = (staffIds = group.staffIds) =>
+      principal.groups.save({ ...group, staffIds, studentIds: [PersonId.parse("student-1")] });
+    const week = "2027-03-22";
+    try {
+      await save();
+      await add(DEMO.principal, week, "Own child families", families);
+      const sent = await add(DEMO.principal, week, "Own child staff", staff);
+      const who = as(DEMO.teacherParent);
+      const check = async (titlesSeen: string[], staffToo: boolean) => {
+        expect(await titles(DEMO.teacherParent, week)).toEqual(titlesSeen);
+        expect(await found(DEMO.teacherParent, "Own child staff")).toBe(staffToo);
+      };
+      // Drafts first, then sent.
+      await check(["Own child families"], false);
+      expect(
+        await code(who.memo.edit({ id: sent.id, heading: "x", body: "y", audience: staff })),
+      ).toBe("NOT_FOUND");
+      await send(week);
+      await check(["Own child families"], false);
+      // Running the group keeps both.
+      await save([...group.staffIds, teacherParent]);
+      await check(["Own child families", "Own child staff"], true);
+    } finally {
+      await principal.groups.save(group);
+      await principal.core.takeRole({ roleId, personId: teacherParent });
+    }
+  });
+
   it("sends to whoever is in the group then, and holds an item whose group is gone", async () => {
     const principal = as(DEMO.principal);
     const week = "2027-03-15";

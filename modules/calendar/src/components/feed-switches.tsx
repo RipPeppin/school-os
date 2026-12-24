@@ -20,12 +20,12 @@ export function FeedSwitches() {
       title={t("calendar.feedSettings.title")}
       description={t("calendar.feedSettings.description")}
     >
-      {current.isPending ? (
-        <Skeleton className="h-24" />
+      {current.data ? (
+        <FeedSwitchesForm saved={current.data} />
       ) : current.isError ? (
         <ErrorText>{t("calendar.feedSettings.loadFailed")}</ErrorText>
       ) : (
-        <FeedSwitchesForm saved={current.data} />
+        <Skeleton className="h-24" />
       )}
     </PageSection>
   );

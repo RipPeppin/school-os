@@ -750,14 +750,7 @@ export function useHistory(input: HubHistory, atEnd: AtEnd) {
       const shown = client.getQueryData<HistoryData>(queryKey);
       // An older page, and one around a linked message, answer the same when asked again.
       const again = shown?.messages.length && !input.before && !input.anchor;
-      const data = await (
-        again ? refreshed(load, input, shown, atEnd, me, marked) : load(input)
-      ).catch((error: unknown) => {
-        // Forget a page the reader lost, so a later error can't bring it back.
-        if (refused(error))
-          client.getQueryCache().find({ queryKey })?.setState({ data: undefined });
-        throw error;
-      });
+      const data = await (again ? refreshed(load, input, shown, atEnd, me, marked) : load(input));
       // A page asked for after the receipt has the last word. Once it is on screen, stop waiting.
       if (!signal.aborted)
         setTimeout(() =>

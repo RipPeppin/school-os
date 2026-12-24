@@ -81,6 +81,7 @@ export const permissions = {
   schoolOnly: "Whole school only",
   beyondTitle: "This goes past the usual privacy limits",
   beyondBody: "Normally only the principal can do this. Saving is recorded in Recent changes.",
+  saving: "Saving…",
   saveRole: "Save",
   saveBeyond: "Save anyway",
   deleteRole: "Delete role",

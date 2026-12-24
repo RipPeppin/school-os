@@ -1,5 +1,5 @@
 // Converts the corpus once, measures quality, then opens every copy (and the originals, for contrast)
-// in an iPhone 13 sized Chromium (Edge, which plays H.264). Writes measurements.json and shots/.
+// in an iPhone 13 sized Chromium (Playwright's, which plays H.264). Writes measurements.json and shots/.
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { chromium, devices } from "playwright";
 import sharp from "sharp";
@@ -58,7 +58,7 @@ for (const name of openOnly ? [] : names) {
 }
 
 const server = await serve({ "/files/": `${out}/files`, "/pdfjs/": `${here}/node_modules/pdfjs-dist`, "/": here });
-const browser = await chromium.launch({ channel: "msedge" });
+const browser = await chromium.launch();
 
 async function open(file: string, poster?: string, shot?: string) {
   const context = await browser.newContext(devices["iPhone 13"]);

@@ -1,7 +1,7 @@
 // The only file in this module that talks to the API (ADR 0002).
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { PersonId } from "@school-os/contract";
-import { useApi, useKeptWhenGone } from "@school-os/contract/react";
+import { useApi, useKeptWhenGone, readNow } from "@school-os/contract/react";
 
 export { useWorkEditing } from "@school-os/contract/react";
 
@@ -13,18 +13,17 @@ export function useRubric(assignmentId: string, studentId?: string) {
       input: { assignmentId, ...(studentId && { studentId: PersonId.parse(studentId) }) },
     }),
   );
-  return { ...query, data: useKeptWhenGone(query.data, query.error) };
+  return {
+    ...query,
+    data: useKeptWhenGone(query.data, query.error, `${assignmentId}/${studentId ?? ""}`),
+  };
 }
 
 /** The rubric as stored now, for "load theirs". */
 export function useLoadRubric(assignmentId: string) {
   const api = useApi();
   const queryClient = useQueryClient();
-  return () =>
-    queryClient.fetchQuery({
-      ...api.rubrics.get.queryOptions({ input: { assignmentId } }),
-      staleTime: 0,
-    });
+  return () => readNow(queryClient, api.rubrics.get.queryOptions({ input: { assignmentId } }));
 }
 
 /** A rubric changes the assignment's points, which show in the grading view and gradebook. */

@@ -448,7 +448,7 @@ function OneGroup({ groupId }: { groupId: string }) {
 
   // Outside the guard below, at the same place in both: a group someone deleted must not take what
   // was typed with it before the person has read that it was deleted.
-  const found = useKeptGroup(query);
+  const found = useKeptGroup(query, groupId);
   const edited = found?.groups[0];
   const editor = editing && found && edited && (
     <GroupDialog
