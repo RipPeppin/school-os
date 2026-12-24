@@ -30,6 +30,8 @@ export const LunchWeek = z.object({
   options: z.array(LunchOption),
   /** Orders can be placed or changed now. */
   open: z.boolean(),
+  /** Only for people who manage lunch. Saving takes the one opened; `""` for a week not there yet. */
+  version: z.string().optional(),
 });
 
 export const SaveLunchWeek = LunchWeek.omit({ open: true, options: true }).extend({
@@ -99,7 +101,7 @@ export const lunchProcedures = {
       method: "PUT",
       path: "/lunch/weeks",
       summary:
-        "Add or change a week's menu, deadline and late-order time. People who manage lunch only; CONFLICT when it overlaps another week or removes an option someone ordered",
+        "Add or change a week's menu, deadline and late-order time. People who manage lunch only; CONFLICT when it overlaps another week or removes an option someone ordered. With `version`, a save over newer changes is refused (recordChanged)",
     })
     .errors({ FORBIDDEN: {}, BAD_REQUEST: apiErrors.BAD_REQUEST, CONFLICT: {} })
     .input(SaveLunchWeek)

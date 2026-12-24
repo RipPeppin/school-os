@@ -2,7 +2,7 @@
 import { useCallback, useEffect } from "react";
 import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { PersonId, QUIZ_LOG_LIMIT, QuizLogEvent, type SectionId } from "@school-os/contract";
-import { useApi } from "@school-os/contract/react";
+import { useApi, useKeptWhenGone } from "@school-os/contract/react";
 
 import { deviceStorage, readDraft, saveDraft, type DraftStorage } from "@school-os/ui/lib/drafts";
 
@@ -11,7 +11,19 @@ export { useWorkEditing } from "@school-os/contract/react";
 /** The quiz with its answers, for the class's staff. Null before it has questions. */
 export function useQuiz(assignmentId: string) {
   const api = useApi();
-  return useQuery(api.quizzes.get.queryOptions({ input: { assignmentId } }));
+  const query = useQuery(api.quizzes.get.queryOptions({ input: { assignmentId } }));
+  return { ...query, data: useKeptWhenGone(query.data, query.error) };
+}
+
+/** The quiz as stored now, for "load theirs". */
+export function useLoadQuiz(assignmentId: string) {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return () =>
+    queryClient.fetchQuery({
+      ...api.quizzes.get.queryOptions({ input: { assignmentId } }),
+      staleTime: 0,
+    });
 }
 
 /** Per question, how the class did, from each student's latest attempt (issue 200). */

@@ -32,6 +32,7 @@ import { Input } from "@school-os/ui/components/input";
 import { ListSkeleton } from "@school-os/ui/components/list-skeleton";
 import { Page, PageHeader } from "@school-os/ui/components/page";
 import { QueryError } from "@school-os/ui/components/query-error";
+import { Reopenable, SaveProblem, useVersionedSave } from "@school-os/ui/components/save-problem";
 import { toast } from "@school-os/ui/components/toast";
 import { clock, gradeName, longDate, personName } from "@school-os/ui/lib/format";
 import { statusIcon } from "@school-os/ui/lib/icons";
@@ -41,10 +42,12 @@ import { dayName, kindNameIn, useKindName } from "./group-text.ts";
 import {
   useAllowGroupAttendance,
   useAllowGroupRunners,
+  useLoadGroups,
   useGroup,
   useGroupRecipients,
   useGroupRegisterToday,
   useGroups,
+  useKeptGroup,
   useMe,
   usePutBack,
   useRestoreGroup,
@@ -443,16 +446,42 @@ function OneGroup({ groupId }: { groupId: string }) {
     !!data?.attendance && !!group?.takesAttendance && (runs || data.officeMarks.includes(group.id));
   const register = useGroupRegisterToday(groupId, takes);
 
+  // Outside the guard below, at the same place in both: a group someone deleted must not take what
+  // was typed with it before the person has read that it was deleted.
+  const found = useKeptGroup(query);
+  const edited = found?.groups[0];
+  const editor = editing && found && edited && (
+    <GroupDialog
+      group={edited}
+      kinds={found.kinds}
+      people={found.people}
+      onClose={() => setEditing(false)}
+      onSaved={(saved) => {
+        toast.add({ title: t("groups.saved", { name: saved.name }), type: "success" });
+        setEditing(false);
+      }}
+      onDeleted={() => {
+        carried = {
+          personId: me.person.id,
+          flash: { kind: "deleted", id: edited.id, name: edited.name },
+        };
+        void navigate({ to: "/groups" });
+      }}
+    />
+  );
   if (!data || !group)
     return (
-      <Page>
-        <BackToGroups />
-        {query.isError ? (
-          <QueryError kind={errorKind(query.error)} onRetry={query.refetch} />
-        ) : (
-          <ListSkeleton rows={3} />
-        )}
-      </Page>
+      <>
+        <Page>
+          <BackToGroups />
+          {query.isError ? (
+            <QueryError kind={errorKind(query.error)} onRetry={query.refetch} />
+          ) : (
+            <ListSkeleton rows={3} />
+          )}
+        </Page>
+        {editor}
+      </>
     );
 
   const kind = data.kinds.find((k) => k.id === group.kindId);
@@ -510,259 +539,250 @@ function OneGroup({ groupId }: { groupId: string }) {
   const first = mayChange && group.studentIds.length === 0 && !taking;
 
   return (
-    <Page>
-      <BackToGroups />
-      <PageHeader
-        title={group.name}
-        description={`${kindName(kind)} · ${t("groups.runByNames", {
-          names: list(names([...new Set([group.ownerId, ...group.staffIds])])),
-        })}`}
-        actions={
-          first ? (
-            <Button onClick={() => setChoosing(true)}>{t("groups.addStudents")}</Button>
-          ) : (
-            taking &&
-            (register.data?.taken ? (
-              <span className="flex flex-wrap items-center gap-2 text-sm">
-                <statusIcon.done aria-hidden="true" className="size-4" />
-                {t("groups.attendanceTaken")}
+    <>
+      <Page>
+        <BackToGroups />
+        <PageHeader
+          title={group.name}
+          description={`${kindName(kind)} · ${t("groups.runByNames", {
+            names: list(names([...new Set([group.ownerId, ...group.staffIds])])),
+          })}`}
+          actions={
+            first ? (
+              <Button onClick={() => setChoosing(true)}>{t("groups.addStudents")}</Button>
+            ) : (
+              taking &&
+              (register.data?.taken ? (
+                <span className="flex flex-wrap items-center gap-2 text-sm">
+                  <statusIcon.done aria-hidden="true" className="size-4" />
+                  {t("groups.attendanceTaken")}
+                  <Link
+                    to="/groups/$groupId/attendance"
+                    params={{ groupId: group.id }}
+                    aria-label={t("groups.changeAttendanceNamed", { name: group.name })}
+                    className={cn(buttonVariants({ variant: "outline", size: "sm" }))}
+                  >
+                    {t("groups.change")}
+                  </Link>
+                </span>
+              ) : (
                 <Link
                   to="/groups/$groupId/attendance"
                   params={{ groupId: group.id }}
-                  aria-label={t("groups.changeAttendanceNamed", { name: group.name })}
-                  className={cn(buttonVariants({ variant: "outline", size: "sm" }))}
+                  aria-label={t("groups.takeAttendanceNamed", { name: group.name })}
+                  className={buttonVariants({})}
                 >
-                  {t("groups.change")}
+                  {t("groups.takeAttendance")}
                 </Link>
-              </span>
-            ) : (
-              <Link
-                to="/groups/$groupId/attendance"
-                params={{ groupId: group.id }}
-                aria-label={t("groups.takeAttendanceNamed", { name: group.name })}
-                className={buttonVariants({})}
-              >
-                {t("groups.takeAttendance")}
-              </Link>
-            ))
-          )
-        }
-      />
-      {flash && flash.kind !== "deleted" && (
-        <FlashLine
-          key={
-            flash.kind === "students"
-              ? flash.changeId
-              : "date" in flash
-                ? `${flash.kind}-${flash.date}`
-                : flash.kind
+              ))
+            )
           }
-          text={
-            flash.kind === "made"
-              ? t("groups.made", { name: flash.name })
-              : flash.kind === "students"
-                ? t("groups.studentsSaved", { count: flash.count, name: flash.name })
-                : flash.kind === "calledOff"
-                  ? t(flash.already ? "groups.alreadyOff" : "groups.calledOff")
-                  : flash.kind === "putBack"
-                    ? t("groups.putBack")
-                    : t(flash.messageSent ? "groups.undoneSent" : "groups.undone")
-          }
-          busy={undo.isPending}
-          {...(flash.kind === "students" && {
-            onUndo: () =>
-              undo.mutate(
-                { id: group.id, changeId: flash.changeId },
-                {
-                  onSuccess: ({ messageSent }) => setFlash({ kind: "undone", messageSent }),
-                },
-              ),
-          })}
         />
-      )}
-      {undo.isError && <ErrorText>{t(`errors.${errorKind(undo.error)}`)}</ErrorText>}
-      {putBack.isError && <ErrorText>{t(`errors.${errorKind(putBack.error)}`)}</ErrorText>}
-      {group.calledOff.length > 0 && (
-        <ul aria-label={t("groups.calledOffList")} className="flex flex-col gap-2">
-          {group.calledOff.map((c) => (
-            <li key={c.changeId} className="rounded-xl border bg-card p-4 sm:p-5">
-              <p className="flex items-center gap-2 font-heading text-xl font-bold">
-                <statusIcon.warning aria-hidden="true" className="size-5 shrink-0" />
-                {when.off(c.date)}
-              </p>
-              <p className="text-muted-foreground">{longDate(c.date)}</p>
-              {c.reason && (
-                <p dir="auto" className="break-words">
-                  {c.reason}
-                </p>
-              )}
-              {mayStop && !c.over && (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="mt-3"
-                  disabled={putBack.isPending}
-                  aria-label={t("groups.onAfterAllNamed", { date: longDate(c.date) })}
-                  onClick={() =>
-                    putBack.mutate(
-                      { id: group.id, changeId: c.changeId },
-                      { onSuccess: () => setFlash({ kind: "putBack", date: c.date }) },
-                    )
-                  }
-                >
-                  {t("groups.onAfterAll")}
-                </Button>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
-      <section aria-labelledby="group-next" className="rounded-xl border bg-card p-4 sm:p-5">
-        <h2 id="group-next" className="text-sm text-muted-foreground">
-          {t("groups.nextMeeting")}
-        </h2>
-        <p className="font-heading text-xl font-bold">
-          {group.next && s
-            ? `${when.day(group.next)}${t("groups.comma")}${when.hours(s)}`
-            : when.none(s)}
-        </p>
-        {nextDetail && <p className="text-muted-foreground break-words">{nextDetail}</p>}
-        {weekly && <p className="mt-3 text-sm text-muted-foreground">{weekly}</p>}
-        {mayStop && group.next && (
-          <Button variant="outline" size="sm" className="mt-3" onClick={() => setCallingOff(true)}>
-            {t("groups.callOff")}
-          </Button>
+        {flash && flash.kind !== "deleted" && (
+          <FlashLine
+            key={
+              flash.kind === "students"
+                ? flash.changeId
+                : "date" in flash
+                  ? `${flash.kind}-${flash.date}`
+                  : flash.kind
+            }
+            text={
+              flash.kind === "made"
+                ? t("groups.made", { name: flash.name })
+                : flash.kind === "students"
+                  ? t("groups.studentsSaved", { count: flash.count, name: flash.name })
+                  : flash.kind === "calledOff"
+                    ? t(flash.already ? "groups.alreadyOff" : "groups.calledOff")
+                    : flash.kind === "putBack"
+                      ? t("groups.putBack")
+                      : t(flash.messageSent ? "groups.undoneSent" : "groups.undone")
+            }
+            busy={undo.isPending}
+            {...(flash.kind === "students" && {
+              onUndo: () =>
+                undo.mutate(
+                  { id: group.id, changeId: flash.changeId },
+                  {
+                    onSuccess: ({ messageSent }) => setFlash({ kind: "undone", messageSent }),
+                  },
+                ),
+            })}
+          />
         )}
-      </section>
-      {register.isError && !register.data && loadError(register)}
-      {families.isError && !families.data && loadError(families)}
-      {families.data?.some && (
-        <p className="text-sm text-muted-foreground">{t("groups.notEveryFamily")}</p>
-      )}
-      {/* Loaded only for who runs or manages it. Never says why, or about whom. */}
-      {families.data && !families.data.some && !mayMessage && students.length > 0 && (
-        <p className="text-sm text-muted-foreground">{t("groups.noFamily")}</p>
-      )}
-      {(mayMessage || manages) && (
-        <div className="flex flex-wrap gap-2">
-          {mayMessage && (
-            <Link
-              to="/inbox"
-              search={{ compose: true, group: group.id }}
-              className={cn(buttonVariants({ variant: "outline" }))}
-            >
-              {t("groups.messageFamilies")}
-            </Link>
-          )}
-          {manages && (
-            <Button variant="outline" onClick={() => setEditing(true)}>
-              {t("groups.changeGroup")}
-            </Button>
-          )}
-        </div>
-      )}
-      <section aria-labelledby="group-students" className="flex flex-col gap-2">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 id="group-students" className="font-heading text-lg font-semibold">
-            {heading}
-          </h2>
-          {mayChange && !first && (
-            <Button variant="outline" size="sm" onClick={() => setChoosing(true)}>
-              {t("groups.changeStudents")}
-            </Button>
-          )}
-        </div>
-        {students.length === 0 ? (
-          <p className="rounded-xl border border-dashed p-4 text-muted-foreground">
-            {t("groups.noStudents")}
-          </p>
-        ) : (
-          <ul className="divide-y rounded-xl border bg-card">
-            {students.map((p) => (
-              <li key={p.id} className="flex flex-col p-4 break-words">
-                <span className="font-medium">
-                  <bdi>{personName(p)}</bdi>
-                </span>
-                <span className="text-sm text-muted-foreground">
-                  <bdi>
-                    {[p.gradeLevel !== undefined && gradeName(p.gradeLevel), parents.get(p.id)]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </bdi>
-                </span>
+        {undo.isError && <ErrorText>{t(`errors.${errorKind(undo.error)}`)}</ErrorText>}
+        {putBack.isError && <ErrorText>{t(`errors.${errorKind(putBack.error)}`)}</ErrorText>}
+        {group.calledOff.length > 0 && (
+          <ul aria-label={t("groups.calledOffList")} className="flex flex-col gap-2">
+            {group.calledOff.map((c) => (
+              <li key={c.changeId} className="rounded-xl border bg-card p-4 sm:p-5">
+                <p className="flex items-center gap-2 font-heading text-xl font-bold">
+                  <statusIcon.warning aria-hidden="true" className="size-5 shrink-0" />
+                  {when.off(c.date)}
+                </p>
+                <p className="text-muted-foreground">{longDate(c.date)}</p>
+                {c.reason && (
+                  <p dir="auto" className="break-words">
+                    {c.reason}
+                  </p>
+                )}
+                {mayStop && !c.over && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="mt-3"
+                    disabled={putBack.isPending}
+                    aria-label={t("groups.onAfterAllNamed", { date: longDate(c.date) })}
+                    onClick={() =>
+                      putBack.mutate(
+                        { id: group.id, changeId: c.changeId },
+                        { onSuccess: () => setFlash({ kind: "putBack", date: c.date }) },
+                      )
+                    }
+                  >
+                    {t("groups.onAfterAll")}
+                  </Button>
+                )}
               </li>
             ))}
           </ul>
         )}
-        {isPrivate && (
-          <p className="flex items-start gap-2 text-sm text-muted-foreground">
-            <LockIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-            {t(
-              everyone || group.yourStudents.length > 0 ? "groups.private" : "groups.privateFamily",
-            )}
+        <section aria-labelledby="group-next" className="rounded-xl border bg-card p-4 sm:p-5">
+          <h2 id="group-next" className="text-sm text-muted-foreground">
+            {t("groups.nextMeeting")}
+          </h2>
+          <p className="font-heading text-xl font-bold">
+            {group.next && s
+              ? `${when.day(group.next)}${t("groups.comma")}${when.hours(s)}`
+              : when.none(s)}
           </p>
+          {nextDetail && <p className="text-muted-foreground break-words">{nextDetail}</p>}
+          {weekly && <p className="mt-3 text-sm text-muted-foreground">{weekly}</p>}
+          {mayStop && group.next && (
+            <Button
+              variant="outline"
+              size="sm"
+              className="mt-3"
+              onClick={() => setCallingOff(true)}
+            >
+              {t("groups.callOff")}
+            </Button>
+          )}
+        </section>
+        {register.isError && !register.data && loadError(register)}
+        {families.isError && !families.data && loadError(families)}
+        {families.data?.some && (
+          <p className="text-sm text-muted-foreground">{t("groups.notEveryFamily")}</p>
         )}
-      </section>
-      {data.attendance && (group.ownerId === me.person.id || manages) && (
-        <label className="flex min-h-6 items-center gap-3 text-sm">
-          <input
-            type="checkbox"
-            className="size-4 accent-primary"
-            checked={group.takesAttendance}
-            disabled={setAttendance.isPending}
-            onChange={(e) =>
-              setAttendance.mutate(
-                { id: group.id, on: e.target.checked },
-                {
-                  onError: (error) =>
-                    toast.add({ title: t(`errors.${errorKind(error)}`), type: "error" }),
-                },
-              )
-            }
+        {/* Loaded only for who runs or manages it. Never says why, or about whom. */}
+        {families.data && !families.data.some && !mayMessage && students.length > 0 && (
+          <p className="text-sm text-muted-foreground">{t("groups.noFamily")}</p>
+        )}
+        {(mayMessage || manages) && (
+          <div className="flex flex-wrap gap-2">
+            {mayMessage && (
+              <Link
+                to="/inbox"
+                search={{ compose: true, group: group.id }}
+                className={cn(buttonVariants({ variant: "outline" }))}
+              >
+                {t("groups.messageFamilies")}
+              </Link>
+            )}
+            {manages && (
+              <Button variant="outline" onClick={() => setEditing(true)}>
+                {t("groups.changeGroup")}
+              </Button>
+            )}
+          </div>
+        )}
+        <section aria-labelledby="group-students" className="flex flex-col gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 id="group-students" className="font-heading text-lg font-semibold">
+              {heading}
+            </h2>
+            {mayChange && !first && (
+              <Button variant="outline" size="sm" onClick={() => setChoosing(true)}>
+                {t("groups.changeStudents")}
+              </Button>
+            )}
+          </div>
+          {students.length === 0 ? (
+            <p className="rounded-xl border border-dashed p-4 text-muted-foreground">
+              {t("groups.noStudents")}
+            </p>
+          ) : (
+            <ul className="divide-y rounded-xl border bg-card">
+              {students.map((p) => (
+                <li key={p.id} className="flex flex-col p-4 break-words">
+                  <span className="font-medium">
+                    <bdi>{personName(p)}</bdi>
+                  </span>
+                  <span className="text-sm text-muted-foreground">
+                    <bdi>
+                      {[p.gradeLevel !== undefined && gradeName(p.gradeLevel), parents.get(p.id)]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </bdi>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+          {isPrivate && (
+            <p className="flex items-start gap-2 text-sm text-muted-foreground">
+              <LockIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+              {t(
+                everyone || group.yourStudents.length > 0
+                  ? "groups.private"
+                  : "groups.privateFamily",
+              )}
+            </p>
+          )}
+        </section>
+        {data.attendance && (group.ownerId === me.person.id || manages) && (
+          <label className="flex min-h-6 items-center gap-3 text-sm">
+            <input
+              type="checkbox"
+              className="size-4 accent-primary"
+              checked={group.takesAttendance}
+              disabled={setAttendance.isPending}
+              onChange={(e) =>
+                setAttendance.mutate(
+                  { id: group.id, on: e.target.checked },
+                  {
+                    onError: (error) =>
+                      toast.add({ title: t(`errors.${errorKind(error)}`), type: "error" }),
+                  },
+                )
+              }
+            />
+            {t("groups.takesAttendance")}
+          </label>
+        )}
+        {callingOff && (
+          <CallOffDialog
+            group={group}
+            onClose={() => setCallingOff(false)}
+            onSaved={({ already, date }) => {
+              setCallingOff(false);
+              setFlash({ kind: "calledOff", already, date });
+            }}
           />
-          {t("groups.takesAttendance")}
-        </label>
-      )}
-      {editing && (
-        <GroupDialog
-          group={group}
-          kinds={data.kinds}
-          people={data.people}
-          onClose={() => setEditing(false)}
-          onSaved={(saved) => {
-            toast.add({ title: t("groups.saved", { name: saved.name }), type: "success" });
-            setEditing(false);
-          }}
-          onDeleted={() => {
-            carried = {
-              personId: me.person.id,
-              flash: { kind: "deleted", id: group.id, name: group.name },
-            };
-            void navigate({ to: "/groups" });
-          }}
-        />
-      )}
-      {callingOff && (
-        <CallOffDialog
-          group={group}
-          onClose={() => setCallingOff(false)}
-          onSaved={({ already, date }) => {
-            setCallingOff(false);
-            setFlash({ kind: "calledOff", already, date });
-          }}
-        />
-      )}
-      {choosing && (
-        <StudentsDialog
-          group={group}
-          onClose={() => setChoosing(false)}
-          onSaved={({ changeId, count }) => {
-            setChoosing(false);
-            setFlash({ kind: "students", changeId, count, name: group.name });
-          }}
-        />
-      )}
-    </Page>
+        )}
+        {choosing && (
+          <StudentsDialog
+            group={group}
+            onClose={() => setChoosing(false)}
+            onSaved={({ changeId, count }) => {
+              setChoosing(false);
+              setFlash({ kind: "students", changeId, count, name: group.name });
+            }}
+          />
+        )}
+      </Page>
+      {editor}
+    </>
   );
 }
 
@@ -794,7 +814,16 @@ export function GroupSettingsPage() {
             <h2 id="group-kinds" className="font-heading text-lg font-semibold">
               {t("groups.kindsTitle")}
             </h2>
-            <KindsForm kinds={data.kinds} groups={data.groups} />
+            <Reopenable current={data}>
+              {(opened, reopen) => (
+                <KindsForm
+                  opened={opened}
+                  kinds={data.kinds}
+                  groups={data.groups}
+                  reopen={reopen}
+                />
+              )}
+            </Reopenable>
           </section>
           <div className="flex max-w-2xl items-start gap-3 rounded-xl border bg-card p-4">
             <input
@@ -856,6 +885,9 @@ export function GroupSettingsPage() {
   );
 }
 
+/** Groups and kinds as the list answers. */
+type GroupData = Awaited<ReturnType<ReturnType<typeof useLoadGroups>>>;
+
 /**
  * The kinds as typed, trimmed, with a starting kind left unchanged keeping its stored name, so
  * saving in Arabic doesn't rename "Support" to "دعم" for everyone. Names must differ as stored and
@@ -887,21 +919,45 @@ export function kindsToSave(
  * still use can't be removed, and making a private kind open warns first, since it shows that
  * kind's members to more staff (docs/privacy.md).
  */
-function KindsForm({ kinds, groups }: { kinds: GroupKind[]; groups: StudentGroup[] }) {
+function KindsForm({
+  opened,
+  kinds,
+  groups,
+  reopen,
+}: {
+  /** The list as the form opened. */
+  opened: GroupData;
+  /** As stored now, to say what is still unsaved. */
+  kinds: GroupKind[];
+  groups: StudentGroup[];
+  reopen: (theirs: GroupData) => void;
+}) {
   const { t, i18n } = useTranslation();
   const kindName = useKindName();
   const save = useSaveGroupKinds();
+  const loadGroups = useLoadGroups();
   const shownIn = Object.keys(i18n.options.resources ?? {}).map((lng) =>
     kindNameIn(i18n.getFixedT(lng)),
   );
   const ids = useId();
   // A starting kind shows in the reader's language; saved unchanged, it keeps its stored name.
-  const [rows, setRows] = useState(kinds.map((k) => ({ ...k, name: kindName(k) })));
+  const asShown = (list: GroupKind[]) => list.map((k) => ({ ...k, name: kindName(k) }));
+  // The list the boxes were filled from. A later refresh mustn't change what a name in them means.
+  const [filled, setFilled] = useState(opened.kinds);
+  const [rows, setRows] = useState(() => asShown(opened.kinds));
+  // A kind someone else put a group in can't be left out, so it joins both lists as first shown.
+  const missing = kinds.filter(
+    (k) => groups.some((g) => g.kindId === k.id) && !rows.some((r) => r.id === k.id),
+  );
+  if (missing.length > 0) {
+    setFilled([...filled.filter((f) => !missing.some((m) => m.id === f.id)), ...missing]);
+    setRows([...rows, ...asShown(missing)]);
+  }
   const [problem, setProblem] = useState<string>();
   const words = (list: GroupKind[]) =>
     JSON.stringify(list.map((k) => [k.id, k.name.trim(), k.private]));
-  const edited = kindsToSave(rows, kinds, kindName, shownIn);
-  const unsaved = edited.kind !== "ok" || words(edited.kinds) !== words(kinds);
+  const edited = kindsToSave(rows, filled, kindName, shownIn);
+  const unsaved = edited.kind !== "ok" || words(edited.kinds) !== words(filled);
   // Asks before a link, the back button, a reload or a closed tab drops the changes.
   const leaving = useBlocker({
     shouldBlockFn: () => unsaved,
@@ -913,21 +969,31 @@ function KindsForm({ kinds, groups }: { kinds: GroupKind[]; groups: StudentGroup
     setProblem(undefined);
   };
 
-  const submit = () => {
-    const out = kindsToSave(rows, kinds, kindName, shownIn);
+  const send = (version: string | undefined) => {
+    const out = kindsToSave(rows, filled, kindName, shownIn);
     if (out.kind !== "ok") {
       setProblem(t(out.kind === "noName" ? "groups.kindNameNeeded" : "groups.kindNameTaken"));
       return;
     }
     save.mutate(
-      { kinds: out.kinds },
+      { kinds: out.kinds, version },
       {
-        onSuccess: () => {
+        onSuccess: (saved) => {
+          versioned.saved(saved.version);
+          setFilled(saved.kinds);
           toast.add({ title: t("groups.kindsSaved"), type: "success" });
         },
       },
     );
   };
+  const versioned = useVersionedSave({
+    opened: opened.kindsVersion,
+    error: save.error,
+    saving: save.isPending,
+    load: loadGroups,
+    reopen,
+    send,
+  });
 
   return (
     <form
@@ -935,10 +1001,10 @@ function KindsForm({ kinds, groups }: { kinds: GroupKind[]; groups: StudentGroup
       className="flex flex-col gap-5 rounded-xl border bg-card p-4"
       onSubmit={(e) => {
         e.preventDefault();
-        submit();
+        versioned.save();
       }}
     >
-      <ul className="flex flex-col gap-4">
+      <ul inert={versioned.loading} className="flex flex-col gap-4">
         {rows.map((row, i) => {
           const inUse = groups.some((g) => g.kindId === row.id);
           const wasPrivate = kinds.find((k) => k.id === row.id)?.private === true;
@@ -1006,8 +1072,13 @@ function KindsForm({ kinds, groups }: { kinds: GroupKind[]; groups: StudentGroup
         </Button>
       )}
       {problem && <ErrorText>{problem}</ErrorText>}
-      {save.isError && <ErrorText>{t(`errors.${errorKind(save.error)}`)}</ErrorText>}
-      <Button type="submit" className="self-start" disabled={save.isPending}>
+      {/* An open kind shows its members to more staff, also where the other version had closed it. */}
+      <SaveProblem
+        of={versioned}
+        refused={t(`errors.${errorKind(save.error)}`)}
+        note={rows.some((r) => !r.private) && t("groups.mineKinds")}
+      />
+      <Button type="submit" className="self-start" disabled={save.isPending || versioned.blocked}>
         {t("groups.saveKinds")}
       </Button>
       {leaving.status === "blocked" && (

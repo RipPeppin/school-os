@@ -61410,6 +61410,7 @@ exports[`server on PostgreSQL > quizzes (issue 302) > reads the seeded quizzes, 
   ],
   "shuffle": true,
   "timeLimit": 10,
+  "version": "RGhYgVGmeU1aC-SMdvR4M3MYpNrIQQCtIPkmqSH1-p4",
 }
 `;
 
@@ -61602,6 +61603,7 @@ exports[`server on PostgreSQL > quizzes (issue 302) > reads the seeded quizzes, 
   ],
   "shuffle": true,
   "timeLimit": 10,
+  "version": "RGhYgVGmeU1aC-SMdvR4M3MYpNrIQQCtIPkmqSH1-p4",
 }
 `;
 
@@ -62072,6 +62074,7 @@ exports[`server on PostgreSQL > rubrics (issue 300) > reads the seeded rubrics >
         "title": "Working shown",
       },
     ],
+    "version": "S_-Vtl-Gz9fbOTjxHIGOtSgw9HxHck562YsJRCM4fu0",
   },
 }
 `;
@@ -62320,6 +62323,7 @@ exports[`server on PostgreSQL > rubrics (issue 300) > reads the seeded rubrics >
         "title": "Working shown",
       },
     ],
+    "version": "S_-Vtl-Gz9fbOTjxHIGOtSgw9HxHck562YsJRCM4fu0",
   },
 }
 `;

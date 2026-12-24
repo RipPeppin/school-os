@@ -30,6 +30,8 @@ export const rubrics = {
   down: "Move criterion {{n}} down",
   remove: "Remove criterion {{n}}",
   noPoints: "Give at least one level some points.",
+  mineNote:
+    "If you save yours, picked levels that don't fit your rubric are cleared from students' work.",
   pointsNote:
     "The assignment will be out of the rubric's total: the best level of each criterion. When you grade, the levels you pick fill in the score, which you can still change.",
 };

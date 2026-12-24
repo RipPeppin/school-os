@@ -17,6 +17,8 @@ export type RubricCriterion = z.infer<typeof RubricCriterion>;
 export const Rubric = z.object({
   assignmentId: z.string(),
   criteria: z.array(RubricCriterion).min(1).max(20),
+  /** Only for those who may save over it. */
+  version: z.string().optional(),
 });
 export type Rubric = z.infer<typeof Rubric>;
 
@@ -24,6 +26,8 @@ export type Rubric = z.infer<typeof Rubric>;
 export const RubricDraft = z.object({
   assignmentId: z.string(),
   criteria: z.array(RubricCriterion).max(20),
+  /** The version the builder opened with; `""` when there was no rubric yet. */
+  version: z.string().optional(),
 });
 export type RubricDraft = z.infer<typeof RubricDraft>;
 

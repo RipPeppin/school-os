@@ -1,6 +1,6 @@
 // The two pop-ups of a group (issue 963): make or change it, then "Who is in it?". What is typed stays
 // on the device, for this person only, until it is saved or thrown away.
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import * as z from "zod";
 import {
@@ -34,6 +34,7 @@ import {
 import { Input } from "@school-os/ui/components/input";
 import { ListSkeleton } from "@school-os/ui/components/list-skeleton";
 import { QueryError } from "@school-os/ui/components/query-error";
+import { SaveProblem, useVersionedSave } from "@school-os/ui/components/save-problem";
 import { useDraft } from "@school-os/ui/lib/drafts";
 import { gradeName, longDate, personName } from "@school-os/ui/lib/format";
 
@@ -43,6 +44,7 @@ import {
   useChangeStudents,
   useDeleteGroup,
   useGroupCandidates,
+  useLoadGroup,
   useMe,
   useSaveGroup,
 } from "../hooks.ts";
@@ -109,9 +111,17 @@ const Sent = z.object({
   ownerId: PersonId,
   staffIds: z.array(PersonId),
   schedule: Schedule.nullable(),
+  version: z.string().optional(),
 });
-/** Only the fields this person changed, so an edit never writes back one they didn't touch. */
-const GroupDraft = z.object({ fields: Form.partial(), sent: Sent.optional() });
+/**
+ * Only the fields this person changed, so an edit never writes back one they didn't touch, and the
+ * group's version when they started, so it isn't saved over newer changes unasked (issue 983).
+ */
+const GroupDraft = z.object({
+  fields: Form.partial(),
+  version: z.string().optional(),
+  sent: Sent.optional(),
+});
 
 export function GroupDialog({
   group,
@@ -121,7 +131,7 @@ export function GroupDialog({
   onSaved,
   onDeleted,
 }: {
-  group: StudentGroup | undefined;
+  group: (StudentGroup & { version?: string | undefined }) | undefined;
   kinds: GroupKind[];
   people: GroupPerson[];
   onClose: () => void;
@@ -133,7 +143,9 @@ export function GroupDialog({
   const kindName = useKindName();
   const save = useSaveGroup();
   const remove = useDeleteGroup();
+  const loadGroup = useLoadGroup();
   const kindRadios = useId();
+  const element = useRef<HTMLFormElement>(null);
   const [kept, keep] = useKept(`group:${group?.id ?? "new"}`, GroupDraft);
   const [nameError, setNameError] = useState<string>();
   const [problem, setProblem] = useState<string>();
@@ -155,29 +167,31 @@ export function GroupDialog({
   // Stored JSON has no `undefined`, so a field is either the person's or the group's.
   const form: Form = Object.assign(stored, kept?.fields);
   const sent = kept?.sent;
+  const version = kept?.version ?? group?.version;
   // While a save may or may not have happened, the form only offers to send it again.
   const locked = !!sent || save.isPending;
   const set = (patch: Partial<Form>) => {
-    keep({ fields: { ...kept?.fields, ...patch } });
+    keep({ fields: { ...kept?.fields, ...patch }, version });
     setProblem(undefined);
-    save.reset();
+    // Typing doesn't answer "someone else changed this".
+    if (!versioned.blocked) save.reset();
   };
 
   const send = (input: z.infer<typeof Sent>) => {
     const fields = kept?.fields ?? {};
-    keep({ fields, sent: input });
+    keep({ fields, version: input.version, sent: input });
     save.mutateAsync(input).then(
       (saved) => {
         keep(undefined);
         onSaved(saved);
       },
       (error: unknown) => {
-        if (!unconfirmed(error)) keep({ fields });
+        if (!unconfirmed(error)) keep({ fields, version: input.version });
       },
     );
   };
 
-  const submit = () => {
+  const submit = (over: string | undefined) => {
     if (sent) {
       send(sent);
       return;
@@ -214,8 +228,27 @@ export function GroupDialog({
       ownerId: form.ownerId,
       staffIds: form.staffIds,
       schedule,
+      version: over,
     });
   };
+  const versioned = useVersionedSave({
+    opened: version,
+    kept: [version, (now) => keep({ fields: kept?.fields ?? {}, version: now })],
+    isNew: !group,
+    error: save.error,
+    saving: save.isPending,
+    load: () => loadGroup(group?.id ?? ""),
+    reopen: () => {
+      keep(undefined);
+      save.reset();
+      setNameError(undefined);
+      setProblem(undefined);
+      // The button that had the focus goes away.
+      element.current?.focus();
+    },
+    send: submit,
+  });
+  const deleted = !!group && versioned.problem?.kind === "notFound";
 
   const chosenKind = kinds.find((k) => k.id === form.kindId);
   const byName = staff.toSorted((a, b) =>
@@ -244,11 +277,13 @@ export function GroupDialog({
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-xl">
         <form
+          ref={element}
+          tabIndex={-1}
           noValidate
-          className="flex min-w-0 flex-col gap-5"
+          className="flex min-w-0 flex-col gap-5 outline-none"
           onSubmit={(e) => {
             e.preventDefault();
-            submit();
+            versioned.save();
           }}
         >
           <DialogHeader>
@@ -259,7 +294,8 @@ export function GroupDialog({
               {t(group ? "groups.calendarChanges" : "groups.chooseNext")}
             </DialogDescription>
           </DialogHeader>
-          <fieldset disabled={locked} className="flex min-w-0 flex-col gap-5">
+          {/* Also still while the other version loads: what is typed now would be lost. */}
+          <fieldset disabled={locked || versioned.loading} className="flex min-w-0 flex-col gap-5">
             <Field data-invalid={!!nameError || undefined}>
               <FieldLabel htmlFor="group-name">{t("groups.name")}</FieldLabel>
               <Input
@@ -363,16 +399,16 @@ export function GroupDialog({
           {sent && !save.isPending ? (
             <ErrorText>{t("groups.unconfirmed")}</ErrorText>
           ) : (
-            save.isError && <ErrorText>{t(`errors.${errorKind(save.error)}`)}</ErrorText>
+            <SaveProblem of={versioned} refused={t(`errors.${errorKind(save.error)}`)} />
           )}
           {remove.isError && <ErrorText>{t(`errors.${errorKind(remove.error)}`)}</ErrorText>}
           <DialogFooter>
-            {group && !sent && (
+            {group && !sent && !deleted && (
               <Button
                 type="button"
                 variant="destructive"
                 className="sm:me-auto"
-                disabled={remove.isPending || save.isPending}
+                disabled={remove.isPending || save.isPending || versioned.loading}
                 onClick={() =>
                   remove.mutate(
                     { id: group.id },
@@ -401,7 +437,7 @@ export function GroupDialog({
                 {t("groups.discard")}
               </Button>
             )}
-            <Button type="submit" disabled={save.isPending}>
+            <Button type="submit" disabled={save.isPending || versioned.blocked}>
               {t(sent ? "groups.tryAgain" : group ? "groups.save" : "groups.makeGroup")}
             </Button>
           </DialogFooter>

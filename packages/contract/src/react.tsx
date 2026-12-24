@@ -1,6 +1,6 @@
 import { createTanstackQueryUtils } from "@orpc/tanstack-query";
 import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { createContext, use, useMemo, useSyncExternalStore, type ReactNode } from "react";
+import { createContext, use, useMemo, useSyncExternalStore, type ReactNode, useState } from "react";
 import { mayInClass } from "./abilities.ts";
 import { errorKind } from "./errors.ts";
 import { type QueryScope, refreshConfirmed } from "./freshness.ts";
@@ -144,6 +144,16 @@ export function useClosedGrades(sectionId: string, gradingPeriodId: string | und
   };
 }
 
+/**
+ * A query's data, kept once the server says the record is gone: an editor built from it stays open
+ * with what was typed until the person has read that it was deleted (issues 981, 983).
+ */
+export function useKeptWhenGone<T>(data: T | undefined, error: unknown): T | undefined {
+  const [last, setLast] = useState(data);
+  if (data !== undefined && data !== last) setLast(data);
+  return data === undefined && errorKind(error) === "notFound" ? last : data;
+}
+
 /** May this person change what a piece of work is graded by (its quiz or rubric)? With why not, once its period has closed. */
 export function useWorkEditing(sectionId: string, assignmentId: string) {
   const api = useApi();
@@ -151,9 +161,10 @@ export function useWorkEditing(sectionId: string, assignmentId: string) {
   const sections = useQuery(api.core.sections.queryOptions({ input: {} }));
   const work = useQuery(api.assignments.get.queryOptions({ input: { assignmentId } }));
   const section = sections.data?.find((s) => s.id === sectionId);
-  const closed = useClosedGrades(sectionId, work.data?.assignment.lineItem.gradingPeriodId);
+  const found = useKeptWhenGone(work.data, work.error);
+  const closed = useClosedGrades(sectionId, found?.assignment.lineItem.gradingPeriodId);
   const grades = !!person && !!section && mayInClass(person, section, "changeGrades");
-  return { closed, canEdit: grades && !!work.data && (!closed || closed.mayChange) };
+  return { closed, canEdit: grades && !!found && (!closed || closed.mayChange) };
 }
 
 /**

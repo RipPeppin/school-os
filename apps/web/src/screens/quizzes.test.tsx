@@ -220,7 +220,8 @@ describeServer("the quiz builder", () => {
         },
       ],
     };
-    expect(sent(app)).toEqual([first]);
+    // With the version the builder opened with (issue 983).
+    expect(sent(app)).toEqual([{ ...first, version: expect.any(String) }]);
 
     // Emptied again: no limit and no code are null, never 0 or "".
     await click(await findButton(`Remove accommodations for ${name}`));
@@ -230,6 +231,7 @@ describeServer("the quiz builder", () => {
     await waitFor(() => sent(app).length === 2, "the second save");
     expect(sent(app)[1]).toEqual({
       ...first,
+      version: expect.any(String),
       timeLimit: null,
       accessCode: null,
       accommodations: [],
@@ -243,14 +245,14 @@ describeServer("the quiz builder", () => {
     await type(await findField("Question"), "Is 4 even?");
     school.network.offline = true;
     await click(await findButton("Save questions"));
-    await findText("The questions weren't saved. Try again.");
+    await findText("We couldn't tell if this was saved.");
     expect((await findField("Attempts allowed")).value).toBe("4");
     expect((await findField("Question")).value).toBe("Is 4 even?");
 
     school.network.offline = false;
     await click(await findButton("Save questions"));
     await findText("Questions saved");
-    expect(queryText("The questions weren't saved.")).toBe(false);
+    expect(queryText("We couldn't tell if this was saved.")).toBe(false);
     expect(await school.client.quizzes.get({ assignmentId })).toMatchObject({
       attempts: 4,
       questions: [{ prompt: "Is 4 even?" }],
@@ -293,10 +295,13 @@ describeServer("the quiz builder", () => {
       "the other save",
     );
     expect((await findField("Attempts allowed")).value).toBe("2");
-    // What is sent is what the screen shows, never a mix of the two.
+    // What is sent is what the screen shows, never a mix of the two, and it asks first (issue 983).
     await click(await findButton("Save questions"));
+    await findText("This changed after you opened it");
+    await click(await findButton("Save mine in place of the other version"));
     await findText("Questions saved");
-    expect(sent(app)).toMatchObject([{ attempts: 2, questions: [{ prompt: "Is 2 even?" }] }]);
+    const mine = { attempts: 2, questions: [{ prompt: "Is 2 even?" }] };
+    expect(sent(app)).toMatchObject([mine, mine]);
   });
 });
 

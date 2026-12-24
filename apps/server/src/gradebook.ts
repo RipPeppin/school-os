@@ -147,6 +147,16 @@ async function anyClosed(db: SchoolDb, periodIds: (string | undefined)[]) {
   return periodIds.some((id) => periodClosed(periods, id, todayIn(timeZone)));
 }
 
+/** May this person save what a piece of work is graded by (its quiz or rubric), by its class and period? */
+export async function savesGrading(
+  v: Viewing,
+  row: { sectionId: SectionId; gradingPeriodId: string },
+) {
+  if (!(await can.editsWork(v, row.sectionId))) return false;
+  if (!(await anyClosed(v.db, [row.gradingPeriodId]))) return true;
+  return (await can.mayChangeClosedGrades(v))(row.sectionId);
+}
+
 /** Refuses someone who no longer grades the class, or a change to a closed grading period the school doesn't let them make. Is one of them closed? */
 export async function guardClosed(
   tx: SchoolDb,
@@ -894,8 +904,6 @@ async function saveLineItemIn(
   const periods = await db.select().from(t.gradingPeriod).orderBy(asc(t.gradingPeriod.startsOn));
   const period = periodOn(periods, due);
   if (!period) throw new ORPCError("INTERNAL_SERVER_ERROR", { message: "No grading periods." });
-  if (id && version !== undefined)
-    await refuseStale(db, t.lineItem, lineItemForm, id, input, version);
   const values = { ...fields, gradingPeriodId: period.id };
   const today = todayIn((await school(db)).timeZone);
   // Its title, instructions and files stay the teacher's to change. Work not shown yet counts for no family.
@@ -912,6 +920,9 @@ async function saveLineItemIn(
   if (!moves) await grader.stillGrades(db, input.sectionId);
   const closed =
     moves && (await guardClosed(db, grader, input.sectionId, period.id, existing?.gradingPeriodId));
+  // After the guard: someone who may not change the period is told that, not what changed in it.
+  if (id && version !== undefined)
+    await refuseStale(db, t.lineItem, lineItemForm, id, input, version);
   if (period.endsOn < today) {
     // A category added after the period closed has no share of its grade, so the score would not count.
     const c = t.closedGradingRules;

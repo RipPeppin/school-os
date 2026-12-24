@@ -1042,9 +1042,12 @@ export const can = {
   },
   /** Setting and grading a class's work: its teachers and the Principal; the office only reads. */
   gradeWork: async (v: Viewing, sectionId: SectionId, studentId?: PersonId) => {
-    allow(holds(v.viewer, "changeGrades", sectionId) || (await teachesToday(v, sectionId)));
+    allow(await can.editsWork(v, sectionId));
     if (studentId) allow(!(await isOwnChild(v, studentId)));
   },
+  /** Whether `gradeWork` would let this person change the class's work at all. */
+  editsWork: async (v: Viewing, sectionId: SectionId): Promise<boolean> =>
+    holds(v.viewer, "changeGrades", sectionId) || (await teachesToday(v, sectionId)),
   /**
    * Adding, renaming, weighting or removing a class's categories (issue 861): whoever `gradeWork`
    * allows, except that a school can keep it from teachers.
