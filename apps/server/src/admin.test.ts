@@ -247,6 +247,45 @@ describePostgres("admin command line on PostgreSQL", { timeout: 60_000 }, () => 
     expect(await stored()).toMatchObject({ auto: false });
   });
 
+  it("restores what a sent memo part's readers were told, so nobody is told twice", async () => {
+    const conn = await admin.connect(b);
+    const { memoItem } = index.schoolSchema;
+    const day = { start: "2027-02-04T00:00:00", end: "2027-02-04T23:59:00", allDay: true };
+    const told = {
+      had: [
+        {
+          audience: { scope: "staff" as const },
+          when: { ...day, seenBy: { scope: "grade" as const, gradeLevel: 11 } },
+        },
+      ],
+      toldAt: "2027-02-01T16:00:00.000Z",
+      next: {
+        key: "k",
+        since: "2027-02-01T18:00:00.000Z",
+        first: "2027-02-01T17:00:00.000Z",
+        on: "2027-02-01T12:00:00",
+      },
+    };
+    await conn.db.insert(memoItem).values({
+      id: "memo-told",
+      schoolId: b,
+      weekOf: "2027-02-01",
+      authorId: PersonId.parse(`${b}-p1`),
+      heading: "Told",
+      createdAt: "2027-02-01T12:00:00",
+      body: "Text.",
+      audience: { scope: "staff" },
+      status: "published",
+      told,
+    });
+    const file = (await admin.backup({ school: b, dir: join(dir, "told") })).schools[0]!.file;
+    await conn.db.delete(memoItem);
+    await admin.restore({ file, yes: true });
+    const after = await (await admin.connect(b)).db.select().from(memoItem);
+    expect(after.map((r) => r.told)).toEqual([told]);
+    await (await admin.connect(b)).db.delete(memoItem);
+  });
+
   it("backs up stored files with the rows, and restores a lost one", async () => {
     const { createStorage } = await import("./storage.ts");
     const { config } = await import("./config.ts");

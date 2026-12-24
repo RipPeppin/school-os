@@ -19,10 +19,10 @@ import {
   type SQL,
 } from "drizzle-orm";
 import { can, withAccess } from "./access.ts";
-import { recipients } from "./announcements.ts";
 import { record } from "./audit.ts";
 import { addDays, schoolNow, wallTimeIn } from "./clock.ts";
 import { schoolSchema as t, type SchoolConnection, type SchoolDb } from "./db/index.ts";
+import { initTold, reachOfParts, tellChanges } from "./memo-changes.ts";
 import type { NewNotice, Notifications } from "./notifications.ts";
 
 /**
@@ -216,25 +216,6 @@ export async function readyIn(db: SchoolDb, weekOf: string, s: Settings, at: str
 export const movable = (db: SchoolDb, weekOf: string, s: Settings, at: string) =>
   unheld(db, and(eq(t.memoItem.weekOf, weekOf), unsent), s, at);
 
-/** Who a set of parts reaches; students' guardians are resolved when the notices are stored. */
-export async function reachOfParts(db: SchoolDb, rows: Row[], today: string) {
-  const staff = new Set<PersonId>();
-  const students = new Set<PersonId>();
-  const guardiansOf = new Set<PersonId>();
-  const reached = await Promise.all(
-    rows.map(async ({ audience }) => ({
-      to: "to" in audience ? audience.to : "both",
-      ...(await recipients(db, audience, today)),
-    })),
-  );
-  for (const r of reached) {
-    for (const id of r.staff) staff.add(id);
-    if (r.to !== "parents") for (const id of r.students) students.add(id);
-    if (r.to !== "students") for (const id of r.students) guardiansOf.add(id);
-  }
-  return { staff: [...staff], students: [...students], guardiansOf: [...guardiansOf] };
-}
-
 /** A notice to everyone who checks memo parts. */
 async function toCheckers(
   db: SchoolDb,
@@ -320,6 +301,7 @@ export async function release(
     .set({ status: "published", note: null, undo: null })
     .where(await readyIn(tx, weekOf, settings, at))
     .returning();
+  await initTold(tx, rows);
   const waiting = await tx.$count(t.memoItem, and(eq(t.memoItem.weekOf, weekOf), unsent));
   const moved = await moveOn(tx, weekOf, settings, at);
   if (rows.length === 0) {
@@ -547,4 +529,8 @@ export async function runMemo(
     await run((tx) => step(tx, weekOf, school, { at, today }));
   // After the moves, so an item is told about the memo it is now in.
   await run((tx) => tellWriters(tx, settings, at));
+  await run(async (tx) => {
+    await lockMemo(tx);
+    return tellChanges(tx, { schoolId, wait: settings.changeWait }, at);
+  });
 }

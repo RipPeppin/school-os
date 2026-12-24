@@ -1473,6 +1473,36 @@ export const announcementRead = pgTable(
   (t) => [primaryKey({ columns: [t.announcementId, t.personId] })],
 );
 
+/** A memo part's day or time on the school's clock, linked or typed. */
+export type MemoTiming = { start: string; end: string; allDay: boolean };
+
+/** A day as readers were told it, with who could see it then. Unknown means nobody. */
+export type MemoSeen = MemoTiming & { seenBy?: Audience | undefined };
+
+/** One thing readers were told: who had the part then, and its day. */
+export type MemoTelling = { audience: MemoAudience; when: MemoSeen | null };
+
+/** What a sent memo part's readers were told (issue 859). */
+export type MemoTold = {
+  /** Every telling, oldest first; the last is current. Taking the part out adds none. */
+  had: MemoTelling[];
+  removed?: boolean | undefined;
+  /** Whoever took it out chose not to name it to readers. */
+  hideHeading?: boolean | undefined;
+  /** When a move of its linked event was last told: the part itself wasn't edited. */
+  movedAt?: string | undefined;
+  /** Who had the part before that move, and before its last edit: only to them is it "changed". */
+  movedFor?: MemoAudience | undefined;
+  editedFrom?: MemoAudience | undefined;
+  /** The instant of the last notice about it. */
+  toldAt?: string | undefined;
+  /**
+   * A change not told yet. `since` and `first` are instants: when it last changed, and when it began
+   * to wait. `on` is the school's clock at `first`, which decides whether its day was already over.
+   */
+  next?: { key: string; since: string; first: string; on: string } | undefined;
+};
+
 /** One item of a week's memo (issue 481): its author writes it, a reviewer approves and publishes it. */
 /** What an item was before a checking action or removal, and what takes it back. */
 export type MemoUndo = {
@@ -1526,6 +1556,8 @@ export const memoItem = pgTable(
     removedAt: text("removed_at"),
     /** Cleared by any later change, so undoing never overwrites one. */
     undo: jsonb().$type<MemoUndo>(),
+    /** Once it has gone out: what its readers were last told (memo-changes.ts). */
+    told: jsonb().$type<MemoTold>(),
   },
   (t) => [index().on(t.weekOf)],
 );

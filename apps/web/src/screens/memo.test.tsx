@@ -289,7 +289,7 @@ describeServer("a memo item on the checker's page", () => {
     await school.client.memo.review({ id: item.id, decision: { kind: "nextWeek" } });
     school.viewAs(DEMO.teacher);
     await click(await findButton("Save"));
-    await findText("This changed and moved since you opened it");
+    await findText("This changed and is now in the memo for the week of Monday, February 8");
     expect((await findButton("Save")).hasAttribute("disabled")).toBe(true);
     await click(await findButton("Close"));
     await saved();
@@ -298,6 +298,40 @@ describeServer("a memo item on the checker's page", () => {
     expect(await value("Heading")).toBe("My new heading");
     expect(await value("Text")).toBe("Other.");
   });
+
+  it("announces news that arrives after a failed save without taking focus", async () => {
+    const { school, theirs, change, refresh } = await teachersItem("Later news");
+    await change();
+    await type(await findField("Heading"), "Mine");
+    school.network.offline = true;
+    await click(await findButton("Save"));
+    await findText("We couldn't tell if this was saved.");
+    school.network.offline = false;
+    const field = await findField("Text");
+    await act(async () => field.focus());
+    await theirs("Their news.");
+    await refresh("This changed after you started.");
+    expect(document.activeElement).toBe(field);
+  });
+
+  it("frees the Save button when the newer version doesn't load", async () => {
+    const { school, theirs, change } = await teachersItem("Slow reload");
+    await change();
+    await type(await findField("Heading"), "Mine");
+    await theirs("Theirs.");
+    let arrive = () => {};
+    school.network.held = new Promise<void>((done) => (arrive = done));
+    school.network.heldOnly = "memo/week";
+    await click(await findButton("Save"));
+    await waitFor(
+      () => document.body.textContent.includes("the newest version didn’t load"),
+      "the message",
+      10_000,
+    );
+    expect((await findButton("Save")).hasAttribute("disabled")).toBe(false);
+    arrive();
+    await findText("This changed after you started.");
+  }, 20_000);
 
   // Sends the week's memo, so it comes last.
   it("tells the checker an item went out under the pop-up before saving onto it", async () => {
