@@ -1,6 +1,6 @@
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { worthReloading } from "./reloading.ts";
+import { leaveRetrying } from "./freshness.ts";
 
 beforeEach(() => void vi.useFakeTimers());
 afterEach(() => void vi.useRealTimers());
@@ -14,7 +14,8 @@ async function onScreen(load: () => Promise<string>) {
   const stop = observer.subscribe(() => undefined);
   await vi.advanceTimersByTimeAsync(0);
   queryFn.mockImplementation(load);
-  const change = () => void client.invalidateQueries({ queryKey, predicate: worthReloading });
+  const change = () =>
+    void client.invalidateQueries({ queryKey, predicate: (q) => !leaveRetrying(q) });
   return { observer, queryFn, change, stop };
 }
 

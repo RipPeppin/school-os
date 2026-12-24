@@ -20,8 +20,14 @@ import { Button } from "@school-os/ui/components/button";
 import { QueryError } from "@school-os/ui/components/query-error";
 import { cn } from "@school-os/ui/lib/utils";
 import { discardReply } from "../draft.ts";
-import { ReadingTopic, useHistory, type AtEnd, useTopicState, useTopicTyping } from "../hooks.ts";
-import { refused } from "../reloading.ts";
+import {
+  ReadingTopic,
+  refused,
+  useHistory,
+  type AtEnd,
+  useTopicState,
+  useTopicTyping,
+} from "../hooks.ts";
 import { Composer } from "./composer.tsx";
 import { Forward, Message } from "./message.tsx";
 import { Failure, Loading, useHub } from "./parts.tsx";
