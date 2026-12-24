@@ -408,11 +408,18 @@ describePostgres("changes to a memo that went out, on PostgreSQL", () => {
     "narrowed, then unlinked": changes["link removed"],
   };
 
-  it("never shows a restricted day to anyone who couldn't see it, whatever changes", async () => {
-    const insiders = await inside();
-    const cases = [...Object.entries(changes), ...Object.entries(narrowed)];
-    for (const [index_, [name, act]] of cases.entries()) {
-      const monday = clock.addDays("2027-02-01", 7 * index_);
+  // One test per kind of change, each in a week of its own.
+  it.each(
+    [...Object.entries(changes), ...Object.entries(narrowed)].map(([name, act], week) => ({
+      name,
+      act,
+      week,
+    })),
+  )(
+    "never shows a restricted day to anyone who couldn't see it: $name",
+    async ({ name, act, week }) => {
+      const insiders = await inside();
+      const monday = clock.addDays("2027-02-01", 7 * week);
       const publicDay = clock.addDays(monday, 2);
       const secret = clock.addDays(monday, 3);
       const later = name.startsWith("narrowed");
@@ -449,8 +456,8 @@ describePostgres("changes to a memo that went out, on PostgreSQL", () => {
         name,
         met: true,
       });
-    }
-  });
+    },
+  );
 
   it("previews no part that was taken out", async () => {
     const week = "2027-04-05";
