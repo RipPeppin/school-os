@@ -134,8 +134,9 @@ describe("proposeFamilies", () => {
   });
 
   it("flags one phone shared by different surnames, and students already in school-os", () => {
-    const { rows } = readRows(
-      csv("Omar,Haddad,7,Rania,Haddad,,8135550101", "Ali,Khan,K,Asma,Khan,,813 555 0101"),
+    const file = csv(
+      "Omar,Haddad,7,Rania,Haddad,,8135550101",
+      "Ali,Khan,K,Asma,Khan,,813 555 0101",
     );
     const existing = [
       {
@@ -148,18 +149,15 @@ describe("proposeFamilies", () => {
         access: [],
       },
     ] satisfies Person[];
-    const { families, uncertain } = proposeFamilies(rows, existing);
+    const { uncertain } = proposeFamilies(readRows(file).rows, existing);
     expect(uncertain.map((u) => u.kind).sort()).toEqual([
       "possibleDuplicate",
       "sharedPhoneDifferentSurnames",
     ]);
     const dup = uncertain.find((u) => u.kind === "possibleDuplicate")!;
     const phone = uncertain.find((u) => u.kind === "sharedPhoneDifferentSurnames")!;
-    const out = applyDecisions(families, uncertain, {
-      [dup.id]: "skip",
-      [phone.id]: "join",
-    });
-    expect([...out.skipLines]).toEqual([3]);
+    const plan = importPlanFor(file, existing, { [dup.id]: "skip", [phone.id]: "join" });
+    expect(plan.rowsSkipped).toEqual([{ line: 3, code: "decidedSkip" }]);
   });
 });
 
@@ -665,6 +663,114 @@ describe("a new child on several rows", () => {
       );
     expect(students("add")).toEqual([[2, 3]]);
     expect(students("same")).toEqual([[3]]);
+  });
+});
+
+describe("a row left out", () => {
+  const person = (id: string, p: Partial<Person>): Person => ({
+    id: PersonId.parse(id),
+    schoolId: "s",
+    givenName: "Kai",
+    familyName: "Other",
+    gradeLevel: 6,
+    roles: ["student"],
+    access: [],
+    ...p,
+  });
+  const pat = person("p-pat", {
+    givenName: "Pat",
+    familyName: "East",
+    email: "mwest@example.org",
+    roles: ["parent"],
+  });
+  const zed = person("p-zed", { givenName: "Zed" });
+  const known = {
+    families: [{ id: "f-1", studentIds: [zed.id], guardianIds: [pat.id] }],
+    links: [{ guardianId: pat.id, studentId: zed.id }],
+  };
+  const mary = "Mary,West,mwest@example.org,";
+  const john = "John,East,,8135550188";
+  // Shares a contact with each of the two other families.
+  const both = "East,mwest@example.org,8135550188";
+  const fran = "Fran,Lake,fother@example.org,";
+  const two = [`V1,Alice,Bridge,4,${mary}`, `V2,Bob,Bridge,6,${john}`];
+
+  it.each<{ why: string; kind?: string; rows: string[]; out: string[]; people?: Person[] }>([
+    {
+      why: "one ID with two names",
+      kind: "sameIdDifferentDetails",
+      rows: two,
+      out: [`V3,Kai,Other,6,John,${both}`, `V3,Leo,Other,5,${fran}`],
+    },
+    {
+      why: "one name with no ID",
+      kind: "sameNameNoId",
+      rows: two,
+      out: [`,Kai,Other,6,John,${both}`, `,Kai,Other,6,${fran}`],
+    },
+    {
+      why: "a student who may be here",
+      kind: "possibleDuplicate",
+      rows: two,
+      out: [`V3,Kai,Other,6,John,${both}`],
+      people: [person("p-kai", {})],
+    },
+    {
+      why: "a parent here with other children",
+      kind: "guardianOtherChildren",
+      rows: two,
+      out: [`V3,Kai,Other,6,Pat,${both}`],
+      people: [pat, zed],
+    },
+    {
+      why: "a phone with two family names",
+      kind: "sharedPhoneDifferentSurnames",
+      rows: [`V1,Alice,Bridge,4,${mary}`],
+      out: [`V2,Bob,Bridge,6,${john}`, "V3,Kai,Other,6,Fran,Lake,,8135550188"],
+    },
+    { why: "a wrong grade", rows: two, out: [`V3,Kai,Other,66,John,${both}`] },
+    { why: "no student name", rows: two, out: [`V3,,Other,6,John,${both}`] },
+    {
+      why: "a question only the other rows raise",
+      kind: "sameIdDifferentDetails",
+      rows: [`,Alice,Bridge,4,${mary}`, `,Alice,Bridge,4,${john}`],
+      out: [`V3,Kai,Other,6,John,${both}`, `V3,Leo,Other,5,${fran}`],
+    },
+  ])("changes nothing: $why", ({ kind, rows, out, people = [] }) => {
+    const file = [`student_id,${header}`, ...out, ...rows].join("\n");
+    // The same rows on the same lines, with the others blank.
+    const without = [`student_id,${header}`, ...out.map(() => ",,,,,,,"), ...rows].join("\n");
+    const { uncertain } = proposeFamilies(readRows(file).rows, people, [], known.families);
+    expect(uncertain.map((u) => u.kind)).toEqual(kind ? [kind] : []);
+    const skip = Object.fromEntries(uncertain.map((u) => [u.id, "skip" as const]));
+    const plan = (text: string, answers: typeof skip) => {
+      const { proposal, rowsSkipped, ...rest } = importPlanFor(text, people, answers, known);
+      const open = proposal.uncertain.filter((u) => !answers[u.id]).map((u) => u.kind);
+      return { rest, open, families: proposal.families, skipped: rowsSkipped.length };
+    };
+    const left = plan(file, skip);
+    const never = plan(without, {});
+    expect({ ...left, skipped: 0 }).toEqual({ ...never, skipped: 0 });
+    expect(left.skipped).toBe(left.rest.undecided ? 0 : out.length);
+    expect(left.rest.undecided + left.rest.families.length).toBeGreaterThan(0);
+  });
+});
+
+describe("names split differently", () => {
+  it("are different names, with one ID or none", () => {
+    const rows = (id: string) =>
+      [
+        `student_id,${header}`,
+        `${id},Mary Ann,White,3,Hala,First,hala@example.org,`,
+        `${id},Mary,Ann White,3,Tariq,Second,tariq@example.org,`,
+      ].join("\n");
+    expect(proposeFamilies(readRows(rows("XX")).rows, []).uncertain).toMatchObject([
+      { kind: "sameIdDifferentDetails", lines: [2, 3] },
+    ]);
+    const plan = importPlanFor(rows(""), [], {});
+    expect(plan.undecided).toBe(0);
+    const refs = plan.families.flatMap((f) => f.students.flatMap((s) => s.sources));
+    expect(new Set(refs.map((r) => r.sourceId)).size).toBe(2);
   });
 });
 

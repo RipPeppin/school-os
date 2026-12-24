@@ -14,7 +14,6 @@ import {
   importRefsFor,
   PersonId,
   planRecords,
-  proposeFamilies,
   readRows,
   type RecordKind,
   hasFullAccess,
@@ -449,7 +448,7 @@ export const imports = {
     return {
       rows,
       problems,
-      ...proposeFamilies(rows, people, rest.refs, rest.families),
+      ...plan.proposal,
       changes: plan.changes,
       rowsSkipped: plan.rowsSkipped,
     };

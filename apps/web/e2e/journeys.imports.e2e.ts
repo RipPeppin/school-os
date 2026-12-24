@@ -287,9 +287,13 @@ test("the office imports a child listed once per parent as one student, and answ
     new RegExp(`Line 5: .?Samir Samir${f.name}.?, as a parent of .?Amaal ${f.name} \\(Grade 5\\)`),
   );
   await expect(sameId.getByRole("button")).toHaveText(["Same student", "Leave out for now"]);
-  await sameId.getByRole("button", { name: "Same student" }).click();
+  await sameId.getByRole("button", { name: "Leave out for now" }).click();
   await sameName.getByRole("button", { name: "Add anyway" }).click();
   const check = office.getByRole("button", { name: "Check what will happen" });
+  await check.click();
+  await expect(plan(office, "Students")).toHaveText(["3", "0", "0"]);
+  // The question stays, so the office can change its mind.
+  await sameId.getByRole("button", { name: "Same student" }).click();
   await check.click();
   // Noor, Amaal and two children called Adam.
   await expect(plan(office, "Students")).toHaveText(["4", "0", "0"]);

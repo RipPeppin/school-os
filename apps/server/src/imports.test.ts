@@ -355,7 +355,7 @@ describePostgres("import on PostgreSQL", () => {
       .orderBy(t.familyMember.familyId, t.familyMember.personId),
     links: await schoolDb.select().from(t.guardianship).orderBy(t.guardianship.id),
   });
-  type Answers = Record<string, "same" | "add" | "skip">;
+  type Answers = Record<string, "same" | "add" | "skip" | "separate">;
   /**
    * Checks and imports a file. Returns what was asked and, from the database, the students added, who is
    * linked to whom and each new family's people.
@@ -606,12 +606,9 @@ describePostgres("import on PostgreSQL", () => {
     expect(asked).toEqual(["possibleDuplicate"]);
     const linaC = people.find((p) => p.email === "lina-c@example.org")!.id;
     const layla = people.find((p) => p.givenName === "Layla")!.id;
-    expect(newLinks.map((l) => [l.guardianId, l.studentId]).sort()).toEqual(
-      [
-        [linaC, ali],
-        [linaC, layla],
-      ].sort(),
-    );
+    expect(newLinks).toHaveLength(2);
+    for (const studentId of [ali, layla])
+      expect(newLinks).toContainEqual(expect.objectContaining({ guardianId: linaC, studentId }));
     expect(check.changes.filter((c) => c.record === "link")).toMatchObject([
       { name: "Lina Rahman", child: "Ali Hassan970", flag: "newLink" },
     ]);
@@ -681,6 +678,71 @@ describePostgres("import on PostgreSQL", () => {
     );
     expect(links).toEqual(["Omar-Idris", "Omar-Yusuf"]);
     expect(families).toEqual(["Idris Omar Yusuf"]);
+  });
+
+  it("keeps a parent whose contact changed when the file has the child's ID, and lists who they gain", async () => {
+    const maya = (contact: string) => `Maya,Homex970,${contact},`;
+    const anne = (contact: string) => `KA,Anne,School970,5,${maya(contact)}`;
+    await runTwice(
+      withIds(anne("old970@example.org"), `KB,Bill,School970,2,${maya("old970@example.org")}`),
+    );
+    await runTwice(withIds("KD,Dan,Apart970,4,Rima,Apart970,rima970@example.org,"));
+    const changes = (r: Awaited<ReturnType<typeof runTwice>>) =>
+      r.check.changes.filter((c) => c.action !== "skip").map((c) => [c.record, c.name, c.child]);
+
+    // Another address: still her, with the address she has here.
+    const changed = await runTwice(withIds(anne("changed970@example.org")));
+    expect(changes(changed)).toEqual([]);
+    const mayas = async () =>
+      (await everything()).people.filter((p) => p.familyName === "Homex970").map((p) => p.email);
+    expect(await mayas()).toEqual(["old970@example.org"]);
+
+    // A new sister joins her family, whichever row comes first.
+    const sister = await runTwice(
+      withIds(
+        `KC,Cara,School970,1,${maya("changed970@example.org")}`,
+        anne("changed970@example.org"),
+      ),
+    );
+    expect(sister).toMatchObject({ students: ["Cara 1"], links: ["Maya-Cara"], families: [] });
+    expect(sister.check.changes).toContainEqual(
+      expect.objectContaining({ record: "guardian", name: "Maya Homex970", reason: "alreadyHere" }),
+    );
+    // A child here who isn't hers yet is listed as a new link.
+    const dan = await runTwice(
+      withIds(
+        anne("changed970@example.org"),
+        `KD,Dan,Apart970,4,${maya("changed970@example.org")}`,
+      ),
+    );
+    expect(changes(dan)).toEqual([["link", "Maya Homex970", "Dan Apart970"]]);
+    expect(await mayas()).toEqual(["old970@example.org"]);
+
+    // Someone else's address, or two parents of that name: no guess, so a new parent is listed.
+    const taken = await runTwice(withIds(anne("rima970@example.org")));
+    expect(changes(taken)).toEqual([
+      ["guardian", "Maya Homex970", undefined],
+      ["link", "Maya Homex970", "Anne School970"],
+    ]);
+    const unsure = await runTwice(withIds(anne("third970@example.org")));
+    expect(changes(unsure)).toEqual(changes(taken));
+  });
+
+  it("links nobody through a row left out", async () => {
+    const result = await importOnce(
+      withIds(
+        "V1,Alice,Bridge970,4,Mary,West970,mwest970@example.org,",
+        "V2,Bob,Bridge970,6,John,East970,,8135550188",
+        "V3,Kai,Other970,6,John,East970,mwest970@example.org,8135550188",
+        "V3,Leo,Other970,5,Fran,Lake970,fother970@example.org,",
+      ),
+      { sameIdDifferentDetails: "skip" },
+    );
+    expect(result).toMatchObject({
+      students: ["Alice 4", "Bob 6"],
+      links: ["John-Bob", "Mary-Alice"],
+      families: ["Alice Mary", "Bob John"],
+    });
   });
 
   it("names the accounts that end up linked, whatever name the file has for them", async () => {
