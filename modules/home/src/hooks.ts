@@ -81,6 +81,7 @@ export function useAnnouncements(studentId?: string, announcementId?: string) {
   const api = useApi();
   return useQuery({
     ...api.announcements.list.queryOptions({ input: { studentId, announcementId } }),
+    // A notice opened by link: never an old answer, and nothing left of one that is refused.
     ...(announcementId && { gcTime: 0, refetchOnMount: "always" as const }),
   });
 }

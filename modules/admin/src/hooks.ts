@@ -8,7 +8,7 @@ import {
   useMutationState,
 } from "@tanstack/react-query";
 import { errorKind } from "@school-os/contract";
-import { useApi } from "@school-os/contract/react";
+import { useApi, readNow } from "@school-os/contract/react";
 import { forgetAlerts, noteAlertStarted } from "./alert-marker.ts";
 
 /** Who is signed in. The shell has already loaded it, so this never waits. */
@@ -596,4 +596,11 @@ export function useSetPrintSettings() {
       },
     }),
   );
+}
+
+/** The school's standard categories as stored now. */
+export function useLoadStandardCategories() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return () => readNow(queryClient, api.gradebook.standardCategories.queryOptions());
 }

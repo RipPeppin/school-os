@@ -1,6 +1,11 @@
 // @vitest-environment happy-dom-server
 import { SectionId } from "@school-os/contract";
+import { ApiProvider } from "@school-os/contract/react";
+import { RubricView } from "@school-os/module-rubrics/pages/levels.tsx";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { I18nextProvider } from "react-i18next";
 import { expect, it } from "vitest";
 import {
   buttons,
@@ -16,6 +21,8 @@ import {
   type,
   waitFor,
 } from "../testing/app.tsx";
+import i18n from "../lib/i18n.ts";
+import { queryCache } from "../lib/query-cache.ts";
 import { groups as arGroups } from "../locales/ar/groups.ts";
 import { saveDraft } from "@school-os/ui/lib/drafts";
 import { saveProblem as arSaveProblem } from "../locales/ar/saveProblem.ts";
@@ -81,6 +88,166 @@ describeServer("an editor opened before someone else's change", () => {
     expect(queryText(CHANGED)).toBe(false);
   });
 
+  // The refusal is the choice's to report: it must not drop the page under the editor (issue 981).
+  it.each(["quizzes/get", "gradebook/gradingRules", "groups/get"])(
+    "keeps the editor and what was typed when loading theirs is refused (%s)",
+    async (procedure) => {
+      const group = procedure === "groups/get";
+      const rules = procedure === "gradebook/gradingRules";
+      const school = fakeSchool(group ? DEMO.principal : DEMO.teacher);
+      const { gradebook, groups, quizzes } = school.client;
+      let label = "Attempts allowed";
+      let save: string = "Save questions";
+      if (group) {
+        const made = await groups.save({
+          name: "Refused readers",
+          kindId: "activity",
+          ownerId: DEMO.principal,
+          staffIds: [],
+          studentIds: [],
+          schedule: null,
+        });
+        await renderApp(`/groups/${made.id}`, school);
+        await press("Change the group");
+        [label, save] = ["Name", "Save"];
+        await type(await findField(label), "7");
+        await groups.save({
+          ...(await groups.get({ id: made.id })).groups[0]!,
+          name: "Theirs",
+          version: undefined,
+        });
+      } else if (rules) {
+        await renderApp(`/classes/${sectionId}/grades`, school);
+        await press("Grading rules");
+        [label, save] = ["Missing work: percent given", "Save rules"];
+        await type(await findField(label), "7");
+        const stored = await gradebook.gradingRules({ sectionId });
+        await gradebook.setGradingRules({ sectionId, ...stored, missingPercent: 40 });
+      } else {
+        await renderApp(`/classes/${sectionId}/assignments/${quizId}/questions`, school);
+        await type(await findField(label), "7");
+        const { version: _, ...quiz } = (await quizzes.get({ assignmentId: quizId }))!;
+        await quizzes.save({ ...quiz, attempts: 9 });
+      }
+      await press(save);
+      await findText(CHANGED);
+      school.network.refuse = procedure;
+      await press(THEIRS);
+      await findText("The other version didn't load.");
+      expect((await findField(label)).value).toBe("7");
+    },
+  );
+
+  it("group: loading theirs also updates the page under the editor", async () => {
+    const school = fakeSchool(DEMO.principal);
+    const { groups } = school.client;
+    const { id } = await groups.save({
+      name: "Page under",
+      kindId: "activity",
+      ownerId: DEMO.principal,
+      staffIds: [],
+      studentIds: [],
+      schedule: null,
+    });
+    const theirs = async (name: string) =>
+      groups.save({
+        ...(await groups.get({ id })).groups[0]!,
+        name,
+        version: undefined,
+      });
+    await renderApp(`/groups/${id}`, school);
+    await press("Change the group");
+    await type(await findField("Name"), "Mine");
+    await theirs("Theirs one");
+    await press("Save");
+    await findText(CHANGED);
+    // Changed again, after whatever the refused save refreshed: only loading theirs can show it.
+    await act(async () => {
+      await school.sent.refresh();
+    });
+    await theirs("Theirs two");
+    await press(THEIRS);
+    await gone();
+    const headings = () => [...document.querySelectorAll("h1, h2")].map((h) => h.textContent);
+    await waitFor(() => headings().includes("Theirs two"), "the page's heading to follow");
+    expect(headings()).not.toContain("Theirs one");
+  });
+
+  it("quiz: what is kept for one quiz doesn't show under another", async () => {
+    const school = fakeSchool(DEMO.teacher);
+    const app = await renderApp(`/classes/${sectionId}/assignments/${quizId}/questions`, school);
+    await findField("Attempts allowed");
+    await act(() =>
+      app.router.navigate({
+        to: "/classes/$sectionId/assignments/$assignmentId/questions",
+        params: { sectionId, assignmentId: `${sectionId}-quiz-none` },
+      }),
+    );
+    await findText("The quiz didn't load. Check your connection and reload the page.");
+    expect(queryText("Attempts allowed")).toBe(false);
+  });
+
+  it("rubric: what is kept for one student doesn't show under another", async () => {
+    const school = fakeSchool(DEMO.teacher);
+    const { assignments, rubrics } = school.client;
+    const { categories } = await assignments.list({ sectionId });
+    const assignmentId = (
+      await assignments.save({
+        sectionId,
+        categoryId: categories[0]?.id ?? "",
+        title: "Rubric kept",
+        kind: "homework",
+        description: "",
+        dueAt: "2026-12-14T15:00:00",
+        pointsPossible: 4,
+        submission: "online",
+        attachments: [],
+        assignedAt: null,
+      })
+    ).lineItem.id;
+    await rubrics.save({
+      assignmentId,
+      criteria: [{ title: "Neatness", levels: [{ title: "Neat", points: 4 }] }],
+    });
+    const [first, second] = (await assignments.queue({ assignmentId })).entries;
+    const queryClient = new QueryClient({
+      queryCache: queryCache(),
+      defaultOptions: { queries: { retry: false } },
+    });
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    const show = (studentId: string | undefined) =>
+      act(async () =>
+        root.render(
+          <I18nextProvider i18n={i18n}>
+            <ApiProvider client={school.client}>
+              <QueryClientProvider client={queryClient}>
+                <RubricView assignmentId={assignmentId} studentId={studentId} />
+              </QueryClientProvider>
+            </ApiProvider>
+          </I18nextProvider>,
+        ),
+      );
+    await show(first?.student.id);
+    await findText("Neatness");
+    const db = await import("../../../server/src/db/index.ts");
+    const [{ url } = { url: "" }] = await db.controlDb
+      .select({ url: db.controlSchema.school.databaseUrl })
+      .from(db.controlSchema.school);
+    for (const table of ["rubric_picks", "rubric", "result", "line_item"])
+      await db
+        .schoolDb(url)
+        .$client.query(
+          `delete from ${table} where ${table === "line_item" ? "id" : "line_item_id"} = $1`,
+          [assignmentId],
+        );
+    await show(second?.student.id);
+    await eventually(async () => queryClient.isFetching() === 0, "the second student's answer");
+    expect(queryText("Neatness")).toBe(false);
+    await act(async () => root.unmount());
+  });
+
   it("quiz: keeps what was typed when the assignment is deleted and the query drops it", async () => {
     const school = fakeSchool(DEMO.teacher);
     const app = await renderApp(`/classes/${sectionId}/assignments/${quizId}/questions`, school);
@@ -101,6 +268,8 @@ describeServer("an editor opened before someone else's change", () => {
     for (const query of app.queryClient.getQueryCache().getAll())
       if (query.state.error)
         await act(async () => query.setState({ data: undefined, dataUpdateCount: 0 }));
+    // Asked again, the dropped query has no error for a moment; the editor stays.
+    await act(() => app.queryClient.invalidateQueries());
     expect((await findField("Attempts allowed")).value).toBe("3");
     await press("Save questions");
     await findText(DELETED);

@@ -183,7 +183,7 @@ export function Reports({ close }: { close: () => void }) {
     <Modal title={t("review")} close={close}>
       {q.isPending ? (
         <Loading />
-      ) : q.error ? (
+      ) : !q.data ? (
         <Failure error={q.error} retry={q.refetch} />
       ) : found ? (
         <Review report={found} close={() => pick(null)} />

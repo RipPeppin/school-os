@@ -36,7 +36,7 @@ import {
   percentOf,
   weightsChanged,
 } from "./categories-field.tsx";
-import { useGradingRules, useMe, useSetGradingRules } from "./hooks.ts";
+import { useGradingRules, useLoadGradingRules, useMe, useSetGradingRules } from "./hooks.ts";
 
 /** A class's categories (issue 861) and its late, missing and drop-lowest rules (issue 204). */
 export function GradingRulesDialog({ sectionId }: { sectionId: string }) {
@@ -64,6 +64,7 @@ function RulesEditor({ sectionId, onSaved }: { sectionId: string; onSaved: () =>
   const { school, today } = useMe();
   const closed = school.gradingPeriods.filter((p) => p.endsOn < today).map((p) => p.name);
   const rules = useGradingRules(sectionId);
+  const loadRules = useLoadGradingRules(sectionId);
   if (!rules.data)
     return rules.isError ? (
       <QueryError kind={errorKind(rules.error)} onRetry={rules.refetch} />
@@ -90,7 +91,7 @@ function RulesEditor({ sectionId, onSaved }: { sectionId: string; onSaved: () =>
             closedRules={closedRules}
             effect={effect}
             onSaved={onSaved}
-            load={async () => (await rules.refetch({ throwOnError: true })).data ?? null}
+            load={loadRules}
             reopen={reopen}
           />
         </>

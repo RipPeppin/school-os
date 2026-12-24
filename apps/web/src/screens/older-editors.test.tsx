@@ -124,7 +124,7 @@ describeServer("a unit editor opened before someone else's change", () => {
     await theirs({ title: "Theirs", hidden: true, items: [page("C"), page("B")] });
     await type(await findField("Unit title"), "My title");
     // Every read of the units fails from here, the refresh after the refusal too.
-    school.network.refuse = "units/list";
+    school.network.broken = "units/list";
     await save();
     await findText(CHANGED);
     await click(await findButton(THEIRS));
@@ -133,7 +133,7 @@ describeServer("a unit editor opened before someone else's change", () => {
     expect(pageTitles()).toEqual(["A", "B"]);
     await focusIn(await problem(CHANGED));
 
-    school.network.refuse = undefined;
+    school.network.broken = undefined;
     await loadSlowly(school.network, async () => {
       const title = await findField("Unit title");
       expect(title.closest("[inert]")).not.toBeNull();
@@ -259,6 +259,42 @@ describeServer("an assignment form opened before someone else's change", () => {
     await closed();
   };
 
+  it("keeps what was typed through later refetches of a deleted assignment", async () => {
+    const { school, id } = await editing("Deleted under the form");
+    await type(await findField("Title"), "Mine");
+    const db = await import("../../../server/src/db/index.ts");
+    const [{ url } = { url: "" }] = await db.controlDb
+      .select({ url: db.controlSchema.school.databaseUrl })
+      .from(db.controlSchema.school);
+    for (const [table, column] of [
+      ["result", "line_item_id"],
+      ["line_item", "id"],
+    ])
+      await db.schoolDb(url).$client.query(`delete from ${table} where ${column} = $1`, [id]);
+    await act(async () => {
+      await school.sent.refresh();
+    });
+    await findText("Assignment not found");
+    // Held, so the page is drawn while the second refetch has neither data nor an error.
+    let answer = () => {};
+    school.network.held = new Promise<void>((resolve) => (answer = resolve));
+    school.network.heldOnly = "assignments/queue";
+    let refreshed: Promise<unknown> = Promise.resolve();
+    await act(async () => {
+      refreshed = school.sent.refresh();
+      await new Promise((r) => setTimeout(r, 50));
+    });
+    await waitFor(() => !queryText("Assignment not found"), "the page to be loading again");
+    expect((await findField("Title")).value).toBe("Mine");
+    school.network.held = undefined;
+    await act(async () => {
+      answer();
+      await refreshed;
+    });
+    await findText("Assignment not found");
+    expect((await findField("Title")).value).toBe("Mine");
+  });
+
   it("saves mine whole, its later day included, and asks again after a third change", async () => {
     const { stored, theirs } = await editing("Mine wins", LATER);
     await theirs({ title: "Theirs", assignedAt: null });
@@ -280,14 +316,14 @@ describeServer("an assignment form opened before someone else's change", () => {
     const { school, stored, theirs } = await editing("Theirs wins");
     await theirs({ description: "Newer", assignedAt: LATER });
     await type(await findField("Title"), "Typo fixed");
-    school.network.refuse = "assignments/queue";
+    school.network.broken = "assignments/queue";
     await save();
     await findText("students and parents will see this assignment if you save yours");
     await click(await findButton(THEIRS));
     await findText("The other version didn't load.");
     expect((await findField("Title")).value).toBe("Typo fixed");
 
-    school.network.refuse = undefined;
+    school.network.broken = undefined;
     await loadSlowly(school.network, async () =>
       expect((await findField("Title")).closest("[inert]")).not.toBeNull(),
     );

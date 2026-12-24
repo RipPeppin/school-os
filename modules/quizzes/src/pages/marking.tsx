@@ -74,7 +74,8 @@ export function QuizMarking({
   const { t } = useTranslation();
   const quiz = useQuiz(assignmentId);
   const taken = useQuizAttempts(assignmentId, studentId);
-  if (quiz.isError || taken.isError) return <ErrorText>{t("quizzes.loadFailed")}</ErrorText>;
+  if ((quiz.isError && quiz.data === undefined) || (taken.isError && !taken.data))
+    return <ErrorText>{t("quizzes.loadFailed")}</ErrorText>;
   const questions = quiz.data?.questions ?? [];
   const attempts = taken.data?.attempts ?? [];
   const typed = taken.data?.typedScore ?? null;

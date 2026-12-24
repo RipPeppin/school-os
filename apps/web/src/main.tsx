@@ -25,6 +25,7 @@ import { errorKind, retryQuery } from "@school-os/contract";
 import { changedBy, createServerClient, isSignedOut } from "./lib/api-client.ts";
 import { pendingChanges, sessionEnded, shownOnScreens, startOfflineQueue } from "./lib/device.ts";
 import { browserStorage } from "./lib/offline-queue.ts";
+import { queryCache } from "./lib/query-cache.ts";
 import i18n from "./lib/i18n.ts";
 import { createAppRouter } from "./router.tsx";
 
@@ -37,6 +38,7 @@ if (viewAs) storeViewerId(viewAs);
 // The Vite dev server opens as the fake school's demo teacher (DEMO.teacher) until View as picks another.
 const viewer = () => storedViewerId() ?? (import.meta.env.DEV ? "staff-math" : undefined);
 const queryClient = new QueryClient({
+  queryCache: queryCache(),
   mutationCache: new MutationCache({
     onError: (error, _input, _context, mutation) => offerReport(error, mutation.meta),
   }),
