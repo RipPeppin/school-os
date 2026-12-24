@@ -671,7 +671,7 @@ describePostgres("No school contact (issue 789)", () => {
     expect(after.map((p) => p.title).toSorted()).toEqual(ids.map((id) => `New ${id}`).toSorted());
   });
 
-  it("asks again before each channel only for a notice about a conversation", async () => {
+  it("asks whether a notice stands only for one about a conversation", async () => {
     const { createNotifications } = await import("./notifications.ts");
     const { notice } = index.schoolSchema;
     const checks = async (recipientId: PersonId, path: string) => {
@@ -701,7 +701,7 @@ describePostgres("No school contact (issue 789)", () => {
       }
     };
     const { id } = await start(DEMO.teacher, [layla], "Counted");
-    expect.soft(await checks(mother, "/announcements")).toEqual([["email", "push"], 1]);
+    expect.soft(await checks(mother, "/announcements")).toEqual([["email", "push"], 0]);
     expect.soft(await checks(mother, `${THREAD_PATH}${id}`)).toEqual([["email", "push"], 3]);
     // Without a device, nothing is asked for push.
     expect.soft(await checks(DEMO.teacher, `${THREAD_PATH}${id}`)).toEqual([["email"], 2]);
