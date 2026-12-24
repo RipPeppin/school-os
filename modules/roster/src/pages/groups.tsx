@@ -15,7 +15,6 @@ import {
   type PersonId,
   type StudentGroup,
 } from "@school-os/contract";
-import { useKeptWhenGone } from "@school-os/contract/react";
 import { Alert, AlertDescription } from "@school-os/ui/components/alert";
 import { cn } from "@school-os/ui/lib/utils";
 import { Button, buttonVariants } from "@school-os/ui/components/button";
@@ -47,6 +46,7 @@ import {
   useGroupRecipients,
   useGroupRegisterToday,
   useGroups,
+  useKeptGroup,
   useMe,
   useRestoreGroup,
   useSaveGroupKinds,
@@ -425,7 +425,7 @@ function OneGroup({ groupId }: { groupId: string }) {
 
   // Outside the guard below, at the same place in both: a group someone deleted must not take what
   // was typed with it before the person has read that it was deleted.
-  const found = useKeptWhenGone(data, query.error);
+  const found = useKeptGroup(query);
   const edited = found?.groups[0];
   const editor = editing && found && edited && (
     <GroupDialog

@@ -8,7 +8,7 @@ import {
   useSuspenseQuery,
 } from "@tanstack/react-query";
 import type { ApiClient, PersonId, SectionId } from "@school-os/contract";
-import { useApi, type ApiCache } from "@school-os/contract/react";
+import { type ApiCache, useApi, useKeptWhenGone } from "@school-os/contract/react";
 
 /** The viewer, with the school's today. */
 export function useMe() {
@@ -204,6 +204,11 @@ export function useGroups() {
 export function useGroup(id: string) {
   const api = useApi();
   return useQuery({ ...api.groups.get.queryOptions({ input: { id } }), retry: false });
+}
+
+/** The group as last read, kept once it is deleted: its open editor stays until that is read. */
+export function useKeptGroup({ data, error }: ReturnType<typeof useGroup>) {
+  return useKeptWhenGone(data, error);
 }
 
 /** The families the viewer may message for a group they run or manage; empty otherwise. */

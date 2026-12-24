@@ -505,7 +505,6 @@ export const groups = {
   save: os.groups.save.handler(async ({ context, input }) => {
     const { db, schoolId, viewer } = context;
     can.manageGroups(viewer);
-    const { version, ...draft } = input;
     return audit.change(db, async (tx) => {
       const { newId, studentIds: asked, id: given, version, ...fields } = input;
       const id = given ?? `group-${newId ?? crypto.randomUUID()}`;
@@ -519,12 +518,12 @@ export const groups = {
       const had = before?.studentIds ?? [];
       // A new group sent again (`newId`) has no version yet, so it is never refused.
       if (before && version !== undefined) {
-        const now = versionOfGroup(toGroup(before), away);
+        const held = versionOfGroup(toGroup(before), away);
         const mine = versionOfGroup({ ...fields, studentIds: asked }, away);
         // Without students in the save, only the first part counts.
         const cut = (v: string) => (asked ? v : v.split(".")[0]);
-        if (cut(version) !== cut(now))
-          refuseStaleList({ version: now, contents: cut(now) }, cut(mine), version);
+        if (cut(version) !== cut(held))
+          refuseStaleList({ version: held, contents: cut(held) }, cut(mine), version);
       }
       const group: StudentGroup = {
         ...fields,
@@ -765,8 +764,8 @@ export const groups = {
       const { kinds: before } = await settingsOf(tx, schoolId, "no key update");
       const mine = contentsVersion(kinds);
       if (version !== undefined) {
-        const now = contentsVersion(before);
-        refuseStaleList({ version: now, contents: now }, mine, version);
+        const held = contentsVersion(before);
+        refuseStaleList({ version: held, contents: held }, mine, version);
       }
       const used = await tx.selectDistinct({ kindId: g.kindId }).from(g);
       if (used.some((u) => !kinds.some((k) => k.id === u.kindId)))
