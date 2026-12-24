@@ -221,7 +221,7 @@ export const shell = {
     retry: "حاول مرة أخرى",
     home: "العودة إلى الرئيسية",
   },
-  queryError: { retry: "حاول مرة أخرى" },
+  queryError: { retry: "حاول مرة أخرى", old: "قد يكون ما تراه أدناه قديمًا." },
   print: {
     button: "طباعة",
     printed: "طُبع في {{date}}",

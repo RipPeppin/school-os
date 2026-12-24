@@ -89,6 +89,7 @@ export const classes = {
     finalGrade: "Final grade",
     finalGradeLabel: "Final grade for {{student}}. Leave blank to use the average.",
     outOf: "out of {{points}}",
+    held: "Held from families",
     cellLabel: "{{student}}, {{item}}",
     missing: "Missing",
     excused: "Excused",

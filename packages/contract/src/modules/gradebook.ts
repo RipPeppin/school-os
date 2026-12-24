@@ -257,6 +257,8 @@ export const gradebookProcedures = {
         /** The rules a closed period keeps, when the class's have changed since (issue 897); else null. */
         keptRules: ClassRules.nullable(),
         lineItems: z.array(LineItem),
+        /** The line items whose scores and comments students and parents can't see until they are posted. */
+        held: z.array(Id),
         students: z.array(Person),
         results: z.array(Result),
         /** Students' own due dates (`ownDueDates`), which the late penalty counts from. */
