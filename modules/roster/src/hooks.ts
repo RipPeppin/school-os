@@ -253,3 +253,35 @@ export function useStudent(studentId: PersonId, allowed: boolean) {
     retry: false,
   });
 }
+
+/** What saving `lastDay` would do (issue 948); the last answer is marked stale while the next loads. */
+export function useLeavingPreview(studentId: PersonId, lastDay: string | undefined) {
+  const api = useApi();
+  return useQuery({
+    ...api.students.leavingPreview.queryOptions({
+      input: { studentId, lastDay: lastDay ?? "" },
+    }),
+    enabled: lastDay !== undefined,
+    placeholderData: keepPreviousData,
+    staleTime: 0,
+    retry: false,
+  });
+}
+
+/** A last day changes class lists, attendance, conferences and lunch, so everything catches up. */
+function useRefreshAll() {
+  const queryClient = useQueryClient();
+  return () => queryClient.invalidateQueries();
+}
+
+export function useSetLeaving() {
+  const api = useApi();
+  const onSettled = useRefreshAll();
+  return useMutation(api.students.setLeaving.mutationOptions({ onSettled }));
+}
+
+export function useUndoLeaving() {
+  const api = useApi();
+  const onSettled = useRefreshAll();
+  return useMutation(api.students.undoLeaving.mutationOptions({ onSettled }));
+}

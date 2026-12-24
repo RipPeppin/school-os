@@ -661,6 +661,9 @@ export type Reach = policy.Reach<PersonRow>;
 
 /** Has the admin role: holds a staff role, or did. Giving someone their first staff role adds it. */
 export const isStudent = (person: Pick<Person, "roles">) => hasRole(person, "student");
+/** A parent who is also staff keeps staff news whatever their children do. */
+export const keepsStaffNews = (p: Pick<Person, "roles">) =>
+  hasRole(p, "teacher") || hasRole(p, "admin");
 export const isStaffAdmin = (person: Pick<Person, "roles">) => hasRole(person, "admin");
 
 /** The students a person acts for: a parent their children, a student themself, staff none. */

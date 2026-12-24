@@ -254,6 +254,15 @@ export const AuditEntry = z.discriminatedUnion("action", [
     parts: z.number().int(),
     byItself: z.boolean(),
   }),
+  /**
+   * The office or the host set, moved or cleared a student's last day; the subject is the student
+   * (issue 948). Never the reason.
+   */
+  AuditBase.extend({
+    action: z.literal("student.leaving"),
+    before: IsoDate.nullable(),
+    after: IsoDate.nullable(),
+  }),
   /** A students-and-families import; the subject is the school. */
   AuditBase.extend({
     action: z.literal("people.imported"),

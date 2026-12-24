@@ -103,6 +103,7 @@ function WeekSection({
       <div className="flex flex-col gap-6">
         {orderFor.map((eater, eaterIndex) => {
           const mine = orders.filter((o) => o.personId === eater.personId);
+          const until = eater.lastDay;
           const total = mine.reduce(
             (sum, o) => sum + (week.options.find((x) => x.id === o.optionId)?.priceCents ?? 0),
             0,
@@ -118,7 +119,7 @@ function WeekSection({
                 </p>
               </div>
               <div className="mt-3 flex flex-col gap-4">
-                {days.map(([date, options]) => {
+                {(until ? days.filter(([date]) => date <= until) : days).map(([date, options]) => {
                   const chosen = mine.find((o) => o.date === date)?.optionId ?? "";
                   const name = `lunch-${eater.personId}-${date}`;
                   const choices = [

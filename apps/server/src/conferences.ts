@@ -152,9 +152,13 @@ async function visibleSlots(v: SignedIn, slotId?: string): Promise<ConferenceSlo
     )
     .orderBy(asc(s.startsAt), asc(s.id));
   const name = await namesIn(db, rows);
+  // Nor a time after the last day of a child who is leaving (issue 948).
+  const leftOn = new Map(children.map((k) => [k.id, k.leftOn]));
   return rows.flatMap((r): ConferenceSlot[] => {
     const own = r.teacherId === me.id;
-    const taught = own ? [] : taughtBy(r.teacherId).filter((k) => here.has(k));
+    const taught = own
+      ? []
+      : taughtBy(r.teacherId).filter((k) => here.has(k) && r.startsAt < (leftOn.get(k) ?? "9999"));
     const ours = r.studentId !== null && (own || kids.includes(r.studentId));
     if (!own && (r.studentId === null ? !taught.length : !ours)) return [];
     return [
@@ -227,6 +231,13 @@ export const conferences = {
       ...new Set([input.studentId, ...(await childrenOf(db, me.id)).map((k) => k.id)]),
     ].toSorted();
     await db.transaction(async (tx) => {
+      // The last day may have been set since the slot was read; a save waits for this booking.
+      const [child] = await tx
+        .select({ leftOn: t.person.leftOn })
+        .from(t.person)
+        .where(eq(t.person.id, input.studentId))
+        .for("share");
+      if (child?.leftOn && slot.startsAt >= child.leftOn) throw new ORPCError("CONFLICT");
       // Every booking holds its child's lock, taken in one order so two bookings can't deadlock;
       // the slot's row lock then lets only one of two families booking it at once through.
       // oxlint-disable-next-line no-await-in-loop -- one at a time, in order, so bookings never deadlock

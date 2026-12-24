@@ -99,6 +99,104 @@ test("@staffing a student who left is under Left the school, marked Left in sear
   }
 });
 
+// A student's last day, as the office and the principal do it (issue 948). Each has their own family.
+for (const { who, student, parent, family } of [
+  { who: "staff-office", student: "student-45", parent: "guardian-52", family: "still get" },
+  { who: "staff-principal", student: "student-44", parent: "guardian-51", family: "stops getting" },
+]) {
+  test(`@staffing ${who} sets a student's last day, changes it, clears it and undoes`, async ({
+    as,
+  }) => {
+    try {
+      // The family orders a lunch, for the save to cancel.
+      const home = await as(parent);
+      await open(home, "/lunch");
+      // The box fills once the server has the order.
+      const meal = home.locator(`input[name^="lunch-${student}-"]:enabled`).first();
+      await meal.click();
+      await expect(meal).toBeChecked();
+
+      const page = await as(who);
+      const main = page.getByRole("main");
+      await open(page, `/students/${student}`);
+      const heading = page.getByRole("heading", { level: 1 });
+      const name = (await heading.innerText()).split(" ")[0]!;
+      const start = main.getByRole("button", { name: `${name} is leaving the school` });
+      const dialog = page.getByRole("dialog");
+      const date = dialog.getByLabel("Last day at school");
+      const save = dialog.getByRole("button", { name: "Save last day" });
+      const undo = main.getByRole("button", { name: "Undo", exact: true });
+
+      // By keyboard: into the pop-up, and back to the button that opened it.
+      await start.focus();
+      await page.keyboard.press("Enter");
+      await expect(date).toBeFocused();
+      await expect(date).toHaveValue("2026-12-09");
+      await page.keyboard.press("Escape");
+      await expect(start).toBeFocused();
+
+      await start.click();
+      await expect(dialog).toContainText(family);
+      await date.fill("2026-12-10");
+      await expect(dialog).toContainText(`From Friday, December 11, ${name} is off class lists`);
+      await expect(dialog).toContainText("Cancelled: lunch");
+      await dialog.getByRole("button", { name: "Moved away" }).click();
+      await save.click();
+      await expect(main.getByText(`${name}’s last day is saved`)).toBeVisible();
+      await expect(main.getByText("Last day is Thursday, December 10")).toBeVisible();
+      await expect(main.getByText(/^Moved away · Still in class until then/)).toBeVisible();
+      await expect(undo).toBeFocused();
+
+      await main.getByRole("button", { name: "Change" }).click();
+      await expect(date).toHaveValue("2026-12-10");
+      await date.fill("2027-01-15");
+      await expect(dialog).toContainText("Booked again: lunch");
+      await save.click();
+      await expect(main.getByText("Last day is Jan 15, 2027")).toBeVisible();
+
+      await main.getByRole("button", { name: "Not leaving" }).click();
+      await expect(main.getByText(`${name} is staying`)).toBeVisible();
+      await expect(start).toBeVisible();
+
+      // Today, then a day already past.
+      await start.click();
+      await save.click();
+      await expect(main.getByText("Last day is today")).toBeVisible();
+      await main.getByRole("button", { name: "Change" }).click();
+      await date.fill("2026-12-08");
+      await save.click();
+      await expect(main.getByText("Left. Last day was Dec 8, 2026")).toBeVisible();
+
+      // Under Left the school, and the way back from a brother or sister keeps that list.
+      await open(page, "/students");
+      await main.getByRole("link", { name: /^Left the school/ }).click();
+      const row = main.locator(`[data-student="${student}"]`);
+      await expect(row).toContainText("Last day Dec 8, 2026");
+      await row.click();
+      if (student === "student-45") {
+        await main.locator('[data-student="student-46"]').click();
+        await page
+          .getByRole("navigation", { name: /breadcrumb/i })
+          .getByRole("link", { name: "Students" })
+          .click();
+        await expect(row).toBeFocused();
+        await row.click();
+      }
+
+      await main.getByRole("button", { name: "Came back to school" }).click();
+      await expect(
+        main.getByText(`${name} is back in the same classes.`, { exact: false }),
+      ).toBeVisible();
+      await expect(start).toBeVisible();
+      await undo.click();
+      await expect(main.getByText("Undone")).toBeVisible();
+      await expect(main.getByText("Left. Last day was Dec 8, 2026")).toBeVisible();
+    } finally {
+      host(student, "enable-person");
+    }
+  });
+}
+
 test("the office reaches Students under More on a phone, in Arabic", async ({ as }) => {
   const office = await as("staff-office", { phone: true, language: "ar" });
   await open(office, "/more");
@@ -120,6 +218,7 @@ test("a teacher and a parent have no Students entry and are refused", async ({ a
         page.getByText("Only staff who manage people can open this page."),
       ).toBeVisible();
       await expect(page.getByRole("main")).not.toContainText("Haddad");
+      await expect(page.getByRole("button", { name: /is leaving the school/ })).toHaveCount(0);
     }
   }
 });

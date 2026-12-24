@@ -7,6 +7,8 @@ import * as z from "zod";
 import { isStaffAdmin } from "../access.ts";
 import { record } from "../audit.ts";
 import { schoolSchema, type SchoolDb } from "../db/index.ts";
+import { changeLeaving } from "../leaving.ts";
+import { storeNotices } from "../notifications.ts";
 import { AdminError, connect, HOST, logHostAccess } from "./context.ts";
 
 /**
@@ -114,8 +116,9 @@ export async function grantPrincipal(opts: { school: string; person: string; rea
 
 /**
  * Records the day a student leaves (issue 925): from that day, the school's, neither they nor
- * anyone through them gets news. It doesn't sign anyone out; `disable-person` does, and
- * `enable-person` clears the date.
+ * anyone through them gets news, and conferences and lunches from then are cancelled, as on the
+ * office's screen. It doesn't sign anyone out; `disable-person` does, and `enable-person` clears
+ * the date.
  */
 export async function setLeavingDate(opts: {
   school: string;
@@ -129,22 +132,15 @@ export async function setLeavingDate(opts: {
   const { db, schoolId } = await connect(opts.school);
   const personId = PersonId.parse(opts.person);
   await db.transaction(async (tx) => {
-    const [row] = await tx
-      .update(schoolSchema.person)
-      .set({ leftOn: on.data })
-      .where(
-        and(
-          eq(schoolSchema.person.id, personId),
-          sql`'student' = any(${schoolSchema.person.roles})`,
-        ),
-      )
-      .returning({ id: schoolSchema.person.id });
-    if (!row)
+    // The same change as the office's screen: bookings from that day are cancelled too.
+    const done = await changeLeaving(tx, { actorId: HOST, studentId: personId, leftOn: on.data });
+    if (!done || done === "changed")
       throw new AdminError(
         "unknown_student",
         `No student ${opts.person} in ${schoolId}.`,
         "Only a student has a leaving date; lock anyone else out with disable-person.",
       );
+    if (done.notices.length) await storeNotices({ schoolId, db: tx }, done.notices);
     await logHostAccess(tx, schoolId, `set-leaving-date ${on.data}: ${opts.reason}`);
   });
   return {
@@ -168,8 +164,7 @@ export async function setPersonDisabled(opts: {
   await db.transaction(async (tx) => {
     const [row] = await tx
       .update(schoolSchema.person)
-      // Coming back also ends a dated departure.
-      .set({ disabled: opts.disabled, ...(!opts.disabled && { leftOn: null }) })
+      .set({ disabled: opts.disabled })
       .where(eq(schoolSchema.person.id, personId))
       .returning({ id: schoolSchema.person.id });
     if (!row)
@@ -178,6 +173,12 @@ export async function setPersonDisabled(opts: {
         `No person ${opts.person} in ${schoolId}.`,
         "Check the person's ID in the school's people list.",
       );
+    // Coming back also ends a dated departure (issue 948: the same change as the screen's).
+    if (!opts.disabled) {
+      const done = await changeLeaving(tx, { actorId: HOST, studentId: personId, leftOn: null });
+      if (done && done !== "changed" && done.notices.length)
+        await storeNotices({ schoolId, db: tx }, done.notices);
+    }
     if (opts.disabled) {
       const users = tx
         .select({ id: schoolSchema.authUser.id })

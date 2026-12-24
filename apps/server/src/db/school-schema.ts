@@ -21,6 +21,7 @@ import {
   type ImportRef,
   type LineItem,
   type LunchOrderer,
+  type LeavingReason,
   type PersonId,
   STARTER_DRILL_KINDS,
   type QuizAccommodation,
@@ -69,6 +70,7 @@ import {
   type StandardCategories,
   type StandardSet,
 } from "@school-os/contract";
+import type { Cancelled, LeavingUndo } from "../leaving.ts";
 import { sql } from "drizzle-orm";
 import {
   type AnyPgColumn,
@@ -1070,6 +1072,21 @@ export const conferenceSlot = pgTable(
     check("conference_slot_times", sql`${t.startsAt} < ${t.endsAt}`),
   ],
 );
+
+/**
+ * What goes with a student's last day (`person.leftOn`, issue 948): the office's reason, what a save
+ * cancelled and can put back, and the one change Undo can take back (leaving.ts). Not exported.
+ */
+export const studentLeaving = pgTable("student_leaving", {
+  studentId: text("student_id")
+    .$type<PersonId>()
+    .primaryKey()
+    .references(() => person.id),
+  schoolId: schoolId(),
+  reason: text().$type<LeavingReason>(),
+  cancelled: jsonb().$type<Cancelled[]>().notNull(),
+  undo: jsonb().$type<LeavingUndo>(),
+});
 
 /** Who may order lunch (issue 487). No row means the defaults: families and staff. */
 export const lunchSettings = pgTable("lunch_settings", {

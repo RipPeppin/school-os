@@ -1,11 +1,31 @@
 // The office's Students list and each student's page (issue 946). Only those who manage people.
 import { ORPCError } from "@orpc/server";
 import { holds, type PersonId, searchKey } from "@school-os/contract";
-import { and, arrayContains, asc, eq, inArray, ne, or, sql } from "drizzle-orm";
+import {
+  and,
+  arrayContains,
+  asc,
+  eq,
+  inArray,
+  ne,
+  or,
+  sql,
+  TransactionRollbackError,
+} from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { authed, can, isAtSchool, lastDayOf, sectionIdsOf } from "./access.ts";
+import {
+  authed,
+  can,
+  isAtSchool,
+  keepsStaffNews,
+  lastDayOf,
+  sectionIdsOf,
+  type Context,
+} from "./access.ts";
+import { addDays, schoolToday } from "./clock.ts";
 import { peopleById, sectionsWhere } from "./core.ts";
-import { schoolSchema as t } from "./db/index.ts";
+import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
+import { changeLeaving } from "./leaving.ts";
 import { recipients } from "./messaging.ts";
 import { approved, personNameMatches } from "./search-names.ts";
 
@@ -17,6 +37,7 @@ const name = (p: PersonRow) => ({
   givenName: p.givenName,
   familyName: p.familyName,
   ...(p.arabicName && { arabicName: p.arabicName }),
+  ...(p.arabicGivenName && { arabicGivenName: p.arabicGivenName }),
 });
 
 const summary = (p: PersonRow, today: string) => {
@@ -33,6 +54,72 @@ const summary = (p: PersonRow, today: string) => {
 
 const isStudent = arrayContains(t.person.roles, ["student"]);
 const byName = [asc(t.person.familyName), asc(t.person.givenName), asc(t.person.id)];
+
+/**
+ * Which of this student's parents stop getting news once they are gone, and which still do, for
+ * other children who are still at the school on that day. Staff parents keep staff news, so are
+ * not said to stop.
+ */
+async function families(db: SchoolDb, studentId: PersonId, day: string) {
+  const g = t.guardianship;
+  const parents = await db
+    .select({ person: t.person })
+    .from(g)
+    .innerJoin(t.person, eq(t.person.id, g.guardianId))
+    .where(and(eq(g.studentId, studentId), eq(t.person.disabled, false)))
+    .orderBy(...byName);
+  const others = parents.length
+    ? await db
+        .select({ parentId: g.guardianId, child: t.person })
+        .from(g)
+        .innerJoin(t.person, eq(t.person.id, g.studentId))
+        .where(
+          and(
+            isStudent,
+            ne(t.person.id, studentId),
+            inArray(
+              g.guardianId,
+              parents.map((p) => p.person.id),
+            ),
+          ),
+        )
+        .orderBy(asc(t.person.gradeLevel), ...byName)
+    : [];
+  const stops: ReturnType<typeof name>[] = [];
+  const stays = new Map<
+    string,
+    { parents: ReturnType<typeof name>[]; children: ReturnType<typeof name>[] }
+  >();
+  for (const { person } of parents) {
+    const children = others
+      .filter((o) => o.parentId === person.id && isAtSchool(o.child, day))
+      .map((o) => name(o.child));
+    if (!children.length) {
+      if (!keepsStaffNews(person)) stops.push(name(person));
+      continue;
+    }
+    const key = children.map((c) => c.id).join();
+    const group = stays.get(key) ?? { parents: [], children };
+    group.parents.push(name(person));
+    stays.set(key, group);
+  }
+  return { stops, stays: [...stays.values()] };
+}
+
+/** One change to a student's last day, its notices stored with it. */
+async function save(
+  context: Context & { db: SchoolDb },
+  input: Parameters<typeof changeLeaving>[1],
+) {
+  return context.db.transaction(async (tx) => {
+    const done = await changeLeaving(tx, input);
+    if (!done) throw new ORPCError("NOT_FOUND");
+    if (done === "changed") throw new ORPCError("CONFLICT");
+    const { notices, ...result } = done;
+    if (notices.length) await context.storeNotices?.(tx, notices);
+    return result;
+  });
+}
 
 function groupBy<T>(rows: T[], keyOf: (row: T) => string) {
   const groups = new Map<string, T[]>();
@@ -94,6 +181,52 @@ export const students = {
       ...summary(r, today),
       parents: (parents.get(r.id) ?? []).map((l) => name(l.person)),
     }));
+  }),
+
+  leavingPreview: os.students.leavingPreview.handler(async ({ context, input }) => {
+    const { db, viewer } = context;
+    can.manageStudents(viewer);
+    const { studentId } = input;
+    const leftOn = addDays(input.lastDay, 1);
+    // The save itself, then rolled back: what it says is what saving does.
+    let done: Awaited<ReturnType<typeof changeLeaving>>;
+    await db
+      .transaction(async (tx) => {
+        done = await changeLeaving(tx, { actorId: viewer.id, studentId, leftOn });
+        tx.rollback();
+      })
+      .catch((error: unknown) => {
+        if (!(error instanceof TransactionRollbackError)) throw error;
+      });
+    if (!done || done === "changed") throw new ORPCError("NOT_FOUND");
+    const today = await schoolToday(db);
+    const { cancelled, restored, lost } = done;
+    return {
+      ...(await families(db, studentId, leftOn > today ? leftOn : today)),
+      cancelled,
+      restored,
+      lost,
+    };
+  }),
+
+  setLeaving: os.students.setLeaving.handler(({ context, input }) => {
+    can.manageStudents(context.viewer);
+    const { studentId, lastDay, reason } = input;
+    return save(context, {
+      actorId: context.viewer.id,
+      studentId,
+      leftOn: lastDay && addDays(lastDay, 1),
+      reason,
+    });
+  }),
+
+  undoLeaving: os.students.undoLeaving.handler(({ context, input }) => {
+    can.manageStudents(context.viewer);
+    return save(context, {
+      actorId: context.viewer.id,
+      studentId: input.studentId,
+      undoOf: input.saveId,
+    });
   }),
 
   get: os.students.get.handler(async ({ context, input }) => {
@@ -172,8 +305,20 @@ export const students = {
     const messageSectionId = writable.find((r) => r.students.some((s) => s.student.id === id))
       ?.section.id;
 
+    const [kept] = await db
+      .select({ reason: t.studentLeaving.reason })
+      .from(t.studentLeaving)
+      .where(eq(t.studentLeaving.studentId, id));
+
     return {
       ...about,
+      ...(student.leftOn && {
+        leaving: {
+          lastDay: lastDayOf(student.leftOn),
+          ...(kept?.reason && { reason: kept.reason }),
+        },
+      }),
+      ...(student.disabled && { locked: true as const }),
       households: [...households.values()].map((household) =>
         household.map(({ person }) => ({
           ...name(person),

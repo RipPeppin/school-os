@@ -57,7 +57,7 @@ Also:
 
 ### When a student leaves
 
-A student has left from their leaving date, by the school's time zone (`school-os admin set-leaving-date`), or at once when their account is disabled (`disable-person`). `enable-person` brings them back. There is no screen for this yet. A class enrolment that ends is not leaving: the student is still at the school.
+A student has left from their leaving date, by the school's time zone, or at once when their account is disabled (`disable-person`). Those who manage people set the date on the student's page, where it is shown as the last day at school; the host can with `school-os admin set-leaving-date`. "Came back to school" clears the date, and `enable-person` clears it and unlocks the account: clearing a date never unlocks one. A class enrolment that ends is not leaving: the student is still at the school.
 
 From then on, one rule (`atSchool` in `apps/server/src/access.ts`) applies to every feature, and the notice store and delivery apply it again whatever a feature listed:
 
@@ -65,7 +65,10 @@ From then on, one rule (`atSchool` in `apps/server/src/access.ts`) applies to ev
 - Nobody gets school, grade, class or group news through that student: announcements, the memo, emergency alerts, surveys, absence notices, group meetings, shared calendar events, open conference times, lunch ordering, and class units and syllabus. Reach lines and alert counts leave them out.
 - A parent or guardian keeps all of it for a child who is still at the school. With none left, they also get no school-wide news. Staff keep their staff news whatever happens to their children.
 - The parent still reads the records of the child who left: grades, work, attendance and reports.
-- Personal messages between the school and the family still work, and a conference already booked stays on both calendars and on Conferences, where the parent can cancel it.
+- Saving the date cancels the student's conferences and lunch orders after the last day, and no new ones can be booked or ordered. The teacher of a cancelled conference is told. Moving the date later or "Not leaving" books again what was cancelled, unless the time was taken since.
+- Only those who manage people, the whole school, set or clear the date; a role limited to some grades can't. The audit log records who changed it, for which student, and both last days.
+- Personal messages between the school and the family still work.
+- The reason (graduated, moved away, another school, other) is optional. Only people who manage people see it, on the student's page. It is in no export, webhook, notice or audit entry. It is deleted when the date is cleared; the previous value is kept only so Undo can take back the last change, until the next change to that student's date.
 - What one child's leaving closes is closed on that child's page only: the family's school-wide news still shows there while another child attends.
 - Home says the child has left and asks for nothing about them (work due, missing work, today's absence), and Grades and class pages keep missing work as a record without asking for it; Units and Discussions say why they are closed. Children still at the school are listed first.
 - Pages also hide older news they got only through that child, such as the old grade's announcements, and school-wide news once no child is left. A disabled account has no date to tell old from new.

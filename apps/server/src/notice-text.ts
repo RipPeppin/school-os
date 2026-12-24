@@ -15,7 +15,38 @@ const both = (en: Text, ar: Text) =>
 const arGiven = (p: Named) => p.arabicGivenName || p.givenName;
 const arFull = (p: Named) => p.arabicName || `${p.givenName} ${p.familyName}`;
 
+const onDay = (startsAt: string, locale: string) =>
+  new Date(`${startsAt}Z`).toLocaleDateString(locale, {
+    day: "numeric",
+    month: "long",
+    timeZone: "UTC",
+  });
+
 export const noticeText = {
+  // To the teacher only (issue 948). The last day, never the reason.
+  conferenceCancelledByLeaving: (student: Named, startsAt: string, lastDay: string) =>
+    both(
+      {
+        title: `Conference cancelled: ${student.givenName} ${student.familyName}, ${onDay(startsAt, "en-US")} at ${startsAt.slice(11, 16)}`,
+        body: `${student.givenName}'s last day is ${onDay(`${lastDay}T00:00:00`, "en-US")}. The time is open again.`,
+      },
+      {
+        title: `أُلغي لقاء ${arFull(student)} يوم ${onDay(startsAt, "ar-u-nu-latn")} الساعة ${startsAt.slice(11, 16)}`,
+        body: `آخر يوم لـ${arGiven(student)} هو ${onDay(`${lastDay}T00:00:00`, "ar-u-nu-latn")}. أصبح الوقت متاحًا من جديد.`,
+      },
+    ),
+  conferenceBackOn: (student: Named, startsAt: string) =>
+    both(
+      {
+        title: `Conference back on: ${student.givenName} ${student.familyName}, ${onDay(startsAt, "en-US")} at ${startsAt.slice(11, 16)}`,
+        body: "The booking the office cancelled is back.",
+      },
+      {
+        title: `عاد لقاء ${arFull(student)} يوم ${onDay(startsAt, "ar-u-nu-latn")} الساعة ${startsAt.slice(11, 16)}`,
+        body: "عاد الحجز الذي ألغاه المكتب.",
+      },
+    ),
+
   // Never the subject: it can quote private words onto a locked phone (issue 790).
   newMessage: (author: Named) =>
     both(

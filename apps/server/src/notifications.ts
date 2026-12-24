@@ -127,6 +127,60 @@ export async function guardianLinks(db: SchoolDb, students: PersonId[]) {
   );
 }
 
+/**
+ * Stores one notice per recipient for each of `inputs`, not queued yet, in a few queries however
+ * many there are (issue 554). Returns the notice IDs.
+ */
+export async function storeNotices(
+  { schoolId, db }: SchoolConnection,
+  inputs: NewNotice[],
+): Promise<string[]> {
+  const links = await guardianLinks(db, [...new Set(inputs.flatMap((n) => n.guardiansOf ?? []))]);
+  // `separateHousehold` needs no filter: every guardian gets their own notice and email, and a
+  // notice carries no other guardian's contact details (tested with split-household guardians).
+  const sends = inputs.map((input) => ({
+    input,
+    to: new Set([
+      ...(input.people ?? []),
+      ...links
+        .filter(
+          (l) => input.guardiansOf?.includes(l.studentId) && (input.emergency || l.receivesNotices),
+        )
+        .map((l) => l.id),
+    ]),
+  }));
+  // The last word on who gets a notice (issue 925): whatever a feature listed, nothing is stored
+  // for someone who has left.
+  const all = [...new Set(sends.flatMap(({ to }) => [...to]))];
+  const today = await schoolToday(db);
+  const here = new Set(await stillAtSchool(db, all, today));
+  const translated = sends.flatMap(({ input, to }) => (input.translations ? [...to] : []));
+  const languages = new Map(
+    translated.length
+      ? (
+          await db
+            .select({ id: person.id, language: person.language })
+            .from(person)
+            .where(inArray(person.id, [...new Set(translated)]))
+        ).map((p) => [p.id, p.language])
+      : [],
+  );
+  const rows = sends.flatMap(({ input, to }) =>
+    [...to]
+      .filter((id) => here.has(id))
+      .map((recipientId) => ({
+        id: crypto.randomUUID(),
+        schoolId,
+        recipientId,
+        ...pick(input, languages.get(recipientId)),
+        emergency: input.emergency ?? false,
+        path: input.path,
+      })),
+  );
+  await inBatches(rows, (batch) => db.insert(notice).values(batch));
+  return rows.map((r) => r.id);
+}
+
 export function createNotifications(deps: {
   schoolFor: (schoolId: string) => Promise<SchoolConnection>;
   /** Queues jobs in one insert, each with its `deliveryJobId`. */
@@ -136,58 +190,6 @@ export function createNotifications(deps: {
   push?: PushSender | undefined;
   signInLink: (school: SchoolConnection, email: string, path?: string) => Promise<string>;
 }) {
-  /**
-   * Stores one notice per recipient for each of `inputs`, not queued yet, in a few queries however
-   * many there are (issue 554). Returns the notice IDs.
-   */
-  async function store({ schoolId, db }: SchoolConnection, inputs: NewNotice[]): Promise<string[]> {
-    const links = await guardianLinks(db, [...new Set(inputs.flatMap((n) => n.guardiansOf ?? []))]);
-    // `separateHousehold` needs no filter: every guardian gets their own notice and email, and a
-    // notice carries no other guardian's contact details (tested with split-household guardians).
-    const sends = inputs.map((input) => ({
-      input,
-      to: new Set([
-        ...(input.people ?? []),
-        ...links
-          .filter(
-            (l) =>
-              input.guardiansOf?.includes(l.studentId) && (input.emergency || l.receivesNotices),
-          )
-          .map((l) => l.id),
-      ]),
-    }));
-    // The last word on who gets a notice (issue 925): whatever a feature listed, nothing is stored
-    // for someone who has left.
-    const all = [...new Set(sends.flatMap(({ to }) => [...to]))];
-    const today = await schoolToday(db);
-    const here = new Set(await stillAtSchool(db, all, today));
-    const translated = sends.flatMap(({ input, to }) => (input.translations ? [...to] : []));
-    const languages = new Map(
-      translated.length
-        ? (
-            await db
-              .select({ id: person.id, language: person.language })
-              .from(person)
-              .where(inArray(person.id, [...new Set(translated)]))
-          ).map((p) => [p.id, p.language])
-        : [],
-    );
-    const rows = sends.flatMap(({ input, to }) =>
-      [...to]
-        .filter((id) => here.has(id))
-        .map((recipientId) => ({
-          id: crypto.randomUUID(),
-          schoolId,
-          recipientId,
-          ...pick(input, languages.get(recipientId)),
-          emergency: input.emergency ?? false,
-          path: input.path,
-        })),
-    );
-    await inBatches(rows, (batch) => db.insert(notice).values(batch));
-    return rows.map((r) => r.id);
-  }
-
   /** Queues stored notices' delivery in one insert, then marks them queued. */
   async function enqueue({ schoolId, db }: SchoolConnection, noticeIds: string[]) {
     if (noticeIds.length === 0) return;
@@ -199,12 +201,12 @@ export function createNotifications(deps: {
   }
 
   return {
-    store,
+    store: storeNotices,
     enqueue,
 
     /** Stores one notice per recipient and queues its delivery. Returns the notice IDs. */
     async send(school: SchoolConnection, input: NewNotice): Promise<string[]> {
-      const ids = await store(school, [input]);
+      const ids = await storeNotices(school, [input]);
       await enqueue(school, ids);
       return ids;
     },

@@ -11,3 +11,12 @@ The principal and office staff can do this.
 The student's page shows their grade, parents, brothers and sisters at the school, and classes with teachers. **Message family** shows only if you may write to that family. Parents who live in different homes are listed apart.
 
 Students who left are under **Left the school**, at the end of the list. Search finds them too.
+
+## When a student is leaving
+
+1. Open the student and tap **... is leaving the school** at the bottom.
+2. Choose the last day at school. You may add why; only the office sees it.
+3. Read **What happens**: which parents stop getting news, and which conferences and lunches are cancelled.
+4. Tap **Save last day**. Each teacher with a cancelled conference is told.
+
+Before the day, **Change** moves it and **Not leaving** clears it. Both book again what was cancelled, if the time is still free. After the day, **Came back to school** puts the student back in their classes; book conferences and lunch again. **Undo** takes back the last change.
