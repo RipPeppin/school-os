@@ -12,7 +12,7 @@ export { useWorkEditing } from "@school-os/contract/react";
 export function useQuiz(assignmentId: string) {
   const api = useApi();
   const query = useQuery(api.quizzes.get.queryOptions({ input: { assignmentId } }));
-  return { ...query, data: useKeptWhenGone(query.data, query.error) };
+  return { ...query, data: useKeptWhenGone(query.data, query.error, assignmentId) };
 }
 
 /** The quiz as stored now, for "load theirs". */

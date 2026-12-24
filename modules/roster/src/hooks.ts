@@ -207,8 +207,8 @@ export function useGroup(id: string) {
 }
 
 /** The group as last read, kept once it is deleted: its open editor stays until that is read. */
-export function useKeptGroup({ data, error }: ReturnType<typeof useGroup>) {
-  return useKeptWhenGone(data, error);
+export function useKeptGroup({ data, error }: ReturnType<typeof useGroup>, id: string) {
+  return useKeptWhenGone(data, error, id);
 }
 
 /** The families the viewer may message for a group they run or manage; empty otherwise. */

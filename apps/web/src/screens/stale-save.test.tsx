@@ -100,6 +100,8 @@ describeServer("an editor opened before someone else's change", () => {
     for (const query of app.queryClient.getQueryCache().getAll())
       if (query.state.error)
         await act(async () => query.setState({ data: undefined, dataUpdateCount: 0 }));
+    // Asked again, the dropped query has no error for a moment; the editor stays.
+    await act(() => app.queryClient.invalidateQueries());
     expect((await findField("Attempts allowed")).value).toBe("3");
     await press("Save questions");
     await findText(DELETED);
