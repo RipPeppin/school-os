@@ -336,7 +336,19 @@ const outerDbUses = (file: string, source: string): string[] => {
     const call = code.slice(start.index + start[0].length, end);
     const outer = start[1] ?? start[2] ?? "";
     // A callback that names its transaction `db` hides the outer one, so `db` there is right.
-    const param = /^\s*(?:async\b\s*)?(?:function\b\s*(?:\w+\s*)?)?\(?\s*(\w+)/.exec(call)?.[1];
+    const callback = call.trimStart().replace(/^(?:async\b\s*)?(?:function\b\s*[\w$]*\s*)?/, "");
+    let firstParam = 0;
+    if (callback.startsWith("<")) {
+      // Skip type parameters, including constraints with their own generics or function types.
+      let depth = 1;
+      firstParam = 1;
+      for (; firstParam < callback.length && depth > 0; firstParam++) {
+        const char = callback[firstParam];
+        if (char === "<") depth++;
+        if (char === ">" && callback[firstParam - 1] !== "=") depth--;
+      }
+    }
+    const param = /^\s*\(?\s*([\w$]+)/.exec(callback.slice(firstParam))?.[1];
     return [...new Set([outer, "context.db", "db"])]
       .filter((name) => name !== param)
       .filter((name) =>
@@ -373,6 +385,9 @@ describe("transactions", () => {
       "await db.transaction(async (tx) => send({ ...c, db: tx }));",
       "await c.db.transaction(async (db) => { await guard(db); });",
       "await context.db.transaction(async function (db) { await db.select(); });",
+      "await context.db.transaction(async <T,>(db) => db.select());",
+      "await context.db.transaction(async function query<T>(db) { return db.select(); });",
+      "await context.db.transaction(async <T extends () => Promise<T>>(db) => db.select());",
       "const { db } = context; await context.db.transaction(async (db) => db.select());",
       'await db.transaction(async (tx) => log("db")); // db\nawait db.select();',
     ];
