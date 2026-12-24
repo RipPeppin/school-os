@@ -389,7 +389,9 @@ test("the office's marks saved offline: a teacher's newer one stays, the rest ar
   await expect(toast(teacher, "Attendance saved")).toBeVisible();
 
   await office.context().setOffline(false);
-  const notice = office.getByRole("alert").filter({ hasText: "Some changes were not saved" });
+  const notice = office
+    .getByRole("alert")
+    .filter({ hasText: "Some marks are not the ones you chose" });
   await expect(notice).toContainText(/Attendance: .+ · .*December 9/);
   await expect(notice).toContainText(`Huda ${f.name}: you chose Absent`);
   await expect(notice).not.toContainText("Omar");

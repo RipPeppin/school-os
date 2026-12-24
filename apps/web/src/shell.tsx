@@ -328,7 +328,7 @@ function UnsentBanner() {
   );
 }
 
-/** Marks the school kept someone else's newer one for: the rest of that save is in. */
+/** Marks someone else changed, before this save arrived or after: the rest of that save is in. */
 const marksLeft = (r: RefusedChange) => isRegister(r.change.path) && r.kind === "recordChanged";
 const canRetry = (r: RefusedChange) =>
   !marksLeft(r) &&
@@ -354,7 +354,9 @@ function RefusedBanner() {
     <Alert variant="destructive" className="mb-4">
       <statusIcon.destructive aria-hidden />
       <AlertTitle>
-        {separate.length ? t("offline.refusedTitle") : t("offline.accessChanged")}
+        {!separate.length
+          ? t("offline.accessChanged")
+          : t(separate.every(marksLeft) ? "attendance.left.title" : "offline.refusedTitle")}
         {!separate.length && cleared.length > 1 && ` (${cleared.length})`}
       </AlertTitle>
       {!separate.length && <AlertAction className="top-1">{dismissCleared}</AlertAction>}

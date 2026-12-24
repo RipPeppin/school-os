@@ -56,7 +56,13 @@ const RegisterSave = z.looseObject({
   sectionId: z.string().optional(),
   groupId: z.string().optional(),
   date: z.string(),
-  entries: z.array(z.looseObject({ studentId: z.string(), byDefault: z.literal(true).optional() })),
+  entries: z.array(
+    z.looseObject({
+      studentId: z.string(),
+      byDefault: z.literal(true).optional(),
+      seen: z.array(z.string()).optional(),
+    }),
+  ),
 });
 export const isRegister = (path: string) =>
   path === "attendance.take" || path === "attendance.takeGroup";
@@ -85,7 +91,7 @@ function withoutCorrected(earlier: QueuedChange, later: QueuedChange): QueuedCha
 /** `change` with only the entries `keep` picks; undefined when none is left, or it isn't a register. */
 function onlyEntries(
   change: QueuedChange,
-  keep: (e: { studentId: string; seen?: unknown }) => boolean,
+  keep: (e: { studentId: string }) => boolean,
 ): QueuedChange | undefined {
   const input = isRegister(change.path) ? RegisterSave.safeParse(change.input).data : undefined;
   const entries = input?.entries.filter(keep) ?? [];
@@ -225,7 +231,24 @@ export function createOfflineQueue(options: {
     ]);
   };
 
-  /** Tells the person which of their marks the school left out; the rest of the save is in. */
+  /**
+   * For a register save that arrived though its answer was lost: asks which of its marks are someone
+   * else's now. Having `seen` nothing, it replaces no mark, so a correction made since stays. Marks
+   * sent without `seen` always replace, so they aren't asked about.
+   */
+  const marksDifferingNow = async (change: QueuedChange) => {
+    const input = RegisterSave.safeParse(change.input).data;
+    const entries = input?.entries.flatMap((e) => (e.seen ? [{ ...e, seen: [] }] : []));
+    if (!entries?.length) return undefined;
+    try {
+      return await send({ ...change, key: newRequestId(), input: { ...input, entries } });
+    } catch (error) {
+      if (worthRetrying(error, change.path) || isUnauthorized(error)) throw error;
+      return undefined; // Only the question was refused: the marks are in.
+    }
+  };
+
+  /** Tells the person which of their marks are someone else's now; the rest of the save is in. */
   const reportChanged = (change: QueuedChange, answer: unknown) => {
     const ids = new Set(Changed.safeParse(answer).data?.changed);
     // As it is now: a mark may have been corrected in flight.
@@ -272,10 +295,7 @@ export function createOfflineQueue(options: {
         try {
           const answer = await send(change).catch((error: unknown) => {
             if (!alreadySaved(error, change.path)) throw error;
-            // That answer was lost, and may have left marks out. Ones that say what they had seen are
-            // safe to send again: they replace nobody's newer mark.
-            const again = onlyEntries(change, (e) => e.seen !== undefined);
-            return again && send({ ...again, key: newRequestId() });
+            return marksDifferingNow(change);
           });
           reportChanged(change, answer);
           saved.add(change.key);

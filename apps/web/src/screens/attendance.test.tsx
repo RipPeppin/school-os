@@ -402,6 +402,20 @@ describeServer("a register two people have open", () => {
     expect(told()).toEqual([["recordChanged", [[ids[0], "absent"]]]]);
   });
 
+  it("leaves a mark corrected after the office's save arrived, though its answer was lost", async () => {
+    const { school, ids, press, save, elsewhere, reconnect, told } = await officeOffline();
+    school.network.lost = "attendance/takeGroup";
+    await press(0, "Absent");
+    await press(1, "Absent");
+    await save();
+    await elsewhere(0, "present");
+    school.network.offline = true;
+    await press(1, "Late");
+    await save();
+    expect(await reconnect()).toEqual(["present", "tardy", "present"]);
+    expect(told()).toEqual([["recordChanged", [[ids[0], "absent"]]]]);
+  });
+
   it("tells a class's teacher when the office set the day, so their mark counts for the class only", async () => {
     const { school, path, read, take } = await classRegister("staff-homeroom-2");
     const { date, entries } = await read();

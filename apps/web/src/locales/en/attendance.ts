@@ -27,7 +27,8 @@ export const attendance = {
       "We couldn't confirm that the office has it. Your reason is still here. Check your connection and send it again.",
   },
   left: {
-    why: "Someone else changed these marks before yours arrived, so theirs stay. Any other marks you saved are in.",
+    title: "Some marks are not the ones you chose",
+    why: "Someone else changed these marks too, so theirs stay. Any other marks you saved are in.",
     chose: "{{name}}: you chose {{mark}}",
     choseOne: "A student: you chose {{mark}}",
     open: "Open the register",
