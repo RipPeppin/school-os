@@ -235,7 +235,6 @@ function Builder({
     values: starting,
     schema: QuizDraft,
     toInput: (typed) => draftOf(assignmentId, typed),
-    words: { attempts: t("quizzes.attemptsBad"), timeLimit: t("quizzes.timeLimitBad") },
     onSubmit: (draft) =>
       save.mutateAsync(draft, {
         onSuccess: () => toast.add({ title: t("quizzes.saved"), type: "success" }),

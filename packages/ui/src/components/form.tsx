@@ -340,7 +340,6 @@ export function useSchoolForm<Values extends Record<string, unknown>, Output, Me
   schema,
   toInput,
   onSubmit,
-  words,
   check,
 }: {
   /** The starting values as typed (text for numbers). Only the first ones count. */
@@ -350,8 +349,6 @@ export function useSchoolForm<Values extends Record<string, unknown>, Output, Me
   toInput: (values: Values) => unknown;
   /** Return the save's promise: until it settles, another save is ignored. */
   onSubmit: (checked: Output, meta: Meta | undefined) => unknown;
-  /** This screen's own words for a field, instead of ours. */
-  words?: Partial<Record<keyof Values & string, string>>;
   /** Rules the schema doesn't have, as words by field. */
   check?: (values: Values) => Partial<Record<keyof Values & string, string | undefined>>;
 }) {
@@ -369,7 +366,7 @@ export function useSchoolForm<Values extends Record<string, unknown>, Output, Me
     for (const issue of result.success ? [] : result.error.issues) {
       const name = String(issue.path[0] ?? "");
       const [key, options] = wordsFor(issue, valueAt(input, issue.path));
-      problems[name] ??= (words as Problems | undefined)?.[name] ?? String(t(key, options ?? {}));
+      problems[name] ??= String(t(key, options ?? {}));
     }
     for (const [name, problem] of Object.entries(check?.(typed) ?? {}))
       if (typeof problem === "string") problems[name] = problem;

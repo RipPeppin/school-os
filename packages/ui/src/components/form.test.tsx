@@ -44,7 +44,6 @@ afterEach(async () => {
 function Screen(props: {
   values?: Typed;
   onSubmit?: (checked: z.infer<typeof Schema>) => unknown;
-  words?: { title: string };
   dayProblem?: string;
 }) {
   const form = useSchoolForm({
@@ -52,7 +51,6 @@ function Screen(props: {
     schema: Schema,
     toInput: (typed) => ({ ...typed, count: typedNumber(typed.count) }),
     onSubmit: props.onSubmit ?? (() => {}),
-    ...(props.words && { words: props.words }),
     check: () => ({ day: props.dayProblem }),
   });
   return (
@@ -132,11 +130,11 @@ it.each([
   expect(described(label)).toEqual([words]);
 });
 
-it("takes the screen's own words and rules", async () => {
-  await render({ words: { title: "Name it." }, dayProblem: "That day is closed." });
+it("takes the screen's own rules", async () => {
+  await render({ dayProblem: "That day is closed." });
   await type("Title", "");
   await press("Save");
-  expect(described("Title")).toEqual(["Short", "Name it."]);
+  expect(described("Title")).toEqual(["Short", "form.required"]);
   expect(described("Day")).toEqual(["That day is closed."]);
 });
 

@@ -213,7 +213,7 @@ const form = useSchoolForm({
 
 - Parts: `Text`, `LongText`, `Number`, `DateTime`, `Checkbox`, `Choice`. Wrap anything else in `form.Control`, read `form.values` and write with `form.set`. Its wrong boxes need `aria-invalid`, or a `FieldError`, so the first mistake can be found.
 - The module does the rest: problems show on the first save and then on each change, in words from `locales/*/form.ts`; the first one gets the focus; a second save waits for the first; the starting values are held, so a refresh can't change an open form.
-- `words` replaces our words for a field. `check` adds a rule the contract doesn't have; to show it before a save, give the part the same text as `error`.
+- `check` adds a rule the contract doesn't have; to show it before a save, give the part the same text as `error`.
 - Don't type a contract limit again (`maxLength`, `min`, `max`); the schema refuses and the module says so.
 
 ## Large text

@@ -23,6 +23,10 @@ const BLANK = /_{3,}/g;
 export const blankParts = (text: string) => text.split(BLANK);
 const blankCount = (text: string) => blankParts(text).length - 1;
 
+/** How many options a multiple-choice question has, and how many pairs a matching one has. */
+export const QUIZ_OPTIONS = { min: 2, max: 10 };
+export const QUIZ_PAIRS = { min: 2, max: 10 };
+
 export const QuizQuestion = z.discriminatedUnion("kind", [
   /** One right option shows as radio buttons; several as checkboxes, all needed for the points. */
   z.object({
@@ -30,7 +34,7 @@ export const QuizQuestion = z.discriminatedUnion("kind", [
     id,
     prompt,
     points,
-    options: z.array(z.string().trim().min(1).max(500)).min(2).max(10),
+    options: z.array(z.string().trim().min(1).max(500)).min(QUIZ_OPTIONS.min).max(QUIZ_OPTIONS.max),
     correct: z.array(z.number().int().min(0)).min(1),
   }),
   z.object({ kind: z.literal("trueFalse"), id, prompt, points, correct: z.boolean() }),
@@ -59,8 +63,8 @@ export const QuizQuestion = z.discriminatedUnion("kind", [
     points,
     pairs: z
       .array(z.object({ left: item, right: item }))
-      .min(2)
-      .max(10),
+      .min(QUIZ_PAIRS.min)
+      .max(QUIZ_PAIRS.max),
   }),
   /** The prompt marks each blank with ___; each blank lists its accepted answers. */
   z
@@ -111,14 +115,17 @@ export const QuizQuestionForStudent = z.discriminatedUnion("kind", [
 
 /** One answer per question, in question order. Unanswered: an empty pick, null or "". */
 export const QuizAnswer = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("choice"), picked: z.array(z.number().int().min(0)).max(10) }),
+  z.object({
+    kind: z.literal("choice"),
+    picked: z.array(z.number().int().min(0)).max(QUIZ_OPTIONS.max),
+  }),
   z.object({ kind: z.literal("trueFalse"), value: z.boolean().nullable() }),
   z.object({ kind: z.literal("short"), text: z.string().max(500) }),
   z.object({ kind: z.literal("number"), value: z.number().nullable() }),
   /** For each left item, the shown right item picked for it, or null. */
   z.object({
     kind: z.literal("matching"),
-    picked: z.array(z.number().int().min(0).nullable()).max(10),
+    picked: z.array(z.number().int().min(0).nullable()).max(QUIZ_PAIRS.max),
   }),
   /** One text per blank, in the prompt's order. */
   z.object({ kind: z.literal("blank"), texts: z.array(z.string().max(200)).max(10) }),

@@ -120,35 +120,43 @@ describeServer("the quiz builder", () => {
   it.each([
     {
       label: "Attempts allowed",
-      error: "Allow from 1 to 10 attempts.",
-      bad: ["", "0", "1.5", "11"],
+      bad: [
+        ["", "Fill this in."],
+        ["0", "Enter 1 or more."],
+        ["1.5", "Enter a whole number."],
+        ["11", "Enter 10 or less."],
+      ],
       good: ["1", "10"],
     },
     {
       label: "Time limit in minutes",
-      error: "Enter whole minutes from 1 to 600, or leave it empty.",
-      bad: ["0", "1.5", "601"],
+      bad: [
+        ["0", "Enter 1 or more."],
+        ["1.5", "Enter a whole number."],
+        ["601", "Enter 600 or less."],
+      ],
       good: ["", "1", "600"],
     },
   ])("checks “$label” only once a save was tried, then as you type", async (limit) => {
     const { open } = await newQuiz();
     const app = await open();
     const field = await findField(limit.label);
-    await type(field, limit.bad[0]!);
-    expect(queryText(limit.error)).toBe(false);
+    const [first, error] = limit.bad[0]!;
+    await type(field, first!);
+    expect(queryText(error!)).toBe(false);
     expect(field.getAttribute("aria-invalid")).not.toBe("true");
 
     await click(await findButton("Save questions"));
-    await findText(limit.error);
+    await findText(error!);
     for (const value of limit.good) {
       await type(field, value);
-      expect(queryText(limit.error), `“${value}”`).toBe(false);
+      expect(described(field), `“${value}”`).not.toContain(error);
       expect(field.getAttribute("aria-invalid")).not.toBe("true");
     }
-    for (const value of limit.bad) {
-      await type(field, value);
+    for (const [value, words] of limit.bad) {
+      await type(field, value!);
       expect(field.getAttribute("aria-invalid"), `“${value}”`).toBe("true");
-      expect(described(field)).toContain(limit.error);
+      expect(described(field)).toContain(words);
       await click(await findButton("Save questions"));
     }
     expect(sent(app)).toEqual([]);
@@ -183,6 +191,11 @@ describeServer("the quiz builder", () => {
 
     await type(await findField("Extra minutes"), "20");
     expect(queryText(bad)).toBe(false);
+    await type(await findField("Extra attempts"), "11");
+    await findText(bad);
+    await click(await findButton("Save questions"));
+    expect(sent(app)).toEqual([]);
+    await type(await findField("Extra attempts"), "1");
     await click(await findButton("Save questions"));
     await findText("Questions saved");
     const first = {
