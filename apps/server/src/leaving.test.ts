@@ -435,4 +435,38 @@ describePostgres("a student's last day (issue 948)", () => {
     expect(await cli("enable-person")).toBe(0);
     expect(await booked()).toEqual(all);
   });
+
+  it("takes them off the class lists, register and gradebook, and Undo or coming back returns them", async () => {
+    const sectionId = data.sections.find(
+      (x) => x.teacherIds.includes(DEMO.teacher) && x.studentIds.includes(kid),
+    )!.id;
+    const teacher = as(DEMO.teacher);
+    const has = (rows: readonly { id: string }[]) => rows.some((r) => r.id === kid);
+    const where = async () => {
+      const [roster, departed, register, grades] = await Promise.all([
+        teacher.core.roster({ sectionId }),
+        teacher.core.departed({ sectionId }),
+        teacher.attendance.sectionToday({ sectionId }),
+        teacher.gradebook.section({ sectionId }),
+      ]);
+      return [
+        has(roster),
+        has(departed),
+        register.entries.some((e) => e.student.id === kid),
+        has(grades.students),
+      ];
+    };
+    const here = [true, false, true, true];
+    const gone = [false, true, false, false];
+    expect(await where()).toEqual(here);
+
+    const saved = await set("2026-12-08");
+    expect(await where()).toEqual(gone);
+    await office().undoLeaving({ studentId: kid, saveId: saved.saveId! });
+    expect(await where()).toEqual(here);
+
+    await set("2026-12-08");
+    await set(null);
+    expect(await where()).toEqual(here);
+  });
 });

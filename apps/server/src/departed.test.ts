@@ -116,8 +116,8 @@ describePostgres("families of students who left (issue 925)", () => {
   };
   /** A date recorded before saving one cancelled bookings (issue 948), so they still stand. */
   const leftBefore948 = async (on: string) => {
-    const { person } = index.schoolSchema;
-    await db().update(person).set({ leftOn: on }).where(inArray(person.id, leavers));
+    const t = index.schoolSchema;
+    await db().update(t.person).set({ leftOn: on }).where(inArray(t.person.id, leavers));
   };
   const comeBack = async () => {
     for (const id of leavers) expect(await cli("enable-person", id)).toBe(0);

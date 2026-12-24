@@ -3502,6 +3502,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     });
     await fresh(DEMO.principal).memo.publish({ weekOf: sentWeek });
     const ownChild = (await fresh(DEMO.teacherParent).core.me()).students[0]!.id;
+    const leaver = taught.studentIds.at(-1)!;
     const writers: Record<string, Writer> = {
       "memo.edit": {
         actor: DEMO.principal,
@@ -3752,20 +3753,20 @@ describePostgres("forbidden calls on PostgreSQL", () => {
         call: (c) => c.exports.full(),
         subject: schoolA,
       },
-      // A last day far off, so nothing else in this test notices.
+      // A classmate nothing else here grades: a last day limits what can be saved about them (#947).
       "students.setLeaving": {
         actor: DEMO.office,
-        call: (c) => c.students.setLeaving({ studentId: student, lastDay: "2027-06-01" }),
-        subject: student,
+        call: (c) => c.students.setLeaving({ studentId: leaver, lastDay: "2027-06-01" }),
+        subject: leaver,
       },
       "students.undoLeaving": {
         actor: DEMO.office,
         call: async (c) => {
           const lastDay = "2027-06-02";
-          const { saveId } = await c.students.setLeaving({ studentId: student, lastDay });
-          await c.students.undoLeaving({ studentId: student, saveId: saveId! });
+          const { saveId } = await c.students.setLeaving({ studentId: leaver, lastDay });
+          await c.students.undoLeaving({ studentId: leaver, saveId: saveId! });
         },
-        subject: student,
+        subject: leaver,
       },
       "projects.move": {
         actor: DEMO.principal,

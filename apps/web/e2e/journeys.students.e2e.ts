@@ -138,7 +138,7 @@ for (const { who, student, parent, family } of [
       const main = page.getByRole("main");
       await open(page, `/students/${student}`);
       const heading = page.getByRole("heading", { level: 1 });
-      const name = (await heading.innerText()).split(" ")[0]!;
+      const name = (await heading.innerText()).replace(/ .*/, "");
       const start = main.getByRole("button", { name: `${name} is leaving the school` });
       const dialog = page.getByRole("dialog");
       const date = dialog.getByLabel("Last day at school");
@@ -185,6 +185,15 @@ for (const { who, student, parent, family } of [
       await save.click();
       await expect(main.getByText("Left. Last day was Dec 8, 2026")).toBeVisible();
 
+      // The same effect as any leaving date: off the class's lists and gradebook (issue 947).
+      // Their surname is theirs alone in this class.
+      const surname = student === "student-45" ? "Hussein" : "Nasser";
+      const departed = main.getByRole("region", { name: "Left the school" });
+      await open(page, "/classes/section-50/people");
+      await expect(departed).toContainText(surname);
+      await open(page, "/classes/section-50/grades");
+      await expect(main.getByRole("heading", { name: "Left the school" })).toBeVisible();
+
       // Under Left the school, and the way back from a brother or sister keeps that list.
       await open(page, "/students");
       await main.getByRole("link", { name: /^Left the school/ }).click();
@@ -209,6 +218,12 @@ for (const { who, student, parent, family } of [
       await undo.click();
       await expect(main.getByText("Undone")).toBeVisible();
       await expect(main.getByText("Left. Last day was Dec 8, 2026")).toBeVisible();
+
+      await main.getByRole("button", { name: "Came back to school" }).click();
+      await expect(start).toBeVisible();
+      await open(page, "/classes/section-50/people");
+      await expect(main.getByRole("table")).toContainText(surname);
+      await expect(departed).toHaveCount(0);
     } finally {
       host(student, "enable-person");
     }
