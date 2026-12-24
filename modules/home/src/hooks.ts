@@ -12,6 +12,7 @@ import {
 } from "@tanstack/react-query";
 import type { AnnouncementAudience, MemoPreviewReader } from "@school-os/contract";
 import {
+  readNow,
   useApi,
   usePrintSettings,
   useRefreshForPrint as useRefreshScopesForPrint,
@@ -92,10 +93,10 @@ export function useLoadAnnouncement() {
   const queryClient = useQueryClient();
   const refresh = useRefreshAnnouncements();
   return async (announcementId: string) => {
-    const [now] = await queryClient.fetchQuery({
-      ...api.announcements.list.queryOptions({ input: { announcementId } }),
-      staleTime: 0,
-    });
+    const [now] = await readNow(
+      queryClient,
+      api.announcements.list.queryOptions({ input: { announcementId } }),
+    );
     // The page behind shows the older text until then.
     void refresh();
     return now ?? null;

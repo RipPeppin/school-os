@@ -905,6 +905,37 @@ describeServer("an editor opened before someone else's change", () => {
     },
   );
 
+  // A refused read drops what its query held (issue 981): it must not be the page's own.
+  it("announcement link: loading theirs keeps the editor when it is refused", async () => {
+    const { school, edit, theirs } = await notice("Refused link", true);
+    await edit();
+    await write("Message", "Mine");
+    await theirs({ title: "Refused link", body: "Theirs" });
+    await press("Save");
+    await findText(CHANGED);
+    school.network.refuse = "announcements/list";
+    await press(THEIRS);
+    await findText("The other version didn't load");
+    expect(await value("Message")).toBe("Mine");
+  });
+
+  it("staff group: loading theirs keeps the editor when it is refused", async () => {
+    const school = fakeSchool(DEMO.principal);
+    const { core } = school.client;
+    const form = { name: "Refused duty", members: { kind: "teachers" as const }, roles: [] };
+    const { id } = await core.saveGroup(form);
+    await renderApp("/permissions", school);
+    await press("Edit Refused duty");
+    await write("Group name", "Mine");
+    await core.saveGroup({ ...form, id, name: "Their refused duty" });
+    await press("Save");
+    await findText(CHANGED);
+    school.network.refuse = "core/permissions";
+    await press(THEIRS);
+    await findText("The other version didn't load");
+    expect(await value("Group name")).toBe("Mine");
+  });
+
   it("announcement: a save whose answer is lost is still the person's own", async () => {
     const { school, stored, edit } = await notice("Answer lost");
     await edit();

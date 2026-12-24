@@ -62,10 +62,7 @@ export function useLoadStaffGroup() {
   const api = useApi();
   const queryClient = useQueryClient();
   return async (groupId: string) => {
-    const now = await queryClient.fetchQuery({
-      ...api.core.permissions.queryOptions(),
-      staleTime: 0,
-    });
+    const now = await readNow(queryClient, api.core.permissions.queryOptions());
     return now.groups.find((g) => g.id === groupId) ?? null;
   };
 }
