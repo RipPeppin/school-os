@@ -323,7 +323,7 @@ test("a group's owner turns its attendance on and both who run it take the regis
   const register = (page: Page) =>
     page.getByRole("link", { name: `Take attendance: ${group}`, exact: true });
   const takes = (page: Page) =>
-    page.getByRole("checkbox", { name: `Take attendance in ${group}`, exact: true });
+    page.getByRole("checkbox", { name: "Take attendance in this group", exact: true });
   const mem = (page: Page, name: string) =>
     page.getByRole("main").getByRole("listitem").filter({ hasText: name });
   const mark = (page: Page, name: string, status: string) =>
@@ -446,7 +446,7 @@ test("the office marks a child in a group only their own parent runs", async ({ 
   // Her father, who runs it, turns attendance on and saves everyone else.
   const father = await as("staff-homeroom-4"); // Daniel Toure
   await openGroup(father, group);
-  await father.getByRole("checkbox", { name: `Take attendance in ${group}` }).click();
+  await father.getByRole("checkbox", { name: "Take attendance in this group" }).click();
   await father.getByRole("link", { name: `Take attendance: ${group}` }).click();
   await expect(mem(father, "Layla Zaman")).toContainText(
     "Your child. The office marks this child.",
@@ -538,7 +538,7 @@ test("on Arabic phones the principal makes a team and its coach takes the regist
 
   await toGroups(coach);
   await row(coach, team).tap();
-  await coach.getByRole("checkbox", { name: `أخذ الحضور في ${team}` }).tap();
+  await coach.getByRole("checkbox", { name: "أخذ الحضور في هذه المجموعة" }).tap();
   await coach.getByRole("link", { name: `أخذ الحضور: ${team}` }).tap();
   await expect(coach.getByRole("heading", { name: `الحضور: ${team}` })).toBeVisible();
   const late = coach.getByRole("main").getByRole("button", { name: /^متأخر، / });
@@ -669,7 +669,13 @@ test("each person sees a group's next meeting first, opens it, and does what the
   await expect(main(runner).getByRole("region", { name: "Next meeting" })).toContainText(
     "Every week: Wednesday",
   );
-  await runner.getByRole("checkbox", { name: `Take attendance in ${group}` }).click();
+  await runner.getByRole("checkbox", { name: "Take attendance in this group" }).click();
+  await expect(runner.getByRole("link", { name: `Take attendance: ${group}` })).toBeVisible();
+  // Outlined as a button, and above the list so a phone needn't scroll past everyone.
+  const write = runner.getByRole("link", { name: "Message the families" });
+  await expect(write).not.toHaveCSS("border-top-color", "rgba(0, 0, 0, 0)");
+  const list = main(runner).getByRole("region", { name: "3 students" });
+  expect((await write.boundingBox())?.y).toBeLessThan((await list.boundingBox())?.y ?? 0);
   await runner.getByRole("link", { name: `Take attendance: ${group}` }).click();
   await main(runner)
     .getByRole("listitem")
@@ -705,7 +711,110 @@ test("each person sees a group's next meeting first, opens it, and does what the
   await expect(main(other).getByRole("region", { name: "Next meeting" })).toContainText(today);
   await expect(main(other).getByRole("link", { name: /Message|attendance/ })).toHaveCount(0);
 
+  // Run by a teacher who teaches none of them, the page says why there is nobody to message.
+  const change = await editGroup(principal, group);
+  await change.getByLabel("Owner").selectOption("staff-homeroom-1");
+  await saveGroup(principal, change, group);
+  await openGroup(other, group);
+  await expect(
+    main(other).getByText("You can't write to every family in this group."),
+  ).toBeVisible();
+  await expect(other.getByRole("link", { name: "Message the families" })).toHaveCount(0);
+
   await deleteGroup(principal, group);
   await open(parent, "/groups");
   await expect(row(parent, group)).toHaveCount(0);
+});
+
+test("a group's buttons that fail to load say so and can be tried again", async ({ as }) => {
+  const runner = await as("staff-math", { refused: 500 }); // Sara, who runs the soccer team
+  const principal = await as("staff-principal");
+  await allowAttendance(principal);
+  await openGroup(principal, "Soccer team");
+  const takes = principal.getByRole("checkbox", { name: "Take attendance in this group" });
+  if (!(await takes.isChecked())) await takes.click();
+  await expect(takes).toBeChecked();
+
+  for (const call of ["attendance/groupToday", "messaging/groupRecipients"]) {
+    const route = `**/rpc/${call}`;
+    await runner.route(route, (r) => r.fulfill({ status: 500, body: "{}" }));
+    await runner.goto("/groups/group-soccer");
+    const again = main(runner).getByRole("button", { name: "Try again" });
+    await expect(again).toBeVisible();
+    // The rest of the page still works.
+    await expect(main(runner).getByRole("region", { name: "Next meeting" })).toBeVisible();
+    await runner.unroute(route);
+    await again.click();
+    await expect(again).toHaveCount(0);
+  }
+  await expect(
+    runner
+      .getByRole("link", { name: "Take attendance: Soccer team" })
+      .or(runner.getByRole("link", { name: "Change attendance: Soccer team" })),
+  ).toBeVisible();
+});
+
+test("leaving the kinds page with unsaved changes asks first", async ({ as }) => {
+  const principal = await as("staff-principal");
+  await open(principal, "/groups/settings");
+  const kinds = principal.getByRole("region", { name: "Group kinds" });
+  await kinds.getByRole("button", { name: "Add a kind" }).click();
+  const ask = principal.getByRole("dialog", { name: "Leave without saving?" });
+  await main(principal).getByRole("link", { name: "Groups", exact: true }).click();
+  await ask.getByRole("button", { name: "Keep editing" }).click();
+  await expect(ask).toHaveCount(0);
+  await expect(principal).toHaveURL(/\/groups\/settings$/);
+  await main(principal).getByRole("link", { name: "Groups", exact: true }).click();
+  await ask.getByRole("button", { name: "Leave", exact: true }).click();
+  await expect(principal).toHaveURL(/\/groups$/);
+});
+
+test("a group's page opens from its announcement and from the teacher's countdown", async ({
+  as,
+}) => {
+  const group = own("early birds");
+  const title = own("bring water");
+  const principal = await as("staff-principal");
+  const teacher = await as("staff-homeroom-1");
+  const parent = await as("guardian-14"); // Maryam Saleh's
+
+  // All Wednesday, so it is the meeting on now whenever this runs.
+  await openGroups(principal);
+  const form = await newGroup(principal);
+  await form.getByLabel("Name", { exact: true }).fill(group);
+  await form.getByRole("radio", { name: "Activity", exact: true }).check();
+  await form.getByLabel("Owner").selectOption("staff-homeroom-1");
+  await add(form, "Students", "Maryam Saleh");
+  await form.getByRole("checkbox", { name: "Meets at set times" }).check();
+  await form.getByRole("checkbox", { name: "Wed", exact: true }).check();
+  await form.getByLabel("Starts", { exact: true }).fill("00:00");
+  await form.getByLabel("Ends", { exact: true }).fill("23:59");
+  await saveGroup(principal, form, group);
+
+  await open(teacher, "/");
+  await teacher.getByRole("region", { name: group }).getByRole("link", { name: group }).click();
+  await expect(teacher.getByRole("heading", { name: group, level: 1 })).toBeVisible();
+
+  await open(principal, "/");
+  await principal.getByRole("button", { name: "New announcement" }).click();
+  const notice = principal.getByRole("dialog", { name: "New announcement" });
+  await notice.getByRole("combobox", { name: "Send to" }).click();
+  await principal.getByRole("option", { name: `${group} families`, exact: true }).click();
+  await notice.getByLabel("Title").fill(title);
+  await notice.getByLabel("Message").fill("It will be warm.");
+  await notice.getByRole("button", { name: "Post" }).click();
+  await expect(toast(principal, "Posted")).toBeVisible();
+
+  await open(parent, "/");
+  await parent.getByRole("button", { name: title }).click();
+  await parent.getByRole("link", { name: `Open group: ${group}` }).click();
+  await expect(parent.getByRole("heading", { name: group, level: 1 })).toBeVisible();
+
+  await open(principal, "/");
+  await principal.getByRole("button", { name: title }).click();
+  const shown = principal.getByRole("dialog", { name: title });
+  await shown.getByRole("button", { name: "Delete", exact: true }).click();
+  await shown.getByRole("button", { name: "Delete for everyone" }).click();
+  await expect(shown).toHaveCount(0);
+  await deleteGroup(principal, group);
 });

@@ -49,7 +49,16 @@ export const ThreadWithPeople = Thread.omit({ starredBy: true, archivedBy: true 
 /** A class the signed-in person may write about. Families are reached through their child. */
 export const RecipientClass = z.object({
   section: Section.pick({ id: true, courseName: true }),
-  students: z.array(z.object({ student: Person, guardians: z.array(Person) })),
+  students: z.array(
+    z.object({
+      student: Person,
+      guardians: z.array(Person),
+      /** The student's other guardians, whom a message can't reach. Never why: they may have left. */
+      unreachable: z.array(
+        Person.pick({ id: true, givenName: true, familyName: true, arabicName: true }),
+      ),
+    }),
+  ),
 });
 
 export type ThreadWithPeople = z.infer<typeof ThreadWithPeople>;
@@ -115,11 +124,11 @@ export const messagingProcedures = {
       method: "GET",
       path: "/groups/{groupId}/recipients",
       summary:
-        "A group's families, for the person who runs it or manages groups and may write to every one of them; otherwise none (issue 962)",
+        "A group's families, for the person who runs it or manages groups and may write to every one of them; otherwise none, with `some` when a family is out of their reach (issue 962)",
     })
     .errors({ NOT_FOUND: {} })
     .input(z.object({ groupId: id }))
-    .output(RecipientClass.shape.students),
+    .output(z.object({ students: RecipientClass.shape.students, some: z.boolean() })),
   start: api
     .route({
       method: "POST",

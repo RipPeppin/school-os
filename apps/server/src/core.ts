@@ -1,7 +1,7 @@
 // Core procedures the server serves so far: who is signed in, View as, and classes with their rosters.
 // The access rules are ADR 0007's and docs/privacy.md's.
 import { ORPCError } from "@orpc/server";
-import { type PersonId, type SectionId } from "@school-os/contract";
+import { type PersonId, type SectionId, seesGroupsByRole } from "@school-os/contract";
 import {
   limitsCustody,
   Person,
@@ -37,6 +37,7 @@ import {
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
 import { batched, both, byId, shared } from "./db/share.ts";
 import * as audit from "./audit.ts";
+import { runsAnyGroup } from "./groups.ts";
 import { STAFF_ROLE, staffRoles } from "./staff-roles.ts";
 import { config } from "./config.ts";
 import { inbox, savePushSubscription } from "./notifications.ts";
@@ -162,12 +163,15 @@ export const core = {
   me: os.core.me.handler(async ({ context }) => {
     const { db, schoolId } = context;
     const person = context.viewer;
-    const [school, students] = await Promise.all([
+    const me = toPerson(person);
+    const [school, students, runs] = await Promise.all([
       schoolRecord(db, schoolId),
       studentsOf(db, person),
+      // Asked only where the answer changes the menu.
+      !seesGroupsByRole(me) && runsAnyGroup(db, person.id),
     ]);
     return {
-      person: toPerson(person),
+      person: { ...me, ...(runs && { runsGroup: true as const }) },
       school,
       // Children still at the school come first, so screens open on one of them (issue 925).
       students: students

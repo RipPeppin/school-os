@@ -1,4 +1,4 @@
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate, useBlocker } from "@tanstack/react-router";
 import { ArrowLeftIcon, ChevronRightIcon, LockIcon } from "lucide-react";
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -17,6 +17,7 @@ import {
   type StudentGroup,
 } from "@school-os/contract";
 import { Alert, AlertDescription } from "@school-os/ui/components/alert";
+import { cn } from "@school-os/ui/lib/utils";
 import { Button, buttonVariants } from "@school-os/ui/components/button";
 import {
   Dialog,
@@ -397,7 +398,11 @@ export function GroupPage({ groupId }: { groupId: string }) {
         ? t("groups.yourChildrenInIt")
         : t("groups.youAreIn");
   const parents = new Map(
-    families.data?.map((f) => [f.student.id, list(f.guardians.map(personName))]),
+    families.data?.students.map((f) => [f.student.id, list(f.guardians.map(personName))]),
+  );
+  const mayMessage = !!families.data?.students.some((f) => f.guardians.length);
+  const loadError = (q: { error: unknown; refetch: () => unknown }) => (
+    <QueryError kind={errorKind(q.error)} onRetry={() => void q.refetch()} />
   );
   const s = group.schedule;
   const weekly = s
@@ -441,7 +446,7 @@ export function GroupPage({ groupId }: { groupId: string }) {
                 to="/groups/$groupId/attendance"
                 params={{ groupId: group.id }}
                 aria-label={t("groups.changeAttendanceNamed", { name: group.name })}
-                className={buttonVariants({ variant: "outline", size: "sm" })}
+                className={cn(buttonVariants({ variant: "outline", size: "sm" }))}
               >
                 {t("groups.change")}
               </Link>
@@ -470,6 +475,29 @@ export function GroupPage({ groupId }: { groupId: string }) {
         {nextDetail && <p className="text-muted-foreground break-words">{nextDetail}</p>}
         {weekly && <p className="mt-3 text-sm text-muted-foreground">{weekly}</p>}
       </section>
+      {register.isError && !register.data && loadError(register)}
+      {families.isError && !families.data && loadError(families)}
+      {families.data?.some && (
+        <p className="text-sm text-muted-foreground">{t("groups.notEveryFamily")}</p>
+      )}
+      {(mayMessage || manages) && (
+        <div className="flex flex-wrap gap-2">
+          {mayMessage && (
+            <Link
+              to="/inbox"
+              search={{ compose: true, group: group.id }}
+              className={cn(buttonVariants({ variant: "outline" }))}
+            >
+              {t("groups.messageFamilies")}
+            </Link>
+          )}
+          {manages && (
+            <Button variant="outline" onClick={() => setEditing(true)}>
+              {t("groups.changeGroup")}
+            </Button>
+          )}
+        </div>
+      )}
       <section aria-labelledby="group-students" className="flex flex-col gap-2">
         <h2 id="group-students" className="font-heading text-lg font-semibold">
           {heading}
@@ -510,7 +538,6 @@ export function GroupPage({ groupId }: { groupId: string }) {
           <input
             type="checkbox"
             className="size-4 accent-primary"
-            aria-label={t("groups.takesAttendanceNamed", { name: group.name })}
             checked={group.takesAttendance}
             disabled={setAttendance.isPending}
             onChange={(e) =>
@@ -524,24 +551,6 @@ export function GroupPage({ groupId }: { groupId: string }) {
           />
           {t("groups.takesAttendance")}
         </label>
-      )}
-      {(!!families.data?.length || manages) && (
-        <div className="flex flex-wrap gap-2">
-          {!!families.data?.length && (
-            <Link
-              to="/inbox"
-              search={{ compose: true, group: group.id }}
-              className={buttonVariants({ variant: "outline" })}
-            >
-              {t("groups.messageFamilies")}
-            </Link>
-          )}
-          {manages && (
-            <Button variant="outline" onClick={() => setEditing(true)}>
-              {t("groups.changeGroup")}
-            </Button>
-          )}
-        </div>
       )}
       {editing && (
         <GroupDialog
@@ -1010,6 +1019,15 @@ function KindsForm({ kinds, groups }: { kinds: GroupKind[]; groups: StudentGroup
   // A starting kind shows in the reader's language; saved unchanged, it keeps its stored name.
   const [rows, setRows] = useState(kinds.map((k) => ({ ...k, name: kindName(k) })));
   const [problem, setProblem] = useState<string>();
+  const words = (list: GroupKind[]) =>
+    JSON.stringify(list.map((k) => [k.id, k.name.trim(), k.private]));
+  const unsaved = words(rows) !== words(kinds.map((k) => ({ ...k, name: kindName(k) })));
+  // Asks before a link, the back button, a reload or a closed tab drops the changes.
+  const leaving = useBlocker({
+    shouldBlockFn: () => unsaved,
+    enableBeforeUnload: () => unsaved,
+    withResolver: true,
+  });
   const update = (id: string, change: Partial<GroupKind>) => {
     setRows(rows.map((r) => (r.id === id ? { ...r, ...change } : r)));
     setProblem(undefined);
@@ -1112,6 +1130,24 @@ function KindsForm({ kinds, groups }: { kinds: GroupKind[]; groups: StudentGroup
       <Button type="submit" className="self-start" disabled={save.isPending}>
         {t("groups.saveKinds")}
       </Button>
+      {leaving.status === "blocked" && (
+        <Dialog open onOpenChange={(open) => !open && leaving.reset()}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>{t("groups.leaveKinds")}</DialogTitle>
+              <DialogDescription>{t("groups.leaveKindsHelp")}</DialogDescription>
+            </DialogHeader>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={leaving.proceed}>
+                {t("groups.leave")}
+              </Button>
+              <Button type="button" onClick={leaving.reset}>
+                {t("groups.stay")}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      )}
     </form>
   );
 }

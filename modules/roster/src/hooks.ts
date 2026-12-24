@@ -309,6 +309,13 @@ export function useSetLeaving() {
   return useMutation(api.students.setLeaving.mutationOptions({ onSettled }));
 }
 
+/** "No school contact" changes what the viewer's own messages show too, so everything catches up. */
+export function useSetNoContact() {
+  const api = useApi();
+  const onSettled = useRefreshAll();
+  return useMutation(api.students.setNoContact.mutationOptions({ onSettled }));
+}
+
 export function useUndoLeaving() {
   const api = useApi();
   const onSettled = useRefreshAll();

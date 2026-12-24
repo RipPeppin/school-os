@@ -7,7 +7,13 @@ import {
   UsersRoundIcon,
 } from "lucide-react";
 import { lazy } from "react";
-import { hasRole, holds, mayInSomeClass, mayManageGroups, sectionsHeld } from "@school-os/contract";
+import {
+  hasRole,
+  holds,
+  mayInSomeClass,
+  sectionsHeld,
+  seesGroupsByRole,
+} from "@school-os/contract";
 import type { ModuleCommand, ModuleManifest, Person } from "@school-os/contract";
 
 // Only people who may see students' work reach the grading screen (issue 383).
@@ -81,18 +87,15 @@ export const manifest = {
       helpSlug: "find-a-student",
       visible: (p) => holds(p, "managePeople"),
     },
-    // Groups that aren't classes (issue 483): everyone who may see one. A role that never can, such as
-    // Billing, has no entry (issue 962).
+    // Groups that aren't classes (issue 483): everyone who may see one. Someone whose roles never
+    // show one, such as Billing, has an entry only if they run a group (issue 962).
     {
       to: "/groups",
       labelKey: "nav.groups",
       hintKey: "navHint.groups",
       icon: UsersRoundIcon,
       helpSlug: "groups",
-      visible: (p) =>
-        mayManageGroups(p) ||
-        holds(p, "viewStudents") ||
-        (["teacher", "parent", "student"] as const).some((r) => hasRole(p, r)),
+      visible: (p) => seesGroupsByRole(p) || !!p.runsGroup,
     },
   ],
   widgets: [

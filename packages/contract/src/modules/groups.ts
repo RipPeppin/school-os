@@ -129,6 +129,12 @@ export type GroupPerson = z.infer<typeof GroupPerson>;
 export const runsGroup = (personId: PersonId, group: StudentGroup) =>
   group.ownerId === personId || group.staffIds.includes(personId);
 
+/** Do this person's roles alone show them Groups? Others see it only if they run one. */
+export const seesGroupsByRole = (person: ViewerFacts["person"]) =>
+  mayManageGroups(person) ||
+  holds(person, "viewStudents") ||
+  (["teacher", "parent", "student"] as const).some((r) => hasRole(person, r));
+
 /** May this person make, change and delete groups and set the kinds? A school gives it through staff roles. */
 export const mayManageGroups = (person: ViewerFacts["person"]) => holds(person, "manageGroups");
 

@@ -70,7 +70,6 @@ export const groups = {
   allowAttendanceHelp:
     "متوقف ما لم تشغّله. بعد ذلك يشغّله مسؤول المجموعة لمجموعته، ويأخذ الموظفون الذين يديرونها سجل حضورها في أيام اجتماعها. يُحفظ منفصلًا عن سجل الحضور اليومي، ولا يصل الأسر أي إشعار.",
   takesAttendance: "أخذ الحضور في هذه المجموعة",
-  takesAttendanceNamed: "أخذ الحضور في {{name}}",
   takeAttendance: "أخذ الحضور",
   takeAttendanceNamed: "أخذ الحضور: {{name}}",
   emptyStudent: "لا توجد مجموعات بعد. تضيف المدرسة الطلاب إلى المجموعات.",
@@ -101,4 +100,9 @@ export const groups = {
   changeAttendanceNamed: "تغيير الحضور: {{name}}",
   changeGroup: "تعديل المجموعة",
   messageFamilies: "مراسلة العائلات",
+  notEveryFamily: "لا يمكنك مراسلة كل أسرة في هذه المجموعة.",
+  leaveKinds: "المغادرة دون حفظ؟",
+  leaveKindsHelp: "لم تُحفظ تغييراتك على أنواع المجموعات.",
+  leave: "مغادرة",
+  stay: "متابعة التعديل",
 };

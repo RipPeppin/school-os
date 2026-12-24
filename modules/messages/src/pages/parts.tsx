@@ -83,6 +83,14 @@ export function usePersonName() {
     i18n.language === "ar" && p.arabicName ? p.arabicName : `${p.givenName} ${p.familyName}`;
 }
 
+/** Several names as one phrase, in the viewer's language. */
+export function useNameList() {
+  const { i18n } = useTranslation();
+  const name = usePersonName();
+  return (people: Parameters<typeof name>[0][]) =>
+    new Intl.ListFormat(i18n.language).format(people.map(name));
+}
+
 /** For staff: what to say beside the name of a parent, such as "Parent · Amal Idris". */
 export function useWriterWords() {
   const { t } = useTranslation();

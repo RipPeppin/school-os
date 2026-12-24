@@ -579,7 +579,7 @@ test("group attendance: the principal allows it, the coach switches it on and ta
   // Teacher: owns the soccer team, so turns its attendance off and on again.
   await viewAs(page, teacher);
   await go(page, "/groups/group-soccer");
-  const takes = page.getByRole("checkbox", { name: "Take attendance in Soccer team" });
+  const takes = page.getByRole("checkbox", { name: "Take attendance in this group" });
   const register = page.getByRole("link", { name: /^(Take|Change) attendance: Soccer team$/ });
   if (await takes.isChecked()) {
     await takes.click();

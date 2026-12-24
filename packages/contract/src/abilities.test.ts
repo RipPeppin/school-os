@@ -39,6 +39,7 @@ describe("starter roles", () => {
       "postAllStaff",
       "keepRegister",
       "overseeMessages",
+      "setNoContact",
       "grantCover",
       "managePeople",
       "manageCalendar",

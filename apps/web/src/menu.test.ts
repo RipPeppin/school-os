@@ -31,6 +31,13 @@ const person = (
 const menu = (p: Person) => navFor(manifests, p).map((i) => i.labelKey.slice(4));
 
 describe("menus by role (#26)", () => {
+  it("shows Groups to billing staff only when they run one (issue 962)", () => {
+    const billing = person("admin", ["billing"]);
+    expect(menu(billing)).not.toContain("groups");
+    const running = navFor(manifests, { ...billing, runsGroup: true }).map((i) => i.to);
+    expect(running).toContain("/groups");
+  });
+
   it("shows each role only its own entries", () => {
     expect(menu(person("parent"))).toEqual([
       "home",

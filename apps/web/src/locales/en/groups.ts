@@ -63,7 +63,6 @@ export const groups = {
   allowAttendanceHelp:
     "Off unless you turn it on. Then a group's owner turns it on for their group, and the staff who run it take its register on the days it meets. It is kept apart from the daily register, and families get no notice.",
   takesAttendance: "Take attendance in this group",
-  takesAttendanceNamed: "Take attendance in {{name}}",
   takeAttendance: "Take attendance",
   takeAttendanceNamed: "Take attendance: {{name}}",
   emptyStudent: "No groups yet. The school adds students to groups.",
@@ -94,4 +93,9 @@ export const groups = {
   changeAttendanceNamed: "Change attendance: {{name}}",
   changeGroup: "Change the group",
   messageFamilies: "Message the families",
+  notEveryFamily: "You can't write to every family in this group.",
+  leaveKinds: "Leave without saving?",
+  leaveKindsHelp: "Your changes to group kinds aren't saved.",
+  leave: "Leave",
+  stay: "Keep editing",
 };

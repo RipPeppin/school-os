@@ -349,6 +349,40 @@ describePostgres("groups on PostgreSQL", () => {
     // Kept apart from the daily register.
     expect(await daily()).toEqual(dailyBefore);
 
+    // A closure added afterwards leaves the taken register open, and open to correction.
+    const closed = {
+      title: "Snow day",
+      kind: "holiday" as const,
+      startsAt: `${today.date}T00:00:00`,
+      endsAt: `${today.date}T23:59:00`,
+      allDay: true,
+      audience: { scope: "school" as const },
+    };
+    const holiday = await principal.calendar.saveSchoolEvent(closed);
+    expect(await coach.attendance.groupToday({ groupId: soccer.id })).toMatchObject({
+      meets: true,
+      taken: true,
+    });
+    expect(
+      await coach.attendance.takeGroup({ groupId: soccer.id, date: today.date, entries }),
+    ).toEqual({ saved: 1 });
+    // A group with no marks yet stays closed that day.
+    const unmarked = await principal.groups.save({
+      name: "Snow club",
+      kindId: "activity",
+      ownerId: edit.ownerId,
+      staffIds: [],
+      studentIds: soccer.studentIds,
+      schedule: null,
+    });
+    await principal.groups.setAttendance({ id: unmarked.id, on: true });
+    expect((await coach.attendance.groupToday({ groupId: unmarked.id })).meets).toBe(false);
+    expect(
+      await code(coach.attendance.takeGroup({ groupId: unmarked.id, date: today.date, entries })),
+    ).toBe("BAD_REQUEST");
+    await principal.groups.delete({ id: unmarked.id });
+    await principal.calendar.deleteSchoolEvent({ id: holiday.id });
+
     // Not on a day it doesn't meet.
     const weekday = new Date(`${today.date}T00:00:00Z`).getUTCDay() || 7;
     const otherDay = (weekday % 7) + 1;
@@ -459,13 +493,14 @@ describePostgres("groups on PostgreSQL", () => {
     const families = (personId: string, groupId: string) =>
       as(personId).messaging.groupRecipients({ groupId });
     // The reading teacher teaches only one of its four, so can't write to "the families".
-    expect(await families(DEMO.homeroomTeacher, reading.id)).toEqual([]);
-    expect(await families("staff-homeroom-3", reading.id)).toEqual([]);
-    expect(await families(DEMO.parent, reading.id)).toEqual([]);
+    expect(await families(DEMO.homeroomTeacher, reading.id)).toEqual({ students: [], some: true });
+    // Nothing is said to someone who neither runs it nor manages groups.
+    expect(await families("staff-homeroom-3", reading.id)).toEqual({ students: [], some: false });
+    expect(await families(DEMO.parent, reading.id)).toEqual({ students: [], some: false });
     expect(await code(families(DEMO.teacher, reading.id))).toBe("NOT_FOUND");
-    expect((await families(DEMO.principal, reading.id)).map((f) => f.student.id).sort()).toEqual(
-      [...reading.studentIds].sort(),
-    );
+    expect(
+      (await families(DEMO.principal, reading.id)).students.map((f) => f.student.id).sort(),
+    ).toEqual([...reading.studentIds].sort());
     const send = (personId: string, groupId: string, studentIds: string[]) =>
       as(personId).messaging.start({
         groupId,
@@ -488,7 +523,8 @@ describePostgres("groups on PostgreSQL", () => {
       schedule: null,
     });
     try {
-      const list = await families("staff-homeroom-3", club.id);
+      const { students: list, some } = await families("staff-homeroom-3", club.id);
+      expect(some).toBe(false);
       expect(list.map((f) => f.student.id).sort()).toEqual([...mine].sort());
       // Not someone outside the group, though the teacher does teach them.
       const outside = data.sections
@@ -503,9 +539,44 @@ describePostgres("groups on PostgreSQL", () => {
           3,
         );
       expect(new Set(threads.map((th) => th.studentId)).size).toBeGreaterThan(1);
+
+      // A guardian the office has stopped messages with is left out, as from a class (issue 789).
+      const two = list.find((s) => s.guardians.length > 1);
+      const contact = {
+        studentId: PersonId.parse(two?.student.id),
+        guardianId: PersonId.parse(two?.guardians[0]?.id),
+        reason: "Order on file",
+      };
+      await as(DEMO.office).students.setNoContact({ ...contact, on: true, was: null });
+      try {
+        const [again] = await send("staff-homeroom-3", club.id, [contact.studentId]);
+        expect(again?.participants.map((p) => p.id)).not.toContain(contact.guardianId);
+      } finally {
+        await as(DEMO.office).students.setNoContact({
+          ...contact,
+          on: false,
+          was: contact.reason,
+        });
+      }
     } finally {
       await principal.groups.delete({ id: club.id });
     }
+  });
+
+  it("says a Billing person runs a group only while they do, for their menu (issue 962)", async () => {
+    const runs = async () => (await as(DEMO.billing).core.me()).person.runsGroup;
+    expect(await runs()).toBeUndefined();
+    const group = await as(DEMO.principal).groups.save({
+      name: "Book fair",
+      kindId: "activity",
+      ownerId: PersonId.parse("staff-homeroom-3"),
+      staffIds: [PersonId.parse(DEMO.billing)],
+      studentIds: [],
+      schedule: null,
+    });
+    expect(await runs()).toBe(true);
+    await as(DEMO.principal).groups.delete({ id: group.id });
+    expect(await runs()).toBeUndefined();
   });
 
   it("works out the next meeting in the school's time, past no-school days and the last day (issue 962)", async () => {

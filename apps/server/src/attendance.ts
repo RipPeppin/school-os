@@ -616,7 +616,12 @@ export const attendance = {
     return {
       date: today,
       name: group.name,
-      meets: meetsOn(group.schedule, today, await noSchoolDays(db, today, today)),
+      // A closure added after the register was taken leaves it open to those who could see it.
+      meets: meetsOn(
+        group.schedule,
+        today,
+        marks.length ? undefined : await noSchoolDays(db, today, today),
+      ),
       taken: students.length > 0 && unmarked.every((s) => own.some((o) => o.studentId === s.id)),
       codes: await codesOf(db),
       entries: (await entriesOf(context, students, marks)).map((e) => ({
@@ -636,15 +641,17 @@ export const attendance = {
       const { group, office } = await groupRegister(inTx, input.groupId, true, input.date);
       const day = input.date;
       await checkMarks(tx, context.today, day, input.entries);
-      if (!meetsOn(group.schedule, day, await noSchoolDays(tx, day, day)))
-        throw new ORPCError("BAD_REQUEST", { message: "The group doesn't meet that day." });
-      if (input.entries.some((e) => !group.studentIds.includes(e.studentId)))
-        throw new ORPCError("FORBIDDEN");
-      await Promise.all(input.entries.map((e) => can.markStudent(inTx, e.studentId)));
       const before = await tx
         .select()
         .from(m)
         .where(and(eq(m.groupId, group.id), eq(m.date, day)));
+      // As groupToday: a register already started can still be corrected.
+      const closed = before.length ? undefined : await noSchoolDays(tx, day, day);
+      if (!meetsOn(group.schedule, day, closed))
+        throw new ORPCError("BAD_REQUEST", { message: "The group doesn't meet that day." });
+      if (input.entries.some((e) => !group.studentIds.includes(e.studentId)))
+        throw new ORPCError("FORBIDDEN");
+      await Promise.all(input.entries.map((e) => can.markStudent(inTx, e.studentId)));
       const entries = toSave(input.entries, before);
       const saved = { saved: entries.length };
       if (entries.length === 0) return saved;

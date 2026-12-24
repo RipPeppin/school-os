@@ -15,7 +15,7 @@ import {
   runsGroup,
   StudentGroup,
 } from "@school-os/contract";
-import { and, arrayOverlaps, asc, eq, inArray, isNotNull, or, type SQL } from "drizzle-orm";
+import { and, arrayOverlaps, asc, eq, inArray, isNotNull, or, sql, type SQL } from "drizzle-orm";
 import {
   authed,
   awayOn,
@@ -132,6 +132,16 @@ export async function groupMeetings(
         });
     return events;
   });
+}
+
+/** Does this person run any group, as its owner or one of its staff? */
+export async function runsAnyGroup(db: Pick<SchoolDb, "select">, personId: PersonId) {
+  const rows = await db
+    .select({ id: g.id })
+    .from(g)
+    .where(or(eq(g.ownerId, personId), sql`${g.staffIds} ? ${personId}`))
+    .limit(1);
+  return rows.length > 0;
 }
 
 export async function visibleGroups(context: Viewing & { schoolId: string }, where?: SQL) {
