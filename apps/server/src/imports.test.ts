@@ -664,6 +664,25 @@ describePostgres("import on PostgreSQL", () => {
     ]);
   });
 
+  it("brings no other child into a family here when only a new parent does", async () => {
+    // Sara and Fadi share one address, so Fadi is added without it, and is found again.
+    const home = await runTwice(
+      withIds(
+        "HA,Yusuf,Home970,5,Sara,Home970,home970@example.org,",
+        "HA,Yusuf,Home970,5,Fadi,Home970,home970@example.org,",
+      ),
+    );
+    expect(home.links).toEqual(["Fadi-Yusuf", "Sara-Yusuf"]);
+    const { links, families } = await runTwice(
+      withIds(
+        "HA,Yusuf,Home970,5,Omar,Other970,omar970@example.org,",
+        "HB,Idris,Home970,1,Omar,Other970,omar970@example.org,",
+      ),
+    );
+    expect(links).toEqual(["Omar-Idris", "Omar-Yusuf"]);
+    expect(families).toEqual(["Idris Omar Yusuf"]);
+  });
+
   it("names the accounts that end up linked, whatever name the file has for them", async () => {
     const t = index.schoolSchema;
     const office = await as(DEMO.office);
