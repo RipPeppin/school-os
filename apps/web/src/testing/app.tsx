@@ -96,6 +96,8 @@ export function fakeSchool(viewerId: string = DEMO.teacher) {
   let cookie = "";
   const network: {
     held?: Promise<void> | undefined;
+    /** Holds only this procedure. */
+    heldOnly?: string | undefined;
     offline?: boolean | undefined;
     refuse?: string | undefined;
     lost?: string | undefined;
@@ -104,7 +106,10 @@ export function fakeSchool(viewerId: string = DEMO.teacher) {
   const send = async (input: RequestInfo | URL, init?: RequestInit) => {
     if (!server) throw new Error("No server: screen tests need PostgreSQL (describeServer).");
     const request = new Request(input, init);
-    if (network.held)
+    if (
+      network.held &&
+      (!network.heldOnly || new URL(request.url).pathname === `/rpc/${network.heldOnly}`)
+    )
       await Promise.race([
         network.held,
         new Promise((_, reject) => {
@@ -190,8 +195,12 @@ export async function renderApp(
 }
 
 /** Retries `find` while the screen loads and settles, until it returns something. */
-export async function waitFor<T>(find: () => T | null | undefined | false, what: string) {
-  const until = Date.now() + 4000;
+export async function waitFor<T>(
+  find: () => T | null | undefined | false,
+  what: string,
+  ms = 4000,
+) {
+  const until = Date.now() + ms;
   for (;;) {
     const found = find();
     if (found) return found;

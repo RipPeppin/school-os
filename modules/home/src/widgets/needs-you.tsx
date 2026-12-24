@@ -55,7 +55,7 @@ export function NeedsYou({ rows, error }: { rows: NeedRow[] | undefined; error: 
                   className="flex min-h-11 items-center gap-3 p-3 outline-none large-text:@max-[12em]:flex-wrap hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
                 >
                   <IconTile icon={row.icon} tone={row.tone} />
-                  <span className="flex min-w-0 flex-1 flex-col large-text:break-words large-text:@max-[12em]:basis-full">
+                  <span className="flex min-w-0 flex-1 flex-col wrap-anywhere large-text:@max-[12em]:basis-full">
                     <span className="font-medium">{row.title}</span>
                     <span className="line-clamp-2 text-sm text-muted-foreground">{row.detail}</span>
                   </span>

@@ -213,8 +213,9 @@ export const AuditEntry = z.discriminatedUnion("action", [
   /** How the weekly memo goes out changed (issue 858); the subject is the school. */
   AuditBase.extend({
     action: z.literal("memoSettings.changed"),
-    before: MemoSettings,
-    after: MemoSettings,
+    // Entries written before issue 859 have no wait.
+    before: MemoSettings.partial({ changeWait: true }),
+    after: MemoSettings.partial({ changeWait: true }),
   }),
   /** A memo item was taken out, or put back; the subject is the item. */
   AuditBase.extend({
@@ -226,6 +227,25 @@ export const AuditEntry = z.discriminatedUnion("action", [
     action: z.literal("memo.itemRestored"),
     weekOf: IsoDate,
     heading: z.string(),
+  }),
+  /** A sent memo item was changed; the subject is the item. */
+  AuditBase.extend({
+    action: z.literal("memo.itemChanged"),
+    weekOf: IsoDate,
+    heading: z.string(),
+    changed: z.array(z.enum(["heading", "text", "audience", "date", "button"])),
+  }),
+  /**
+   * Readers were told that a sent item's day or time changed, or that it was taken out; the
+   * subject is the item, and `before` and `after` are its start then and now.
+   */
+  AuditBase.extend({
+    action: z.literal("memo.changeNotified"),
+    weekOf: IsoDate,
+    heading: z.string(),
+    before: z.string().nullable(),
+    after: z.string().nullable(),
+    people: z.number().int(),
   }),
   /** A week's memo went out, by itself or by a reviewer's hand; the subject is the school. */
   AuditBase.extend({

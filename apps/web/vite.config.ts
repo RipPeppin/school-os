@@ -3,6 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
+import { buildRecap } from "./recap.ts";
 
 // The app calls the server's paths on its own origin, and the dev server passes them on to the
 // school-os server. changeOrigin sends Host: localhost, the host the seed registers.
@@ -38,7 +39,10 @@ const appShellWorker: Plugin = {
 };
 
 export default defineConfig({
-  define: { "import.meta.env.VITE_APP_VERSION": JSON.stringify(version) },
+  define: {
+    "import.meta.env.VITE_APP_VERSION": JSON.stringify(version),
+    "import.meta.env.VITE_RECAP": JSON.stringify(buildRecap()),
+  },
   plugins: [react(), tailwindcss(), appShellWorker],
   server: {
     host: true,
