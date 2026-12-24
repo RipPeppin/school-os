@@ -184,7 +184,14 @@ export function AssignmentForm({
     },
   });
   useDraftReceipt(`${draftKey}:title`, () => {
-    if (editing) return;
+    if (editing) {
+      const original = opened?.standards ?? [];
+      const sameStandards =
+        standards.ticked.size === original.length &&
+        original.every((s) => standards.ticked.has(s.id));
+      if (!form.isDirty() && sameStandards && !uploading) onOpenChange(false);
+      return;
+    }
     setTitle("");
     setDescription("");
     form.set("title", "");

@@ -108,7 +108,10 @@ export function AnnouncementDialog({
     },
   });
   useDraftReceipt(`${draft}:title`, () => {
-    if (editing) return;
+    if (editing) {
+      if (!form.isDirty()) onOpenChange(false);
+      return;
+    }
     setTitle("");
     setBody("");
     form.set("title", "");

@@ -210,15 +210,16 @@ describe("useDraft", () => {
   });
 
   it("keeps a draft retyped in another tab even if its final text matches", async () => {
-    const events = new EventTarget();
-    vi.stubGlobal("addEventListener", events.addEventListener.bind(events));
-    vi.stubGlobal("removeEventListener", events.removeEventListener.bind(events));
     const key = "assignment:title";
     saveDraft(storage, key, "Submitted");
     const save = heldSave();
     const receipt = saveWithDraft({ [key]: "Submitted" }, () => save.promise);
-    // Another tab edits the stored text and then types it back before the server answers.
-    events.dispatchEvent(Object.assign(new Event("storage"), { key: storage.key(0) }));
+    // A separate tab has its own module state but shares storage.
+    vi.resetModules();
+    const tab = await import("./drafts.ts");
+    tab.setDraftOwner("student-a");
+    tab.saveDraft(storage, key, "Changed elsewhere");
+    tab.saveDraft(storage, key, "Submitted");
     save.finish();
     await expect(receipt).resolves.toMatchObject({ draftUnchanged: false });
     expect(readDraft(storage, key)).toBe("Submitted");

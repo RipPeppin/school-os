@@ -431,6 +431,7 @@ export function useSchoolForm<Values extends Record<string, unknown>, Output, Me
       api.setFieldValue(name, value as never),
     tried,
     submit,
+    isDirty: () => api.state.isDirty,
     /** For a form that stays on screen once sent: back to an untried form with these values. */
     reset: (next: Values) => {
       setFirst(next);

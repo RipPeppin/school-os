@@ -52,6 +52,28 @@ test("a saved assignment draft clears after closing the form during the save", a
   }
   await expect.poll(() => storedDraft(teacher, "assignment:new:section-49:title")).toBeNull();
   await expect(form.getByLabel("Title")).toHaveValue("");
+
+  await teacher.keyboard.press("Escape");
+  await teacher.getByRole("link", { name: title, exact: true }).click();
+  const edit = teacher.getByRole("button", { name: "Edit", exact: true });
+  const editor = teacher.getByRole("dialog", { name: "Edit assignment" });
+  await edit.click();
+  const updated = `${title} revised`;
+  await editor.getByLabel("Title").fill(updated);
+  const update = await holdSave(teacher, "assignments/save");
+  try {
+    await editor.getByRole("button", { name: "Save assignment" }).click();
+    expect(await update.saved).toBe(200);
+    await teacher.keyboard.press("Escape");
+    await expect(editor).toBeHidden();
+    await edit.click();
+    await expect(editor.getByLabel("Title")).toHaveValue(updated);
+  } finally {
+    update.release();
+  }
+  await expect(editor).toBeHidden();
+  await edit.click();
+  await expect(editor.getByLabel("Title")).toHaveValue(updated);
 });
 
 test("a posted announcement draft clears after leaving the page during the save", async ({

@@ -16,6 +16,8 @@ export function setDraftOwner(personId: string) {
   owner = personId;
 }
 const stored = (key: string, by = owner) => `${PREFIX}${by}:${key}`;
+// The empty owner is reserved. Draft lists never see these transient markers.
+const marker = (name: string) => `${PREFIX}:receipt:${name}`;
 
 // Storage can throw on any call (a full quota, a private window, blocked site data); a draft then
 // lives only in memory instead of breaking the keystroke.
@@ -41,7 +43,11 @@ export function saveDraft(
   if (!by || !storage) return;
   const name = stored(key, by);
   pending.delete(name);
-  safely(() => (text ? storage.setItem(name, text) : storage.removeItem(name)));
+  safely(() => {
+    storage.removeItem(marker(name));
+    if (text) storage.setItem(name, text);
+    else storage.removeItem(name);
+  });
 }
 
 /** Clear only the submitted draft, even if its form unmounts while the save is pending. */
@@ -53,24 +59,23 @@ export async function saveWithDraft<T>(
   if (!owner || !storage) return { result: await save(), draftUnchanged: true };
   const by = owner;
   const receipt = new Set<() => void>();
+  // A write in any tab removes the marker, even if the text is later typed back verbatim.
+  const id = `${Date.now()}:${Math.random()}`;
   const draft = Object.entries(fields).map(([key, text]) => {
     const name = stored(key, by);
     return { name, text, saved: safely(() => storage.getItem(name)) };
   });
-  for (const { name } of draft) pending.set(name, receipt);
-  const invalidate = (event: StorageEvent) => {
-    for (const { name } of draft) {
-      if ((event.key === null || event.key === name) && pending.get(name) === receipt)
-        pending.delete(name);
-    }
-  };
-  globalThis.addEventListener?.("storage", invalidate);
+  for (const { name } of draft) {
+    pending.set(name, receipt);
+    safely(() => storage.setItem(marker(name), id));
+  }
   try {
     const result = await save();
     const draftUnchanged = draft.every(
       ({ name, saved, text }) =>
         pending.get(name) === receipt &&
         (saved == null || saved === text) &&
+        (saved === undefined || safely(() => storage.getItem(marker(name))) === id) &&
         safely(() => storage.getItem(name)) === saved,
     );
     if (draftUnchanged) {
@@ -79,8 +84,12 @@ export async function saveWithDraft<T>(
     }
     return { result, draftUnchanged: draftUnchanged && owner === by };
   } finally {
-    globalThis.removeEventListener?.("storage", invalidate);
-    for (const { name } of draft) if (pending.get(name) === receipt) pending.delete(name);
+    for (const { name } of draft) {
+      if (pending.get(name) === receipt) pending.delete(name);
+      safely(() => {
+        if (storage.getItem(marker(name)) === id) storage.removeItem(marker(name));
+      });
+    }
   }
 }
 
