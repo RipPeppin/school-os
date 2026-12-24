@@ -91,7 +91,7 @@ export function useCoverage(sectionId: SectionId) {
       }
     }
     const again = await query.refetch();
-    setHeld(again.isError ? { last: data, mixed: again.data } : undefined);
+    setHeld(again.isError && again.data ? { last: data, mixed: again.data } : undefined);
   };
   return {
     ...query,

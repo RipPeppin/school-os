@@ -128,11 +128,13 @@ export function GradePage({
     />
   );
   if (!queue.data) {
-    if (!queue.isError) return <ListSkeleton rows={6} />;
-    const kind = errorKind(queue.error);
+    // Asked again, a deleted assignment has no data and no error for a moment: the editor stays.
+    const kind = queue.isError ? errorKind(queue.error) : undefined;
     return (
       <>
-        {kind === "notFound" ? (
+        {!kind ? (
+          <ListSkeleton rows={6} />
+        ) : kind === "notFound" ? (
           <ErrorText>{t("work.notFound")}</ErrorText>
         ) : (
           <QueryError kind={kind} onRetry={queue.refetch} />

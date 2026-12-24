@@ -287,8 +287,10 @@ export function Compose({
 export function GroupCompose({ groupId }: { groupId: string }) {
   const { t } = useTranslation();
   const { name, group, families } = useGroupFamilies(groupId);
-  const failed = group.error ?? families.error;
-  if (failed)
+  // Only without data: a failed refresh must not throw away what was typed.
+  if (name === undefined || !families.data) {
+    const failed = group.error ?? families.error;
+    if (!failed) return <Skeleton className="h-48 rounded-xl" />;
     return (
       <>
         <BackLink />
@@ -298,7 +300,7 @@ export function GroupCompose({ groupId }: { groupId: string }) {
         />
       </>
     );
-  if (name === undefined || !families.data) return <Skeleton className="h-48 rounded-xl" />;
+  }
   const { students } = families.data;
   if (!students.some((s) => s.guardians.length))
     return (

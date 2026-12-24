@@ -148,10 +148,12 @@ function MemoSection() {
   const s = settings.data;
   return (
     <PageSection title={t("schoolSettings.memo.title")}>
-      {settings.isError ? (
-        <QueryError kind={errorKind(settings.error)} onRetry={settings.refetch} />
-      ) : !s ? (
-        <ListSkeleton />
+      {!s ? (
+        settings.isError ? (
+          <QueryError kind={errorKind(settings.error)} onRetry={settings.refetch} />
+        ) : (
+          <ListSkeleton />
+        )
       ) : (
         <div className="flex flex-col gap-6">
           {check("auto", s.auto)}
