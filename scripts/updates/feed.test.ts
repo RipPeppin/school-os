@@ -143,6 +143,75 @@ test("names school behavior, distinguishes offline work and leaves unknown inter
   expect(highlights.map((h) => h.ar.detail)).toContain("لكل طالب الآن صفحة خاصة به.");
 });
 
+test("negated and qualified titles never promise the opposite behavior", () => {
+  history(
+    record("fix: do not show teacher announcements on Home (#61)", "", "apps/web/src/main.tsx"),
+    record(
+      "fix: show teacher announcements on Home only to staff (#62)",
+      "",
+      "apps/web/src/main.tsx",
+    ),
+    record("feat: hide the page for each student (#63)", "", "modules/roster/src/page.tsx"),
+    record("feat: disallow saving grades (#64)", "", "modules/gradebook/src/hooks.ts"),
+    record(
+      "feat: support saving grades only for admins (#65)",
+      "",
+      "modules/gradebook/src/hooks.ts",
+    ),
+    record(
+      "feat: hide the option to take out or put back a sent item in the memo (#66)",
+      "",
+      "apps/server/src/memo.ts",
+    ),
+  );
+  const { highlights } = getUpdates();
+  expect(highlights.map((h) => h.kind)).toEqual(["fixed", "improved", "improved", "improved"]);
+  expect(JSON.stringify(highlights)).not.toMatch(
+    /now appear|تظهر إعلانات|page of their own|صفحة خاصة|sent memo item|حذف بند|new option|خيار جديد/,
+  );
+});
+
+test("features and performance work keep their offline context in both languages", () => {
+  const path = "modules/gradebook/src/hooks.ts";
+  history(
+    record("feat: support saving grades offline (#71)", "", path),
+    record("feat: support saving grades (#72)", "", path),
+    record("perf: save grades offline (#73)", "", path),
+    record("perf: save grades (#74)", "", path),
+  );
+  const { highlights } = getUpdates();
+  expect(highlights.map((h) => h.kind)).toEqual(["new", "new", "improved", "improved"]);
+  expect(highlights.map((h) => h.en.detail.includes("without an internet connection"))).toEqual([
+    true,
+    false,
+    true,
+    false,
+  ]);
+  expect(highlights.map((h) => h.ar.detail.includes("دون اتصال بالإنترنت"))).toEqual([
+    true,
+    false,
+    true,
+    false,
+  ]);
+});
+
+test("recognizes class registers and the staff projects board without confusing technical terms", () => {
+  history(
+    record("fix: register service worker (#81)", "", "apps/web/src/service-worker.ts"),
+    record("fix: save the class register (#82)", "", "apps/web/src/main.tsx"),
+    record("fix: projects board (#83)", "", "modules/projects/src/board.tsx"),
+    record("fix: query projection (#84)", "", "apps/server/src/db/query.ts"),
+  );
+  expect(getUpdates().highlights).toMatchObject([
+    { prs: [82], en: { title: "Attendance" } },
+    {
+      prs: [83],
+      en: { detail: expect.stringContaining("school projects") },
+      ar: { detail: expect.stringContaining("مشاريع المدرسة") },
+    },
+  ]);
+});
+
 test("honors the exact backfill boundary and counts each reviewed source on its own merge day", () => {
   file("highlights.json", [{ ...note, prs: [70, 500] }]);
   file("notes/951.json", note);
