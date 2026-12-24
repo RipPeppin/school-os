@@ -227,10 +227,10 @@ export function createOfflineQueue(options: {
 
   /** Tells the person which of their marks the school left out; the rest of the save is in. */
   const reportChanged = (change: QueuedChange, answer: unknown) => {
-    const ids = Changed.safeParse(answer).data?.changed ?? [];
+    const ids = new Set(Changed.safeParse(answer).data?.changed);
     // As it is now: a mark may have been corrected in flight.
     const current = mine().find((c) => c.key === change.key) ?? change;
-    const left = onlyEntries(current, (e) => ids.includes(e.studentId));
+    const left = onlyEntries(current, (e) => ids.has(e.studentId));
     // Sent again after the page closed too early, it gets the same answer: one notice is enough.
     if (left && !refusals.get().some((r) => r.change.key === left.key))
       refusals.update((list) => [...list, { change: left, kind: "recordChanged" }]);

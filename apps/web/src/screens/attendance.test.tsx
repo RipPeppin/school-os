@@ -2,6 +2,7 @@
 import { PersonId, SectionId, type AttendanceStatus } from "@school-os/contract";
 import { act } from "react";
 import { expect, it, onTestFinished } from "vitest";
+import { z } from "zod";
 import {
   click,
   DEMO,
@@ -289,6 +290,9 @@ describeServer("a register two people have open", () => {
     await waitFor(() => !queryText("Already saved as"), "the note to go");
   });
 
+  const Left = z.object({
+    entries: z.array(z.object({ studentId: z.string(), status: z.string() })),
+  });
   /** The office's register open and, by default, everyone present; `elsewhere` marks from another device. */
   async function officeOffline(taken = true) {
     const { school, path, read, take } = await groupRegister("office");
@@ -332,7 +336,7 @@ describeServer("a register two people have open", () => {
           .refused()
           .map((r) => [
             r.kind,
-            (r.change.input as { entries: Entries }).entries.map((e) => [e.studentId, e.status]),
+            Left.parse(r.change.input).entries.map((e) => [e.studentId, e.status]),
           ]),
     };
   }

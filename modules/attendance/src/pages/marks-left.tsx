@@ -21,7 +21,7 @@ export function MarksLeft({ input }: { input: unknown }) {
           longDate(date),
         ].join(" · ")}
       </span>
-      <p>{t("attendance.left.why")}</p>
+      <span>{t("attendance.left.why")}</span>
       <ul>
         {marks.map(({ studentId, status, student }) => {
           const mark = t(`attendance.status.${status}`);

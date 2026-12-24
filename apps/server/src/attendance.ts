@@ -426,7 +426,7 @@ export const attendance = {
     if (input.entries.length === 0) return { saved: 0 };
 
     const ids = input.entries.map((e) => e.studentId);
-    const { taken, toAlert } = await db.transaction(async (tx) => {
+    const { answer, toAlert } = await db.transaction(async (tx) => {
       // Saves of one register take turns (a double click), so the second sees the first's marks and
       // doesn't alert families again.
       await tx
@@ -439,7 +439,7 @@ export const attendance = {
         .from(m)
         .where(and(eq(m.sectionId, section.id), inArray(m.studentId, ids), eq(m.date, day)));
       const { entries, taken } = toSave(input.entries, before);
-      if (entries.length === 0) return { taken, toAlert: [] };
+      if (entries.length === 0) return { answer: taken, toAlert: [] };
       const marks = entries.map((e) => ({
         schoolId,
         studentId: e.studentId,
@@ -479,7 +479,7 @@ export const attendance = {
         const old = before.find((r) => r.studentId === e.studentId);
         return alerting(e.status) && old?.status !== e.status;
       });
-      return { taken, toAlert: alerts.map((e) => e.studentId) };
+      return { answer: taken, toAlert: alerts.map((e) => e.studentId) };
     });
     if (toAlert.length > 0) {
       // No absence notice about a student who has left the school (issue 925).
@@ -521,7 +521,7 @@ export const attendance = {
         }
       }
     }
-    return taken;
+    return answer;
   }),
 
   absencesToday: os.attendance.absencesToday.handler(async ({ context }) => {
