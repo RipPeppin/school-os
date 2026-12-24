@@ -720,7 +720,7 @@ describePostgres("saves from an older editor on PostgreSQL", () => {
     const later = { days: [3, 1], startsAt: 930, endsAt: 990 };
     const off = (await stored()).version;
     await principal.groups.save({ ...form, id, schedule: later, version: off });
-    expect((await stored()).calledOff.map((off) => off.date)).toEqual([date]);
+    expect((await stored()).calledOff.map((day) => day.date)).toEqual([date]);
     const hours = (await stored()).version;
     await principal.groups.putBack({ id, changeId: "readers-off" });
     const back = await stored();
