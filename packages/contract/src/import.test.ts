@@ -229,9 +229,38 @@ describe("re-running an import", () => {
     access: [],
   };
   const known = {
-    refs: [{ kind: "person" as const, source: "csv", sourceId: "S-1", recordId: yusuf.id }],
+    refs: [
+      { kind: "person" as const, source: "csv", sourceId: "S-1", recordId: yusuf.id },
+      {
+        kind: "person" as const,
+        source: "csv-guardian",
+        sourceId: `${yusuf.id}/huda najjar`,
+        recordId: huda.id,
+      },
+    ],
     families: [{ id: "f-1", studentIds: [yusuf.id], guardianIds: [huda.id] }],
+    links: [{ guardianId: huda.id, studentId: yusuf.id }],
   };
+  /** What a finished import leaves here, for these children and parents in one family. */
+  const after = (file: string, children: Person[], parents: Person[]) => {
+    const links = parents.flatMap((g) =>
+      children.map((s) => ({ guardianId: g.id, studentId: s.id })),
+    );
+    const families = [
+      { id: "f-1", studentIds: children.map((s) => s.id), guardianIds: parents.map((g) => g.id) },
+    ];
+    const plan = importPlanFor(file, [], {});
+    const refs = plan.families.flatMap((fam) =>
+      importRefsFor(
+        fam,
+        children.map((s) => s.id),
+        parents.map((g) => g.id),
+      ),
+    );
+    return { refs, families, links };
+  };
+  const changing = (plan: ReturnType<typeof importPlanFor>) =>
+    plan.changes.filter((c) => c.action !== "skip");
 
   it("updates a student found by source ID instead of adding them again", () => {
     const file = withId("S-1,Yusuf,Najjar,4,Huda,Najjar,huda@example.org,");
@@ -243,9 +272,162 @@ describe("re-running an import", () => {
       guardians: [{ existingId: "p-huda" }],
     });
     expect(plan.changes).toEqual([
-      { line: 2, record: "student", action: "update", name: "Yusuf Najjar" },
+      { line: 2, record: "student", action: "update", name: "Yusuf Najjar", gradeLevel: 4 },
       { line: 2, record: "guardian", action: "skip", name: "Huda Najjar", reason: "alreadyHere" },
     ]);
+  });
+
+  it("lists nothing to do for the file it just imported, and a mixed file's real changes only", () => {
+    const maryam: Person = { ...yusuf, id: PersonId.parse("p-maryam"), givenName: "Maryam" };
+    const rows = [
+      "S-1,Yusuf,Najjar,3,Huda,Najjar,huda@example.org,",
+      "S-2,Maryam,Najjar,3,Huda,Najjar,huda@example.org,",
+    ];
+    const people = [yusuf, maryam, huda];
+    const here = after(withId(...rows), [yusuf, maryam], [huda]);
+    expect(changing(importPlanFor(withId(...rows), people, {}, here))).toEqual([]);
+
+    const mixed = withId(
+      ...rows,
+      "S-1,Yusuf,Najjar,3,Omar,Najjar,huda@example.org,",
+      "S-3,Idris,Okafor,1,Chidi,Okafor,chidi@example.org,",
+      "S-4,,Okafor,1,,,,",
+    );
+    const plan = importPlanFor(mixed, people, {}, here);
+    expect(changing(plan).map((c) => [c.line, c.record, c.action, c.name, c.child])).toEqual([
+      [4, "guardian", "create", "Omar Najjar", undefined],
+      // One family's parents are linked to all its children, so both are named.
+      [4, "link", "create", "Omar Najjar", "Yusuf Najjar"],
+      [4, "link", "create", "Omar Najjar", "Maryam Najjar"],
+      [5, "family", "create", "Okafor family", undefined],
+      [5, "student", "create", "Idris Okafor", undefined],
+      [5, "guardian", "create", "Chidi Okafor", undefined],
+    ]);
+    expect(plan.rowsSkipped).toEqual([{ line: 6, code: "noStudentName" }]);
+  });
+
+  it("lists a new link between a parent and a child who are both here, and only the missing one", () => {
+    const maryam: Person = { ...yusuf, id: PersonId.parse("p-maryam"), givenName: "Maryam" };
+    const file = withId(
+      "S-1,Yusuf,Najjar,3,Huda,Najjar,huda@example.org,",
+      "S-2,Maryam,Najjar,3,Huda,Najjar,huda@example.org,",
+    );
+    const here = after(file, [yusuf, maryam], [huda]);
+    const link = {
+      line: 3,
+      record: "link",
+      action: "create",
+      name: "Huda Najjar",
+      child: "Maryam Najjar",
+      flag: "newLink",
+    };
+    const people = [yusuf, maryam, huda];
+    const missing = { ...here, links: here.links.slice(0, 1) };
+    expect(changing(importPlanFor(file, people, {}, missing))).toEqual([link]);
+    // Without the parent role she can't see either child, so the import gives her both.
+    const staff: Person[] = [yusuf, maryam, { ...huda, roles: ["teacher"] }];
+    expect(changing(importPlanFor(file, staff, {}, here))).toEqual([
+      { ...link, line: 2, child: "Yusuf Najjar" },
+      link,
+    ]);
+  });
+
+  it("lists a child who joins their brother's family, when their parent is linked to both", () => {
+    const maryam: Person = { ...yusuf, id: PersonId.parse("p-maryam"), givenName: "Maryam" };
+    const file = withId(
+      "S-1,Yusuf,Najjar,3,Huda,Najjar,huda@example.org,",
+      "S-2,Maryam,Najjar,3,Huda,Najjar,huda@example.org,",
+    );
+    const families = [
+      { id: "f-1", studentIds: [yusuf.id], guardianIds: [huda.id] },
+      { id: "f-2", studentIds: [maryam.id], guardianIds: [huda.id] },
+    ];
+    const here = { ...after(file, [yusuf, maryam], [huda]), families };
+    expect(changing(importPlanFor(file, [yusuf, maryam, huda], {}, here))).toEqual([
+      { line: 3, record: "family", action: "update", name: "Maryam Najjar", reason: "joinsFamily" },
+    ]);
+  });
+
+  it("updates a child on several rows once, from the last row that changes them", () => {
+    const homes = ["Huda,Najjar,huda@", "Sami,Haddad,sami@", "Omar,Okafor,omar@"];
+    for (const [grades, line, gradeLevel] of [
+      [[4, 4], 3, 4],
+      [[5, 6], 3, 6],
+      [[5, 6, 5], 4, 5],
+      // A row with what is already here changes nothing.
+      [[5, 3], 2, 5],
+    ] as const) {
+      const file = withId(...grades.map((g, i) => `S-1,Yusuf,Najjar,${g},${homes[i]}example.org,`));
+      const plan = importPlanFor(file, [yusuf, huda], {}, known);
+      expect(plan.families).toHaveLength(grades.length);
+      expect(plan.changes.filter((c) => c.record === "student")).toEqual([
+        { line, record: "student", action: "update", name: "Yusuf Najjar", gradeLevel },
+      ]);
+      expect(plan.updates).toEqual([
+        { id: yusuf.id, givenName: "Yusuf", familyName: "Najjar", gradeLevel },
+      ]);
+    }
+  });
+
+  it("names people here as they will be after the import, on every line", () => {
+    const names = (plan: ReturnType<typeof importPlanFor>) =>
+      plan.changes.map((c) => [c.record, c.reason, c.name, c.child]);
+    // The email is Huda Najjar's.
+    const other = "Huda,Okafor,huda@example.org,";
+    const teacher: Person = { ...huda, roles: ["teacher"] };
+    expect(names(importPlanFor(withId(`S-8,Amal,Okafor,1,${other}`), [teacher], {}))).toEqual([
+      ["family", undefined, "Okafor family", undefined],
+      ["student", undefined, "Amal Okafor", undefined],
+      ["guardian", "becomesParent", "Huda Najjar", undefined],
+    ]);
+    // Joining a family, in a family read before the row that renames the child.
+    const maryam: Person = { ...yusuf, id: PersonId.parse("p-maryam"), givenName: "Maryam" };
+    const file = withId(
+      `S-1,Yusuf,Najjar,3,${other}`,
+      `S-2,Maryam,Najjar,3,${other}`,
+      "S-2,Miriam,Najjar,3,Sami,Haddad,sami@example.org,",
+    );
+    const here = {
+      refs: [
+        ...known.refs,
+        { kind: "person" as const, source: "csv", sourceId: "S-2", recordId: maryam.id },
+      ],
+      families: known.families,
+      links: [...known.links, { guardianId: huda.id, studentId: maryam.id }],
+    };
+    expect(names(importPlanFor(file, [yusuf, maryam, huda], {}, here))).toEqual([
+      ["student", "matched", "Yusuf Najjar", undefined],
+      ["student", undefined, "Miriam Najjar", undefined],
+      ["guardian", "alreadyHere", "Huda Najjar", undefined],
+      ["family", "joinsFamily", "Miriam Najjar", undefined],
+      ["family", undefined, "Haddad family", undefined],
+      ["guardian", undefined, "Sami Haddad", undefined],
+      ["link", undefined, "Sami Haddad", "Miriam Najjar"],
+    ]);
+  });
+
+  it("lists someone here who becomes a parent once, by a link when there is one", () => {
+    const teacher: Person = { ...huda, roles: ["teacher"] };
+    const first = "S-8,Amal,Najjar,1,Huda,Najjar,huda@example.org,";
+    const role = {
+      line: 2,
+      record: "guardian",
+      action: "update",
+      name: "Huda Najjar",
+      reason: "becomesParent",
+    };
+    const plan = importPlanFor(withId(first), [teacher], {});
+    expect(changing(plan).filter((c) => c.record !== "family")).toEqual([
+      { line: 2, record: "student", action: "create", name: "Amal Najjar" },
+      role,
+    ]);
+    expect(plan.newParents).toEqual([huda.id]);
+    // The link to a child already here says it.
+    const both = withId(first, "S-1,Yusuf,Najjar,3,Huda,Najjar,huda@example.org,");
+    const linking = importPlanFor(both, [yusuf, teacher], {}, { refs: known.refs });
+    expect(linking.changes.filter((c) => c.reason === "becomesParent")).toEqual([]);
+    expect(linking.changes.filter((c) => c.record === "link")).toHaveLength(1);
+    expect(linking.newParents).toEqual([huda.id]);
   });
 
   it("flags an update to a student edited in school-os since their last import", () => {
@@ -256,6 +438,7 @@ describe("re-running an import", () => {
       record: "student",
       action: "update",
       name: "Yusuf Najjar",
+      gradeLevel: 4,
       flag: "editedSinceImport",
     });
   });
@@ -325,12 +508,18 @@ describe("re-running an import", () => {
     const file = withId("S-7,Yusuf,Najjar,3,Huda,Najjar,huda@example.org,");
     const { uncertain } = proposeFamilies(readRows(file).rows, [yusuf, huda]);
     const dup = uncertain.find((u) => u.kind === "possibleDuplicate")!;
-    const plan = importPlanFor(file, [yusuf, huda], { [dup.id]: "same" });
+    const plan = importPlanFor(
+      file,
+      [yusuf, huda],
+      { [dup.id]: "same" },
+      { families: known.families, links: known.links },
+    );
     const [fam] = plan.families;
     expect(fam!.students).toEqual([expect.objectContaining({ existingId: yusuf.id })]);
-    expect(plan.changes).toContainEqual(
-      expect.objectContaining({ record: "student", action: "skip", reason: "unchanged" }),
-    );
+    // Nothing about him changes, but his ID in the file is stored, so the import has work to do.
+    expect(changing(plan)).toEqual([
+      { line: 2, record: "student", action: "update", name: "Yusuf Najjar", reason: "matched" },
+    ]);
     const refs = importRefsFor(fam!, [yusuf.id], [huda.id]);
     expect(refs).toContainEqual({
       kind: "person",
@@ -357,9 +546,10 @@ describe("re-running an import", () => {
 
     const { uncertain } = proposeFamilies(readRows(file).rows, people, refs, families);
     expect(uncertain).toEqual([]);
-    const again = importPlanFor(file, people, {}, { refs, families });
+    const links = [yusuf, maryam].map((s) => ({ guardianId: huda.id, studentId: s.id }));
+    const again = importPlanFor(file, people, {}, { refs, families, links });
     expect(again.families[0]!.existingFamilyId).toBe("f-1");
-    expect(again.changes.filter((c) => c.action === "create")).toEqual([]);
+    expect(changing(again)).toEqual([]);
   });
 
   it("remembers a same student with no student ID, so the next run matches them without asking", () => {

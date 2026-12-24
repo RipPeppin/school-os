@@ -8,6 +8,7 @@ import {
   click,
   DEMO,
   describeServer,
+  fakeSchool,
   findButton,
   findText,
   queryText,
@@ -48,14 +49,37 @@ describeServer("importing students and families", () => {
     for (const group of groups()) await click(group.querySelector("button")!);
     expect(queryText("more to import")).toBe(false);
     await click(check()!);
-    await findButton(/^Import \d+ students?$/);
+    await findButton(/^Import \d+ changes?$/);
 
     // Changing a decision throws the checked plan away, so the import can't run on a stale one.
     await click(groups()[0]!.querySelectorAll("button")[1]!);
-    expect(buttons(/^Import \d+ students?$/)).toHaveLength(0);
+    expect(buttons(/^Import \d+ changes?$/)).toHaveLength(0);
     await click(check()!);
-    await click(await findButton(/^Import \d+ students?$/));
+    await click(await findButton(/^Import \d+ changes?$/));
     await findText("Import finished");
+  });
+
+  it("asks about a student someone else added since the file was read", async () => {
+    await renderApp("/import", DEMO.office);
+    const header = COLUMNS.join(",");
+    const parent = "Rima,Sabbagh,rima.s@example.com,";
+    await upload(header, [`N-1,Nabil,Sabbagh,3,${parent}`, `N-2,Lina,Sabbagh,5,${parent}`]);
+    await findText("2 students are ready to import");
+    await fakeSchool(DEMO.principal).client.imports.commit({
+      csv: [header, `OTHER-1,Nabil,Sabbagh,3,${parent}`].join("\n"),
+      decisions: {},
+    });
+
+    await click(await findButton("Check what will happen"));
+    await findText("Decide 1 more to import.");
+    expect(queryText("Nothing to import")).toBe(false);
+    expect(buttons(/^Import( \d+ changes?)?$/, document.querySelector("main")!)).toHaveLength(0);
+    // The answer stays on the page, and the next check has something to do.
+    await click(await findButton("Same student"));
+    await click(await findButton("Check what will happen"));
+    await click(await findButton("Import 2 changes"));
+    await findText("Import finished");
+    await findText("1 student added");
   });
 
   it("asks for a column it can't find by name, and remembers the choice", async () => {

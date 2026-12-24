@@ -108,7 +108,7 @@ test("the office imports students, a teacher, a class and its list, and fixes ea
   await check.click();
   await expect(plan(office, "Students")).toHaveText(["3", "0", "0"]);
   await expect(plan(office, "Parents")).toHaveText(["2", "0", "0"]);
-  await office.getByRole("button", { name: "Import 3 students" }).click();
+  await office.getByRole("button", { name: "Import 7 changes" }).click();
   await finished(
     office,
     "3 students added",
@@ -126,7 +126,7 @@ test("the office imports students, a teacher, a class and its list, and fixes ea
     main.getByText("1 student is ready to import in 1 family.", { exact: true }),
   ).toBeVisible();
   await check.click();
-  await office.getByRole("button", { name: "Import 1 student", exact: true }).click();
+  await office.getByRole("button", { name: "Import 3 changes" }).click();
   await finished(office, "1 student added");
   await office.getByRole("button", { name: "Import another file" }).click();
 
@@ -134,6 +134,31 @@ test("the office imports students, a teacher, a class and its list, and fixes ea
   await choose(office, "students.csv", file);
   await check.click();
   await expect(plan(office, "Students")).toHaveText(["0", "0", "3"]);
+  const importNothing = office.getByRole("button", { name: "Import", exact: true });
+  const nothing = main.getByRole("status").filter({ hasText: "Nothing to import" });
+  await expect(importNothing).toBeDisabled();
+  await expect(nothing).toBeVisible();
+  await office.getByRole("button", { name: "Choose another file" }).click();
+
+  // Waleed is Jumana's parent too, and both are here: the check names the pair before he can see her records.
+  const link = csv(header, `${f.id(1)},Jumana,${f.name},5,Waleed,${f.name},${f.email("waleed")},`);
+  await choose(office, "links.csv", link);
+  await office.getByRole("button", { name: "Add anyway" }).click();
+  await check.click();
+  await expect(plan(office, "Students")).toHaveText(["0", "0", "1"]);
+  await expect(plan(office, "Parent links")).toHaveText(["1", "0", "0"]);
+  await expect(
+    main.getByText(
+      /^Line 2: .?Waleed .+, as a parent of .?Jumana \S+ · this parent will be able to see/,
+    ),
+  ).toBeVisible();
+  await office.getByRole("button", { name: "Import 1 change" }).click();
+  await finished(office, "1 link added between a parent and a child already here");
+  await office.getByRole("button", { name: "Import another file" }).click();
+  await choose(office, "links.csv", link);
+  await check.click();
+  await expect(importNothing).toBeDisabled();
+  await expect(nothing).toBeVisible();
   await office.getByRole("button", { name: "Choose another file" }).click();
 
   // Staff: a wrong address is left out, the new teacher is added.
@@ -476,7 +501,7 @@ test("on an Arabic phone the office imports a family and is told which row to fi
     "السطر 3",
   );
   await office.getByRole("button", { name: "تحقّق مما سيحدث" }).tap();
-  await office.getByRole("button", { name: "استورد طالبًا واحدًا" }).tap();
+  await office.getByRole("button", { name: "استورد 3 تغييرات" }).tap();
   await expect(main.getByRole("heading", { name: "اكتمل الاستيراد" })).toBeVisible();
   await expect(main.getByText("أُضيف طالب واحد", { exact: true })).toBeVisible();
   await expect(office.getByRole("button", { name: "نزّل الصفوف المستبعدة" })).toBeVisible();

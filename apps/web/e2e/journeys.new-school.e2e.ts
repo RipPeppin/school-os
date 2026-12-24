@@ -5,7 +5,6 @@ import {
   CLASS_LIST,
   CLASSES,
   csv,
-  finished,
   GRADES,
   importAll,
   STAFF,
@@ -161,10 +160,12 @@ test("a school with only a Principal moves in from files, teaches a day and take
     ["Students", "0", "0", "3"],
     ["Parents", "0", "0", "2"],
     ["Families", "0", "0", "0"],
+    ["Parent links", "0", "0", "0"],
   ]);
-  // This one can still be pressed, and adds nobody.
-  await principal.getByRole("button", { name: "Import 3 students" }).click();
-  await finished(principal, "0 students added", "0 parents added", "0 families added");
+  await expect(principal.getByRole("button", { name: "Import", exact: true })).toBeDisabled();
+  await expect(
+    principal.getByRole("status").filter({ hasText: "Nothing to import: this file changes" }),
+  ).toBeVisible();
   for (const [name, file, ...plan] of [
     ["Staff", staff, ["Staff", "0", "0", "1"]],
     ["Classes", classes, ["Classes", "0", "0", "1"]],

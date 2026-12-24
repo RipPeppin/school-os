@@ -8,8 +8,8 @@ import { SectionId } from "../schemas.ts";
 
 /** The largest import file (owner, 2026-12-10), in UTF-8 bytes. */
 export const MAX_IMPORT_BYTES = 20 * 1024 * 1024;
-/** Why the preview points a change out: edited in school-os since the last import, or a closed period's grade. */
-const Flag = z.enum(["editedSinceImport", "closedPeriod"]).optional();
+/** Why the preview points a change out: edited in school-os since the last import, a closed period's grade, or a parent who gets access to a child already here. */
+const Flag = z.enum(["editedSinceImport", "closedPeriod", "newLink"]).optional();
 const Decisions = z.record(z.string(), z.enum(DECISIONS));
 const ImportInput = z.object({
   csv: z
@@ -23,9 +23,13 @@ const ImportInput = z.object({
 });
 const Change = z.object({
   line: z.number(),
-  record: z.enum(["student", "guardian", "family"]),
+  record: z.enum(["student", "guardian", "family", "link"]),
   action: z.enum(["create", "update", "skip"]),
   name: z.string(),
+  /** For a link: the child. `name` is the parent. */
+  child: z.string().optional(),
+  /** For a student whose details change: the grade that will be saved. */
+  gradeLevel: z.number().optional(),
   reason: z.enum(IMPORT_REASONS).optional(),
   flag: Flag,
 });
@@ -82,6 +86,8 @@ export const ImportReport = z.object({
   studentsUpdated: z.number(),
   guardiansAdded: z.number(),
   familiesAdded: z.number(),
+  /** New links between a parent and a child who was already here. */
+  linksAdded: z.number(),
   rowsSkipped: z.array(SkippedRow),
 });
 const RecordsInput = ImportInput.extend({
