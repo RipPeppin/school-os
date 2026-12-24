@@ -1,0 +1,12 @@
+{
+  "date": "2026-12-24",
+  "kind": "new",
+  "en": {
+    "title": "Set a student’s last day",
+    "detail": "Staff who manage people can set a student’s last day and see what will happen before saving. Conferences and lunches after that day are cancelled, and Undo takes the change back."
+  },
+  "ar": {
+    "title": "تحديد آخر يوم للطالب",
+    "detail": "يمكن لمن يدير الأشخاص تحديد آخر يوم للطالب ورؤية ما سيحدث قبل الحفظ. تُلغى اللقاءات وطلبات الغداء بعد ذلك اليوم، ويمكن التراجع عن التغيير."
+  }
+}
