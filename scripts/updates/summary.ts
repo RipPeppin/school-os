@@ -11,76 +11,100 @@ const tasks: [RegExp, string, string, string, string][] = [
     /\bmemos?\b/,
     "Weekly memo",
     "المذكرة الأسبوعية",
-    "preparing the weekly memo for families",
-    "إعداد المذكرة الأسبوعية للأسر",
+    "preparing the weekly memo",
+    "إعداد المذكرة الأسبوعية",
   ],
   [
-    /staff[ -]?hub/,
+    /\bstaff[ -]?hub\b/,
     "Staff Hub",
     "ملتقى الموظفين",
     "following a conversation with colleagues",
     "متابعة محادثة مع الزملاء",
   ],
   [
-    /announc/,
+    /\bannouncements?\b/,
     "Announcements",
     "الإعلانات",
     "sharing news with a class or the school",
     "مشاركة الأخبار مع الصف أو المدرسة",
   ],
   [
-    /\bgradebook|\bgrades?\b|\bscores?\b/,
+    /\b(?:gradebook|grades|grading|student scores?|grade categories)\b/,
     "Grades",
     "الدرجات",
     "working with student grades",
     "التعامل مع درجات الطلاب",
   ],
   [
-    /assignments?|homework/,
+    /\b(?:assignments?|homework)\b/,
     "Assignments",
     "الواجبات",
     "managing class assignments",
     "إدارة واجبات الصف",
   ],
-  [/quiz/, "Quizzes", "الاختبارات", "working with class quizzes", "التعامل مع اختبارات الصف"],
   [
-    /messages?|chat/,
+    /\bquiz(?:zes)?\b/,
+    "Quizzes",
+    "الاختبارات",
+    "working with class quizzes",
+    "التعامل مع اختبارات الصف",
+  ],
+  [
+    /\b(?:(?:class|direct|private|school) messages?|messages? (?:to|from) (?:families|parents|students|teachers)|chats?)\b/,
     "Messages",
     "الرسائل",
     "exchanging messages at school",
     "تبادل الرسائل في المدرسة",
   ],
   [
-    /report card/,
+    /\breport cards?\b/,
     "Report cards",
     "الشهادات",
     "reviewing a student’s report card",
     "مراجعة شهادة الطالب",
   ],
-  [/students?|roster/, "Students", "الطلاب", "finding student records", "البحث عن سجلات الطلاب"],
-  [/lunch|cafeteria/, "Lunch", "الغداء", "managing school lunches", "إدارة وجبات المدرسة"],
   [
-    /conferences?/,
+    /\b(?:student (?:records?|profiles?|directory|list)|page for each student)\b/,
+    "Students",
+    "الطلاب",
+    "finding student records",
+    "البحث عن سجلات الطلاب",
+  ],
+  [
+    /\b(?:lunch(?:es)?|cafeteria)\b/,
+    "Lunch",
+    "الغداء",
+    "managing school lunches",
+    "إدارة وجبات المدرسة",
+  ],
+  [
+    /\bconferences?\b/,
     "Family meetings",
     "لقاءات الأسر",
     "planning meetings with families",
     "تنظيم اللقاءات مع الأسر",
   ],
   [
-    /calendar/,
+    /\bcalendars?\b/,
     "Calendar",
     "التقويم",
     "checking upcoming school events",
     "متابعة الفعاليات المدرسية القادمة",
   ],
   [
-    /discussions?/,
+    /\bdiscussions?\b/,
     "Discussions",
     "المناقشات",
     "taking part in a class discussion",
     "المشاركة في نقاش الصف",
   ],
-  [/surveys?/, "Surveys", "الاستبيانات", "collecting feedback in a survey", "جمع الآراء عبر استبيان"],
+  [
+    /\bsurveys?\b/,
+    "Surveys",
+    "الاستبيانات",
+    "collecting feedback in a survey",
+    "جمع الآراء عبر استبيان",
+  ],
   [
     /\b(?:projects|project board|(?:staff|school) project)\b/,
     "Projects",
@@ -89,37 +113,49 @@ const tasks: [RegExp, string, string, string, string][] = [
     "متابعة مشاريع المدرسة مع الزملاء",
   ],
   [
-    /rubrics?/,
+    /\brubrics?\b/,
     "Rubrics",
     "سلالم التقدير",
     "assessing work with a rubric",
     "تقييم العمل باستخدام سلم تقدير",
   ],
-  [/standards?/, "Standards", "المعايير", "tracking curriculum standards", "متابعة معايير المنهج"],
-  [/\bunits?\b/, "Units", "الوحدات", "organizing lessons into units", "تنظيم الدروس في وحدات"],
   [
-    /alerts?|notifications?/,
+    /\b(?:curriculum standards?|standards picker|standard sets?)\b/,
+    "Standards",
+    "المعايير",
+    "tracking curriculum standards",
+    "متابعة معايير المنهج",
+  ],
+  [
+    /\b(?:lesson units?|units? of study|unit plans?)\b/,
+    "Units",
+    "الوحدات",
+    "organizing lessons into units",
+    "تنظيم الدروس في وحدات",
+  ],
+  [
+    /\b(?:emergency alerts?|school notifications?)\b/,
     "School notices",
     "إشعارات المدرسة",
     "receiving school notices",
     "تلقي إشعارات المدرسة",
   ],
   [
-    /sign[ -]?in|login/,
+    /\b(?:sign(?:ing)?[ -]in|signin|log(?:ging)?[ -]in|login)\b/,
     "Sign in",
     "تسجيل الدخول",
     "signing in to a school account",
     "تسجيل الدخول إلى حساب المدرسة",
   ],
   [
-    /home\b/,
+    /\bhome (?:screen|page|dashboard)\b/,
     "Home",
     "الرئيسية",
     "checking the school day on Home",
     "متابعة اليوم الدراسي في الصفحة الرئيسية",
   ],
   [
-    /school[ -]?settings/,
+    /\bschool[ -]?settings\b/,
     "School settings",
     "إعدادات المدرسة",
     "setting school preferences",
@@ -127,32 +163,58 @@ const tasks: [RegExp, string, string, string, string][] = [
   ],
 ];
 
-const actions: [RegExp, string, string][] = [
-  [/\bexport/, "exporting", "تصدير"],
-  [/\bimport(?:ing|s)?\b/, "importing", "استيراد"],
-  [/\bprint/, "printing", "طباعة"],
-  [/\bsearch/, "searching", "البحث في"],
-  [/\bfilter/, "filtering", "تصفية"],
-  [/\bsav(?:e|ing)/, "saving", "حفظ"],
-  [/\bedit/, "editing", "تعديل"],
-  [/\bsend/, "sending", "إرسال"],
-  [/\bload/, "loading", "تحميل"],
-  [/\bview/, "viewing", "عرض"],
+const actions: [string, RegExp, string, string][] = [
+  ["Attendance", /\bsav(?:e|ing)\b/, "saving attendance", "حفظ الحضور"],
+  [
+    "Attendance",
+    /\b(?:export(?:ing)? attendance|attendance export)\b/,
+    "exporting attendance",
+    "تصدير الحضور",
+  ],
+  ["Attendance", /\bload(?:ing)? attendance\b/, "loading attendance", "تحميل سجل الحضور"],
+  ["Grades", /\bsav(?:e|ing)\b/, "saving grades", "حفظ الدرجات"],
+  ["Grades", /\b(?:export(?:ing)? grades|grades export)\b/, "exporting grades", "تصدير الدرجات"],
+  ["Grades", /\b(?:import(?:ing)? grades|grades import)\b/, "importing grades", "استيراد الدرجات"],
+  [
+    "Staff Hub",
+    /\bsend(?:ing)? (?:a reply|replies)\b/,
+    "sending replies in Staff Hub",
+    "إرسال الردود في ملتقى الموظفين",
+  ],
+  ["Surveys", /\bsurvey results\b/, "viewing survey results", "عرض نتائج الاستبيان"],
+  ["Surveys", /\bstudent surveys?\b/, "collecting feedback from students", "جمع آراء الطلاب"],
 ];
 
 export function summarize(type: string, title: string, files: string[]) {
   const words = title.toLowerCase();
-  const paths = files.join(" ").toLowerCase();
-  const task =
-    tasks.find(([match]) => match.test(words)) ?? tasks.find(([match]) => match.test(paths));
+  if (
+    /\b(?:workers?|change[ -]?logs?|passwords?|tokens?|database|migrations?|schema|caches?|unit tests?)\b/.test(
+      words,
+    )
+  )
+    return undefined;
+  const subject = words
+    .replace(/\b(?:error|success|status|validation|warning|system|toast) messages?\b/g, "")
+    .replace(/\bgrades?[ -](?:levels?|\d+|k)\b/g, "");
+  const matches = tasks.filter(([match]) => match.test(subject));
+  if (matches.length > 1) return undefined;
+  // A path alone is weak evidence. Require one module and an action we know it supports.
+  let task = matches[0];
+  if (!task) {
+    if (subject !== words) return undefined;
+    const module = /^modules\/([^/]+)\/src\//.exec(files[0] ?? "")?.[1];
+    if (!module || !files.every((file) => file.startsWith("modules/" + module + "/src/")))
+      return undefined;
+    task = tasks.find(([match]) => match.test(module));
+  }
   if (!task) return undefined;
   const [, en, ar, activity, activityAr] = task;
-  const action = actions.find(([match]) => match.test(words));
+  const action = actions.find(([area, match]) => area === en && match.test(subject));
+  if (!matches.length && !action) return undefined;
   const offline = /\boffline\b/.test(words);
-  const taskEn = action ? action[1] + " " + en.toLowerCase() : activity;
+  const taskEn = action?.[2] ?? activity;
   const what = taskEn + (offline ? " without an internet connection" : "");
-  const whatAr =
-    (action ? action[2] + " " + ar : activityAr) + (offline ? " دون اتصال بالإنترنت" : "");
+  const whatAr = (action?.[3] ?? activityAr) + (offline ? " دون اتصال بالإنترنت" : "");
   const note = (kind: "fixed" | "improved" | "new", detail: string, detailAr: string) => ({
     kind,
     en: { title: en, detail },
