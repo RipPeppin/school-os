@@ -29,6 +29,7 @@ import {
 import * as audit from "./audit.ts";
 import { addDays, school, schoolNow as stamp, schoolToday } from "./clock.ts";
 import { conferenceMeetings } from "./conferences.ts";
+import { noteEventChange } from "./memo-changes.ts";
 import { peopleById, sectionsWhere } from "./core.ts";
 import { studentDueDates } from "./assignments.ts";
 import { shared } from "./db/share.ts";
@@ -422,6 +423,8 @@ export const calendar = {
             .values({ ...values, id: `event-${crypto.randomUUID()}`, schoolId: context.schoolId })
             .returning();
       const saved = mustExist(row);
+      // A sent memo item follows its event: the change waits from now (issue 859).
+      await noteEventChange(tx, saved.id);
       return {
         result: toEvent(saved),
         audit: {
@@ -440,6 +443,7 @@ export const calendar = {
     return audit.change(context.db, async (tx) => {
       const before = await schoolEventOf(tx, input.id);
       await tx.delete(t.calendarEvent).where(eq(t.calendarEvent.id, before.id));
+      await noteEventChange(tx, before.id);
       return {
         result: { id: before.id },
         audit: {

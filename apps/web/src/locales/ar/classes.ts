@@ -104,6 +104,7 @@ export const classes = {
     finalGrade: "الدرجة النهائية",
     finalGradeLabel: "الدرجة النهائية لـ {{student}}. اتركها فارغة لاستخدام المعدل.",
     outOf: "من {{points}}",
+    held: "محجوبة عن العائلات",
     cellLabel: "{{student}}، {{item}}",
     missing: "ناقص",
     excused: "معذور",

@@ -2674,7 +2674,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "announcements.remind": "not-logged",
     "memo.week": "read",
     "memo.add": "not-logged",
-    "memo.edit": "not-logged",
+    "memo.edit": "memo.itemChanged",
     "memo.review": "not-logged",
     "memo.remove": "memo.itemRemoved",
     "memo.undo": "memo.itemRestored",
@@ -2834,6 +2834,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     const elsewhere = [
       "closedWork.changed", // Every way work in a closed quarter changes (closed-periods.test.ts).
       "host.accessed", // The admin command line, with staffRole.given for grant-principal.
+      "memo.changeNotified", // The memo sweep, when readers are told of a changed day.
       "permissions.changed", // Written before staff roles replaced permission sets (issue 380).
       "role.removed", // core.setTeacher too, when it takes the role.
     ];
@@ -3465,8 +3466,28 @@ describePostgres("forbidden calls on PostgreSQL", () => {
       body: "x",
       audience: { scope: "staff" },
     });
+    // Only a change to a sent part is logged, so this one goes out first, in a week of its own.
+    const sentWeek = "2027-03-15";
+    const sentPart = await fresh(DEMO.principal).memo.add({
+      weekOf: sentWeek,
+      heading: "Audit edit",
+      body: "x",
+      audience: { scope: "staff" },
+    });
+    await fresh(DEMO.principal).memo.publish({ weekOf: sentWeek });
     const ownChild = (await fresh(DEMO.teacherParent).core.me()).students[0]!.id;
     const writers: Record<string, Writer> = {
+      "memo.edit": {
+        actor: DEMO.principal,
+        call: (c) =>
+          c.memo.edit({
+            id: sentPart.id,
+            heading: "Edited",
+            body: "x",
+            audience: { scope: "staff" },
+          }),
+        subject: sentPart.id,
+      },
       "memo.publish": {
         actor: DEMO.principal,
         call: (c) => c.memo.publish({ weekOf: spareWeek }),

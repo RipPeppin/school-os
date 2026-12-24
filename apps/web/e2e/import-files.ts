@@ -44,7 +44,7 @@ export async function finished(page: Page, ...lines: string[]) {
 
 /**
  * Imports a file that has nothing wrong in it, from `kind`'s first screen, back to that screen.
- * For the records a test needs before its own task.
+ * For the records a test needs before its own task. `students`: how many the file adds.
  */
 export async function importAll(page: Page, kind: string, content: string, students = 0) {
   await page
@@ -54,9 +54,8 @@ export async function importAll(page: Page, kind: string, content: string, stude
   await choose(page, "journey.csv", content);
   if (students) {
     await page.getByRole("button", { name: "Check what will happen" }).click();
-    await page
-      .getByRole("button", { name: `Import ${students} student${students === 1 ? "" : "s"}` })
-      .click();
+    await page.getByRole("button", { name: /^Import \d+ changes?$/ }).click();
+    await finished(page, `${students} student${students === 1 ? "" : "s"} added`);
   } else await pressImport(page);
   await finished(page);
   await expect(page.getByRole("button", { name: "Download the rows left out" })).toHaveCount(0);

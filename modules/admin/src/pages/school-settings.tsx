@@ -183,9 +183,56 @@ function MemoSection() {
           )}
           {check("check", s.check)}
           {check("allStaff", s.allStaff)}
+          <ChangeWait
+            minutes={s.changeWait}
+            disabled={save.isPending}
+            onMinutes={(changeWait) => change({ changeWait })}
+          />
         </div>
       )}
     </PageSection>
+  );
+}
+
+/** How long a changed day waits for more changes before readers are told. */
+function ChangeWait({
+  minutes,
+  disabled,
+  onMinutes,
+}: {
+  minutes: number;
+  disabled: boolean;
+  onMinutes: (minutes: number) => void;
+}) {
+  const { t } = useTranslation();
+  const id = useId();
+  const choices = [...new Set([5, 10, 30, 60, minutes])]
+    .sort((a, b) => a - b)
+    .map((m) => ({ value: String(m), label: t("schoolSettings.memo.minutes", { count: m }) }));
+  return (
+    <Field className="max-w-sm">
+      <FieldLabel htmlFor={id}>{t("schoolSettings.memo.changeWait")}</FieldLabel>
+      <Select
+        items={choices}
+        value={String(minutes)}
+        disabled={disabled}
+        onValueChange={(v) => v && onMinutes(Number(v))}
+      >
+        <SelectTrigger id={id} className="w-full" aria-describedby={`${id}-help`}>
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {choices.map((c) => (
+            <SelectItem key={c.value} value={c.value}>
+              {c.label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      <FieldDescription id={`${id}-help`}>
+        {t("schoolSettings.memo.changeWaitHelp")}
+      </FieldDescription>
+    </Field>
   );
 }
 

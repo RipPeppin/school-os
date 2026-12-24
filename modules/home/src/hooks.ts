@@ -259,15 +259,20 @@ function useRefreshMemo() {
 /** A lost connection or a failed server: the save may or may not have landed. */
 export const unsureSave = (kind: string) => ["network", "server", "unknown"].includes(kind);
 
+const RELOAD_WAIT_MS = 4000;
+
 /**
  * A refusal means something changed: it is fetched before the save counts as failed, so the pop-up
- * says what happened at once.
+ * says what happened at once. A connection that drops meanwhile doesn't hold the save forever.
  */
 function useSaveRefresh() {
   const refresh = useRefreshMemo();
   return {
     onSuccess: refresh,
-    onError: (error: unknown) => (unsureSave(errorKind(error)) ? undefined : refresh()),
+    onError: (error: unknown) =>
+      unsureSave(errorKind(error))
+        ? undefined
+        : Promise.race([refresh(), new Promise((done) => setTimeout(done, RELOAD_WAIT_MS))]),
   };
 }
 
@@ -286,9 +291,10 @@ export function useReviewMemoItem() {
   return useMutation(api.memo.review.mutationOptions({ onSuccess: useRefreshMemo() }));
 }
 
+/** Refreshed after a refusal too: somebody else may have taken it out. */
 export function useRemoveMemoItem() {
   const api = useApi();
-  return useMutation(api.memo.remove.mutationOptions({ onSuccess: useRefreshMemo() }));
+  return useMutation(api.memo.remove.mutationOptions({ onSettled: useRefreshMemo() }));
 }
 
 /** Refreshed after a refusal too: somebody else changed the item, or its memo went out. */

@@ -21,8 +21,9 @@ Import your files in this order, because each file uses records from the files b
 5. Choose the file. If its columns have different names, match each field to a column. School-os remembers your choice for the next time.
 6. For students and families, look at **Needs your decision**. It lists families that school-os is not sure about. School-os joins a family only if you tell it to.
 7. For students, tap **Check what will happen**. For other files, read the summary. It shows how many records school-os will add, update or leave as they are. Nothing is saved yet.
-8. Tap **Import**. If the import fails, school-os saves nothing from that file.
-9. If some rows were left out, tap **Download the rows left out**. Correct them in the spreadsheet and import that file again.
+8. If the check lists parents to look at before you import, read them. Each parent will be able to see the records of the child named with them.
+9. Tap **Import**. If the file changes nothing, you can't tap it. If the import fails, school-os saves nothing from that file.
+10. If some rows were left out, tap **Download the rows left out**. Correct them in the spreadsheet and import that file again.
 
 A new class starts with the school's grade categories, so its teacher can add work at once. In a grades file, use the names of the class's own categories.
 

@@ -13,10 +13,11 @@ import {
 } from "@school-os/contract";
 import { Link } from "@tanstack/react-router";
 import { ChevronLeftIcon, ChevronRightIcon, PlusIcon } from "lucide-react";
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Badge } from "@school-os/ui/components/badge";
 import { Button, buttonVariants } from "@school-os/ui/components/button";
+import { Checkbox } from "@school-os/ui/components/checkbox";
 import {
   Dialog,
   DialogContent,
@@ -80,6 +81,9 @@ type Week = {
   schedule?: MemoSchedule | undefined;
 };
 
+/** A sent part this reader had and no longer has: no text, and a heading only if one was chosen. */
+type TakenOut = { id: string; heading?: string | undefined; on?: string | undefined };
+
 /**
  * The weekly memo (issue 481). Readers get the published items meant for them, laid out the same
  * every week and printable. Contributors add items and follow them through review; a reviewer
@@ -130,6 +134,12 @@ export function MemoPage({ initialWeek }: { initialWeek?: string | undefined }) 
   );
   // Your own that a checker took out: you can't put it back, but you hear of it.
   const taken = data.items.filter((i) => i.removed && !i.undo && i.authorId === me.person.id);
+  const goneHint = [
+    gone.some((i) => !isTakenOut(i)) && t("memo.goneHint"),
+    gone.some(isTakenOut) && t("memo.goneHintSent"),
+  ]
+    .filter(Boolean)
+    .join(" ");
   const edit = (item: MemoItem) => setEditing(item);
   const title = t("memo.title", { date: longDate(data.weekOf) });
 
@@ -180,7 +190,7 @@ export function MemoPage({ initialWeek }: { initialWeek?: string | undefined }) 
         </PageSection>
       )}
       {gone.length > 0 && (
-        <PageSection title={t("memo.gone")} description={t("memo.goneHint")}>
+        <PageSection title={t("memo.gone")} description={goneHint}>
           <GoneList items={gone} />
         </PageSection>
       )}
@@ -190,6 +200,8 @@ export function MemoPage({ initialWeek }: { initialWeek?: string | undefined }) 
         onEdit={data.mayReview ? edit : undefined}
         titled={data.mayReview || mine.length > 0}
         forWriters={data.mayReview || data.mayContribute}
+        today={data.today}
+        takenOut={data.takenOut}
       />
 
       {/* On paper: what a reader gets, this week's published items, without the review tools. */}
@@ -218,6 +230,9 @@ export function MemoPage({ initialWeek }: { initialWeek?: string | undefined }) 
     </Page>
   );
 }
+
+/** Taken out after it went out. */
+const isTakenOut = (item: MemoItem) => Boolean(item.removed) && item.status === "published";
 
 /** Waiting for no one: the school checks no items, so it goes out as written, unless it is held. */
 const goesUnchecked = (item: MemoItem, checked: boolean) =>
@@ -463,6 +478,7 @@ function PreviewDialog({ week, onClose }: { week: Week; onClose: () => void }) {
             items={preview.data.items.map((i) =>
               i.button ? { ...i, button: { ...i.button, usable: false } } : i,
             )}
+            takenOut={preview.data.takenOut}
             onEdit={undefined}
             titled={false}
           />
@@ -561,7 +577,7 @@ function ItemList({ items, week, onEdit }: { items: MemoItem[]; week: Week; onEd
           <li
             key={item.id}
             {...target("memo-" + item.id)}
-            className="flex flex-col gap-2 rounded-xl border bg-card p-3"
+            className="flex flex-col gap-2 rounded-xl border bg-card p-3 wrap-anywhere"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <bdi className="font-medium">{item.heading}</bdi>
@@ -706,7 +722,7 @@ function useUndo() {
     const focus = keepFocus(button);
     void undo.mutateAsync({ id: item.id, token: item.undo ?? "" }).then(
       () => {
-        toast.add({ title: t("memo.undone") });
+        toast.add({ title: t(isTakenOut(item) ? "memo.putBackDone" : "memo.undone") });
         focus();
       },
       () => undefined, // `undo.isError` says so.
@@ -724,12 +740,12 @@ function GoneList({ items }: { items: MemoItem[] }) {
       {undo.isError && <ErrorText>{t("memo.undoFailed")}</ErrorText>}
       <ul className="flex flex-col divide-y rounded-xl border bg-card">
         {items.map((item) => (
-          <li key={item.id} className="flex flex-wrap items-center gap-3 p-3">
-            <span className="flex min-w-0 flex-1 flex-col">
+          <li key={item.id} className="flex flex-wrap items-center gap-3 p-3 wrap-anywhere">
+            <span className="flex min-w-0 flex-1 basis-32 flex-col">
               <bdi className="font-medium">{item.heading}</bdi>
               <span className="text-sm text-muted-foreground">
                 {item.removed
-                  ? t("memo.status.removed")
+                  ? t(isTakenOut(item) ? "memo.status.takenOut" : "memo.status.removed")
                   : t("memo.inWeek", { date: longDate(item.weekOf) })}
               </span>
             </span>
@@ -740,7 +756,7 @@ function GoneList({ items }: { items: MemoItem[] }) {
                 disabled={undo.isPending}
                 onClick={(e) => undo.run(item, e.currentTarget)}
               >
-                {t("memo.undo")}
+                {t(isTakenOut(item) ? "memo.putBack" : "memo.undo")}
                 <span className="sr-only">
                   : <bdi>{item.heading}</bdi>
                 </span>
@@ -835,6 +851,8 @@ function PublishedMemo({
   titled,
   printed = false,
   forWriters = false,
+  today,
+  takenOut = [],
 }: {
   items: MemoItem[];
   onEdit: Edit | undefined;
@@ -842,6 +860,9 @@ function PublishedMemo({
   printed?: boolean;
   /** People who write or check parts see who every part is for, on screen and on paper. */
   forWriters?: boolean;
+  /** The school's date, to say "today"; paper and previews name the day instead. */
+  today?: string;
+  takenOut?: TakenOut[];
 }) {
   const { t } = useTranslation();
   const audience = useAudienceLabel();
@@ -860,7 +881,7 @@ function PublishedMemo({
   ].filter((p) => p.items.length > 0);
 
   const body =
-    items.length === 0 ? (
+    items.length === 0 && takenOut.length === 0 ? (
       <p className="text-sm text-muted-foreground">
         {titled ? t("memo.none") : t("memo.nothingForYou")}
       </p>
@@ -896,10 +917,10 @@ function PublishedMemo({
                       ? i.groupName
                       : undefined;
                 return (
-                  <li key={i.id} className="break-inside-avoid">
+                  <li key={i.id} className="break-inside-avoid wrap-anywhere">
                     <article
                       {...target("memo-" + i.id)}
-                      className="flex gap-3 p-4 print:px-0 print:py-2"
+                      className="flex flex-wrap gap-3 p-4 print:px-0 print:py-2"
                     >
                       {day && (
                         <div aria-hidden className="w-11 shrink-0 text-center text-xs">
@@ -908,9 +929,10 @@ function PublishedMemo({
                           <span className="text-muted-foreground">{day.weekday}</span>
                         </div>
                       )}
-                      <div className="flex min-w-0 flex-1 flex-col items-start gap-1.5">
-                        <div className="flex w-full items-start justify-between gap-2">
-                          <ItemHeading dir="auto" className="min-w-0 font-medium">
+                      {/* The basis puts the words under the date where large text leaves no room beside it. */}
+                      <div className="flex min-w-0 flex-1 basis-40 flex-col items-start gap-1.5">
+                        <div className="flex w-full flex-wrap items-start justify-between gap-2">
+                          <ItemHeading dir="auto" className="min-w-0 flex-1 basis-24 font-medium">
                             {i.heading}
                           </ItemHeading>
                           {onEdit && (
@@ -957,8 +979,15 @@ function PublishedMemo({
                             })}
                           </p>
                         )}
+                        {i.notOn && (
+                          <p className="text-sm">{t("memo.notOn", { date: longDate(i.notOn) })}</p>
+                        )}
                         {i.editedAt && (
-                          <p className="text-xs text-muted-foreground">{t("memo.updated")}</p>
+                          <p className="text-xs text-muted-foreground">
+                            {i.editedAt.slice(0, 10) === today
+                              ? t("memo.changedToday")
+                              : t("memo.changedOn", { date: longDate(i.editedAt) })}
+                          </p>
                         )}
                       </div>
                     </article>
@@ -968,6 +997,30 @@ function PublishedMemo({
             </ul>
           </section>
         ))}
+        {takenOut.length > 0 && (
+          <ul className="flex flex-col divide-y rounded-xl border bg-card text-sm wrap-anywhere">
+            {takenOut.map(({ id, heading, on }) => {
+              // Split around the heading so its own direction doesn't reorder the sentence.
+              const [before, after] = t("memo.takenOutNamed", { heading: "\u0000" }).split(
+                "\u0000",
+              );
+              return (
+                <li key={id} className="p-4">
+                  {heading ? (
+                    <>
+                      {before}
+                      <bdi>{heading}</bdi>
+                      {after}
+                    </>
+                  ) : (
+                    t("memo.takenOutItem")
+                  )}
+                  {on && ` ${t("memo.wasOn", { date: longDate(on) })}`}
+                </li>
+              );
+            })}
+          </ul>
+        )}
       </div>
     );
   return titled ? <PageSection title={t("memo.publishedTitle")}>{body}</PageSection> : body;
@@ -1171,6 +1224,16 @@ function ItemDialog({
     item?.when?.kind === "event" ? item.when.event?.startsAt.slice(0, 10) : undefined;
   const linked = useEvents(linkedDay ?? week.weekOf, linkedDay ?? addDays(week.weekOf, 90));
   const [errors, setErrors] = useState<Errors>({});
+  const focused = useRef<number>(undefined);
+  // "Take it out" asks first, in this same pop-up, so what was typed is still here on Cancel.
+  const [asking, setAsking] = useState(false);
+  const backFromAsking = useRef(false);
+  const takenOut = useRef(false);
+  const remove = useRemoveMemoItem();
+  const stopAsking = () => {
+    backFromAsking.current = true;
+    setAsking(false);
+  };
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -1258,20 +1321,28 @@ function ItemDialog({
     !own.isFetching &&
     save.isError &&
     !unsureSave(errorKind(save.error));
+  // This week's page lists what waits in any week, so it can often say where the item is now.
+  const now = useMemoWeek(undefined, moved);
+  const movedTo = moved ? now.data?.items.find((i) => i.id === editing?.id)?.weekOf : undefined;
   const problem = () => {
     if (locked) return t(`memo.locked.${locked}`);
-    if (moved) return t("memo.movedAway");
+    if (moved)
+      return movedTo ? t("memo.movedTo", { date: longDate(movedTo) }) : t("memo.movedAway");
     if (!save.isError) return undefined;
     const kind = errorKind(save.error);
     if (unsureSave(kind)) return t(editing ? "saveProblem.unsure" : "memo.unsureNew");
     // Once the pop-up shows the newer item, its notice at the top says it.
-    if (kind === "recordChanged") return news ? undefined : t("errors.recordChanged");
+    if (kind === "recordChanged") return news ? undefined : t("memo.notReloaded");
     return t("memo.failed");
   };
   const message = problem();
   // The Save button is off while a save runs, so without this keyboard focus falls to the page.
-  // `focus` never changes, so React calls it once: when a save fails, and not on each keystroke.
-  const focusAfterSave = save.isError ? focus : undefined;
+  // Once for each failed save: news that comes later is announced, and never takes focus.
+  const focusAfterSave = (el: HTMLElement | null) => {
+    if (!el || !save.isError || focused.current === save.submittedAt) return;
+    focused.current = save.submittedAt;
+    el.focus();
+  };
   const audiences = [
     { value: "school", label: t("memo.wholeSchool") },
     ...week.gradeLevels.map((g) => ({ value: `grade-${g}`, label: gradeName(g) })),
@@ -1313,52 +1384,81 @@ function ItemDialog({
   ];
 
   return (
-    <Dialog open onOpenChange={(open) => !open && keep()}>
-      <DialogContent className={PHONE_FULL}>
-        <form onSubmit={submit} noValidate className="flex flex-col gap-4">
-          <DialogHeader>
-            <DialogTitle>{editing ? t("memo.editTitle") : t("memo.addTitle")}</DialogTitle>
-            <DialogDescription>
-              {item?.status === "published"
-                ? t("memo.editPublishedHint")
-                : week.mayReview
-                  ? t("memo.reviewerHint")
-                  : week.schedule?.checked === false
-                    ? t("memo.uncheckedHint")
-                    : t("memo.contributorHint")}
-            </DialogDescription>
-          </DialogHeader>
-
-          {!locked && news && (
-            <output
-              ref={focusAfterSave}
-              tabIndex={-1}
-              className="flex min-w-0 flex-col gap-2 rounded-lg border p-3 text-sm wrap-anywhere outline-none"
-            >
-              {state.changed && <p>{t("memo.changedUnder")}</p>}
-              {goneOut && <p>{t("memo.goneOut")}</p>}
-              {sentBack && (
-                <p>
-                  {t("memo.sentBackSince")} <bdi>{live.note}</bdi>
-                </p>
-              )}
-              {clashes.length > 0 && (
-                <>
-                  <p className="font-medium">{t("memo.bothChanged")}</p>
-                  <ul className="flex flex-col gap-1">
-                    {clashes.map((part) => {
-                      const [field, value] = theirs()[part[0]];
-                      return (
-                        <li key={part[0]} className="whitespace-pre-line">
-                          {field}: <bdi>{value}</bdi>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                </>
-              )}
-            </output>
+    <Dialog
+      open
+      // While it is being taken out the pop-up stays: closing wouldn't stop it.
+      onOpenChange={(open) => !open && !remove.isPending && (asking ? stopAsking() : keep())}
+    >
+      <DialogContent
+        className={PHONE_FULL}
+        // The button that opened this went with the item: the page's heading takes the focus.
+        finalFocus={() => (takenOut.current ? pageHeading() : null)}
+      >
+        {asking && item && (
+          <TakeOut
+            item={item}
+            remove={remove}
+            onCancel={stopAsking}
+            onDone={() => {
+              takenOut.current = true;
+              onClose();
+            }}
+          />
+        )}
+        <form onSubmit={submit} noValidate className="flex flex-col gap-4" hidden={asking}>
+          {/* One title at a time: the dialog is named by whichever is showing. */}
+          {!asking && (
+            <DialogHeader>
+              <DialogTitle>{editing ? t("memo.editTitle") : t("memo.addTitle")}</DialogTitle>
+              <DialogDescription>
+                {item?.status === "published"
+                  ? t("memo.editPublishedHint", { count: week.schedule?.changeWait ?? 10 })
+                  : week.mayReview
+                    ? t("memo.reviewerHint")
+                    : week.schedule?.checked === false
+                      ? t("memo.uncheckedHint")
+                      : t("memo.contributorHint")}
+              </DialogDescription>
+            </DialogHeader>
           )}
+
+          {/* Always there, so a screen reader announces news that arrives later. */}
+          <output
+            ref={!locked && news ? focusAfterSave : undefined}
+            tabIndex={-1}
+            className={
+              !locked && news
+                ? "flex min-w-0 flex-col gap-2 rounded-lg border p-3 text-sm wrap-anywhere outline-none"
+                : "sr-only"
+            }
+          >
+            {!locked && news && (
+              <>
+                {state.changed && <p>{t("memo.changedUnder")}</p>}
+                {goneOut && <p>{t("memo.goneOut")}</p>}
+                {sentBack && (
+                  <p>
+                    {t("memo.sentBackSince")} <bdi>{live.note}</bdi>
+                  </p>
+                )}
+                {clashes.length > 0 && (
+                  <>
+                    <p className="font-medium">{t("memo.bothChanged")}</p>
+                    <ul className="flex flex-col gap-1">
+                      {clashes.map((part) => {
+                        const [field, value] = theirs()[part[0]];
+                        return (
+                          <li key={part[0]} className="whitespace-pre-line">
+                            {field}: <bdi>{value}</bdi>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </>
+                )}
+              </>
+            )}
+          </output>
 
           <Field id="memo-heading" label={t("memo.heading")} error={errors.heading}>
             <Input
@@ -1492,6 +1592,21 @@ function ItemDialog({
             </div>
           )}
           <DialogFooter className="flex-wrap items-center">
+            {week.mayReview && item?.status === "published" && !item.removed && (
+              <Button
+                type="button"
+                variant="destructive"
+                className="sm:me-auto"
+                ref={(el) => {
+                  if (!el || asking || !backFromAsking.current) return;
+                  backFromAsking.current = false;
+                  el.focus();
+                }}
+                onClick={() => setAsking(true)}
+              >
+                {t("memo.takeOut")}
+              </Button>
+            )}
             {/* The message says to close and reopen it: that keeps what was typed. */}
             <Button variant="ghost" type="button" onClick={() => (moved ? keep() : onClose())}>
               {moved ? t("memo.close") : t("memo.cancel")}
@@ -1510,8 +1625,6 @@ function ItemDialog({
   );
 }
 
-const focus = (el: HTMLElement | null) => el?.focus();
-
 /** Why the server will refuse this save however often it is tried (apps/server/src/memo.ts). */
 function lockedFor(week: Week, item: MemoItem | undefined, editing: boolean) {
   if (item?.removed) return "removed";
@@ -1522,6 +1635,103 @@ function lockedFor(week: Week, item: MemoItem | undefined, editing: boolean) {
   if (!week.mayContribute) return "noAdd";
   const open = item.status !== "approved" || item.held || week.schedule?.checked === false;
   return open ? undefined : "approved";
+}
+
+const pageHeading = () => {
+  const heading = document.querySelector<HTMLElement>("main h1");
+  if (heading) heading.tabIndex = -1;
+  return heading;
+};
+
+/**
+ * Takes out a part that went out: its readers are told, without its text, so this asks first and
+ * whether to name it.
+ */
+function TakeOut({
+  item,
+  remove,
+  onCancel,
+  onDone,
+}: {
+  item: MemoItem;
+  remove: ReturnType<typeof useRemoveMemoItem>;
+  onCancel: () => void;
+  onDone: () => void;
+}) {
+  const { t } = useTranslation();
+  const [named, setNamed] = useState(true);
+  // A refusal, not a lost connection: trying again can't work.
+  const refused = remove.isError && !unsureSave(errorKind(remove.error));
+  // Focus lands on the safe choice, once, and returns to it when trying again can't work.
+  const cancel = useRef<HTMLButtonElement>(null);
+  useEffect(() => cancel.current?.focus(), []);
+  useEffect(() => {
+    if (refused) cancel.current?.focus();
+  }, [refused]);
+  return (
+    <>
+      <DialogHeader>
+        <DialogTitle>{t("memo.takeOutTitle")}</DialogTitle>
+        <DialogDescription>{t("memo.takeOutHint")}</DialogDescription>
+      </DialogHeader>
+      <p dir="auto" className="font-medium wrap-anywhere">
+        {item.heading}
+      </p>
+      <div className="flex items-start gap-2 text-sm">
+        <Checkbox
+          id="memo-name-it"
+          aria-describedby="memo-name-it-help"
+          checked={named}
+          onCheckedChange={setNamed}
+        />
+        <div className="flex flex-col gap-1">
+          <label htmlFor="memo-name-it" className="font-medium">
+            {t("memo.nameIt")}
+          </label>
+          <p id="memo-name-it-help" className="text-muted-foreground">
+            {t("memo.nameItHelp")}
+          </p>
+        </div>
+      </div>
+      <DialogFooter className="flex-wrap items-center">
+        {remove.isError && (
+          <ErrorText className="me-auto">
+            {t(refused ? "memo.takeOutRefused" : "memo.failed")}
+          </ErrorText>
+        )}
+        <Button
+          ref={cancel}
+          variant="ghost"
+          type="button"
+          disabled={remove.isPending}
+          onClick={onCancel}
+        >
+          {t("memo.cancel")}
+        </Button>
+        <Button
+          variant="destructive"
+          type="button"
+          // Stays focusable while it saves, so focus never leaves the pop-up.
+          focusableWhenDisabled
+          className="aria-disabled:opacity-50"
+          disabled={remove.isPending || refused}
+          onClick={() =>
+            remove.mutate(
+              { id: item.id, hideHeading: !named },
+              {
+                onSuccess: () => {
+                  toast.add({ title: t("memo.takeOutDone") });
+                  onDone();
+                },
+              },
+            )
+          }
+        >
+          {t("memo.takeOut")}
+        </Button>
+      </DialogFooter>
+    </>
+  );
 }
 
 /** The reviewer says what should change; the author sees it on the item. */
@@ -1553,7 +1763,9 @@ function SendBackDialog({ item, onClose }: { item: MemoItem; onClose: () => void
         <form onSubmit={submit} noValidate className="flex flex-col gap-4">
           <DialogHeader>
             <DialogTitle>{t("memo.sendBackTitle", { name: personName(item.author) })}</DialogTitle>
-            <DialogDescription dir="auto">{item.heading}</DialogDescription>
+            <DialogDescription dir="auto" className="wrap-anywhere">
+              {item.heading}
+            </DialogDescription>
           </DialogHeader>
           <Field id="memo-note" label={t("memo.note")} error={error}>
             <Textarea

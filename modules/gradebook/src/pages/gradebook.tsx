@@ -36,6 +36,7 @@ export function GradebookPage({ sectionId }: { sectionId: string }) {
   const locked = !!closed && !closed.mayChange;
   const period = periods.find((p) => p.id === periodId);
   const kept = book.data?.keptRules;
+  const changes = !!book.data && mayInClass(me.person, book.data.section, "changeGrades");
 
   /** One row per student, ready to copy into School Pro. */
   const download = () => {
@@ -72,9 +73,7 @@ export function GradebookPage({ sectionId }: { sectionId: string }) {
             </SelectContent>
           </Select>
           {/* The office reads grades but can't change how they count. */}
-          {book.data && mayInClass(me.person, book.data.section, "changeGrades") && (
-            <GradingRulesDialog sectionId={sectionId} />
-          )}
+          {changes && <GradingRulesDialog sectionId={sectionId} />}
           {/* The class's teacher or the principal imports grades from Google Classroom (#22). */}
           {(hasRole(me.person, "teacher") || holds(me.person, "importGrades")) && (
             <Link
@@ -115,6 +114,13 @@ export function GradebookPage({ sectionId }: { sectionId: string }) {
           })}
         </p>
       )}
+      {/* The last answer stays on screen: which work is held may have changed since. */}
+      {book.data && book.isRefetchError && (
+        <div className="flex flex-col gap-1">
+          <QueryError kind={errorKind(book.error)} onRetry={book.refetch} />
+          <p className="text-sm text-muted-foreground">{t("queryError.old")}</p>
+        </div>
+      )}
       {book.data ? (
         // A new period starts every cell from that period's scores.
         <GradebookGrid
@@ -123,6 +129,7 @@ export function GradebookPage({ sectionId }: { sectionId: string }) {
           today={me.today}
           gradingPeriodId={periodId}
           lockedBy={locked ? noteId : undefined}
+          mayPost={changes && !locked}
         />
       ) : book.isError ? (
         <QueryError kind={errorKind(book.error)} onRetry={book.refetch} />
