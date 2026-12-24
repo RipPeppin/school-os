@@ -34,6 +34,11 @@ export function shortDate(iso: string) {
   }).format(parse(iso));
 }
 
+/** "Dec 9" */
+export function monthDay(iso: string) {
+  return new Intl.DateTimeFormat(locale(), { month: "short", day: "numeric" }).format(parse(iso));
+}
+
 /** "Dec 9, 2026": a date that may be years old. */
 export function mediumDate(iso: string) {
   return new Intl.DateTimeFormat(locale(), { dateStyle: "medium" }).format(parse(iso));

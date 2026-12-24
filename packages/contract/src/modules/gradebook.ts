@@ -176,6 +176,8 @@ export const ScoreAsCounted = z.object({
 export const ClassPage = z.object({
   section: Section.pick({ id: true, courseName: true }),
   teacherNames: z.array(z.string()),
+  /** Whose page this is, for staff; a student and their parents know. */
+  student: z.object({ name: z.string(), lastDay: z.string().optional() }).optional(),
   /** Null until something counts. Never show a missing grade as 0. */
   percent: z.number().nullable(),
   letter: z.string().nullable(),
@@ -267,6 +269,14 @@ export const gradebookProcedures = {
         averages: z.record(z.string(), z.number().nullable()),
         /** The teacher's final grade per student ID, which students and parents see in place of the average (issue 203). */
         overrides: z.record(z.string(), z.number()),
+        left: z
+          .array(Person)
+          .optional()
+          .describe("Left the school during the running period: still owed a final grade."),
+        lastDays: z
+          .record(z.string(), z.string())
+          .optional()
+          .describe("Last day at school, by student ID, ahead or past."),
       }),
     ),
   setFinalGrade: api

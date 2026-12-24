@@ -126,6 +126,12 @@ describe("Classroom import plan", () => {
     ]);
   });
 
+  it("plans no score for work due after the student's last day (issue 947)", () => {
+    const plan = planClassroom(cls, section.id, { ...state, afterLeaving: () => true }, [], office);
+    expect(plan.ops.map((o) => o.op)).toEqual(["saveLineItem"]);
+    expect(plan.rowsSkipped.map((r) => r.code)).toContain("studentLeft");
+  });
+
   it("lets a teacher enrol only students the school has, and lists the rest for the office", () => {
     // A forged "create" is ignored too: only the office or a principal creates people (issue 284).
     const plan = planClassroom(

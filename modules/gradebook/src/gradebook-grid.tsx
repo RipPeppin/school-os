@@ -2,6 +2,7 @@ import { useId, useRef, useState } from "react";
 import {
   type Category,
   countedScore,
+  dueAtFor,
   type DueDate,
   type GradingRules,
   type LineItem,
@@ -34,6 +35,8 @@ type Book = {
   categories: Category[];
   rules: GradingRules;
   dueDates: DueDate[];
+  /** Last day at school, for those listed here who have left (issue 947). */
+  lastDays?: Record<string, string> | undefined;
 };
 
 // The names stay in view while the scores scroll, `--names` wide: 10rem, or what a narrow grid with large
@@ -71,6 +74,8 @@ export function GradebookGrid({
   const byKey = new Map(book.results.map((r) => [`${r.lineItemId}:${r.studentId}`, r]));
   const categoryName = new Map(book.categories.map((c) => [c.id, c.name]));
   const grid = useRef<HTMLTableElement>(null);
+  const afterId = `${gridId}-after`;
+  const anyLeft = book.students.some((s) => book.lastDays?.[s.id]);
 
   /** Focus the cell input below (or above) this one. */
   function move(row: number, col: number, step: 1 | -1) {
@@ -83,6 +88,11 @@ export function GradebookGrid({
 
   return (
     <div className="@container">
+      {anyLeft && (
+        <p id={afterId} className="mb-2 text-sm text-muted-foreground">
+          {t("classes.gradebook.noScoreAfter")}
+        </p>
+      )}
       <div className={scroller}>
         <table ref={grid} className="w-full border-collapse text-sm">
           <caption className="sr-only">{t("classes.gradebook.caption")}</caption>
@@ -139,6 +149,7 @@ export function GradebookGrid({
           <tbody>
             {book.students.map((student, row) => {
               const average = book.averages[student.id] ?? null;
+              const lastDay = book.lastDays?.[student.id];
               return (
                 <tr key={student.id} className="border-b last:border-0">
                   <th scope="row" className={nameColumn}>
@@ -150,6 +161,11 @@ export function GradebookGrid({
                       dueDates={book.dueDates}
                       resultOf={(itemId) => byKey.get(`${itemId}:${student.id}`)}
                     />
+                    {lastDay && (
+                      <span className="block text-xs font-normal text-muted-foreground">
+                        {t("classes.gradebook.lastDay", { date: shortDate(lastDay) })}
+                      </span>
+                    )}
                   </th>
                   <td id={`${gridId}-average-${student.id}`} className="p-3 text-end tabular-nums">
                     {average === null ? (
@@ -178,7 +194,13 @@ export function GradebookGrid({
                         rules={book.rules}
                         dueDates={book.dueDates}
                         cell={`${row}:${col}`}
-                        lockedBy={lockedBy}
+                        lockedBy={
+                          lockedBy ??
+                          (lastDay &&
+                          dueAtFor(item, student.id, book.dueDates).slice(0, 10) > lastDay
+                            ? afterId
+                            : undefined)
+                        }
                         onMove={(step) => move(row, col, step)}
                       />
                     </td>

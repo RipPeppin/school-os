@@ -29,6 +29,8 @@ import {
   atSchool,
   authed,
   type SignedIn,
+  awayOn,
+  memberOn,
 } from "./access.ts";
 import * as audit from "./audit.ts";
 import { addDays, school } from "./clock.ts";
@@ -77,8 +79,10 @@ const entriesOf = (context: SignedIn, students: PersonRow[], marks: MarkRow[]) =
   );
 
 /** Students enrolled in the class on `day`, by family name. */
-const studentsOn = async (db: SchoolDb, sectionId: SectionId, day: string) =>
-  (await enrolledOn(db, sectionId, day)).sort((a, b) => a.familyName.localeCompare(b.familyName));
+const studentsOn = async (db: SchoolDb, sectionId: SectionId, day: string, today = day) =>
+  (await enrolledOn(db, sectionId, day, today)).sort((a, b) =>
+    a.familyName.localeCompare(b.familyName),
+  );
 
 const codesOf = async (db: SchoolDb) => (await school(db)).attendanceCodes;
 
@@ -118,12 +122,19 @@ async function checkMarks(
  * attendance and this group does; anyone else is refused either way. `lock`: in a transaction, an
  * edit of the group waits until it ends, or this waits for the edit and reads what it saved.
  */
-async function groupRegister(context: SignedIn, groupId: string, lock = false) {
+async function groupRegister(
+  context: SignedIn,
+  groupId: string,
+  lock = false,
+  day = context.today,
+) {
   const { db, schoolId } = context;
   const read = db.select().from(t.studentGroup).where(eq(t.studentGroup.id, groupId));
   const [row] = await (lock ? read.for("update") : read);
   if (!row) throw new ORPCError("NOT_FOUND");
   const group = toGroup(row);
+  const away = await awayOn(db, day, context.today);
+  group.studentIds = group.studentIds.filter((id) => !away.has(id));
   const left = (await leftToOffice(db, [group])).get(group.id) ?? [];
   can.takeGroupRegister(context.viewer, group, left);
   const office = !runsGroup(context.viewer.id, group);
@@ -156,7 +167,7 @@ export async function registersOf(db: SchoolDb, day: string, which: SQL) {
       and(
         eq(t.sectionMember.sectionId, t.section.id),
         eq(t.sectionMember.kind, "student"),
-        inForceOn(t.sectionMember.startsOn, t.sectionMember.endsOn, day),
+        memberOn(day),
       ),
     )
     .leftJoin(
@@ -224,7 +235,11 @@ async function groupsWaiting({ db, schoolId, today }: SignedIn) {
     .select()
     .from(t.studentGroup)
     .where(eq(t.studentGroup.takesAttendance, true));
-  const groups = rows.map(toGroup).filter((g) => meetsOn(g.schedule, today));
+  const away = await awayOn(db, today);
+  const groups = rows
+    .map(toGroup)
+    .filter((g) => meetsOn(g.schedule, today))
+    .map((g) => ({ ...g, studentIds: g.studentIds.filter((id) => !away.has(id)) }));
   const left = await leftToOffice(db, groups);
   const waiting = groups.flatMap((g) =>
     (left.get(g.id) ?? []).map((studentId) => ({
@@ -361,7 +376,7 @@ export const attendance = {
     const day = input.date;
     await checkMarks(db, today, day, input.entries);
     await can.takeRegister(context, section.id, day);
-    const onRegister = new Set((await studentsOn(db, section.id, day)).map((s) => s.id));
+    const onRegister = new Set((await studentsOn(db, section.id, day, today)).map((s) => s.id));
     if (input.entries.some((e) => !onRegister.has(e.studentId))) throw new ORPCError("FORBIDDEN");
     await Promise.all(input.entries.map((e) => can.markStudent(context, e.studentId)));
     if (input.entries.length === 0) return { saved: 0 };
@@ -522,10 +537,12 @@ export const attendance = {
     if (input.date > context.today)
       throw new ORPCError("BAD_REQUEST", { message: "That day hasn't happened yet." });
     const [student] = await db
-      .select({ id: t.person.id })
+      .select({ id: t.person.id, leftOn: t.person.leftOn })
       .from(t.person)
       .where(eq(t.person.id, input.studentId));
     if (!student) throw new ORPCError("BAD_REQUEST", { message: "No such student." });
+    if (student.leftOn && input.date >= student.leftOn)
+      throw new ORPCError("BAD_REQUEST", { message: "The student had left the school by then." });
     if (input.sectionId) {
       const [section] = await db
         .select({ id: t.section.id })
@@ -625,7 +642,7 @@ export const attendance = {
       const inTx = { ...context, db: tx };
       // First, as a group edit does: everything below is checked against the group as it stays until
       // the marks are in. Saves of one register take turns too, so the log's `before` is never stale.
-      const { group, office } = await groupRegister(inTx, input.groupId, true);
+      const { group, office } = await groupRegister(inTx, input.groupId, true, input.date);
       const day = input.date;
       await checkMarks(tx, context.today, day, input.entries);
       if (!meetsOn(group.schedule, day))

@@ -280,7 +280,10 @@ export function classGlance<S extends { id: string }>(
   scale: School["scoreScale"],
   finalOf: (studentId: string) => number | undefined,
 ) {
-  const { categories, lineItems, results, rules, dueDates } = book;
+  const { categories, lineItems, rules, dueDates } = book;
+  // Only these students' work counts, not that of one who left (issue 947).
+  const ids = new Set(students.map((s) => s.id));
+  const results = book.results.filter((r) => ids.has(r.studentId));
   const perStudent = students.map((student) => {
     const own = results.filter((r) => r.studentId === student.id);
     return {

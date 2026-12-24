@@ -209,6 +209,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "core.setStaffAlerts": (c) => c.core.setStaffAlerts({ on: false }),
     "core.sections": (c) => c.core.sections({}),
     "core.roster": (c) => c.core.roster({ sectionId: A.section }),
+    "core.departed": (c) => c.core.departed({ sectionId: A.section }),
     "core.grantCover": (c) =>
       c.core.grantCover({
         sectionId: A.section,
@@ -1649,6 +1650,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "core.setStaffAlerts": [nobody, (c) => c.core.setStaffAlerts({ on: false })],
     "core.sections": [officeOnly, (c, f) => c.core.sections({ studentId: f.notTaught.student })],
     "core.roster": [officeOnly, (c, f) => c.core.roster({ sectionId: f.notTaught.id })],
+    "core.departed": [officeOnly, (c, f) => c.core.departed({ sectionId: f.notTaught.id })],
     "core.grantCover": [officeOnly, (c, f) => c.core.grantCover(cover(f.notTaught.id))],
     "core.covers": [officeOnly, (c) => c.core.covers()],
     "core.takeCoverBack": [officeOnly, (c) => c.core.takeCoverBack({ id: "cover-none" })],
@@ -2633,6 +2635,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "core.setStaffAlerts": "not-logged",
     "core.sections": "read",
     "core.roster": "read",
+    "core.departed": "read",
     "core.grantCover": "cover.granted",
     "core.covers": "read",
     "core.takeCoverBack": "cover.takenBack",

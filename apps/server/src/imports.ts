@@ -6,6 +6,7 @@ import { randomUUID } from "node:crypto";
 import { ORPCError } from "@orpc/server";
 import {
   ClassroomError,
+  dueAtFor,
   type FamilyLinks,
   planClassroom,
   type RecordOp,
@@ -98,7 +99,21 @@ async function recordsState(
     gradebookRecords(db),
     editedSinceImport(db),
   ]);
+  // The same rule the gradebook refuses a score by (dueAfterLeaving).
+  const leftOn = new Map(people.flatMap((p) => (p.leftOn ? [[p.id, p.leftOn] as const] : [])));
+  const own = leftOn.size
+    ? await db
+        .select()
+        .from(t.dueDate)
+        .where(inArray(t.dueDate.studentId, [...leftOn.keys()]))
+    : [];
   return {
+    afterLeaving: (studentId: PersonId, lineItemId: string | undefined, dueAt: string) => {
+      const left = leftOn.get(studentId);
+      return (
+        !!left && dueAtFor({ id: lineItemId ?? "", dueAt }, studentId, own).slice(0, 10) >= left
+      );
+    },
     today,
     gradingPeriods,
     people: people.map(toPerson),

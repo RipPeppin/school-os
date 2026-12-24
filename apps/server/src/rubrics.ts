@@ -13,6 +13,7 @@ import {
   lineItemFor,
   lockWork,
   lockWorkToChange,
+  refuseAfterLeaving,
   setLineItemPoints,
 } from "./gradebook.ts";
 
@@ -96,6 +97,7 @@ export const rubrics = {
     const row = await lineItemFor(db, input.assignmentId);
     await can.gradeWork(context, row.sectionId, studentId);
     if (!(await wasStudentOf(db, row.sectionId, studentId))) throw new ORPCError("NOT_FOUND");
+    await refuseAfterLeaving(db, { lineItemId: row.id, studentId });
     const grader = graderOf(context);
     return db.transaction(async (tx) => {
       // The score is saved apart, but families see the picks with it.

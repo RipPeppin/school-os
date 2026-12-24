@@ -138,7 +138,9 @@ function Student({ student: s }: { student: StudentDetail }) {
             <StudentList students={s.siblings} more={() => []} />
           </PageSection>
         )}
-        <PageSection title={s.left ? t("students.classesUntilThen") : t("students.classes")}>
+        <PageSection
+          title={s.left && s.lastDay ? t("students.classesUntilThen") : t("students.classes")}
+        >
           {s.classes.length === 0 ? (
             <p className="text-muted-foreground">{t("students.noClasses")}</p>
           ) : (

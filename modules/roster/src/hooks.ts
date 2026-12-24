@@ -50,6 +50,12 @@ export function useRoster(sectionId: string) {
   return useQuery({ ...api.core.roster.queryOptions({ input: { sectionId } }), retry: false });
 }
 
+/** Students who were in the class until they left the school. */
+export function useDeparted(sectionId: string) {
+  const api = useApi();
+  return useQuery(api.core.departed.queryOptions({ input: { sectionId } }));
+}
+
 /** Announcements posted to this class, newest first. */
 export function useClassAnnouncements(sectionId: string) {
   const api = useApi();

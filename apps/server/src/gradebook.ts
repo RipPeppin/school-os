@@ -38,13 +38,14 @@ import {
   type StandardCategories,
   weightedPercent,
 } from "@school-os/contract";
-import { and, arrayOverlaps, asc, eq, gte, inArray, lt, or, sql } from "drizzle-orm";
+import { and, arrayOverlaps, asc, eq, gte, inArray, isNotNull, lt, or, sql } from "drizzle-orm";
 import {
   type SignedIn,
   type Viewing,
   authed,
   can,
   closedAccessLock,
+  isAtSchool,
   lockClosedAccess,
   lockClosedAccessToChange,
   mustExist,
@@ -53,6 +54,7 @@ import {
   staffGroupRows,
   viewingNow,
   withAccess,
+  lastDayOf,
 } from "./access.ts";
 import * as audit from "./audit.ts";
 import { addDays, school, schoolNow, todayIn } from "./clock.ts";
@@ -455,6 +457,55 @@ const submittedNow = ({ lineItemId, studentId }: CellId) =>
       where r.line_item_id = ${lineItemId} and r.student_id = ${studentId}))`;
 
 /**
+ * The cells whose work was due, for that student, on or after the day they left the school: no new
+ * score or mark there (issue 947). Older scores stay open to correction.
+ */
+async function dueAfterLeaving(db: SchoolDb, cells: CellId[]) {
+  const left = new Map(
+    (
+      await db
+        .select({ id: t.person.id, leftOn: t.person.leftOn })
+        .from(t.person)
+        .where(
+          and(
+            inArray(t.person.id, [...new Set(cells.map((c) => c.studentId))]),
+            isNotNull(t.person.leftOn),
+          ),
+        )
+    ).map((p) => [p.id, p.leftOn]),
+  );
+  const theirs = cells.filter((c) => left.has(c.studentId));
+  if (!theirs.length) return new Set<string>();
+  const ids = [...new Set(theirs.map((c) => c.lineItemId))];
+  const items = await db
+    .select({ id: t.lineItem.id, dueAt: t.lineItem.dueAt })
+    .from(t.lineItem)
+    .where(inArray(t.lineItem.id, ids));
+  const own = await dueDateRows(db, ids, [...new Set(theirs.map((c) => c.studentId))]);
+  const classDue = new Map(items.map((i) => [i.id, i.dueAt]));
+  return new Set(
+    theirs
+      .filter((c) => {
+        const dueAt = classDue.get(c.lineItemId);
+        const leftOn = left.get(c.studentId);
+        return (
+          dueAt !== undefined &&
+          !!leftOn &&
+          dueAtFor({ id: c.lineItemId, dueAt }, c.studentId, own).slice(0, 10) >= leftOn
+        );
+      })
+      .map(cellOf),
+  );
+}
+
+export async function refuseAfterLeaving(db: SchoolDb, cell: CellId) {
+  if ((await dueAfterLeaving(db, [cell])).size)
+    throw new ORPCError("BAD_REQUEST", {
+      message: "This work is due after the student's last day, so it takes no score.",
+    });
+}
+
+/**
  * A teacher's grade edit, from the gradebook grid or the grading queue: one rule for status, gradedAt
  * and comment (the contract's gradeChange), and an audit entry for any change to score, status or
  * comment in the same transaction (ADR 0007), so every grade edit is traceable.
@@ -472,6 +523,8 @@ export async function grade(
 ) {
   const { schoolId, id: lineItemId } = w.item;
   const cell = { lineItemId, studentId: w.studentId };
+  // An import skips these itself (gradeMany).
+  await refuseAfterLeaving(db, cell);
   const now = await schoolNow(db);
   return audit.change(db, async (tx) => {
     await lockWork(tx, lineItemId, w.grader);
@@ -530,6 +583,9 @@ export async function grade(
   });
 }
 
+/** Why an import's grade was left alone, or undefined when it was saved. */
+type ImportKept = ReturnType<typeof keptScore> | { reason: "studentLeft" };
+
 /**
  * An import's grades, with `grade`'s rules and audit entries, in a few queries however many there are
  * (issue 554): one lock statement, one read, one upsert and one audit insert. Runs in the caller's
@@ -551,7 +607,7 @@ export async function gradeMany(
     studentId: PersonId;
     edit: { score: number; comment?: string };
   }[],
-): Promise<ReturnType<typeof keptScore>[]> {
+): Promise<ImportKept[]> {
   if (all.length === 0) return [];
   const items = await lockItems(tx, [...new Set(all.map((g) => g.lineItemId))], "grader");
   const [{ timeZone }, periods] = await both(tx, school(tx), gradingPeriodRows(tx));
@@ -565,12 +621,15 @@ export async function gradeMany(
       locked.add(i.id);
   /* oxlint-enable no-await-in-loop */
   const now = await schoolNow(tx);
+  // A score for work due after the student left is not kept (issue 947).
+  const gone = await dueAfterLeaving(tx, all);
   const rows = await lockResults(
     tx,
     w.schoolId,
-    all.filter((g) => !locked.has(g.lineItemId)),
+    all.filter((g) => !locked.has(g.lineItemId) && !gone.has(cellOf(g))),
   );
-  const kept = all.map((g): ReturnType<typeof keptScore> => {
+  const kept = all.map((g): ImportKept => {
+    if (gone.has(cellOf(g))) return { reason: "studentLeft" };
     if (locked.has(g.lineItemId)) return { reason: "readOnly" };
     const row = rows.get(cellOf(g));
     return row && keptScore(toResult(row), g.edit, false);
@@ -922,10 +981,17 @@ async function scaleAndPeriod(db: SchoolDb, gradingPeriodId?: string) {
   const period = gradingPeriodId
     ? periods.find((p) => p.id === gradingPeriodId)
     : periodOn(periods, today);
+  const past = !!period && period.endsOn < today;
   return {
     scale: scoreScale,
     periodId: period?.id ?? "",
     closed: periodClosed(periods, period?.id, today),
+    startsOn: period?.startsOn,
+    today,
+    // Whom this period's gradebook lists (issue 947): for a past one, anyone there for any part of
+    // it, disabled since or not; else those at the school today.
+    lists: (p: { disabled: boolean; leftOn: string | null }) =>
+      past ? p.leftOn === null || p.leftOn > period.startsOn : isAtSchool(p, today),
   };
 }
 
@@ -1158,11 +1224,38 @@ const byName = (a: { familyName: string; givenName: string; id: string }, b: typ
   a.givenName.localeCompare(b.givenName) ||
   a.id.localeCompare(b.id);
 
-/** Every student who was ever in the class, so past students keep their results. */
-async function studentsOf(db: SchoolDb, studentIds: PersonId[]) {
-  if (!studentIds.length) return [];
-  const rows = await db.select().from(t.person).where(inArray(t.person.id, studentIds));
-  return rows.map(toPerson).sort(byName);
+/**
+ * Every student who was ever in the class, so past students keep their results, as the period
+ * lists them (issue 947). `left` are those who left the school during the running period: off its
+ * lists, and still owed a final grade: by their date, or their account disabled. `lastDays` is for
+ * everyone among them with a last day, ahead or past.
+ */
+async function studentsOf(
+  db: SchoolDb,
+  studentIds: PersonId[],
+  period: Pick<Awaited<ReturnType<typeof scaleAndPeriod>>, "today" | "startsOn" | "lists">,
+) {
+  const rows = studentIds.length
+    ? await db.select().from(t.person).where(inArray(t.person.id, studentIds))
+    : [];
+  const { today, startsOn } = period;
+  const goneDuring = (p: (typeof rows)[number]) =>
+    !period.lists(p) &&
+    !!startsOn &&
+    startsOn <= today &&
+    (p.leftOn && p.leftOn <= today ? p.leftOn > startsOn : p.disabled);
+  const people = (keep: (p: (typeof rows)[number]) => boolean) =>
+    rows.filter(keep).map(toPerson).sort(byName);
+  return {
+    students: people(period.lists),
+    left: people(goneDuring),
+    lastDays: Object.fromEntries(
+      // A date still ahead locks the same cells; one an account was disabled before is no last day.
+      rows.flatMap((p) =>
+        p.leftOn && !(p.disabled && p.leftOn > today) ? [[p.id, lastDayOf(p.leftOn)]] : [],
+      ),
+    ),
+  };
 }
 
 // ---- Guards
@@ -1284,8 +1377,15 @@ export const gradebook = {
     );
     const commentOf = (r: Result) =>
       isPosted(r) && r.comment ? { text: r.comment, by: authors.get(r.lineItemId) ?? null } : null;
+    const who = mustExist(people.get(studentId));
     return {
       section: { id: section.id, courseName: section.courseName },
+      ...(view.seesHeld && {
+        student: {
+          name: `${who.givenName} ${who.familyName}`,
+          ...(who.leftOn && who.leftOn <= context.today && { lastDay: lastDayOf(who.leftOn) }),
+        },
+      }),
       teacherNames: section.teacherIds.flatMap((id) => {
         const p = people.get(id);
         return p ? [`${p.givenName} ${p.familyName}`] : [];
@@ -1326,15 +1426,16 @@ export const gradebook = {
     const { db } = context;
     const section = await readableSection(context, input.sectionId);
     const period = await scaleAndPeriod(db, input.gradingPeriodId);
-    const [book, students, finals] = await Promise.all([
+    const [book, { students, left, lastDays }, finals] = await Promise.all([
       bookOf(db, [section.id], period),
-      studentsOf(db, section.studentIds),
+      studentsOf(db, section.studentIds, period),
       finalGradesOf(db, [section.id], period.periodId),
     ]);
     const kept = book.kept.get(section.id);
     const { categories, rules, lineItems, results, dueDates } = forSection(book, section.id);
+    const everyone = [...students, ...left];
     const averages = Object.fromEntries(
-      students.map((s) => [
+      everyone.map((s) => [
         s.id,
         weightedPercent(
           categories,
@@ -1346,7 +1447,7 @@ export const gradebook = {
       ]),
     );
     const overrides = Object.fromEntries(
-      students.flatMap((s) => {
+      everyone.flatMap((s) => {
         const percent = finals(section.id, s.id);
         return percent === undefined ? [] : [[s.id, percent]];
       }),
@@ -1359,6 +1460,9 @@ export const gradebook = {
       lineItems,
       held: lineItems.filter((li) => !book.posted.has(li.id)).map((li) => li.id),
       students,
+      // Left out when nobody has gone.
+      ...(left.length && { left }),
+      ...(Object.keys(lastDays).length && { lastDays }),
       results,
       dueDates,
       averages,
@@ -1587,9 +1691,13 @@ export const gradebook = {
     const { sectionId, studentId, percent } = input;
     await can.gradeWork(context, sectionId, studentId);
     if (!(await wasStudentOf(db, sectionId, studentId))) throw new ORPCError("NOT_FOUND");
-    const { periodId } = await scaleAndPeriod(db, input.gradingPeriodId);
-    if (!periodId) throw new ORPCError("NOT_FOUND");
+    const { periodId, startsOn } = await scaleAndPeriod(db, input.gradingPeriodId);
+    if (!periodId || !startsOn) throw new ORPCError("NOT_FOUND");
     const grader = graderOf(context);
+    // A period that began after they left has no grade to give (issue 947).
+    const [student] = await db.select().from(t.person).where(eq(t.person.id, studentId));
+    if (student?.leftOn && startsOn >= student.leftOn)
+      throw new ORPCError("BAD_REQUEST", { message: "The student had left the school by then." });
     const key = and(
       eq(t.finalGrade.sectionId, sectionId),
       eq(t.finalGrade.studentId, studentId),
@@ -1669,7 +1777,7 @@ export const gradebook = {
       bookOf(db, [section.id], period),
       finalGradesOf(db, [section.id], period.periodId),
     ]);
-    const students = await studentsOf(db, section.studentIds);
+    const { students } = await studentsOf(db, section.studentIds, period);
     const glance = classGlance(forSection(book, section.id), students, scale, (id) =>
       finals(section.id, id),
     );

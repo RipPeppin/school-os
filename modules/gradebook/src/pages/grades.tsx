@@ -3,12 +3,14 @@ import { errorKind, hasRole, periodOn, scoreAsCounted } from "@school-os/contrac
 import { ArrowDownIcon, ArrowUpIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { WorkKindIcon } from "@school-os/ui/components/work-kind";
+import { Alert, AlertDescription, AlertTitle } from "@school-os/ui/components/alert";
 import { Badge } from "@school-os/ui/components/badge";
 import { Button } from "@school-os/ui/components/button";
 import { ListSkeleton } from "@school-os/ui/components/list-skeleton";
 import { PageHeader, PageSection } from "@school-os/ui/components/page";
 import { QueryError } from "@school-os/ui/components/query-error";
-import { firstName, percent, shortDate } from "@school-os/ui/lib/format";
+import { firstName, longDate, percent, shortDate } from "@school-os/ui/lib/format";
+import { statusIcon } from "@school-os/ui/lib/icons";
 
 import { GradeTrendChart } from "../charts.tsx";
 import { ChildSwitcher, TodoList } from "@school-os/module-home";
@@ -74,7 +76,8 @@ function ClassDetails({
   const trend = useGradeTrend(studentId);
   const todo = useTodo(studentId);
   // Missing work stays on a left child's record, but nothing asks for it (issue 925).
-  const left = me.students.find((s) => s.id === studentId)?.left;
+  const student = me.students.find((s) => s.id === studentId);
+  const left = student?.left;
   if (!grades.data)
     return grades.isError ? (
       <QueryError kind={errorKind(grades.error)} onRetry={grades.refetch} />
@@ -88,6 +91,21 @@ function ClassDetails({
 
   return (
     <div className="grid grid-cols-1 gap-8 lg:grid-cols-[2fr_3fr]">
+      {student?.left && (
+        <Alert className="lg:col-span-2">
+          <statusIcon.info aria-hidden="true" />
+          <AlertTitle>
+            {hasRole(me.person, "student")
+              ? t("classes.grades.leftSelf")
+              : t("classes.grades.leftChild", { name: firstName(student) })}
+          </AlertTitle>
+          <AlertDescription>
+            {student.lastDay &&
+              `${t("classes.people.lastDay", { date: longDate(student.lastDay) })}. `}
+            {t("classes.grades.leftDetail")}
+          </AlertDescription>
+        </Alert>
+      )}
       <PageSection title={t("classes.grades.classes")}>
         <ul className="flex flex-col gap-2">
           {grades.data.map((g) => {

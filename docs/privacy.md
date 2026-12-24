@@ -67,10 +67,12 @@ From then on, one rule (`atSchool` in `apps/server/src/access.ts`) applies to ev
 - The parent still reads the records of the child who left: grades, work, attendance and reports.
 - Saving the date cancels the student's conferences and lunch orders after the last day, and no new ones can be booked or ordered. The teacher of a cancelled conference is told. Moving the date later or "Not leaving" books again what was cancelled, unless the time was taken since.
 - Only those who manage people, the whole school, set or clear the date; a role limited to some grades can't. The audit log records who changed it, for which student, and both last days.
-- Personal messages between the school and the family still work.
+- Staff whose role starts conversations still find the family under "New message"; a teacher no longer does (#947). Existing conversations stay open to both sides. Saving the date cancels only what is after the last day: an earlier conference stays on both calendars and on Conferences, where the parent can cancel it, and `disable-person`, which sets no date, cancels nothing.
 - The reason (graduated, moved away, another school, other) is optional. Only people who manage people see it, on the student's page. It is in no export, webhook, notice or audit entry. It is deleted when the date is cleared; the previous value is kept only so Undo can take back the last change, until the next change to that student's date.
 - What one child's leaving closes is closed on that child's page only: the family's school-wide news still shows there while another child attends.
 - Home says the child has left and asks for nothing about them (work due, missing work, today's absence), and Grades and class pages keep missing work as a record without asking for it; Units and Discussions say why they are closed. Children still at the school are listed first.
+- The student is off the class list, registers (class and group), gradebook, class averages, "to grade", "falling behind" and group lists (#947). Registers and grading periods from before still show them: a past quarter lists everyone who was there for any part of it, disabled since or not. Work due before they left stays open to correction, and the running quarter's gradebook lists those who left during it under "Left the school", for their final grade. No new turn-in, score or mark is saved for a day from the leaving date on. Membership rows are kept, so clearing the date puts them back.
+- Who may see the class roster finds them under "Left the school" with their last day, and those who may see the class's work can open it. Before the date, the roster shows "Leaves" and the last day, to that class's staff only. No reason is shown.
 - Pages also hide older news they got only through that child, such as the old grade's announcements, and school-wide news once no child is left. A disabled account has no date to tell old from new.
 
 ### Enforced now
@@ -78,6 +80,7 @@ From then on, one rule (`atSchool` in `apps/server/src/access.ts`) applies to ev
 | Rule | Test |
 | --- | --- |
 | A student who left gets no notice, and nobody gets school, grade, class or group news through them; a parent keeps their records and their personal messages (#925) | `apps/server/src/departed.test.ts`, `apps/web/e2e/journeys.departed.e2e.ts` |
+| A student who left is off today's class lists, registers, gradebook and group lists, nothing new is saved about them for later days, and clearing the date restores them (#947) | `apps/server/src/departed-lists.test.ts`, `apps/web/e2e/journeys.departed.e2e.ts` |
 | Students list and a student's page (#946): only `managePeople`; anyone else is refused whether or not the student exists. Parents who live apart are never listed as one household, no custody details are sent, and contact details follow who already sees them. The search text travels by POST and stays out of the address and browser storage | `apps/server/src/students.test.ts`, `apps/web/e2e/journeys.students.e2e.ts` |
 | A parent sees only their own children; a student only themself | `apps/server/src/contract-suite.test.ts`: "gives a parent their children and a student themself" |
 | An unknown viewer gets nothing | `apps/server/src/contract-suite.test.ts`: "refuses no session and an unknown viewer" |

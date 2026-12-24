@@ -29,6 +29,7 @@ import {
   inArray,
   isNull,
   lte,
+  ne,
   or,
   gte,
   sql,
@@ -391,6 +392,27 @@ export async function stillAtSchool(db: Pick<SchoolDb, "select">, ids: PersonId[
 }
 
 /**
+ * Who a list of `day` still has. A day already past goes by the leaving date alone: an account
+ * disabled since was still on that day's list.
+ */
+const onListOn = (day: string, today: string) =>
+  day < today ? or(isNull(t.person.leftOn), gt(t.person.leftOn, day)) : atSchool(day);
+
+const awayRows = shared((db: Pick<SchoolDb, "select">, day: string, today: string) =>
+  db
+    .select({ id: t.person.id })
+    .from(t.person)
+    .where(sql`not (${onListOn(day, today)})`),
+);
+
+/**
+ * Everyone `atSchool` leaves out on `day`, to take them off that day's lists of students (issue 947).
+ * Membership rows stay, so clearing a leaving date puts the student back.
+ */
+export const awayOn = async (db: Pick<SchoolDb, "select">, day: string, today = day) =>
+  new Set((await awayRows(db, day, today)).map((p) => p.id));
+
+/**
  * A parent's children through their guardianships, youngest first, children who left included:
  * their records stay open to the parent. For news, filter with `isAtSchool`.
  */
@@ -414,8 +436,21 @@ const childRows = batched(async (db: SchoolDb, ids: PersonId[]) =>
 export const inForceOn = (startsOn: Column, endsOn: Column, day: string) =>
   and(or(isNull(startsOn), lte(startsOn, day)), or(isNull(endsOn), gte(endsOn, day)));
 
-const memberOn = (day: string | undefined) =>
-  day ? inForceOn(t.sectionMember.startsOn, t.sectionMember.endsOn, day) : undefined;
+/**
+ * The section_member rows that put someone on a class's lists on `day`: in force then, and for a
+ * student still at the school then (issue 947). Without a day, everyone ever, for records. Pass
+ * `today` with a day that may be past.
+ */
+export const memberOn = (day: string | undefined, today = day) =>
+  day
+    ? and(
+        inForceOn(t.sectionMember.startsOn, t.sectionMember.endsOn, day),
+        or(
+          ne(t.sectionMember.kind, "student"),
+          sql`exists (select 1 from ${t.person} where ${t.person.id} = ${t.sectionMember.personId} and ${onListOn(day, today ?? day)})`,
+        ),
+      )
+    : undefined;
 
 /** IDs of the sections a person is in, as teacher or student; only those in force on `day` if given. */
 export async function sectionIdsOf(
@@ -595,7 +630,8 @@ async function canReadFile(v: Viewing, key: string) {
             inArray(t.sectionMember.sectionId, sectionIds),
             eq(t.sectionMember.kind, "student"),
             inArray(t.sectionMember.personId, family),
-            memberOn(today),
+            // A child who left keeps the files of their record (issue 947).
+            inForceOn(t.sectionMember.startsOn, t.sectionMember.endsOn, today),
           ),
         )
         .limit(1);

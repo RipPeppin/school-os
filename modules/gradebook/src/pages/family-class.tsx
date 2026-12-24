@@ -18,12 +18,12 @@ import { ListSkeleton } from "@school-os/ui/components/list-skeleton";
 import { Page, PageHeader, PageSection } from "@school-os/ui/components/page";
 import { QueryError } from "@school-os/ui/components/query-error";
 import { WorkKindIcon } from "@school-os/ui/components/work-kind";
-import { firstName, percent, shortDate } from "@school-os/ui/lib/format";
+import { firstName, longDate, percent, shortDate } from "@school-os/ui/lib/format";
 
 import { useClassPage, useMe } from "../hooks.ts";
 
 const rowClass =
-  "flex min-h-11 items-center gap-3 p-3 outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset";
+  "flex min-h-11 items-center gap-3 p-3 large-text:flex-wrap outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset";
 const rowsClass = "flex flex-col divide-y overflow-hidden rounded-xl border bg-card";
 
 /**
@@ -44,7 +44,7 @@ export function FamilyClassPage({
   const child = own ? undefined : me.students.find((s) => s.id === studentId);
   const back = { student: studentId };
   // Units and discussions are closed to a student who left (issue 925).
-  const left = me.students.find((s) => s.id === studentId)?.left;
+  const gone = me.students.find((s) => s.id === studentId)?.left;
   const data = query.data;
   if (!data) {
     if (!query.isError) return <ListSkeleton rows={6} />;
@@ -63,6 +63,9 @@ export function FamilyClassPage({
   }
   const { section } = data;
   const teacher = data.teacherNames.join(", ");
+  // Staff reading one student's record: nothing here asks them to act for the student (issue 947).
+  const staff = data.student;
+  const left = gone ?? staff !== undefined;
   return (
     <Page width="narrow">
       <Breadcrumb aria-label={t("classes.breadcrumb")}>
@@ -71,23 +74,36 @@ export function FamilyClassPage({
             {/* shortcut: Classes is today's Grades page for families; point at /classes with issue 800. */}
             <BreadcrumbLink
               className="inline-flex min-h-11 items-center underline-offset-4 hover:underline"
-              render={<Link to="/grades" search={{ ...back, class: section.id }} />}
+              render={
+                staff ? (
+                  <Link to="/classes/$sectionId/people" params={{ sectionId: section.id }} />
+                ) : (
+                  <Link to="/grades" search={{ ...back, class: section.id }} />
+                )
+              }
             >
-              {t("nav.classes")}
+              {staff ? section.courseName : t("nav.classes")}
             </BreadcrumbLink>
           </BreadcrumbItem>
           <BreadcrumbSeparator className="rtl:[&>svg]:rotate-180" />
           <BreadcrumbItem>
-            <BreadcrumbPage>{section.courseName}</BreadcrumbPage>
+            <BreadcrumbPage>{staff?.name ?? section.courseName}</BreadcrumbPage>
           </BreadcrumbItem>
         </BreadcrumbList>
       </Breadcrumb>
       <PageHeader
-        title={section.courseName}
+        title={staff?.name ?? section.courseName}
         description={
-          child
-            ? t("classes.family.childTaughtBy", { child: firstName(child), teacher })
-            : t("classes.family.taughtBy", { teacher })
+          staff
+            ? [
+                section.courseName,
+                staff.lastDay && t("classes.people.lastDay", { date: longDate(staff.lastDay) }),
+              ]
+                .filter(Boolean)
+                .join(" · ")
+            : child
+              ? t("classes.family.childTaughtBy", { child: firstName(child), teacher })
+              : t("classes.family.taughtBy", { teacher })
         }
       />
       <Grade data={data} />
@@ -278,7 +294,7 @@ function RowText({
   children?: ReactNode;
 }) {
   return (
-    <span className="flex min-w-0 flex-1 flex-col">
+    <span className="flex min-w-0 flex-1 flex-col large-text:min-w-24">
       <span className="font-medium break-words">{name}</span>
       <span className="text-sm text-muted-foreground">{meta}</span>
       {children}

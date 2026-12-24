@@ -62,6 +62,7 @@ export const IMPORT_PROBLEMS = [
   "emailTaken",
   "ungraded",
   "categorySkipped",
+  "studentLeft",
 ] as const;
 export type ImportProblem = (typeof IMPORT_PROBLEMS)[number];
 

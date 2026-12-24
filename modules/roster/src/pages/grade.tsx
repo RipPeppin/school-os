@@ -244,6 +244,9 @@ export function GradePage({
                   >
                     <span className="min-w-0 truncate" dir="auto">
                       {e.student.familyName}, {e.student.givenName}
+                      {e.left && (
+                        <span className="ms-1 text-muted-foreground">· {t("work.left")}</span>
+                      )}
                     </span>
                     <StatusBadge entry={e} />
                   </button>
@@ -277,7 +280,7 @@ export function GradePage({
                   </>
                 )}
               </p>
-              {grades && (
+              {grades && !current.left && (
                 <DueDateForm
                   key={`due-${current.student.id}`}
                   entry={current}

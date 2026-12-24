@@ -180,6 +180,8 @@ export const QueueEntry = z.object({
   dueAt: IsoDateTime,
   submission: Submission.nullable(),
   result: Result.nullable(),
+  /** They left the school since; listed only for work due before they did (issue 947). */
+  left: z.literal(true).optional(),
 });
 
 /**

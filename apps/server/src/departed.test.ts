@@ -114,6 +114,11 @@ describePostgres("families of students who left (issue 925)", () => {
   const leave = async (on: string) => {
     for (const id of leavers) expect(await cli("set-leaving-date", id, "--on", on)).toBe(0);
   };
+  /** A date recorded before saving one cancelled bookings (issue 948), so they still stand. */
+  const leftBefore948 = async (on: string) => {
+    const { person } = index.schoolSchema;
+    await db().update(person).set({ leftOn: on }).where(inArray(person.id, leavers));
+  };
   const comeBack = async () => {
     for (const id of leavers) expect(await cli("enable-person", id)).toBe(0);
   };
@@ -300,11 +305,13 @@ describePostgres("families of students who left (issue 925)", () => {
     await leave(TODAY);
     const teacher = as(DEMO.principal);
     const before = (await notices()).length;
-    await teacher.attendance.take({
+    // No mark is saved for a day after they left (issue 947), so nothing to send.
+    const taken = teacher.attendance.take({
       sectionId: SectionId.parse(section.id),
       date: TODAY,
       entries: [{ studentId: soloChild, status: "absent" }],
     });
+    expect(await code(taken)).toBe("FORBIDDEN");
     expect((await notices()).length).toBe(before);
     expect(
       (await as(DEMO.office).attendance.absencesToday()).absences.map((a) => a.student.id),
@@ -461,7 +468,7 @@ describePostgres("families of students who left (issue 925)", () => {
     const [second] = await as(teacherB).conferences.offer(at);
     const parent = as(DEMO.parent);
     await parent.conferences.book({ slotId: first!.id, studentId: PersonId.parse(sibling) });
-    await leave(TODAY);
+    await leftBefore948(TODAY);
     const listed = (await parent.conferences.list()).find((s) => s.id === first!.id);
     expect(listed?.studentIds).toContain(sibling);
     const clash = await parent.conferences
@@ -496,7 +503,7 @@ describePostgres("families of students who left (issue 925)", () => {
     await parent.conferences.book({ slotId: times[0]!.id, studentId });
     expect((await cancelled(times[0]!.id)).join()).toContain("Book another time");
     await parent.conferences.book({ slotId: times[1]!.id, studentId });
-    await leave(TODAY);
+    await leftBefore948(TODAY);
     const after = await cancelled(times[1]!.id);
     expect(after.length).toBeGreaterThan(0);
     expect(after.join()).not.toContain("Book another time");

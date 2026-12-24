@@ -287,21 +287,20 @@ export const students = {
           .orderBy(asc(t.person.gradeLevel), ...byName)
       : [];
 
+    // Every class they were ever in: `recipients` keeps those still open to the viewer (issue 947).
+    const everIn = await sectionIdsOf(db, id, "student");
     const about = summary(student, today);
     const day = (!here && about.lastDay) || today;
-    const sectionIds = await sectionIdsOf(db, id, "student", day);
-    const sections = sectionIds.length ? await sectionsWhere(db, sectionIds, day) : [];
+    // The classes they had that day, left or disabled since or not (issue 947).
+    const sections = everIn.length
+      ? (await sectionsWhere(db, everIn, day, true)).filter((s) => s.studentIds.includes(id))
+      : [];
     const teachers = await peopleById(
       db,
       sections.flatMap((s) => s.teacherIds),
     );
     // Exactly who the New message screen offers, so the button never leads to a dead end.
-    const writable = await recipients(
-      db,
-      viewer,
-      today,
-      await sectionIdsOf(db, id, "student", today),
-    );
+    const writable = await recipients(db, viewer, today, everIn);
     const messageSectionId = writable.find((r) => r.students.some((s) => s.student.id === id))
       ?.section.id;
 
