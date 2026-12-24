@@ -36,6 +36,7 @@ import * as audit from "./audit.ts";
 import { addDays, noSchoolDays, schoolNow } from "./clock.ts";
 import { shared } from "./db/share.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
+import { contentsVersion, refuseStaleList } from "./versions.ts";
 
 const os = authed;
 const g = t.studentGroup;
@@ -44,6 +45,25 @@ const g = t.studentGroup;
 export const toGroup = (row: typeof g.$inferSelect) =>
   StudentGroup.parse({ ...present(row), schedule: row.schedule });
 const refuse = (message: string) => new ORPCError("BAD_REQUEST", { message });
+
+const each = <T>(list: readonly T[]) => [...new Set(list)].map(String).toSorted();
+
+/**
+ * What the group's editor saves is its version (issue 983). Not the attendance switch, saved apart,
+ * nor the students who left the school, whom the editor never sees.
+ */
+const versionOfGroup = (
+  group: Pick<StudentGroup, "name" | "kindId" | "ownerId" | "staffIds" | "studentIds" | "schedule">,
+  away: ReadonlySet<PersonId>,
+) =>
+  contentsVersion([
+    group.name,
+    group.kindId,
+    group.ownerId,
+    each(group.staffIds),
+    each(group.studentIds.filter((id) => !away.has(id))),
+    group.schedule && { ...group.schedule, days: each(group.schedule.days) },
+  ]);
 
 export async function settingsOf(db: SchoolDb, schoolId: string) {
   const [school] = await db
@@ -253,8 +273,11 @@ async function listed(context: SignedIn, where?: SQL) {
   const closed = await noSchoolDays(db, today, addDays(today, 800));
   return {
     today,
+    ...(manages && { kindsVersion: contentsVersion(kinds) }),
     groups: visible.map((v) => ({
       ...v,
+      // Only for those who may save over it.
+      ...(manages && { version: versionOfGroup(v, away) }),
       next: nextMeeting(v.schedule, now, closed),
       yourChildren: v.studentIds.filter((id) => mine.has(id)),
       yourStudents: v.studentIds.filter((id) =>
@@ -281,21 +304,28 @@ export const groups = {
   save: os.groups.save.handler(async ({ context, input }) => {
     const { db, schoolId, viewer } = context;
     can.manageGroups(viewer);
+    const { version, ...draft } = input;
     return audit.change(db, async (tx) => {
-      const [before] = input.id ? await tx.select().from(g).where(eq(g.id, input.id)) : [];
-      if (input.id && !before) throw new ORPCError("NOT_FOUND");
-      const kinds = await kindsOf(tx, schoolId);
-      if (!kinds.some((k) => k.id === input.kindId))
-        throw refuse("Choose one of the school's kinds.");
+      const [before] = draft.id
+        ? await tx.select().from(g).where(eq(g.id, draft.id)).for("update")
+        : [];
+      if (draft.id && !before) throw new ORPCError("NOT_FOUND");
       // The editor never saw members who left the school; an edit keeps them (issue 947).
       const away = await awayOn(tx, context.today);
+      if (before && version !== undefined) {
+        const now = versionOfGroup(toGroup(before), away);
+        refuseStaleList({ version: now, contents: now }, versionOfGroup(draft, away), version);
+      }
+      const kinds = await kindsOf(tx, schoolId);
+      if (!kinds.some((k) => k.id === draft.kindId))
+        throw refuse("Choose one of the school's kinds.");
       const gone = before?.studentIds.filter((id) => away.has(id)) ?? [];
       const group: StudentGroup = {
-        ...input,
-        id: input.id ?? `group-${crypto.randomUUID()}`,
+        ...draft,
+        id: draft.id ?? `group-${crypto.randomUUID()}`,
         schoolId,
-        studentIds: [...new Set([...input.studentIds, ...gone])],
-        staffIds: [...new Set(input.staffIds)],
+        studentIds: [...new Set([...draft.studentIds, ...gone])],
+        staffIds: [...new Set(draft.staffIds)],
         takesAttendance: before?.takesAttendance ?? false,
       };
       const ids = [...new Set([group.ownerId, ...group.staffIds, ...group.studentIds])];
@@ -351,19 +381,30 @@ export const groups = {
   saveKinds: os.groups.saveKinds.handler(async ({ context, input }) => {
     const { db, schoolId, viewer } = context;
     can.manageGroups(viewer);
-    const { kinds } = input;
+    const { kinds, version } = input;
     if (new Set(kinds.map((k) => k.id)).size !== kinds.length)
       throw refuse("Each kind needs its own ID.");
     if (new Set(kinds.map((k) => k.name.toLowerCase())).size !== kinds.length)
       throw refuse("Each kind needs its own name.");
     return audit.change(db, async (tx) => {
+      // Saves of the list take turns. "No key": rows that name the school don't wait for it.
+      await tx
+        .select({ id: t.school.id })
+        .from(t.school)
+        .where(eq(t.school.id, schoolId))
+        .for("no key update");
       const before = await kindsOf(tx, schoolId);
+      const mine = contentsVersion(kinds);
+      if (version !== undefined) {
+        const now = contentsVersion(before);
+        refuseStaleList({ version: now, contents: now }, mine, version);
+      }
       const used = await tx.selectDistinct({ kindId: g.kindId }).from(g);
       if (used.some((u) => !kinds.some((k) => k.id === u.kindId)))
         throw refuse("A kind that groups still use can't be removed.");
       await tx.update(t.school).set({ groupKinds: kinds }).where(eq(t.school.id, schoolId));
       return {
-        result: { kinds },
+        result: { kinds, version: mine },
         audit: {
           schoolId,
           actorId: viewer.id,

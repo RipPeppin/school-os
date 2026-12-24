@@ -3,6 +3,7 @@
 import {
   changedVersion,
   type AssignmentDraft,
+  PersonId,
   SectionId,
   type UnitDraft,
 } from "@school-os/contract";
@@ -624,5 +625,62 @@ describePostgres("saves from an older editor on PostgreSQL", () => {
     expect(await outcome(office.lunch.saveWeek(week))).toBe("CONFLICT");
     const { version: _v, ...old } = now;
     expect(await outcome(office.lunch.saveWeek(old))).toBe("saved");
+  });
+
+  it("refuses an older group editor, and not for the attendance switch", async () => {
+    const form = {
+      name: "Readers",
+      kindId: "activity",
+      ownerId: DEMO.teacher,
+      staffIds: [],
+      studentIds: ["student-demo-10", "student-demo-7"].map((id) => PersonId.parse(id)),
+      schedule: { days: [3, 1], startsAt: 900, endsAt: 960 },
+    };
+    const { id } = await principal.groups.save(form);
+    const stored = async () => (await principal.groups.get({ id })).groups[0]!;
+    const opened = await stored();
+    const mine = { ...form, id, version: opened.version };
+    expect((await student.groups.list()).groups.filter((g) => g.version !== undefined)).toEqual([]);
+    expect(await student.groups.list()).not.toHaveProperty("kindsVersion");
+
+    await principal.groups.allowAttendance({ allowed: true });
+    await principal.groups.setAttendance({ id, on: true });
+    expect((await stored()).version).toBe(opened.version);
+
+    await principal.groups.save({ ...form, id, name: "Theirs" });
+    const told = (await stored()).version;
+    expect(await outcome(principal.groups.save({ ...mine, name: "Mine" }))).toBe(told);
+    expect((await stored()).name).toBe("Theirs");
+    expect(await outcome(principal.groups.save({ ...mine, name: "Mine", version: told }))).toBe(
+      "saved",
+    );
+    // Sent again, with its lists in another order, it is the same save.
+    const again = {
+      ...mine,
+      name: " Mine ",
+      studentIds: mine.studentIds.toReversed(),
+      schedule: { days: [1, 3], startsAt: 900, endsAt: 960 },
+    };
+    expect(await outcome(principal.groups.save(again))).toBe("saved");
+    expect(await outcome(principal.groups.save({ ...form, id, name: "Old app" }))).toBe("saved");
+    await principal.groups.delete({ id });
+    expect(await outcome(principal.groups.save(mine))).toBe("NOT_FOUND");
+  });
+
+  it("refuses an older list of group kinds", async () => {
+    const { kinds, kindsVersion: opened } = await principal.groups.list();
+    const renamed = (name: string) => kinds.map((k, i) => (i === 0 ? { ...k, name } : k));
+    const theirs = await principal.groups.saveKinds({ kinds: renamed("Theirs") });
+    const save = (name: string, version?: string) =>
+      outcome(principal.groups.saveKinds({ kinds: renamed(name), version }));
+    expect(await save("Mine", opened)).toBe(theirs.version);
+    // Two over one version at once: one lands.
+    const both = await Promise.all([save("One", theirs.version), save("Two", theirs.version)]);
+    expect(both.filter((r) => r === "saved")).toHaveLength(1);
+    const { kindsVersion: now, kinds: stored } = await principal.groups.list();
+    expect(both).toContain(now);
+    expect(await save(stored[0]!.name, opened)).toBe("saved");
+    expect(await save("Mine", now)).toBe("saved");
+    expect(await save("Old app")).toBe("saved");
   });
 });
