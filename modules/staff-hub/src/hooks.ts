@@ -74,8 +74,9 @@ const viewReads = liveReads.filter((scope) => scope !== "staffHub.directory");
 
 type Hub = ReturnType<typeof useApi>["staffHub"];
 type Read<K extends keyof ApiClient["staffHub"]> = Awaited<ReturnType<ApiClient["staffHub"][K]>>;
-/** `opened` counts the times a refresh had to open the conversation again, elsewhere in it. */
-type HistoryData = Read<"history"> & { opened?: number | undefined };
+/** `opened` counts the times the page on screen opened again, elsewhere in the conversation. `jump` asks
+ * the next load that succeeds to do so. */
+type HistoryData = Read<"history"> & { opened?: number | undefined; jump?: boolean };
 type Load = (cursor: HubHistory) => Promise<HistoryData>;
 type InboxData = Read<"inbox">;
 type Act = Parameters<ApiClient["staffHub"]["act"]>[0];
@@ -739,7 +740,7 @@ export function useHistory(input: HubHistory, atEnd: RefObject<boolean>) {
       };
       const shown = client.getQueryData<HistoryData>(queryKey);
       // An older page, and one around a linked message, answer the same when asked again.
-      const again = shown?.messages.length && !input.before && !input.anchor;
+      const again = shown?.messages.length && !shown.jump && !input.before && !input.anchor;
       const data = await (again ? refreshed(load, shown, atEnd, me, marked) : load(input)).catch(
         (error: unknown) => {
           // Forget a page the reader lost, so a later error can't bring it back.
@@ -748,6 +749,7 @@ export function useHistory(input: HubHistory, atEnd: RefObject<boolean>) {
           throw error;
         },
       );
+      if (shown?.jump) data.opened = (shown.opened ?? 0) + 1;
       // A page asked for after the receipt has the last word. Once it is on screen, stop waiting.
       if (!signal.aborted)
         setTimeout(() =>
@@ -763,12 +765,20 @@ export function useHistory(input: HubHistory, atEnd: RefObject<boolean>) {
     },
   });
 }
-/** Loads a page again from nothing when someone goes to the one already on screen. */
+/**
+ * Loads the page already on screen afresh, for someone who jumps to it, and says whether it is that one.
+ * What is shown stays until the answer: emptying it would take an unsent reply away.
+ */
 export function useReopen() {
   const api = useApi().staffHub;
   const client = useQueryClient();
-  return (input: HubHistory) =>
-    client.resetQueries({ queryKey: api.history.queryKey({ input }), exact: true });
+  return (input: HubHistory) => {
+    const queryKey = api.history.queryKey({ input });
+    if (!client.getQueryCache().find({ queryKey, type: "active" })) return false;
+    client.setQueryData<HistoryData>(queryKey, (shown) => shown && { ...shown, jump: true });
+    void client.invalidateQueries({ queryKey, exact: true });
+    return true;
+  };
 }
 /** Load a topic's first page while the pointer rests on it. Never on a shared device. */
 export function usePrefetchTopic() {

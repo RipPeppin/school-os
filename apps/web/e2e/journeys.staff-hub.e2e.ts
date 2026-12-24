@@ -558,7 +558,10 @@ const send = async (page: Page, senderId: string, target: object, body: string) 
       scheduledAt: null,
     }),
   );
-/** A private group chat the office has filled with `total` messages, and what the office does in it. */
+/**
+ * A private group chat the office has filled with `total` messages, and what the office does in it.
+ * `third` must be new to each test: the same people share one chat.
+ */
 async function longChat(office: Page, third: string, words: (n: number) => string, total: number) {
   let target: object = { kind: "direct", recipients: ["staff-principal", third] };
   const post = (body: string) => send(office, "staff-office", target, body);
@@ -899,4 +902,60 @@ test("a conversation merged or split while someone has it open shows what they h
   await organise(topicId, { kind: "split", messageId: first?.id, title: "Paint tins to keep" });
   await expect(said(words(7))).toBeInViewport();
   await expect(reader.getByRole("article")).toHaveCount(7);
+});
+
+test("on a shared device, going to the first unread message keeps an unsent reply (issue 989)", async ({
+  as,
+}) => {
+  const words = (n: number) => `Unsent ${n}.`;
+  const office = await as("staff-office");
+  await open(office, "/staff-hub");
+  const { topicId } = await longChat(office, "staff-english", words, 65);
+  const reader = await as("staff-english", { refused: 400 });
+  await open(reader, `/staff-hub?topic=${topicId}`);
+  await button(reader, "Staff Hub settings").click();
+  await reader.getByRole("checkbox", { name: "Shared device mode until sign-out" }).click();
+  await reader.getByRole("checkbox", { name: /Clear my saved Staff Hub drafts/ }).click();
+  await button(reader, "Save").click();
+  await expect(reader.getByText(/Shared device\. Send while connected/)).toBeVisible();
+
+  const { rows, row } = messageList(reader, words);
+  await expect(rows).toHaveCount(40);
+  const reply = reader.getByRole("textbox", { name: /^Reply/ });
+  await reply.fill("Half a reply");
+  // Read a little further, so the first unread message is another one than when it opened.
+  const marked = reader.waitForResponse("**/rpc/staffHub/state");
+  await row(30).evaluate((el) => el.scrollIntoView({ block: "center" }));
+  await marked;
+  const unread = async () =>
+    HistoryPage.parse(await call(reader, "history", { topicId })).topic.unread;
+  await expect.poll(unread).toBeLessThan(40);
+  const next = 65 - (await unread()) + 1;
+  const jump = async () => {
+    await button(reader, "Conversation actions").click();
+    await reader.getByRole("menuitem", { name: "First unread" }).click();
+  };
+  const kept = async () => {
+    await expect(reply).toHaveValue("Half a reply");
+    await expect(button(reader, "Conversation actions")).toBeFocused();
+  };
+
+  // The jump fails: everything stays as it was, and Try again still goes there.
+  await reader.route("**/rpc/staffHub/history", (route) => route.fulfill({ status: 400 }));
+  await jump();
+  const retry = button(reader, "Try again");
+  await expect(retry).toBeVisible();
+  await expect(rows).toHaveCount(40);
+  await expect(row(1)).toBeAttached();
+  await kept();
+  await reader.unroute("**/rpc/staffHub/history");
+  await retry.click();
+  await expect(row(next + 5)).toBeInViewport();
+  await expect(row(1)).toHaveCount(0);
+  await expect(reply).toHaveValue("Half a reply");
+
+  // Again, and this time it answers.
+  await jump();
+  await expect(row(next)).toBeInViewport();
+  await kept();
 });

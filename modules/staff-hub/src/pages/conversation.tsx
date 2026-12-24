@@ -60,8 +60,7 @@ export function Conversation(props: Props) {
   const query = useHistory(cursor, tailRef);
   const reopen = useReopen();
   const go = (next: HubHistory) => {
-    navigate({ ...next });
-    void reopen(next);
+    if (!reopen(next)) navigate({ ...next });
   };
   const gone = query.error && refused(query.error);
   // An unavailable message says nothing about a topic supplied alongside it
