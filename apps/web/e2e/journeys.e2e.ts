@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { expect, test, type Locator, type Page, type Route } from "@playwright/test";
 import { ThreadWithPeople } from "@school-os/contract";
 import { signIn } from "./sign-in.ts";
+import { slowFrames } from "./slow-frames.ts";
 
 // The toast and the screen-reader announcer both show the text; strict mode needs just the toast.
 const toast = (page: Page, text: string | RegExp) =>
@@ -2189,10 +2190,8 @@ test.describe("Staff Hub", () => {
   test("a formatted reply stays safe, supports keyboard and pointer actions, and quotes across formatting", async ({
     page,
   }) => {
-    // A slow device draws late: keys typed right after a format button must replace what it selected.
-    await page.addInitScript(() => {
-      window.requestAnimationFrame = (f) => window.setTimeout(() => f(performance.now()), 150);
-    });
+    // Keys typed right after a format button must replace what it selected, also on a slow device.
+    await slowFrames(page);
     await start(page, "staff-math");
     await go(page, "/staff-hub?topic=demo-cover");
     const entry = box(page, "Reply to Lunch duty");

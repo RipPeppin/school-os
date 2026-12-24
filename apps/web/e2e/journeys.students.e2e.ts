@@ -117,8 +117,9 @@ test("@staffing a student who left is under Left the school, marked Left in sear
   }
 });
 
-// A student's last day, as the office and the principal do it (issue 948). Each has their own family.
-for (const { who, student, first, parent, family } of [
+// A student's last day, as the office and the principal do it (issue 948). Each has their own family,
+// and their own conference time by their place in this list, because they run side by side (issue 980).
+for (const [place, { who, student, first, parent, family }] of [
   {
     who: "staff-office",
     student: "student-45",
@@ -133,7 +134,9 @@ for (const { who, student, first, parent, family } of [
     parent: "guardian-51",
     family: "stops getting",
   },
-]) {
+].entries()) {
+  // The seeded times on December 11 start at 1:00 PM, one each 15 minutes (buildConferenceSlots).
+  const time = `${1 + Math.floor(place / 4)}:${String((place % 4) * 15).padStart(2, "0")}`;
   test(`@staffing ${who} sets a student's last day, changes it, clears it and undoes`, async ({
     as,
   }) => {
@@ -154,14 +157,10 @@ for (const { who, student, first, parent, family } of [
         .filter({
           has: home.getByRole("heading", { name: new RegExp(`^${first} .*with Sara Mansour$`) }),
         });
-      // The other family may take the same time at the same moment: then the next one.
-      await expect(async () => {
-        await times
-          .getByRole("button", { name: /^Book .*(Dec 11|December 11)/ })
-          .first()
-          .click();
-        await expect(times.getByText(/^Booked: /)).toBeVisible({ timeout: 3000 });
-      }).toPass();
+      await times
+        .getByRole("button", { name: new RegExp(`^Book .*December 11 at ${time}\\sPM$`) })
+        .click();
+      await expect(times.getByText(/^Booked: /)).toBeVisible();
 
       // A conflict is met on purpose below.
       const page = await as(who, { refused: 409 });
