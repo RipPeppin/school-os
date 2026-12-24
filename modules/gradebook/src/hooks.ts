@@ -1,6 +1,6 @@
 // The only file in this module that talks to the API (ADR 0002).
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
-import { useApi, type ApiCache } from "@school-os/contract/react";
+import { useApi, type ApiCache, readNow } from "@school-os/contract/react";
 import {
   changedVersion,
   type ErrorKind,
@@ -122,4 +122,12 @@ export function useSetGradingRules() {
       },
     }),
   );
+}
+
+/** The class's rules as stored now. */
+export function useLoadGradingRules(sectionId: string) {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return () =>
+    readNow(queryClient, api.gradebook.gradingRules.queryOptions({ input: { sectionId } }));
 }

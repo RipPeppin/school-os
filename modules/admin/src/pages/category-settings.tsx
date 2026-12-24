@@ -16,6 +16,7 @@ import { toast } from "@school-os/ui/components/toast";
 import {
   useSetStandardCategories,
   useSetTeachersChangeCategories,
+  useLoadStandardCategories,
   useStandardCategories,
 } from "../hooks.ts";
 import { CheckSetting } from "./check-setting.tsx";
@@ -24,6 +25,7 @@ import { CheckSetting } from "./check-setting.tsx";
 export function CategorySection() {
   const { t } = useTranslation();
   const standard = useStandardCategories();
+  const loadStandard = useLoadStandardCategories();
   const allow = useSetTeachersChangeCategories();
   return (
     <PageSection title={t("schoolSettings.categories.title")}>
@@ -46,11 +48,7 @@ export function CategorySection() {
           />
           <Reopenable current={standard.data}>
             {(opened, reopen) => (
-              <StandardList
-                opened={opened}
-                load={async () => (await standard.refetch({ throwOnError: true })).data ?? null}
-                reopen={reopen}
-              />
+              <StandardList opened={opened} load={loadStandard} reopen={reopen} />
             )}
           </Reopenable>
         </div>

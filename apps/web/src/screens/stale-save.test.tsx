@@ -80,6 +80,56 @@ describeServer("an editor opened before someone else's change", () => {
     expect(queryText(CHANGED)).toBe(false);
   });
 
+  // The refusal is the choice's to report: it must not drop the page under the editor (issue 981).
+  it.each(["quizzes/get", "gradebook/gradingRules", "groups/get"])(
+    "keeps the editor and what was typed when loading theirs is refused (%s)",
+    async (procedure) => {
+      const group = procedure === "groups/get";
+      const rules = procedure === "gradebook/gradingRules";
+      const school = fakeSchool(group ? DEMO.principal : DEMO.teacher);
+      const { gradebook, groups, quizzes } = school.client;
+      let label = "Attempts allowed";
+      let save: string = "Save questions";
+      if (group) {
+        const made = await groups.save({
+          name: "Refused readers",
+          kindId: "activity",
+          ownerId: DEMO.principal,
+          staffIds: [],
+          studentIds: [],
+          schedule: null,
+        });
+        await renderApp(`/groups/${made.id}`, school);
+        await press("Change the group");
+        [label, save] = ["Name", "Save"];
+        await type(await findField(label), "7");
+        await groups.save({
+          ...(await groups.get({ id: made.id })).groups[0]!,
+          name: "Theirs",
+          version: undefined,
+        });
+      } else if (rules) {
+        await renderApp(`/classes/${sectionId}/grades`, school);
+        await press("Grading rules");
+        [label, save] = ["Missing work: percent given", "Save rules"];
+        await type(await findField(label), "7");
+        const stored = await gradebook.gradingRules({ sectionId });
+        await gradebook.setGradingRules({ sectionId, ...stored, missingPercent: 40 });
+      } else {
+        await renderApp(`/classes/${sectionId}/assignments/${quizId}/questions`, school);
+        await type(await findField(label), "7");
+        const { version: _, ...quiz } = (await quizzes.get({ assignmentId: quizId }))!;
+        await quizzes.save({ ...quiz, attempts: 9 });
+      }
+      await press(save);
+      await findText(CHANGED);
+      school.network.refuse = procedure;
+      await press(THEIRS);
+      await findText("The other version didn't load.");
+      expect((await findField(label)).value).toBe("7");
+    },
+  );
+
   it("quiz: keeps what was typed when the assignment is deleted and the query drops it", async () => {
     const school = fakeSchool(DEMO.teacher);
     const app = await renderApp(`/classes/${sectionId}/assignments/${quizId}/questions`, school);

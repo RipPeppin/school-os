@@ -1,5 +1,12 @@
 import { createTanstackQueryUtils } from "@orpc/tanstack-query";
-import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  type QueryClient,
+  type QueryFunction,
+  type QueryKey,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { createContext, use, useMemo, useSyncExternalStore, type ReactNode, useState } from "react";
 import { mayInClass } from "./abilities.ts";
 import { errorKind } from "./errors.ts";
@@ -156,12 +163,32 @@ export function useKeptWhenGone<T>(
 ): T | undefined {
   const [kept, setKept] = useState({ of, data, gone: false });
   const before = kept.of === of ? kept : undefined;
-  const last = data === undefined ? before?.data : data;
+  // Not `??`: null is an answer, such as a quiz with no questions yet.
+  let last = before?.data;
+  if (data !== undefined) last = data;
   // A refetch of a dropped query has neither data nor error: the record is still gone.
   const gone =
     data === undefined && (error ? errorKind(error) === "notFound" : (before?.gone ?? false));
   if (!before || before.data !== last || before.gone !== gone) setKept({ of, data: last, gone });
   return gone ? last : data;
+}
+
+/**
+ * The record as stored now, for an editor's "load theirs". Read under a key of its own, then copied
+ * to the page's query: a refusal is the editor's to report and must not drop the page under it.
+ */
+export async function readNow<T>(
+  client: QueryClient,
+  { queryKey, queryFn }: { queryKey: QueryKey; queryFn: QueryFunction<T> },
+): Promise<T> {
+  const now = await client.fetchQuery({
+    queryKey: [...queryKey, "theirs"],
+    queryFn,
+    staleTime: 0,
+    gcTime: 0,
+  });
+  client.setQueryData(queryKey, now);
+  return now;
 }
 
 /** May this person change what a piece of work is graded by (its quiz or rubric)? With why not, once its period has closed. */

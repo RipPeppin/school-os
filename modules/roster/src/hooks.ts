@@ -8,7 +8,7 @@ import {
   useSuspenseQuery,
 } from "@tanstack/react-query";
 import type { ApiClient, PersonId, SectionId } from "@school-os/contract";
-import { type ApiCache, useApi, useKeptWhenGone } from "@school-os/contract/react";
+import { type ApiCache, useApi, useKeptWhenGone, readNow } from "@school-os/contract/react";
 
 /** The viewer, with the school's today. */
 export function useMe() {
@@ -134,10 +134,7 @@ export function useLoadAssignment() {
   const api = useApi();
   const queryClient = useQueryClient();
   return (assignmentId: string) =>
-    queryClient.fetchQuery({
-      ...api.assignments.queue.queryOptions({ input: { assignmentId } }),
-      staleTime: 0,
-    });
+    readNow(queryClient, api.assignments.queue.queryOptions({ input: { assignmentId } }));
 }
 
 export function useGrade() {
@@ -230,15 +227,14 @@ export function useGroupRegisterToday(groupId: string, enabled: boolean) {
 export function useLoadGroups() {
   const api = useApi();
   const queryClient = useQueryClient();
-  return () => queryClient.fetchQuery({ ...api.groups.list.queryOptions(), staleTime: 0 });
+  return () => readNow(queryClient, api.groups.list.queryOptions());
 }
 
 /** The group as stored now, which also updates its page. */
 export function useLoadGroup() {
   const api = useApi();
   const queryClient = useQueryClient();
-  return (id: string) =>
-    queryClient.fetchQuery({ ...api.groups.get.queryOptions({ input: { id } }), staleTime: 0 });
+  return (id: string) => readNow(queryClient, api.groups.get.queryOptions({ input: { id } }));
 }
 
 function useRefreshGroups() {
