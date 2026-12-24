@@ -3,7 +3,7 @@
 One stored copy per upload, keyed by the sha256 of the stored bytes; a map from the original's sha256
 dedups repeats. No previews, no conversion server: `viewer.ts` renders each stored file in the page.
 
-Needs ffmpeg, Edge (Chromium's own build has no H.264) and the corpus in `scripts/bench-files/.corpus`.
+Needs ffmpeg, Playwright's Chromium 1.57 or newer (it plays H.264) and the corpus in `scripts/bench-files/.corpus`.
 
 ```sh
 pnpm install                                                      # here

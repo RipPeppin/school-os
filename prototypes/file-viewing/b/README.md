@@ -1,6 +1,6 @@
 # Prototype B: the device does it (throwaway, issue 623)
 
-The uploader's browser shrinks files; the server only stores bytes. Needs Microsoft Edge (H.264 and AAC encoders).
+The uploader's browser shrinks files; the server only stores bytes. Needs Playwright's Chromium 1.57 or newer (H.264 and AAC encoders): `pnpm exec playwright install chromium-headless-shell`.
 
     pnpm install --ignore-workspace     # the "ignored build scripts: esbuild" error is harmless
     node ../../../scripts/bench-files/run.ts pipeline.ts

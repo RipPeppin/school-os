@@ -1,11 +1,11 @@
 import { chromium } from "playwright";
 import { createServer } from "node:http";
 const s = createServer((q, r) => r.writeHead(200, { "content-type": "text/html" }).end("<p>x")).listen(0);
-for (const channel of ["msedge"]) {
-  const b = await chromium.launch({ channel });
+{
+  const b = await chromium.launch();
   const p = await b.newPage();
   await p.goto(`http://127.0.0.1:${s.address().port}`);
-  console.log(channel, b.version(), JSON.stringify(await p.evaluate(async () => {
+  console.log("chromium", b.version(), JSON.stringify(await p.evaluate(async () => {
     const out = {};
     for (const type of ["image/webp", "image/avif", "image/jpeg"])
       out[type] = (await new OffscreenCanvas(8, 8).getContext("2d").canvas.convertToBlob({ type })).type;
