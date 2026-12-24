@@ -173,14 +173,21 @@ test("the office closes one parent's conversations about one child, and opens th
   await first.getByRole("button", { name: "Turn on no school contact" }).click();
   await expect(first).toBeHidden();
   const saveLate = late.getByRole("button", { name: "Turn on no school contact" });
+  // On a small phone with large text the error is below the fold, unless focus goes to it.
+  await office.setViewportSize({ width: 360, height: 640 });
+  await office.addStyleTag({ content: "html { font-size: 200% }" });
   for (const _ of ["once", "again"]) {
     await saveLate.focus();
     await office.keyboard.press("Enter");
-    await expect(late).toContainText("Someone else changed this in the meantime.");
+    const problem = late.getByRole("alert").filter({ hasText: "Someone else changed this" });
+    await expect(problem).toBeFocused();
+    await expect(problem).toBeInViewport({ ratio: 1 });
     // The page behind has loaded what is set now.
     await expect(office.getByText("Reason: From the principal")).toBeAttached();
   }
   await office.keyboard.press("Escape");
   await expect(late).toBeHidden();
-  await expect(allow).toBeVisible();
+  // The reason was for turning it on, so it isn't offered for allowing it again.
+  await allow.click();
+  await expect(again.getByRole("textbox", { name: /^Reason/ })).toHaveValue("");
 });

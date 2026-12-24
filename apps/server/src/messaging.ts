@@ -217,24 +217,30 @@ async function ownThread(context: SignedIn, threadId: string) {
 export type Writer = Pick<SchoolDb, "insert" | "update" | "select">;
 
 /**
- * Until the caller's transaction ends, "No school contact" can't change (no-contact.ts), nor an account
- * be disabled, for this person and these students' guardians. Take it before the check, so what the
- * check allows is still allowed when the transaction commits.
+ * Until the caller's transaction ends, "No school contact" can't change for this person and these
+ * students' guardians. Take it before the check, so what the check allows is still allowed when the
+ * transaction commits. An advisory lock of its own (issue 789, one per guardian) and not their `person`
+ * row, which an import and others update in any order: only this and `holdContactToChange` ask for it.
+ * Nobody waits for it while holding what a holder may ask for, so it can't deadlock.
  */
-export async function holdContact(tx: Writer, personId: PersonId, studentIds: PersonId[] = []) {
-  const { guardianId, studentId } = t.guardianship;
-  const guardians = tx
-    .select({ id: guardianId })
-    .from(t.guardianship)
-    .where(inArray(studentId, studentIds));
-  await tx
-    .select({ id: t.person.id })
-    .from(t.person)
-    .where(or(eq(t.person.id, personId), inArray(t.person.id, guardians)))
-    // One order, so two holders can't deadlock.
-    .orderBy(asc(t.person.id))
-    .for("share");
+export async function holdContact(
+  tx: Pick<SchoolDb, "execute">,
+  personId: PersonId,
+  studentIds: PersonId[] = [],
+) {
+  // In one order, by the number locked, whoever asks.
+  await tx.execute(sql`select pg_advisory_xact_lock_shared(789, key) from (
+    select distinct hashtext(id) as key from (
+      select ${personId}::text as id
+      union all
+      select guardian_id from ${t.guardianship} where student_id = any(${sql.param(studentIds)}::text[])
+    ) people order by key
+  ) keys`);
 }
+
+/** Alone, to change "No school contact" for this guardian: waits for everyone `holdContact` let through. */
+export const holdContactToChange = (tx: Pick<SchoolDb, "execute">, guardianId: PersonId) =>
+  tx.execute(sql`select pg_advisory_xact_lock(789, hashtext(${guardianId}))`);
 
 /**
  * A message id that sorts after earlier ones in its thread (the time in milliseconds, never repeated

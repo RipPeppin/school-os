@@ -290,18 +290,23 @@ describePostgres("admin command line on PostgreSQL", { timeout: 60_000 }, () => 
     await db
       .insert(noSchoolContact)
       .values({ guardianId: guardian, studentId: child, schoolId: b, reason: "Order on file" });
-    await db.insert(messageThread).values({
-      id: "thread-known",
-      schoolId: b,
-      subject: "One child",
-      studentId: child,
-      childrenKnown: true,
-    });
+    await db.insert(messageThread).values(
+      [[], [guardian]].map((otherStudentIds, i) => ({
+        id: `thread-known-${i}`,
+        schoolId: b,
+        subject: "Known",
+        studentId: child,
+        otherStudentIds,
+        childrenKnown: true,
+      })),
+    );
     const stored = async () => {
       const now = (await admin.connect(b)).db;
       return {
         closed: (await now.select().from(noSchoolContact)).map((r) => [r.guardianId, r.reason]),
-        known: (await now.select().from(messageThread)).map((th) => th.childrenKnown),
+        known: (await now.select().from(messageThread).orderBy(messageThread.id)).map(
+          (th) => th.childrenKnown,
+        ),
         office: (await now.select().from(staffRole))
           .find((r) => r.id === "role-office")
           ?.abilities.includes("setNoContact"),
@@ -317,12 +322,12 @@ describePostgres("admin command line on PostgreSQL", { timeout: 60_000 }, () => 
     await admin.restore({ file, yes: true });
     expect(await stored()).toEqual({
       closed: [[guardian, "Order on file"]],
-      known: [true],
+      known: [true, true],
       office: false,
     });
 
-    // Taken before migration 0080: nothing is closed, which children it is about isn't known, and the
-    // office gets the permission, as the migration gives it.
+    // Taken before migration 0080: nothing is closed, the children are known only where more than one
+    // was kept, and the office gets the permission, all as the migration leaves it.
     const content = z
       .looseObject({ tables: z.record(z.string(), z.array(z.record(z.string(), z.unknown()))) })
       .parse(JSON.parse(await readFile(file, "utf8")));
@@ -331,7 +336,7 @@ describePostgres("admin command line on PostgreSQL", { timeout: 60_000 }, () => 
     const older = join(dir, "closed", "older.json");
     await writeFile(older, seal(content));
     await admin.restore({ file: older, yes: true });
-    expect(await stored()).toEqual({ closed: [], known: [false], office: true });
+    expect(await stored()).toEqual({ closed: [], known: [false, true], office: true });
     const now = (await admin.connect(b)).db;
     await now.delete(messageThread);
     await now.delete(people).where(sql`${people.id} in (${child}, ${guardian})`);

@@ -292,12 +292,13 @@ export function createNotifications(deps: {
       // and push are logged and the job is thrown back to the queue, which retries only those.
       const failures: unknown[] = [];
 
-      // Each channel asks again right before it sends (issue 789): the one before it, or the sign-in
-      // link, can take long enough for the conversation to close.
+      // For a notice about a conversation, each channel asks again right before it sends (issue 789):
+      // the one before it, or the sign-in link, can take long enough for the conversation to close.
+      const still = async () => !n.path?.startsWith(THREAD_PATH) || Boolean(await standing());
       // An SMS goes first in an emergency and is logged whatever the provider says. Only a
       // transient failure (no answer, a timeout, a 429 or 5xx) is retried with the job; a text the
       // provider accepted or refused is never sent again.
-      if (n.emergency && row.phone && deps.sms && !done.has("sms") && (await standing())) {
+      if (n.emergency && row.phone && deps.sms && !done.has("sms") && (await still())) {
         const outcome = await deps
           .sms(row.phone, `${n.title}: ${n.body}`)
           .catch((error: unknown): SmsOutcome => ({ kind: "transient", detail: String(error) }));
@@ -320,7 +321,7 @@ export function createNotifications(deps: {
         const to = row.email;
         try {
           const link = await deps.signInLink(school, to, n.path ?? undefined);
-          if (await standing()) {
+          if (await still()) {
             await deps.email({
               to,
               subject: n.title,
@@ -339,7 +340,7 @@ export function createNotifications(deps: {
           .select()
           .from(pushSubscription)
           .where(eq(pushSubscription.personId, n.recipientId));
-        const subs = (await standing()) ? devices : [];
+        const subs = devices.length && (await still()) ? devices : [];
         const payload = JSON.stringify({ title: n.title, body: n.body, noticeId });
         const results = await Promise.allSettled(subs.map((sub) => push(sub, payload)));
         const errors = results.flatMap((r) => (r.status === "rejected" ? [r.reason] : []));

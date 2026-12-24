@@ -1,11 +1,14 @@
 // Needs PostgreSQL (CI sets CONTROL_DATABASE_URL). Issue 789: "No school contact" for one guardian and
 // one child closes every conversation about that child to that guardian, by every way in.
+import { readFile } from "node:fs/promises";
 import { ORPCError } from "@orpc/client";
 import { type Ability, PersonId, type SectionId } from "@school-os/contract";
 import { DEMO } from "@school-os/fake-data";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import type { DeliveryJob } from "./notifications.ts";
+import { THREAD_PATH } from "./notice-text.ts";
 import { FAKE_SCHOOL_NOW, serverAs, suiteDatabases } from "./test-databases.ts";
 import { describePostgres } from "./testing.ts";
 
@@ -498,10 +501,22 @@ describePostgres("No school contact (issue 789)", () => {
     const future = data.sections.find(
       (s) => s.id !== geometry && s.id !== math && !s.studentIds.includes(layla),
     )!.id;
-    const old: { id: string; sectionId?: SectionId; studentId?: PersonId }[] = [
+    const old: {
+      id: string;
+      sectionId?: SectionId;
+      studentId?: PersonId;
+      otherStudentIds?: PersonId[];
+    }[] = [
       { id: "old-no-child", sectionId: math },
       { id: "old-nothing" },
       { id: "old-both", sectionId: math, studentId: maryam },
+      // Migration 0078 kept both children, so it isn't about Layla.
+      {
+        id: "old-complete",
+        sectionId: math,
+        studentId: maryam,
+        otherStudentIds: [DEMO.student612],
+      },
       // Layla joins this class later, so it can't be about her.
       { id: "old-other-class", sectionId: future, studentId: maryam },
     ];
@@ -522,6 +537,10 @@ describePostgres("No school contact (issue 789)", () => {
           })),
         ),
       );
+    // What migration 0080 does to the conversations it finds.
+    const file = new URL("../drizzle/school/0080_no_school_contact.sql", import.meta.url);
+    for (const statement of (await readFile(file, "utf8")).split("--> statement-breakpoint"))
+      if (statement.includes('UPDATE "message_thread"')) await db().execute(sql.raw(statement));
     const reads = (who: PersonId, threadId: string) =>
       code(as(who).messaging.history({ threadId }));
     expect.soft(await reads(father, "old-both")).toBe("ok");
@@ -529,6 +548,7 @@ describePostgres("No school contact (issue 789)", () => {
       expect.soft(await reads(father, "old-both")).toBe("NOT_FOUND");
       expect.soft(await reads(father, "old-no-child")).toBe("NOT_FOUND");
       expect.soft(await reads(father, "old-nothing")).toBe("ok");
+      expect.soft(await reads(father, "old-complete")).toBe("ok");
       expect.soft(await reads(father, "old-other-class")).toBe("ok");
       expect.soft(await reads(mother, "old-both")).toBe("ok");
     });
@@ -616,6 +636,75 @@ describePostgres("No school contact (issue 789)", () => {
       expect.soft(await answer).toBe("NOT_FOUND");
       await set(father, false);
     }
+  });
+
+  it("never waits for a staff import, nor the import for a message", async () => {
+    const { person } = index.schoolSchema;
+    // The import updates them in this order; the last is also a parent in the class written to.
+    const ids = [DEMO.office, DEMO.teacher, PersonId.parse("staff-homeroom-4")];
+    const rows = await db().select().from(person).where(inArray(person.id, ids));
+    const csv = [
+      "staff_id,given_name,family_name,email,phone,title",
+      ...ids.map((id) => {
+        const p = rows.find((r) => r.id === id)!;
+        return `${id},${p.givenName},${p.familyName},${p.email},,New ${id}`;
+      }),
+    ].join("\n");
+    const kindergarten = data.sections.find((s) => s.id === "section-3")!;
+    // Holds the second person, so the import stops with the first one changed.
+    const during = await db().transaction(async (tx) => {
+      await tx.select().from(person).where(eq(person.id, ids[1]!)).for("update");
+      const importing = code(as(DEMO.office).imports.commitRecords({ kind: "staff", csv }));
+      await waiting(1);
+      const sending = code(
+        as(DEMO.office).messaging.start({
+          sectionId: kindergarten.id,
+          studentIds: kindergarten.studentIds,
+          subject: "During an import",
+          body: "To the whole class.",
+        }),
+      );
+      return { importing, sending, sent: await finishes(sending) };
+    });
+    expect([during.sent, await during.sending, await during.importing]).toEqual([true, "ok", "ok"]);
+    const after = await db().select().from(person).where(inArray(person.id, ids));
+    expect(after.map((p) => p.title).toSorted()).toEqual(ids.map((id) => `New ${id}`).toSorted());
+  });
+
+  it("asks again before each channel only for a notice about a conversation", async () => {
+    const { createNotifications } = await import("./notifications.ts");
+    const { notice } = index.schoolSchema;
+    const checks = async (recipientId: PersonId, path: string) => {
+      const id = `checked-${recipientId}-${path}`;
+      await db().insert(notice).values({
+        id,
+        schoolId: data.school.id,
+        recipientId,
+        title: "News",
+        body: "News",
+        path,
+      });
+      const out: string[] = [];
+      const spy = vi.spyOn(Client.prototype, "query");
+      try {
+        await createNotifications({
+          schoolFor: index.schoolById,
+          enqueue: async () => {},
+          signInLink: async () => "link",
+          email: async () => void out.push("email"),
+          push: async () => void out.push("push"),
+        }).deliver({ schoolId: data.school.id, noticeId: id });
+        const asked = spy.mock.calls.filter((c) => JSON.stringify(c[0]).includes("starts_with"));
+        return [out, asked.length];
+      } finally {
+        spy.mockRestore();
+      }
+    };
+    const { id } = await start(DEMO.teacher, [layla], "Counted");
+    expect.soft(await checks(mother, "/announcements")).toEqual([["email", "push"], 1]);
+    expect.soft(await checks(mother, `${THREAD_PATH}${id}`)).toEqual([["email", "push"], 3]);
+    // Without a device, nothing is asked for push.
+    expect.soft(await checks(DEMO.teacher, `${THREAD_PATH}${id}`)).toEqual([["email"], 2]);
   });
 
   it("asks again before each channel of a notice being delivered", async () => {

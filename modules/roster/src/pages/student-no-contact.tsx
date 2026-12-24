@@ -11,6 +11,9 @@ import { firstName, personName } from "@school-os/ui/lib/format";
 
 import { useSetNoContact } from "../hooks.ts";
 
+/** The Save button is off while a save runs, and the error may be below the fold, so focus goes to it. */
+const focus = (el: HTMLElement | null) => el?.focus();
+
 type Guardian = StudentDetail["households"][number][number];
 
 /**
@@ -30,6 +33,8 @@ export function NoContact({
   const [was, setWas] = useState<Guardian["noContact"]>();
   // Kept while the page is open, so closing the pop-up loses nothing.
   const [reason, setReason] = useState("");
+  /** The action that reason was written for: a reason to turn it on is none to allow it again. */
+  const [reasonOn, setReasonOn] = useState<boolean>();
   const [tried, setTried] = useState(false);
   const opener = useRef<HTMLButtonElement>(null);
   const why = useRef<HTMLTextAreaElement>(null);
@@ -86,6 +91,11 @@ export function NoContact({
         onClick={() => {
           save.reset();
           setWas(set);
+          if (reasonOn !== !set) {
+            setReason("");
+            setTried(false);
+          }
+          setReasonOn(!set);
         }}
       >
         {t(set ? "students.noContact.allow" : "students.noContact.stop")}
@@ -138,7 +148,7 @@ export function NoContact({
                 )}
               </div>
               {failure && (
-                <ErrorText>
+                <ErrorText ref={focus} tabIndex={-1} className="rounded-lg outline-none">
                   {t(
                     failure === "conflict"
                       ? "students.noContact.changed"

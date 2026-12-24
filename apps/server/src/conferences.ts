@@ -25,7 +25,7 @@ import { addDays, school, schoolNow } from "./clock.ts";
 import { peopleById } from "./core.ts";
 import { shared } from "./db/share.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
-import { familiesToWrite, holdContact, startThreads, type Writer } from "./messaging.ts";
+import { familiesToWrite, holdContact, startThreads } from "./messaging.ts";
 import { noticeText } from "./notice-text.ts";
 import type { NewNotice } from "./notifications.ts";
 
@@ -308,7 +308,7 @@ export const conferences = {
  * in the guardian's language; returns the notices to send once the change commits.
  */
 async function tellFamily(
-  tx: Writer,
+  tx: SchoolDb,
   teacher: PersonRow,
   slot: { id: string; schoolId: string; startsAt: string; studentId: PersonId },
   defaultLanguage: (typeof t.school.$inferSelect)["defaultLanguage"],

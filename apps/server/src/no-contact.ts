@@ -5,6 +5,7 @@ import { and, eq } from "drizzle-orm";
 import { authed, can } from "./access.ts";
 import * as audit from "./audit.ts";
 import { schoolSchema as t } from "./db/index.ts";
+import { holdContactToChange } from "./messaging.ts";
 
 export const setNoContact = authed.students.setNoContact.handler(async ({ context, input }) => {
   const { db, schoolId, viewer } = context;
@@ -19,12 +20,7 @@ export const setNoContact = authed.students.setNoContact.handler(async ({ contex
       .from(g)
       .where(and(eq(g.guardianId, guardianId), eq(g.studentId, studentId)));
     if (!link) throw new ORPCError("NOT_FOUND");
-    // Waits for what `holdContact` (messaging.ts) let through under the old state, and for another save.
-    await tx
-      .select({ id: t.person.id })
-      .from(t.person)
-      .where(eq(t.person.id, guardianId))
-      .for("no key update");
+    await holdContactToChange(tx, guardianId);
     const mine = and(eq(closed.guardianId, guardianId), eq(closed.studentId, studentId));
     const [now] = await tx.select().from(closed).where(mine);
     // Decided on a page that shows something else by now, so the person looks again.
