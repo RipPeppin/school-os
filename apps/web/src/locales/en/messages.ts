@@ -77,8 +77,8 @@ export const messages = {
   parents: "Parents: {{names}}",
   subject: "Subject",
   message: "Message",
-  sentTo_one: "Sent to {{count}} family",
-  sentTo_other: "Sent to {{count}} families",
+  started_one: "Sent in {{count}} conversation",
+  started_other: "Sent in {{count}} conversations",
   errors: {
     class: "Choose a class.",
     to: "Choose at least one student.",

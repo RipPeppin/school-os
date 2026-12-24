@@ -75,7 +75,7 @@ export function Compose({
         onSuccess: (threads) => {
           setSubject("");
           setBody("");
-          toast.add({ title: t("messages.sentTo", { count: threads.length }) });
+          toast.add({ title: t("messages.started", { count: threads.length }) });
           void navigate({ to: "/inbox", search: threads[0] ? { c: threads[0].id } : {} });
         },
       },

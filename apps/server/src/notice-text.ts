@@ -15,6 +15,11 @@ const both = (en: Text, ar: Text) =>
 const arGiven = (p: Named) => p.arabicGivenName || p.givenName;
 const arFull = (p: Named) => p.arabicName || `${p.givenName} ${p.familyName}`;
 
+/** The start of `threadPath`, by which a notice of a message is known. */
+export const THREAD_PATH = "/inbox?c=";
+/** The app page that opens one conversation. */
+export const threadPath = (threadId: string) => THREAD_PATH + encodeURIComponent(threadId);
+
 export const noticeText = {
   // Never the subject: it can quote private words onto a locked phone (issue 790).
   newMessage: (author: Named) =>

@@ -1,0 +1,12 @@
+{
+  "date": "2026-12-24",
+  "kind": "fixed",
+  "en": {
+    "title": "Messages about a child reach only that child's parents",
+    "detail": "A parent in the same family who isn't a child's own parent or guardian no longer sees teachers' messages about that child, older ones included."
+  },
+  "ar": {
+    "title": "الرسائل عن الطفل تصل إلى والديه أو أولياء أمره فقط",
+    "detail": "لم يعد أحد الوالدين في العائلة نفسها يرى رسائل المعلمين عن طفل ليس هو والده أو ولي أمره، بما فيها الرسائل القديمة."
+  }
+}

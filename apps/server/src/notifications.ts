@@ -11,7 +11,7 @@ import { alias } from "drizzle-orm/pg-core";
 import { createTransport } from "nodemailer";
 import { sendNotification } from "web-push";
 import * as z from "zod";
-import { atSchool, stillAtSchool } from "./access.ts";
+import { atSchool, inConversation, stillAtSchool } from "./access.ts";
 import { schoolToday } from "./clock.ts";
 import { config } from "./config.ts";
 import { inBatches, type SchoolConnection, type SchoolDb } from "./db/index.ts";
@@ -20,8 +20,11 @@ import {
   noticeDelivery,
   person,
   guardianship,
+  messageThread,
   pushSubscription,
+  threadParticipant,
 } from "./db/school-schema.ts";
+import { THREAD_PATH } from "./notice-text.ts";
 
 export type EmailSender = (mail: { to: string; subject: string; text: string }) => Promise<void>;
 /** What the SMS provider made of a text. Only a transient failure is tried again. */
@@ -79,12 +82,23 @@ const pick = (n: NewNotice, language: Language | null | undefined) =>
 /** How many notices the inbox returns. shortcut: older ones aren't reachable; add paging if people need them. */
 export const INBOX_LIMIT = 200;
 
+/**
+ * SQL: a notice of a message stands only while its recipient may read the conversation (issue 972). Its
+ * path names the conversation; IDs hold nothing that a path escapes.
+ */
+const stillStands = sql`(${notice.path} is null or not starts_with(${notice.path}, ${THREAD_PATH}) or exists (
+  select 1 from ${threadParticipant}
+  join ${messageThread} on ${messageThread.id} = ${threadParticipant.threadId}
+  where ${threadParticipant.personId} = ${notice.recipientId}
+    and ${messageThread.id} = substr(${notice.path}, ${THREAD_PATH.length + 1}::int) and ${inConversation}
+))`;
+
 /** A person's newest notices, newest first. Served as `core.inbox`. */
 export async function inbox(db: SchoolDb, personId: PersonId) {
   return db
     .select()
     .from(notice)
-    .where(eq(notice.recipientId, personId))
+    .where(and(eq(notice.recipientId, personId), stillStands))
     .orderBy(desc(notice.createdAt))
     .limit(INBOX_LIMIT);
 }
@@ -243,8 +257,8 @@ export function createNotifications(deps: {
         .select({ notice, email: person.email, phone: person.phone })
         .from(notice)
         .innerJoin(person, eq(person.id, notice.recipientId))
-        // Stored before they left, delivered after: not sent (issue 925).
-        .where(and(eq(notice.id, noticeId), atSchool(await schoolToday(db))));
+        // Stored before they left, delivered after: not sent (issue 925), nor once out of its conversation.
+        .where(and(eq(notice.id, noticeId), atSchool(await schoolToday(db)), stillStands));
       if (!row) return;
       const { notice: n } = row;
       const done = new Set(

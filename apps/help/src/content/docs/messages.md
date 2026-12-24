@@ -27,3 +27,5 @@ Only the people in a conversation can read it.
 3. Choose the students, parents or teachers to write to.
 
 Each family gets its own conversation, so families never see each other.
+
+Only a student's own parents and guardians get messages about that student.

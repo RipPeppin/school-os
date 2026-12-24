@@ -1576,9 +1576,12 @@ export const messageThread = pgTable("message_thread", {
   id: text().primaryKey(),
   schoolId: schoolId(),
   subject: text().notNull(),
+  /** The child it is about, if any; the first one when it is about several. */
   studentId: text("student_id")
     .$type<PersonId>()
     .references(() => person.id),
+  /** The brothers and sisters it is also about (issue 972). Empty in rows from before that was kept. */
+  otherStudentIds: text("other_student_ids").array().$type<PersonId[]>().notNull().default([]),
   sectionId: text("section_id")
     .$type<SectionId>()
     .references(() => section.id),

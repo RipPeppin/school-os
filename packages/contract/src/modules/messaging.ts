@@ -18,7 +18,7 @@ export const Thread = SchoolScoped.extend({
   /** The class it is about, if any. */
   sectionId: SectionId.optional(),
   messages: z.array(Message),
-  /** Last time each participant opened the thread. "" means they marked it unread. */
+  /** Last time each participant opened the thread; the fake school's data marks unread with "". */
   readAt: z.record(Id, IsoDateTime),
   /** Each person's own star and archive; nobody else sees them. */
   starredBy: z.array(Id).default([]),
@@ -32,6 +32,7 @@ const MessageBody = z.string().trim().min(1).max(5000);
 
 /** A thread as the signed-in person sees it: everyone in it, and their own read, star and archive. */
 export const ThreadWithPeople = Thread.omit({ starredBy: true, archivedBy: true }).extend({
+  /** Everyone ever in it, so earlier messages keep their writer; `participantIds` is who gets it now. */
   participants: z.array(Person),
   /** The student the thread is about, and which participants are their guardians. */
   about: Person.pick({ givenName: true, familyName: true, arabicName: true })
