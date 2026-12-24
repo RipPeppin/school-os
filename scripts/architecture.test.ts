@@ -336,7 +336,7 @@ const outerDbUses = (file: string, source: string): string[] => {
     const call = code.slice(start.index + start[0].length, end);
     const outer = start[1] ?? start[2] ?? "";
     // A callback that names its transaction `db` hides the outer one, so `db` there is right.
-    const param = /^\s*(?:async\s*)?\(?\s*(\w+)/.exec(call)?.[1];
+    const param = /^\s*(?:async\b\s*)?(?:function\b\s*(?:\w+\s*)?)?\(?\s*(\w+)/.exec(call)?.[1];
     return [...new Set([outer, "context.db", "db"])]
       .filter((name) => name !== param)
       .filter((name) =>
@@ -372,6 +372,7 @@ describe("transactions", () => {
     const allowed = [
       "await db.transaction(async (tx) => send({ ...c, db: tx }));",
       "await c.db.transaction(async (db) => { await guard(db); });",
+      "await context.db.transaction(async function (db) { await db.select(); });",
       "const { db } = context; await context.db.transaction(async (db) => db.select());",
       'await db.transaction(async (tx) => log("db")); // db\nawait db.select();',
     ];
