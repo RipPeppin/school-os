@@ -3,10 +3,10 @@
   "kind": "improved",
   "en": {
     "title": "Students who left are off class lists",
-    "detail": "From the leaving date, teachers no longer take attendance or enter new grades for a student who left. Earlier records stay, and teachers can still find them under People."
+    "detail": "From the leaving date, teachers no longer take attendance or enter new grades for a student who left. Earlier records stay. Teachers can still find them under People, and give the final grade for the quarter they left in."
   },
   "ar": {
     "title": "من انتهى قيده يخرج من قوائم الصف",
-    "detail": "ابتداءً من تاريخ المغادرة، لا يأخذ المعلم الحضور ولا يدخل درجات جديدة لمن انتهى قيده. تبقى السجلات السابقة، ويمكن للمعلم الوصول إليها من صفحة الطلاب."
+    "detail": "ابتداءً من تاريخ المغادرة، لا يأخذ المعلم الحضور ولا يدخل درجات جديدة لمن انتهى قيده. تبقى السجلات السابقة، ويمكن للمعلم الوصول إليها من صفحة الطلاب، ومنح الدرجة النهائية للربع الذي انتهى فيه القيد."
   }
 }

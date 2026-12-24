@@ -86,6 +86,13 @@ test("@staffing a student who left is off the teacher's class and shows their re
   const main = teacher.getByRole("main");
   const inClass = main.getByRole("table").getByRole("row").filter({ hasText: "Safiya" });
   const leftList = main.getByRole("region", { name: "Left the school" });
+  const student = await as("student-13");
+  const turnIn = student.getByRole("button", { name: "Turn in", exact: true });
+  const work = "/work/section-48-item-13";
+
+  // While here, their own view offers the hand-in.
+  await open(student, work);
+  await expect(turnIn).toBeVisible();
 
   try {
     // Before the date they are in class, with the last day.
@@ -104,9 +111,47 @@ test("@staffing a student who left is off the teacher's class and shows their re
 
     await open(teacher, "/classes/section-48/attendance");
     await expect(main.getByText(/Safiya/)).toHaveCount(0);
+    // Off the class's gradebook, but still owed a final grade and open to correction below it.
     await open(teacher, "/classes/section-48/grades");
-    await expect(main.getByRole("table")).toBeVisible();
-    await expect(main.getByText(/Safiya/)).toHaveCount(0);
+    await expect(
+      main
+        .getByRole("table")
+        .first()
+        .getByText(/Safiya/),
+    ).toHaveCount(0);
+    const gone = main.getByRole("region", { name: "Left the school" });
+    await expect(gone).toContainText("Last day Tue, Dec 8");
+    const final = gone.getByRole("textbox", { name: /Final grade for Safiya/ });
+    const older = gone.locator('input:not([readonly])[aria-label^="Safiya"]').first();
+    for (const [field, value] of [
+      [final, "91"],
+      [older, "9"],
+    ] as const) {
+      await field.fill(value);
+      const saved = teacher.waitForResponse((r) => r.url().includes("/rpc/gradebook/set"));
+      await field.press("Enter");
+      expect((await saved).ok()).toBe(true);
+    }
+    await open(teacher, "/classes/section-48/grades");
+    await expect(final).toHaveValue("91");
+    await expect(older).toHaveValue("9");
+
+    // Their own view asks for nothing more.
+    await open(student, work);
+    await expect(student.getByRole("heading", { level: 1 })).toBeVisible();
+    await expect(turnIn).toHaveCount(0);
+    await open(student, "/grades");
+    await expect(
+      student.getByRole("alert").filter({ hasText: "You left the school" }),
+    ).toBeVisible();
+
+    for (const id of ["staff-office", "staff-principal"]) {
+      const staff = await as(id);
+      await open(staff, "/classes/section-48/people");
+      await expect(
+        staff.getByRole("main").getByRole("region", { name: "Left the school" }),
+      ).toContainText("Safiya");
+    }
 
     await open(family, "/grades");
     const notice = family.getByRole("alert").filter({ hasText: "left the school" });

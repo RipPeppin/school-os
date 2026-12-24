@@ -23,7 +23,7 @@ import { firstName, longDate, percent, shortDate } from "@school-os/ui/lib/forma
 import { useClassPage, useMe } from "../hooks.ts";
 
 const rowClass =
-  "flex min-h-11 items-center gap-3 p-3 outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset";
+  "flex min-h-11 items-center gap-3 p-3 large-text:flex-wrap outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset";
 const rowsClass = "flex flex-col divide-y overflow-hidden rounded-xl border bg-card";
 
 /**
@@ -294,7 +294,7 @@ function RowText({
   children?: ReactNode;
 }) {
   return (
-    <span className="flex min-w-0 flex-1 flex-col">
+    <span className="flex min-w-0 flex-1 flex-col large-text:min-w-24">
       <span className="font-medium break-words">{name}</span>
       <span className="text-sm text-muted-foreground">{meta}</span>
       {children}
