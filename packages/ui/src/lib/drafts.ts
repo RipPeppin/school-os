@@ -6,6 +6,7 @@ const PREFIX = "school-os:draft:";
 export type DraftStorage = Pick<Storage, "getItem" | "setItem" | "removeItem" | "key" | "length">;
 
 let owner = "";
+const pending = new Map<string, object>();
 /**
  * Drafts belong to the signed-in person, so on a shared device nobody opens another person's
  * half-written message. The app shell sets this before any screen reads a draft. Until it is set,
@@ -39,7 +40,37 @@ export function saveDraft(
 ) {
   if (!by || !storage) return;
   const name = stored(key, by);
+  pending.delete(name);
   safely(() => (text ? storage.setItem(name, text) : storage.removeItem(name)));
+}
+
+/** Clear only the submitted draft, even if its form unmounts while the save is pending. */
+export async function saveWithDraft<T>(
+  fields: Record<string, string>,
+  save: () => Promise<T>,
+): Promise<{ result: T; draftUnchanged: boolean }> {
+  const storage = deviceStorage();
+  if (!owner || !storage) return { result: await save(), draftUnchanged: true };
+  const by = owner;
+  const token = {};
+  const draft = Object.entries(fields).map(([key, text]) => {
+    const name = stored(key, by);
+    return { name, text, saved: safely(() => storage.getItem(name)) };
+  });
+  for (const { name } of draft) pending.set(name, token);
+  try {
+    const result = await save();
+    const draftUnchanged = draft.every(
+      ({ name, saved, text }) =>
+        pending.get(name) === token &&
+        (saved == null || saved === text) &&
+        safely(() => storage.getItem(name)) === saved,
+    );
+    if (draftUnchanged) for (const { name } of draft) safely(() => storage.removeItem(name));
+    return { result, draftUnchanged: draftUnchanged && owner === by };
+  } finally {
+    for (const { name } of draft) if (pending.get(name) === token) pending.delete(name);
+  }
 }
 
 /** Return only keys belonging to the current person, without exposing another account's text. */
@@ -59,6 +90,7 @@ export function draftKeys(storage: DraftStorage | undefined, prefix: string): st
 }
 
 export function clearDrafts(storage: DraftStorage) {
+  pending.clear();
   safely(() => {
     const keys = Array.from({ length: storage.length }, (_, i) => storage.key(i));
     for (const key of keys) if (key?.startsWith(PREFIX)) storage.removeItem(key);

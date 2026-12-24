@@ -1,8 +1,86 @@
-import { expect } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { open, test, toast } from "./people.ts";
 
 // The shared form module (issue 982) through the assignment form.
 test.describe.configure({ timeout: 120_000 });
+
+async function holdSave(page: Page, procedure: string) {
+  let release = () => {};
+  let reportSaved = (_status: number) => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const saved = new Promise<number>((resolve) => {
+    reportSaved = resolve;
+  });
+  await page.route(
+    `**/rpc/${procedure}`,
+    async (route) => {
+      const response = await route.fetch();
+      reportSaved(response.status());
+      await gate;
+      await route.fulfill({ response });
+    },
+    { times: 1 },
+  );
+  return { saved, release };
+}
+
+const storedDraft = (page: Page, key: string) =>
+  page.evaluate((name) => localStorage.getItem(`school-os:draft:staff-math:${name}`), key);
+
+test("a saved assignment draft clears after closing the form during the save", async ({ as }) => {
+  const teacher = await as("staff-math");
+  await open(teacher, "/classes/section-49/assignments");
+  const add = teacher.getByRole("button", { name: "New assignment" });
+  await add.click();
+  const form = teacher.getByRole("dialog", { name: "New assignment" });
+  const title = `Journey: held assignment ${crypto.randomUUID()}`;
+  await form.getByLabel("Title").fill(title);
+  await form.getByLabel("Due").fill("2026-12-11T15:00");
+  const save = await holdSave(teacher, "assignments/save");
+  try {
+    await form.getByRole("button", { name: "Save assignment" }).click();
+    expect(await save.saved).toBe(200);
+    await teacher.keyboard.press("Escape");
+    await expect(form).toBeHidden();
+    expect(await storedDraft(teacher, "assignment:new:section-49:title")).toBe(title);
+  } finally {
+    save.release();
+  }
+  await expect.poll(() => storedDraft(teacher, "assignment:new:section-49:title")).toBeNull();
+  await add.click();
+  await expect(form.getByLabel("Title")).toHaveValue("");
+});
+
+test("a posted announcement draft clears after leaving the page during the save", async ({
+  as,
+}) => {
+  const teacher = await as("staff-math");
+  await open(teacher, "/classes/section-49/announcements");
+  const add = teacher.getByRole("button", { name: "New announcement" });
+  await add.click();
+  const form = teacher.getByRole("dialog", { name: "New announcement" });
+  const title = `Journey: held notice ${crypto.randomUUID()}`;
+  await form.getByLabel("Title").fill(title);
+  await form.getByLabel("Message").fill("The next class starts in the library.");
+  const save = await holdSave(teacher, "announcements/create");
+  try {
+    await form.getByRole("button", { name: "Post" }).click();
+    expect(await save.saved).toBe(200);
+    await teacher.keyboard.press("Escape");
+    await teacher.getByRole("link", { name: "Assignments", exact: true }).click();
+    await expect(teacher).toHaveURL(/\/assignments$/);
+    expect(await storedDraft(teacher, "announcement:section-49:title")).toBe(title);
+  } finally {
+    save.release();
+  }
+  await expect.poll(() => storedDraft(teacher, "announcement:section-49:title")).toBeNull();
+  await teacher.getByRole("link", { name: "Announcements", exact: true }).click();
+  await add.click();
+  await expect(form.getByLabel("Title")).toHaveValue("");
+  await expect(form.getByLabel("Message")).toHaveValue("");
+});
 
 test("a teacher saves an assignment with mistakes, reads what is wrong, fixes it and saves", async ({
   as,

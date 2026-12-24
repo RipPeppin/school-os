@@ -34,7 +34,7 @@ import {
 } from "@school-os/ui/components/select";
 import { toast } from "@school-os/ui/components/toast";
 import { gradeName } from "@school-os/ui/lib/format";
-import { useDraft } from "@school-os/ui/lib/drafts";
+import { saveWithDraft, useDraft } from "@school-os/ui/lib/drafts";
 
 import {
   useAnnouncementReach,
@@ -69,8 +69,8 @@ export function AnnouncementDialog({
   const update = useUpdateAnnouncement();
   const save = editing ? update : create;
   const draft = `announcement:${editing?.id ?? (fixed?.scope === "section" ? fixed.sectionId : "new")}`;
-  const [title, setTitle, forgetTitle] = useDraft(`${draft}:title`, editing?.title);
-  const [body, setBody, forgetBody] = useDraft(`${draft}:body`, editing?.body);
+  const [title, setTitle] = useDraft(`${draft}:title`, editing?.title);
+  const [body, setBody] = useDraft(`${draft}:body`, editing?.body);
   // Everything chosen is in the form, so it can tell whether it still holds what was sent.
   const form = useSchoolForm({
     values: { title, body, urgent: editing?.urgent ?? false, picked: "" },
@@ -80,28 +80,31 @@ export function AnnouncementDialog({
       title: typed.title.trim() ? undefined : t("announcements.errors.title"),
       body: typed.body.trim() ? undefined : t("announcements.errors.message"),
     }),
-    onSubmit: (text, _, unchanged): Promise<unknown> | undefined => {
-      if (!audience) return undefined;
-      const done = (message: string) => () => {
-        toast.add({ title: message, type: "success" });
-        // The dialog stays mounted when closed: a late answer leaves what was typed since.
-        if (!unchanged()) return;
-        if (editing) {
-          forgetTitle();
-          forgetBody();
-        } else {
-          setTitle("");
-          setBody("");
-          form.reset({ title: "", body: "", urgent: false, picked: "" });
-        }
-        onOpenChange(false);
+    onSubmit: async (text, _, unchanged) => {
+      if (!audience) return;
+      let mounted = false;
+      const onSuccess = () => {
+        mounted = true;
       };
-      return editing
-        ? update.mutateAsync(
-            { id: editing.id, ...text },
-            { onSuccess: done(t("announcements.saved")) },
-          )
-        : create.mutateAsync({ audience, ...text }, { onSuccess: done(t("announcements.posted")) });
+      const { draftUnchanged } = await saveWithDraft(
+        { [`${draft}:title`]: title, [`${draft}:body`]: body },
+        () =>
+          editing
+            ? update.mutateAsync({ id: editing.id, ...text }, { onSuccess })
+            : create.mutateAsync({ audience, ...text }, { onSuccess }),
+      );
+      if (!mounted) return;
+      toast.add({
+        title: t(editing ? "announcements.saved" : "announcements.posted"),
+        type: "success",
+      });
+      if (!draftUnchanged || !unchanged()) return;
+      if (!editing) {
+        setTitle("");
+        setBody("");
+        form.reset({ title: "", body: "", urgent: false, picked: "" });
+      }
+      onOpenChange(false);
     },
   });
   const { urgent, picked } = form.values;

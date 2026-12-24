@@ -5,6 +5,7 @@ import {
   draftKeys,
   readDraft,
   saveDraft,
+  saveWithDraft,
   setDraftOwner,
   useDraft,
 } from "./drafts.ts";
@@ -39,6 +40,14 @@ const broken = () => {
   };
   return { getItem: fail, setItem: fail, removeItem: fail, key: fail, length: 1 };
 };
+
+function heldSave() {
+  let finish = () => {};
+  const promise = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  return { promise, finish };
+}
 
 describe("drafts", () => {
   it("lists only the current person's drafts in a requested area", () => {
@@ -100,6 +109,26 @@ describe("drafts", () => {
     expect(() => saveDraft(broken(), "a", "")).not.toThrow();
     expect(() => clearDrafts(broken())).not.toThrow();
   });
+
+  it("clears the submitted owner's draft when a held save finishes after switching people", async () => {
+    const storage = memory();
+    vi.stubGlobal("localStorage", storage);
+    try {
+      setDraftOwner("teacher-a");
+      saveDraft(storage, "assignment:title", "Submitted");
+      const save = heldSave();
+      const receipt = saveWithDraft({ "assignment:title": "Submitted" }, () => save.promise);
+      setDraftOwner("teacher-b");
+      saveDraft(storage, "assignment:title", "Another teacher's draft");
+      save.finish();
+      await receipt;
+      expect(readDraft(storage, "assignment:title")).toBe("Another teacher's draft");
+      setDraftOwner("teacher-a");
+      expect(readDraft(storage, "assignment:title")).toBe("");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });
 
 describe("useDraft", () => {
@@ -153,6 +182,31 @@ describe("useDraft", () => {
     useDraft("hand-in:a2")[1]("For a2");
     expect(useDraft("hand-in:a2")[0]).toBe("For a2");
     expect(useDraft("hand-in:a1")[0]).toBe("For a1");
+  });
+
+  it("keeps the whole draft if anyone types in it after the save started", async () => {
+    saveDraft(storage, "announcement:title", "Title");
+    saveDraft(storage, "announcement:body", "Original");
+    const save = heldSave();
+    const receipt = saveWithDraft(
+      { "announcement:title": "Title", "announcement:body": "Original" },
+      () => save.promise,
+    );
+    useFreshDraft("announcement:body")[1]("New text");
+    useDraft("announcement:body")[1]("Original");
+    save.finish();
+    await expect(receipt).resolves.toMatchObject({ draftUnchanged: false });
+    expect(readDraft(storage, "announcement:title")).toBe("Title");
+    expect(readDraft(storage, "announcement:body")).toBe("Original");
+  });
+
+  it("keeps the draft when the save fails", async () => {
+    const key = "assignment:title";
+    saveDraft(storage, key, "Try again");
+    await expect(
+      saveWithDraft({ [key]: "Try again" }, () => Promise.reject(new Error("Offline"))),
+    ).rejects.toThrow("Offline");
+    expect(readDraft(storage, key)).toBe("Try again");
   });
 
   it("hands a function the saved draft, so a failed send goes back beside newer typing", () => {
