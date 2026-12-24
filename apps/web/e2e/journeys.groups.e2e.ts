@@ -950,3 +950,86 @@ test("the principal makes a group in two steps, and its coach adds and removes a
     }
   }
 });
+
+// Issue 964. The group is this test's own, and meets today and tomorrow. Its meeting is on again at
+// the end, so Maryam's Home is left as it was.
+test("the coach calls off today's meeting, its family and student see that, and it is on after all", async ({
+  as,
+}) => {
+  const group = own("archery");
+  const reason = own("rain");
+  const principal = await as("staff-principal");
+  await openGroups(principal);
+  const form = await newGroup(principal);
+  await form.getByLabel("Name", { exact: true }).fill(group);
+  await form.getByRole("radio", { name: "Activity", exact: true }).check();
+  await form.getByLabel("Owner").selectOption("staff-homeroom-3");
+  await form.getByRole("checkbox", { name: "Wed", exact: true }).check();
+  await form.getByRole("checkbox", { name: "Thu", exact: true }).check();
+  await form.getByLabel("Starts", { exact: true }).fill("15:30");
+  await form.getByLabel("Ends", { exact: true }).fill("16:30");
+  await make(principal, form, group);
+  await addStudents(principal, group, ["Maryam Saleh"]);
+
+  // The coach: what is typed stays when the pop-up closes.
+  const coach = await as("staff-homeroom-3"); // Asma Qureshi
+  await openGroup(coach, group);
+  const callOff = coach.getByRole("button", { name: "Call off this meeting" });
+  const dialog = coach.getByRole("dialog", { name: `Call off a meeting of ${group}` });
+  await callOff.click();
+  await expect(
+    dialog.getByText(
+      "The students, 1 family and anyone else who runs the group get a message now.",
+    ),
+  ).toBeVisible();
+  await dialog.getByLabel("Why? (optional)").fill(reason);
+  await coach.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(callOff).toBeFocused();
+  await callOff.click();
+  await expect(dialog.getByLabel("Why? (optional)")).toHaveValue(reason);
+  await dialog.getByRole("button", { name: "Call it off" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(coach.getByText("Called off. Messages are on their way.")).toBeVisible();
+  const offList = (page: Page) => page.getByRole("list", { name: "Called-off meetings" });
+  await expect(offList(coach)).toContainText("Not meeting today");
+  await expect(offList(coach)).toContainText(reason);
+  await expect(main(coach).getByRole("region", { name: "Next meeting" })).toContainText("Tomorrow");
+
+  // Her parent: Home says so, the group and the calendar too, with nothing to press.
+  const parent = await as("guardian-14", { phone: true });
+  await open(parent, "/");
+  const news = parent.getByRole("listitem").filter({ hasText: `${group} is off today` });
+  await expect(news).toContainText(reason);
+  await news.getByRole("link", { name: "Open group" }).tap();
+  await expect(offList(parent)).toContainText("Not meeting today");
+  await expect(parent.getByRole("button", { name: /Call off|on after all/ })).toHaveCount(0);
+  await open(parent, "/calendar?date=2026-12-09");
+  await parent.getByRole("button", { name: "Agenda", exact: true }).tap();
+  const meeting = parent.getByRole("main").getByRole("button", { name: new RegExp(group) });
+  await expect(meeting.first()).toContainText("Called off");
+
+  // The student, on an Arabic phone.
+  const student = await as("student-15", { phone: true, language: "ar" }); // Maryam Saleh
+  await open(student, "/");
+  await expect(student.getByText(`لا لقاء لـ\u2068${group}\u2069 اليوم`)).toBeVisible();
+
+  // The office sees it is off, and can't put it back.
+  const office = await as("staff-office");
+  await openGroup(office, group);
+  await expect(offList(office)).toContainText(reason);
+  await expect(office.getByRole("button", { name: /Call off|on after all/ })).toHaveCount(0);
+
+  // Whoever manages groups puts it back, and the news leaves Home.
+  await openGroup(principal, group);
+  await offList(principal)
+    .getByRole("button", { name: /^It is on after all/ })
+    .click();
+  await expect(principal.getByText(/^It is on after all\. Those who were told/)).toBeVisible();
+  await expect(offList(principal)).toHaveCount(0);
+  await open(parent, "/");
+  await expect(parent.getByRole("heading", { name: "Needs your attention" })).toBeVisible();
+  await expect(parent.getByText(`${group} is off today`)).toHaveCount(0);
+
+  await deleteGroup(principal, group);
+});

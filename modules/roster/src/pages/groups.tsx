@@ -6,6 +6,7 @@ import {
   errorKind,
   hasRole,
   holds,
+  mayCallOff,
   mayManageGroups,
   runsGroup,
   type GroupKind,
@@ -35,7 +36,7 @@ import { toast } from "@school-os/ui/components/toast";
 import { clock, gradeName, longDate, personName } from "@school-os/ui/lib/format";
 import { statusIcon } from "@school-os/ui/lib/icons";
 
-import { GroupDialog, StudentsDialog } from "./group-dialogs.tsx";
+import { CallOffDialog, GroupDialog, StudentsDialog } from "./group-dialogs.tsx";
 import { dayName, kindNameIn, useKindName } from "./group-text.ts";
 import {
   useAllowGroupAttendance,
@@ -45,6 +46,7 @@ import {
   useGroupRegisterToday,
   useGroups,
   useMe,
+  usePutBack,
   useRestoreGroup,
   useSaveGroupKinds,
   useSetGroupAttendance,
@@ -56,6 +58,8 @@ type Flash =
   | { kind: "made"; name: string }
   | { kind: "students"; changeId: string; count: number; name: string }
   | { kind: "undone"; messageSent: boolean }
+  | { kind: "calledOff"; already: boolean; date: string }
+  | { kind: "putBack"; date: string }
   | { kind: "deleted"; id: string; name: string };
 /** A flash for the page a change leads to: only for whoever made the change (View as). */
 let carried: { personId: PersonId; flash: Flash } | undefined;
@@ -110,16 +114,33 @@ function useWhen(today: string) {
   };
   const hours = (s: GroupSchedule) =>
     t("groups.hours", { from: clock(s.startsAt), to: clock(s.endsAt) });
+  /** "Not meeting today", for a called-off day. */
+  const off = (date: string) => {
+    const away = (Date.parse(date) - Date.parse(today)) / 86_400_000;
+    return away === 0
+      ? t("groups.offToday")
+      : away === 1
+        ? t("groups.offTomorrow")
+        : t("groups.offOn", { day: day(date) });
+  };
+  const next = (g: ListedGroup) =>
+    g.next && g.schedule
+      ? [`${day(g.next)}${t("groups.comma")}${hours(g.schedule)}`, g.schedule.room]
+          .filter(Boolean)
+          .join(" · ")
+      : t(g.schedule ? "groups.noMore" : "groups.noSchedule");
   return {
     day,
     hours,
+    off,
     none: (s: GroupSchedule | null) => t(s ? "groups.noMore" : "groups.noSchedule"),
-    line: (g: ListedGroup) =>
-      g.next && g.schedule
-        ? [`${day(g.next)}${t("groups.comma")}${hours(g.schedule)}`, g.schedule.room]
-            .filter(Boolean)
-            .join(" · ")
-        : t(g.schedule ? "groups.noMore" : "groups.noSchedule"),
+    line: (g: ListedGroup) => {
+      // A called-off meeting sooner than the next one is said first.
+      const [first] = g.calledOff;
+      return first && (!g.next || first.date < g.next)
+        ? `${off(first.date)} · ${next(g)}`
+        : next(g);
+    },
   };
 }
 
@@ -406,6 +427,8 @@ function OneGroup({ groupId }: { groupId: string }) {
   const setAttendance = useSetGroupAttendance();
   const [editing, setEditing] = useState(false);
   const [choosing, setChoosing] = useState(false);
+  const [callingOff, setCallingOff] = useState(false);
+  const putBack = usePutBack();
   const undo = useUndoStudents();
   const [flash, setFlash] = useFlash(me.person.id);
   const data = query.data;
@@ -481,6 +504,7 @@ function OneGroup({ groupId }: { groupId: string }) {
           .join(" · ")
       : undefined;
   const taking = takes && register.data?.meets && register.data.entries.length > 0;
+  const mayStop = mayCallOff(me.person, group);
   const mayChange = group.mayChangeStudents;
   // With nobody in it, choosing the students is the next thing to do.
   const first = mayChange && group.studentIds.length === 0 && !taking;
@@ -526,13 +550,23 @@ function OneGroup({ groupId }: { groupId: string }) {
       />
       {flash && flash.kind !== "deleted" && (
         <FlashLine
-          key={flash.kind === "students" ? flash.changeId : flash.kind}
+          key={
+            flash.kind === "students"
+              ? flash.changeId
+              : "date" in flash
+                ? `${flash.kind}-${flash.date}`
+                : flash.kind
+          }
           text={
             flash.kind === "made"
               ? t("groups.made", { name: flash.name })
               : flash.kind === "students"
                 ? t("groups.studentsSaved", { count: flash.count, name: flash.name })
-                : t(flash.messageSent ? "groups.undoneSent" : "groups.undone")
+                : flash.kind === "calledOff"
+                  ? t(flash.already ? "groups.alreadyOff" : "groups.calledOff")
+                  : flash.kind === "putBack"
+                    ? t("groups.putBack")
+                    : t(flash.messageSent ? "groups.undoneSent" : "groups.undone")
           }
           busy={undo.isPending}
           {...(flash.kind === "students" && {
@@ -547,6 +581,42 @@ function OneGroup({ groupId }: { groupId: string }) {
         />
       )}
       {undo.isError && <ErrorText>{t(`errors.${errorKind(undo.error)}`)}</ErrorText>}
+      {putBack.isError && <ErrorText>{t(`errors.${errorKind(putBack.error)}`)}</ErrorText>}
+      {group.calledOff.length > 0 && (
+        <ul aria-label={t("groups.calledOffList")} className="flex flex-col gap-2">
+          {group.calledOff.map((c) => (
+            <li key={c.changeId} className="rounded-xl border bg-card p-4 sm:p-5">
+              <p className="flex items-center gap-2 font-heading text-xl font-bold">
+                <statusIcon.warning aria-hidden="true" className="size-5 shrink-0" />
+                {when.off(c.date)}
+              </p>
+              <p className="text-muted-foreground">{longDate(c.date)}</p>
+              {c.reason && (
+                <p dir="auto" className="break-words">
+                  {c.reason}
+                </p>
+              )}
+              {mayStop && !c.over && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="mt-3"
+                  disabled={putBack.isPending}
+                  aria-label={t("groups.onAfterAllNamed", { date: longDate(c.date) })}
+                  onClick={() =>
+                    putBack.mutate(
+                      { id: group.id, changeId: c.changeId },
+                      { onSuccess: () => setFlash({ kind: "putBack", date: c.date }) },
+                    )
+                  }
+                >
+                  {t("groups.onAfterAll")}
+                </Button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
       <section aria-labelledby="group-next" className="rounded-xl border bg-card p-4 sm:p-5">
         <h2 id="group-next" className="text-sm text-muted-foreground">
           {t("groups.nextMeeting")}
@@ -558,6 +628,11 @@ function OneGroup({ groupId }: { groupId: string }) {
         </p>
         {nextDetail && <p className="text-muted-foreground break-words">{nextDetail}</p>}
         {weekly && <p className="mt-3 text-sm text-muted-foreground">{weekly}</p>}
+        {mayStop && group.next && (
+          <Button variant="outline" size="sm" className="mt-3" onClick={() => setCallingOff(true)}>
+            {t("groups.callOff")}
+          </Button>
+        )}
       </section>
       {register.isError && !register.data && loadError(register)}
       {families.isError && !families.data && loadError(families)}
@@ -664,6 +739,16 @@ function OneGroup({ groupId }: { groupId: string }) {
               flash: { kind: "deleted", id: group.id, name: group.name },
             };
             void navigate({ to: "/groups" });
+          }}
+        />
+      )}
+      {callingOff && (
+        <CallOffDialog
+          group={group}
+          onClose={() => setCallingOff(false)}
+          onSaved={({ already, date }) => {
+            setCallingOff(false);
+            setFlash({ kind: "calledOff", already, date });
           }}
         />
       )}

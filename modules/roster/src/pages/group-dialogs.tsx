@@ -35,9 +35,11 @@ import { Input } from "@school-os/ui/components/input";
 import { ListSkeleton } from "@school-os/ui/components/list-skeleton";
 import { QueryError } from "@school-os/ui/components/query-error";
 import { useDraft } from "@school-os/ui/lib/drafts";
-import { gradeName, personName } from "@school-os/ui/lib/format";
+import { gradeName, longDate, personName } from "@school-os/ui/lib/format";
 
 import {
+  useCallOff,
+  useCallOffChoices,
   useChangeStudents,
   useDeleteGroup,
   useGroupCandidates,
@@ -649,6 +651,168 @@ export function StudentsDialog({
             )}
             <Button type="submit" disabled={change.isPending || !candidates.data}>
               {sent ? t("groups.tryAgain") : t("groups.saveStudents", { count })}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+const Off = z.object({
+  id: z.string(),
+  changeId: z.string(),
+  date: z.string(),
+  reason: z.string(),
+});
+const OffDraft = z.object({
+  date: z.string().optional(),
+  reason: z.string().optional(),
+  sent: Off.optional(),
+});
+
+/** Calls off one meeting, the next one unless another is chosen (issue 964). */
+export function CallOffDialog({
+  group,
+  onClose,
+  onSaved,
+}: {
+  group: ListedGroup;
+  onClose: () => void;
+  onSaved: (done: { already: boolean; date: string }) => void;
+}) {
+  const { t } = useTranslation();
+  const choices = useCallOffChoices(group.id);
+  const callOff = useCallOff();
+  const [kept, keep] = useKept(`group-call-off:${group.id}`, OffDraft);
+  const dateId = useId();
+  const reasonId = useId();
+  const helpId = useId();
+  const sent = kept?.sent;
+  const meetings = choices.data ? choices.data.meetings : [];
+  // A day typed before and since gone falls back to the next one, which the box then shows.
+  const meeting = meetings.find((m) => m.date === kept?.date) ?? meetings[0];
+  const date = sent?.date ?? meeting?.date;
+  const reason = sent?.reason ?? kept?.reason ?? "";
+  const set = (patch: z.infer<typeof OffDraft>) => {
+    keep({ ...kept, ...patch });
+    callOff.reset();
+  };
+
+  const submit = () => {
+    if (!date) return;
+    const input = sent ?? { id: group.id, changeId: newId(), date, reason: reason.trim() };
+    const typed = { date, reason };
+    keep({ ...typed, sent: input });
+    callOff.mutateAsync(input).then(
+      ({ already }) => {
+        keep(undefined);
+        onSaved({ already, date: input.date });
+      },
+      (error: unknown) => {
+        if (!unconfirmed(error)) keep(typed);
+      },
+    );
+  };
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-md">
+        <form
+          noValidate
+          className="flex min-w-0 flex-col gap-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            submit();
+          }}
+        >
+          <DialogHeader>
+            <DialogTitle className="break-words">
+              {t("groups.callOffTitle", { name: group.name })}
+            </DialogTitle>
+            <DialogDescription>{t("groups.otherWeeks")}</DialogDescription>
+          </DialogHeader>
+          {!choices.data && !sent ? (
+            choices.isError ? (
+              <QueryError kind={errorKind(choices.error)} onRetry={choices.refetch} />
+            ) : (
+              <ListSkeleton rows={2} />
+            )
+          ) : !date ? (
+            <p className="rounded-xl border border-dashed p-4 text-muted-foreground">
+              {t("groups.noneToCallOff")}
+            </p>
+          ) : (
+            <fieldset
+              disabled={!!sent || callOff.isPending}
+              className="flex min-w-0 flex-col gap-4"
+            >
+              <Field>
+                <FieldLabel htmlFor={dateId}>{t("groups.whichMeeting")}</FieldLabel>
+                <select
+                  id={dateId}
+                  className="h-10 w-full rounded-lg border border-input bg-background px-3 text-sm"
+                  value={date}
+                  onChange={(e) => set({ date: e.target.value })}
+                >
+                  {meetings.map((m) => (
+                    <option key={m.date} value={m.date}>
+                      {longDate(m.date)}
+                    </option>
+                  ))}
+                  {!meetings.some((m) => m.date === date) && (
+                    <option value={date}>{longDate(date)}</option>
+                  )}
+                </select>
+              </Field>
+              {meeting?.date === date && meeting.attendanceTaken && (
+                <p className="text-sm">{t("groups.attendanceKept")}</p>
+              )}
+              <Field>
+                <FieldLabel htmlFor={reasonId}>{t("groups.why")}</FieldLabel>
+                <Input
+                  id={reasonId}
+                  dir="auto"
+                  maxLength={120}
+                  autoComplete="off"
+                  aria-describedby={helpId}
+                  value={reason}
+                  onChange={(e) => set({ reason: e.target.value })}
+                />
+                <p id={helpId} className="text-sm text-muted-foreground">
+                  {t("groups.whyHelp")}
+                </p>
+              </Field>
+              {choices.data && (
+                <p className="text-sm text-muted-foreground">
+                  {choices.data.families
+                    ? t("groups.familiesTold", { count: choices.data.families })
+                    : t("groups.studentsTold")}
+                </p>
+              )}
+            </fieldset>
+          )}
+          {sent && !callOff.isPending ? (
+            <ErrorText>{t("groups.unconfirmed")}</ErrorText>
+          ) : (
+            callOff.isError && <ErrorText>{t(`errors.${errorKind(callOff.error)}`)}</ErrorText>
+          )}
+          <DialogFooter>
+            {kept && (
+              <Button
+                type="button"
+                variant="outline"
+                disabled={callOff.isPending}
+                onClick={() => {
+                  keep(undefined);
+                  onClose();
+                }}
+              >
+                {t("groups.discard")}
+              </Button>
+            )}
+            <Button type="submit" disabled={callOff.isPending || !date}>
+              {t(sent ? "groups.tryAgain" : "groups.callItOff")}
             </Button>
           </DialogFooter>
         </form>

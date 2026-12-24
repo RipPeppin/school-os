@@ -153,6 +153,13 @@ export const mayChangeStudents = (
   (runnersChange && kind?.private === false && runsGroup(person.id, group));
 
 /**
+ * May this person call off a meeting and put it back (issue 964)? Whoever runs the group, a private
+ * one too, and whoever manages groups.
+ */
+export const mayCallOff = (person: ViewerFacts["person"], group: StudentGroup) =>
+  mayManageGroups(person) || runsGroup(person.id, group);
+
+/**
  * The part of a group this viewer may see, or undefined (docs/privacy.md, issue 483). The people
  * who run it, and those who manage groups, see it all. Anyone else sees only the students they
  * already see (`seesStudent`), and only a group with one of them in it, except that teachers and
@@ -171,10 +178,23 @@ export function groupFor(
   return studentIds.length > 0 ? { ...group, studentIds } : undefined;
 }
 
+/** One meeting called off (issue 964). `changeId` names it, to put that one back. */
+export const CallOff = z.object({
+  date: z.iso.date(),
+  reason: z.string().optional(),
+  changeId: z.string(),
+});
+export type CallOff = z.infer<typeof CallOff>;
+
 /** A group as its pages list it: with its next meeting and which of its students are the viewer's. */
 export const ListedGroup = StudentGroup.extend({
-  /** The day of the next meeting (`nextMeeting`), in the school's time zone. */
+  /** The day of the next meeting that isn't called off (`nextMeeting`), in the school's time zone. */
   next: z.iso.date().nullable(),
+  /**
+   * The meetings from today on that are called off, soonest first (issue 964). `over`: that
+   * meeting's time has passed by the school's clock, so it can no longer be put back.
+   */
+  calledOff: z.array(CallOff.extend({ over: z.boolean() })),
   /** The viewer's own children in it. */
   yourChildren: z.array(PersonId),
   /** The students in it whom the viewer teaches. */
@@ -303,6 +323,50 @@ export const groupsProcedures = {
     .input(z.object({ id: z.string(), changeId: ChangeId }))
     /** `messageSent`: a family had already been told of a student this undo took out again. */
     .output(z.object({ messageSent: z.boolean() })),
+  callOffChoices: api
+    .route({
+      method: "GET",
+      path: "/groups/{id}/call-off",
+      summary:
+        "The coming meetings that can be called off, and how many families would get a message. Who runs the group or manages groups (issue 964)",
+    })
+    .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
+    .input(z.object({ id: z.string() }))
+    .output(
+      z.object({
+        meetings: z.array(z.object({ date: z.iso.date(), attendanceTaken: z.boolean() })),
+        families: z.number(),
+      }),
+    ),
+  callOff: api
+    .route({
+      method: "POST",
+      path: "/groups/{id}/call-off",
+      summary:
+        "Call off one meeting and tell the students, the parents who get notices and the others who run the group. Who runs the group or manages groups; logged (issue 964)",
+    })
+    .errors({ FORBIDDEN: {}, NOT_FOUND: {}, BAD_REQUEST: apiErrors.BAD_REQUEST })
+    .input(
+      z.object({
+        id: z.string(),
+        /** Named by the sender, so a request sent again tells nobody twice. */
+        changeId: ChangeId,
+        date: z.iso.date(),
+        reason: z.string().trim().max(120).optional(),
+      }),
+    )
+    /** `already`: someone else had called it off, so no second message went. */
+    .output(z.object({ already: z.boolean() })),
+  putBack: api
+    .route({
+      method: "POST",
+      path: "/groups/{id}/call-off/undo",
+      summary:
+        "A called-off meeting is on after all: tells the people who were told it was off. Who runs the group or manages groups; logged (issue 964)",
+    })
+    .errors({ FORBIDDEN: {}, NOT_FOUND: {}, BAD_REQUEST: apiErrors.BAD_REQUEST })
+    .input(z.object({ id: z.string(), changeId: ChangeId }))
+    .output(z.object({ ok: z.boolean() })),
   allowRunners: api
     .route({
       method: "PUT",

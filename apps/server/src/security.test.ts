@@ -495,6 +495,10 @@ describePostgres("forbidden calls on PostgreSQL", () => {
       }),
     "groups.undoStudents": (c) =>
       c.groups.undoStudents({ id: "group-reading", changeId: "change-none-1" }),
+    "groups.callOffChoices": (c) => c.groups.callOffChoices({ id: "group-reading" }),
+    "groups.callOff": (c) =>
+      c.groups.callOff({ id: "group-reading", changeId: "change-none-1", date: "2026-01-01" }),
+    "groups.putBack": (c) => c.groups.putBack({ id: "group-reading", changeId: "change-none-1" }),
     "groups.allowRunners": (c) => c.groups.allowRunners({ allowed: true }),
     "groups.allowAttendance": (c) => c.groups.allowAttendance({ allowed: true }),
     "groups.setAttendance": (c) => c.groups.setAttendance({ id: "group-soccer", on: true }),
@@ -2371,6 +2375,18 @@ describePostgres("forbidden calls on PostgreSQL", () => {
       unseenGroup,
       (c) => c.groups.undoStudents({ id: "group-reading", changeId: "change-table-1" }),
     ],
+    // Calling off a meeting (issue 964): who runs the group or manages groups. A past day, so
+    // whoever may still changes nothing.
+    "groups.callOffChoices": [unseenGroup, (c) => c.groups.callOffChoices({ id: "group-reading" })],
+    "groups.callOff": [
+      unseenGroup,
+      (c) =>
+        c.groups.callOff({ id: "group-reading", changeId: "change-table-1", date: "2026-01-01" }),
+    ],
+    "groups.putBack": [
+      unseenGroup,
+      (c) => c.groups.putBack({ id: "group-reading", changeId: "change-table-1" }),
+    ],
     "groups.allowRunners": [nobody, (c) => c.groups.allowRunners({ allowed: true })],
     // Attendance in groups (issue 511): the school by managers, a group by its owner too, and the
     // register by the group's own staff, or the office for a child only their parent could mark.
@@ -2911,6 +2927,9 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "groups.candidates": "read",
     "groups.changeStudents": "group.students",
     "groups.undoStudents": "group.students",
+    "groups.callOffChoices": "read",
+    "groups.callOff": "group.calledOff",
+    "groups.putBack": "group.putBack",
     "groups.allowRunners": "groupRunners.allowed",
     "groups.allowAttendance": "groupAttendance.allowed",
     "groups.setAttendance": "group.saved",
@@ -3939,6 +3958,26 @@ describePostgres("forbidden calls on PostgreSQL", () => {
             add: [],
             remove: [DEMO.student612],
           }),
+        subject: "group-soccer",
+      },
+      "groups.callOff": {
+        actor: DEMO.principal,
+        call: async (c) => {
+          const { meetings } = await c.groups.callOffChoices({ id: "group-soccer" });
+          const date = meetings[0]!.date;
+          await c.groups.callOff({ id: "group-soccer", changeId: "change-audit-off", date });
+        },
+        subject: "group-soccer",
+      },
+      "groups.putBack": {
+        actor: DEMO.principal,
+        call: async (c) => {
+          const { meetings } = await c.groups.callOffChoices({ id: "group-soccer" });
+          const date = meetings.at(-1)!.date;
+          const changeId = "change-audit-on";
+          await c.groups.callOff({ id: "group-soccer", changeId, date });
+          await c.groups.putBack({ id: "group-soccer", changeId });
+        },
         subject: "group-soccer",
       },
       "groups.undoStudents": {

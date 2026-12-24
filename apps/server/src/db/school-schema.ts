@@ -1251,6 +1251,32 @@ export const groupStudentChange = pgTable(
   (t) => [primaryKey({ columns: [t.groupId, t.studentId] }), index().on(t.notifyAt)],
 );
 
+/**
+ * One meeting of a group called off (issue 964), and who was told, so putting it back tells only
+ * them. A request sent again finds its own row by `changeId`. No foreign key to the group: it
+ * outlives a deleted group, which Undo brings back.
+ */
+export const groupCallOff = pgTable(
+  "group_call_off",
+  {
+    groupId: text("group_id").notNull(),
+    changeId: text("change_id").notNull(),
+    schoolId: schoolId(),
+    /** The meeting's school date, "YYYY-MM-DD". */
+    date: text().notNull(),
+    reason: text(),
+    told: jsonb().$type<PersonId[]>().notNull(),
+    /** Set once it is on after all; the row stays. */
+    putBackAt: timestamp("put_back_at", { withTimezone: true, mode: "string" }),
+  },
+  (t) => [
+    primaryKey({ columns: [t.groupId, t.changeId] }),
+    uniqueIndex()
+      .on(t.groupId, t.date)
+      .where(sql`${t.putBackAt} is null`),
+  ],
+);
+
 /** A deleted group as it was, with its nicknames, so Undo brings it back exactly (issue 963). */
 export const deletedGroup = pgTable("deleted_group", {
   id: text().primaryKey(),

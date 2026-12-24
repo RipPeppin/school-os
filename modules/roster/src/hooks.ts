@@ -269,6 +269,24 @@ export function useUndoStudents() {
   return useMutation(api.groups.undoStudents.mutationOptions({ onSettled }));
 }
 
+export function useCallOffChoices(id: string) {
+  const api = useApi();
+  return useQuery(api.groups.callOffChoices.queryOptions({ input: { id } }));
+}
+
+/** A call-off shows on the group, the calendar, Home and the register, so all of them read again. */
+export function useCallOff() {
+  const api = useApi();
+  const onSettled = useRefreshAll();
+  return useMutation(api.groups.callOff.mutationOptions({ onSettled }));
+}
+
+export function usePutBack() {
+  const api = useApi();
+  const onSettled = useRefreshAll();
+  return useMutation(api.groups.putBack.mutationOptions({ onSettled }));
+}
+
 export function useRestoreGroup() {
   const api = useApi();
   const onSettled = useRefreshGroups();

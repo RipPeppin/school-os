@@ -12,6 +12,8 @@ export const home = {
   emergencyAlerts: "Emergency alerts",
   emergencyAlertsHelp: "What the school told families today.",
   comingUp: "Coming up",
+  offToday: "{{group}} is off today",
+  openGroup: "Open group",
   attendance: "Attendance",
   thisQuarter: "This quarter",
   left: {

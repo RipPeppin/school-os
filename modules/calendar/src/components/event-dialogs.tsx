@@ -3,6 +3,7 @@ import { useState } from "react";
 import type { FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { groupOfEvent, type CalendarEvent } from "@school-os/contract";
+import { Badge } from "@school-os/ui/components/badge";
 import { Button } from "@school-os/ui/components/button";
 import {
   Dialog,
@@ -56,6 +57,7 @@ export function EventDialog({
               <DialogDescription className="flex items-center gap-2">
                 <KindTile event={event} size="sm" />
                 {t(`calendar.kind.${event.kind}`)}
+                {event.calledOff && <Badge variant="warning">{t("calendar.calledOff")}</Badge>}
               </DialogDescription>
             </DialogHeader>
             <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm large-text:grid-cols-1">
@@ -63,6 +65,14 @@ export function EventDialog({
               <dd>
                 <time dateTime={event.startsAt}>{when(event)}</time>
               </dd>
+              {event.calledOff?.reason && (
+                <>
+                  <dt className="text-muted-foreground">{t("calendar.detail.why")}</dt>
+                  <dd dir="auto" className="break-words">
+                    {event.calledOff.reason}
+                  </dd>
+                </>
+              )}
               <dt className="text-muted-foreground">{t("calendar.detail.calendar")}</dt>
               <dd className="flex items-center gap-2">
                 <span aria-hidden="true" className={cn("size-3 rounded-full", calOf(event).bg)} />
