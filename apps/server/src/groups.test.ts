@@ -2,7 +2,13 @@
 // support group says something about a student's needs, so only its staff, the people who manage
 // groups, and those who already see a student see that student in it (docs/privacy.md).
 import { ORPCError } from "@orpc/server";
-import { DEFAULT_GROUP_KINDS, isSchoolEvent, PersonId } from "@school-os/contract";
+import {
+  type Ability,
+  type AnnouncementAudience,
+  DEFAULT_GROUP_KINDS,
+  isSchoolEvent,
+  PersonId,
+} from "@school-os/contract";
 import { eq } from "drizzle-orm";
 import { DEMO, generateDataset } from "@school-os/fake-data";
 import { afterAll, beforeAll, expect, it } from "vitest";
@@ -217,6 +223,117 @@ describePostgres("groups on PostgreSQL", () => {
     } finally {
       await principal.groups.save(group);
     }
+  });
+
+  it("never shows a hidden group's notice to someone who only reads every notice (issue 1005)", async () => {
+    const principal = as(DEMO.principal);
+    const billing = as(DEMO.billing);
+    const school = { kind: "school" as const };
+    const families = { scope: "group" as const, groupId: reading.id, to: "families" as const };
+    const post = (who: string, title: string, audience: AnnouncementAudience) =>
+      as(who).announcements.create({ title, body: "Bring the folder.", audience });
+    const ids = async (personId: string) =>
+      (await as(personId).announcements.list({})).map((a) => a.id);
+    const role = (name: string, abilities: Ability[]) =>
+      principal.core.saveRole({ name, abilities, confirmed: true });
+
+    const hidden = await post(DEMO.office, "Readers folder day", families);
+    const staffOnly = await post(DEMO.office, "Readers rota", { ...families, to: "staff" });
+    // Those it was sent to, who runs the group and who may post to it.
+    for (const who of [DEMO.principal, DEMO.office, DEMO.homeroomTeacher])
+      expect(await ids(who)).toEqual(expect.arrayContaining([hidden.id, staffOnly.id]));
+    for (const who of [DEMO.parent, otherParent, DEMO.studentK5])
+      expect(await ids(who)).toContain(hidden.id);
+
+    // Billing: not on the page, by link or in search, and every action answers as for no such notice.
+    for (const who of [DEMO.billing, DEMO.teacher, DEMO.student612])
+      for (const id of [hidden.id, staffOnly.id]) {
+        expect(await ids(who)).not.toContain(id);
+        expect(await as(who).announcements.list({ announcementId: id })).toEqual([]);
+      }
+    const hits = async (
+      who: string,
+      search: Parameters<ReturnType<typeof as>["core"]["find"]>[0],
+    ) => (await as(who).core.find(search)).items.map((i) => i.id);
+    const recent = [{ kind: "announcement" as const, id: hidden.id }];
+    for (const search of [{ query: "Readers" }, { query: "", recent }]) {
+      expect(await hits(DEMO.parent, search)).toContain(hidden.id);
+      expect(await hits(DEMO.billing, search)).not.toContain(hidden.id);
+    }
+
+    // Someone who may change any notice but can't see the group learns nothing either.
+    const editor = await role("Notice editor", ["readNotices", "changeAnnouncements"]);
+    const billingPerson = PersonId.parse(DEMO.billing);
+    const give = (roleId: string, personId = billingPerson) =>
+      principal.core.giveRole({ roleId, personId, scope: school });
+    await give(editor.id);
+    for (const id of [staffOnly.id, "announcement-none"]) {
+      const change = { id, title: "x", body: "y" };
+      expect(await code(billing.announcements.update(change))).toBe("NOT_FOUND");
+      expect(await code(billing.announcements.delete({ id }))).toBe("NOT_FOUND");
+      expect(await code(billing.announcements.readers({ id }))).toBe("NOT_FOUND");
+      expect(await code(billing.announcements.remind({ id }))).toBe("NOT_FOUND");
+      expect(await code(billing.announcements.markRead({ id }))).toBe("NOT_FOUND");
+    }
+    await principal.core.takeRole({ roleId: editor.id, personId: billingPerson });
+
+    // Whoever manages groups reads it, and so does a staff member whose own child is in the group.
+    const manager = await role("Group keeper", ["readNotices", "manageGroups"]);
+    await give(manager.id);
+    expect(await ids(DEMO.billing)).toContain(hidden.id);
+    await principal.core.takeRole({ roleId: manager.id, personId: billingPerson });
+    expect(await ids(DEMO.billing)).not.toContain(hidden.id);
+    const { schoolId: _, ...group } = reading;
+    const teacherParent = PersonId.parse(DEMO.teacherParent);
+    await give("role-billing", teacherParent);
+    expect(await ids(DEMO.teacherParent)).not.toContain(hidden.id);
+    await principal.groups.save({
+      ...group,
+      studentIds: [...group.studentIds, PersonId.parse("student-1")],
+    });
+    try {
+      expect(await ids(DEMO.teacherParent)).toContain(hidden.id);
+    } finally {
+      await principal.groups.save(group);
+      await principal.core.takeRole({ roleId: "role-billing", personId: teacherParent });
+    }
+
+    // Who posted it keeps it after losing the role, whether or not they read every notice.
+    const poster = await role("Notice poster", ["sendAnnouncements"]);
+    for (const who of [DEMO.billing, DEMO.teacher]) {
+      const personId = PersonId.parse(who);
+      await give(poster.id, personId);
+      const own = await post(who, "Readers note from a poster", families);
+      await principal.core.takeRole({ roleId: poster.id, personId });
+      expect(await ids(who)).toContain(own.id);
+      expect(await ids(who)).not.toContain(hidden.id);
+      expect(await as(who).announcements.list({ announcementId: own.id })).toHaveLength(1);
+    }
+
+    // Open groups stay readable; a kind made private, or a deleted group, hides its old notices.
+    const chess = await principal.groups.save({
+      name: "Chess club",
+      kindId: "activity",
+      ownerId: PersonId.parse(DEMO.teacher),
+      staffIds: [],
+      studentIds: [],
+      schedule: null,
+    });
+    const open = await post(DEMO.office, "Chess boards", { ...families, groupId: chess.id });
+    expect(await ids(DEMO.billing)).toContain(open.id);
+    const { kinds } = await principal.groups.list();
+    await principal.groups.saveKinds({
+      kinds: kinds.map((k) => (k.id === "activity" ? { ...k, private: true } : k)),
+    });
+    try {
+      expect(await ids(DEMO.billing)).not.toContain(open.id);
+    } finally {
+      await principal.groups.saveKinds({ kinds });
+    }
+    expect(await ids(DEMO.billing)).toContain(open.id);
+    await principal.groups.delete({ id: chess.id });
+    expect(await ids(DEMO.billing)).not.toContain(open.id);
+    expect(await ids(DEMO.principal)).toContain(open.id);
   });
 
   it("lets only managers change groups and kinds, logs each change, and keeps kinds in use", async () => {
