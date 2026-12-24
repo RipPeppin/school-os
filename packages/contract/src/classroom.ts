@@ -285,6 +285,10 @@ export function planClassroom(
         change({ record: "result", action: "skip", name, ...kept });
         continue;
       }
+      if (state.afterLeaving?.(studentId, itemId, item.dueAt)) {
+        skip("studentLeft", name);
+        continue;
+      }
       plan.ops.push({
         op: "grade",
         lineItemSourceId: sourceId,

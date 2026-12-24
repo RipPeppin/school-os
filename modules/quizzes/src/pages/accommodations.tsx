@@ -15,7 +15,7 @@ import {
 } from "@school-os/ui/components/select";
 import { personName, shortDate, time } from "@school-os/ui/lib/format";
 
-import { useClassRoster } from "../hooks.ts";
+import { useClassDeparted, useClassRoster } from "../hooks.ts";
 
 /** One student's accommodations as typed in the form. */
 export type AccommodationDraft = {
@@ -55,12 +55,14 @@ export function ReadOnlyAccommodations({
 }) {
   const { t } = useTranslation();
   const roster = useClassRoster(sectionId);
+  const departed = useClassDeparted(sectionId);
   return (
     <div className="flex flex-col gap-1">
       <h3 className="font-medium">{t("quizzes.accommodations")}</h3>
       <ul className="flex flex-col gap-1">
         {accommodations.map((a) => {
-          const student = roster.data?.find((s) => s.id === a.studentId);
+          const has = (s: { id: string }) => s.id === a.studentId;
+          const student = roster.data?.find(has) ?? departed.data?.find(has);
           return (
             <li key={a.studentId}>
               <bdi className="font-medium">{student ? personName(student) : a.studentId}</bdi> ·{" "}
@@ -92,10 +94,11 @@ export function Accommodations({
 }) {
   const { t } = useTranslation();
   const roster = useClassRoster(sectionId);
+  const departed = useClassDeparted(sectionId);
   const ids = useId();
   const students = roster.data ?? [];
   const nameOf = (id: string) => {
-    const s = students.find((x) => x.id === id);
+    const s = students.find((x) => x.id === id) ?? departed.data?.find((x) => x.id === id);
     return s ? personName(s) : id;
   };
   const unused = students.filter((s) => !drafts.some((d) => d.studentId === s.id));

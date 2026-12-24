@@ -127,6 +127,8 @@ export type RecordsState = {
   results: Result[];
   /** May whoever imports change this class's grades in closed grading periods (issue 893)? */
   mayChangeClosed: (sectionId: SectionId) => boolean;
+  /** Is this work due, for this student, after their last day? Then it takes no score (issue 947). */
+  afterLeaving?: (studentId: PersonId, lineItemId: string | undefined, dueAt: string) => boolean;
   /** People edited in school-os since their last import: their updates are flagged. */
   edited?: readonly string[];
 };
@@ -286,6 +288,8 @@ export function planRecords(
   const required = RECORD_TEMPLATES[kind].required;
   /** Each assignment in the file, and whether its scores land in a closed grading period. */
   const assignments = new Map<string, boolean>();
+  /** Each assignment's due date: its first row's. */
+  const dueDates = new Map<string, string>();
   /** One person per email: a second staff row with the same address waits for a person. */
   const emails = new Set<string>();
 
@@ -528,6 +532,7 @@ export function planRecords(
             window.closed ||
             periodClosed(state.gradingPeriods, known?.gradingPeriodId, state.today);
           assignments.set(sourceId, closed);
+          dueDates.set(sourceId, item.dueAt);
           const set = known ? changed<typeof item>(known, item) : item;
           const differs = !known || Object.keys(set).length > 0;
           if (differs && closed && !state.mayChangeClosed(section.id)) {
@@ -573,6 +578,10 @@ export function planRecords(
         }
         if (kept) {
           plan.changes.push({ line, record: "result", action: "skip", name, ...kept });
+          continue;
+        }
+        if (state.afterLeaving?.(student.id, itemId, dueDates.get(sourceId) ?? item.dueAt)) {
+          skip(line, "studentLeft", name);
           continue;
         }
         plan.ops.push({

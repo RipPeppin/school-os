@@ -3,7 +3,7 @@ import { LineItem, Person, Result, SectionId } from "@school-os/contract";
 import { createInstance } from "i18next";
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { initReactI18next } from "react-i18next";
+import { I18nextProvider, initReactI18next } from "react-i18next";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { GradebookGrid } from "./gradebook-grid.tsx";
 
@@ -255,4 +255,25 @@ describe("GradebookGrid", () => {
       [{ sectionId: "sec", studentId: "b", gradingPeriodId: "q1", percent: null }],
     ]);
   });
+});
+
+it("takes no score for work due after a student's last day", async () => {
+  const later = { ...item, id: "li-2", title: "Later", dueAt: "2026-01-09T00:00:00Z" };
+  await act(async () =>
+    root.render(
+      <I18nextProvider i18n={i18n}>
+        <GradebookGrid
+          book={{ ...book(8), lineItems: [item, later], lastDays: { a: "2026-01-05" } }}
+          today="2026-02-01"
+          gradingPeriodId="q1"
+          mayPost={false}
+        />
+      </I18nextProvider>,
+    ),
+  );
+  // Newest work first: the later piece is locked for them, the older one is not.
+  const [final, late, older] = container.querySelectorAll<HTMLInputElement>(
+    "tbody tr:first-child input",
+  );
+  expect([final, late, older].map((i) => i?.readOnly)).toEqual([false, true, false]);
 });

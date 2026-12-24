@@ -125,6 +125,22 @@ describePostgres("the Students list and a student's page (issue 946)", () => {
       .where(eq(t.person.id, twoHomes));
   });
 
+  it("lets the office message the family of a student who left, with the classes they had", async () => {
+    const t = index.schoolSchema;
+    const page = () => as(DEMO.office).students.get({ studentId: leaver });
+    const set = (values: { disabled?: boolean; leftOn: string | null }) =>
+      index.schoolDb(dbs.url("a")).update(t.person).set(values).where(eq(t.person.id, leaver));
+    await set({ leftOn: null });
+    const before = await page();
+    await set({ leftOn: "2026-12-01" });
+    expect((await page()).messageSectionId).toBe(before.messageSectionId);
+    expect((await page()).classes).toEqual(before.classes);
+    await set({ disabled: true, leftOn: null });
+    expect((await page()).messageSectionId).toBe(before.messageSectionId);
+    expect((await page()).classes).toEqual(before.classes);
+    await set({ disabled: false, leftOn: null });
+  });
+
   it("shows contact details only to those who also see them on the office's absence list", async () => {
     const principal = as(DEMO.principal);
     const { roles } = await principal.core.permissions();

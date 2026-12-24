@@ -9,7 +9,7 @@ import {
   type School,
   type Section,
 } from "@school-os/contract";
-import { and, asc, desc, eq, gte, inArray, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNull, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import {
   type Context,
@@ -21,6 +21,8 @@ import {
   inForceOn,
   mustExist,
   sectionIdsOf,
+  awayOn,
+  memberOn,
   studentsOf,
   personRow,
   authed,
@@ -29,6 +31,8 @@ import {
   namedInGroups,
   withAccess,
   isAtSchool,
+  atSchool,
+  lastDayOf,
 } from "./access.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
 import { batched, both, byId, shared } from "./db/share.ts";
@@ -56,12 +60,12 @@ export const peopleById = async (db: SchoolDb, ids: PersonId[]) => {
  * Sections with their teacher and student IDs, ordered by start time. Everyone ever in them,
  * for records and reports; only members in force on `day` if given, for who may act now.
  */
-export const sectionsWhere = (db: SchoolDb, ids?: SectionId[], day?: string) =>
+export const sectionsWhere = (db: SchoolDb, ids?: SectionId[], day?: string, leftToo = false) =>
   // Sorted, so requests for the same classes share one read; the query orders the answer.
-  readSections(db, ids?.toSorted(), day);
+  readSections(db, ids?.toSorted(), day, leftToo);
 
 const readSections = shared(
-  async (db: SchoolDb, ids?: SectionId[], day?: string): Promise<Section[]> => {
+  async (db: SchoolDb, ids?: SectionId[], day?: string, leftToo?: boolean): Promise<Section[]> => {
     const sections = db
       .select()
       .from(t.section)
@@ -73,7 +77,10 @@ const readSections = shared(
       .where(
         and(
           ids ? inArray(t.sectionMember.sectionId, ids) : undefined,
-          day ? inForceOn(t.sectionMember.startsOn, t.sectionMember.endsOn, day) : undefined,
+          // `leftToo`: in force on `day` whether or not the student has left the school.
+          day && leftToo
+            ? inForceOn(t.sectionMember.startsOn, t.sectionMember.endsOn, day)
+            : memberOn(day),
         ),
       )
       .orderBy(asc(t.sectionMember.personId));
@@ -140,7 +147,13 @@ export async function sectionsFor(context: SignedIn, input: { studentId?: Person
         ...covered,
         ...can.limitedSections(viewing),
       ];
-  return (await classesFor(context, await sectionsWhere(db, ids))).map((s) =>
+  const [classes, away] = await Promise.all([sectionsWhere(db, ids), awayOn(db, today)]);
+  // The viewer's class lists and counts are today's (issue 947).
+  const here = classes.map((s) => ({
+    ...s,
+    studentIds: s.studentIds.filter((id) => !away.has(id)),
+  }));
+  return (await classesFor(context, here)).map((s) =>
     covered.includes(s.id) ? { ...s, covering: true as const } : s,
   );
 }
@@ -160,7 +173,10 @@ export const core = {
       students: students
         .map((s) => ({
           ...toPerson(s),
-          ...(!isAtSchool(s, context.today) && { left: true as const }),
+          ...(!isAtSchool(s, context.today) && {
+            left: true as const,
+            ...(s.leftOn && s.leftOn <= context.today && { lastDay: lastDayOf(s.leftOn) }),
+          }),
         }))
         .toSorted((a, b) => Number(a.left ?? false) - Number(b.left ?? false)),
       today: context.today,
@@ -231,6 +247,18 @@ export const core = {
 
   sections: os.core.sections.handler(({ context, input }) => sectionsFor(context, input)),
 
+  departed: os.core.departed.handler(async ({ context, input }) => {
+    const { db, today } = context;
+    await sectionOf(db, input.sectionId);
+    await can.readRoster(context, input.sectionId, today);
+    return (await departedFrom(db, input.sectionId, today))
+      .map((p) => ({
+        ...toPerson(p),
+        ...(p.leftOn && p.leftOn <= today && { lastDay: lastDayOf(p.leftOn) }),
+      }))
+      .sort((a, b) => a.familyName.localeCompare(b.familyName));
+  }),
+
   roster: os.core.roster.handler(async ({ context, input }) => {
     const { db } = context;
     const [section] = await db
@@ -249,7 +277,7 @@ export const core = {
         and(
           eq(t.sectionMember.sectionId, section.id),
           eq(t.sectionMember.kind, "student"),
-          inForceOn(t.sectionMember.startsOn, t.sectionMember.endsOn, today),
+          memberOn(today),
         ),
       );
     // Staff get only the flag; custody notes stay with the office (docs/privacy.md).
@@ -269,6 +297,8 @@ export const core = {
       .map((r) => ({
         ...toPerson(r.person),
         ...(limited.has(r.person.id) && { custody: "askOffice" as const }),
+        // Still in class until then; staff see the last day, never why (issue 947).
+        ...(r.person.leftOn && { leaves: lastDayOf(r.person.leftOn) }),
       }))
       .sort((a, b) => a.familyName.localeCompare(b.familyName));
   }),
@@ -511,7 +541,7 @@ const enrolledIn = batched(async (db: SchoolDb, ids: PersonId[], sectionId: Sect
 );
 
 /** Students enrolled in the class on `day`. */
-export async function studentsOn(db: SchoolDb, sectionId: SectionId, day: string) {
+export async function studentsOn(db: SchoolDb, sectionId: SectionId, day: string, today = day) {
   const rows = await db
     .select({ person: t.person })
     .from(t.sectionMember)
@@ -520,7 +550,30 @@ export async function studentsOn(db: SchoolDb, sectionId: SectionId, day: string
       and(
         eq(t.sectionMember.sectionId, sectionId),
         eq(t.sectionMember.kind, "student"),
-        inForceOn(t.sectionMember.startsOn, t.sectionMember.endsOn, day),
+        memberOn(day, today),
+      ),
+    );
+  return rows.map((r) => r.person);
+}
+
+/**
+ * Those who were in the class up to the day they left the school (issue 947). Someone who had
+ * changed class before leaving isn't among them.
+ */
+export async function departedFrom(db: SchoolDb, sectionId: SectionId, today: string) {
+  const m = t.sectionMember;
+  const lastDay = sql`least(coalesce(${t.person.leftOn} - 1, ${today}::date), ${today}::date)`;
+  const rows = await db
+    .select({ person: t.person })
+    .from(m)
+    .innerJoin(t.person, eq(t.person.id, m.personId))
+    .where(
+      and(
+        eq(m.sectionId, sectionId),
+        eq(m.kind, "student"),
+        sql`not (${atSchool(today)})`,
+        or(isNull(m.startsOn), sql`${m.startsOn} <= ${lastDay}`),
+        or(isNull(m.endsOn), sql`${m.endsOn} >= ${lastDay}`),
       ),
     );
   return rows.map((r) => r.person);

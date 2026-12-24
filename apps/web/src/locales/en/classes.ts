@@ -50,6 +50,9 @@ export const classes = {
     discussions: "Discussions",
   },
   people: {
+    leaves: "Leaves {{date}}",
+    leftTitle: "Left the school",
+    lastDay: "Last day was {{date}}",
     familyName: "Family name",
     givenName: "Given name",
     custody: "Custody: ask the office",
@@ -87,6 +90,8 @@ export const classes = {
     student: "Student",
     average: "Average",
     finalGrade: "Final grade",
+    lastDay: "Last day {{date}}",
+    noScoreAfter: "Work due after a student’s last day takes no score.",
     finalGradeLabel: "Final grade for {{student}}. Leave blank to use the average.",
     outOf: "out of {{points}}",
     held: "Held from families",
@@ -198,6 +203,9 @@ export const classes = {
     noMissing: "No missing work.",
   },
   grades: {
+    leftChild: "{{name}} left the school",
+    leftSelf: "You left the school",
+    leftDetail: "Grades and messages stay here for you.",
     titleSelf: "How am I doing",
     titleChild: "How {{name}} is doing",
     notAllowed: "This page is for students and parents.",

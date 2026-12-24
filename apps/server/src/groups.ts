@@ -17,12 +17,13 @@ import {
 import { and, arrayOverlaps, asc, eq, inArray, isNotNull, or, type SQL } from "drizzle-orm";
 import {
   authed,
+  awayOn,
+  memberOn,
   can,
   childrenAmong,
   factsOf,
   GROUP_ROLES,
   groupPlace,
-  inForceOn,
   mustExist,
   namedInGroups,
   present,
@@ -61,7 +62,7 @@ export async function classesToday(db: SchoolDb, studentIds: PersonId[], today: 
           and(
             eq(t.sectionMember.kind, "student"),
             inArray(t.sectionMember.personId, studentIds),
-            inForceOn(t.sectionMember.startsOn, t.sectionMember.endsOn, today),
+            memberOn(today),
           ),
         )
     : [];
@@ -130,7 +131,12 @@ export async function visibleGroups(context: Viewing & { schoolId: string }, whe
   const { db, schoolId, today } = context;
   const facts = await factsOf(context);
   const { kinds, attendance } = await settingsOf(db, schoolId);
-  const rows = (await db.select().from(g).where(where).orderBy(asc(g.name))).map(toGroup);
+  const away = await awayOn(db, today);
+  // A student who left the school is off every group's list; the row keeps them (issue 947).
+  const rows = (await db.select().from(g).where(where).orderBy(asc(g.name))).map((row) => {
+    const group = toGroup(row);
+    return { ...group, studentIds: group.studentIds.filter((id) => !away.has(id)) };
+  });
   const classes = await classesToday(db, [...new Set(rows.flatMap((r) => r.studentIds))], today);
   const seen = new Map<PersonId, boolean>();
   const sees = (id: PersonId) => {
@@ -186,6 +192,7 @@ export const groups = {
     const { visible, kinds, attendance } = await visibleGroups(context);
     const named = new Set(visible.flatMap((v) => [v.ownerId, ...v.staffIds, ...v.studentIds]));
     const manages = mayManageGroups(viewer);
+    const away = await awayOn(db, context.today);
     const staffGroups = manages ? await db.select().from(t.staffGroup) : [];
     const inStaffGroups = new Set(namedInGroups(staffGroups));
     // Someone who manages groups picks from every student and staff member; anyone else gets names only for what they see.
@@ -226,7 +233,7 @@ export const groups = {
       kinds,
       attendance,
       officeMarks: [...left].flatMap(([id, students]) => (students.length > 0 ? [id] : [])),
-      people: people.map((p) => GroupPerson.parse(present(p))),
+      people: people.filter((p) => !away.has(p.id)).map((p) => GroupPerson.parse(present(p))),
     };
   }),
 
@@ -239,11 +246,14 @@ export const groups = {
       const kinds = await kindsOf(tx, schoolId);
       if (!kinds.some((k) => k.id === input.kindId))
         throw refuse("Choose one of the school's kinds.");
+      // The editor never saw members who left the school; an edit keeps them (issue 947).
+      const away = await awayOn(tx, context.today);
+      const gone = before?.studentIds.filter((id) => away.has(id)) ?? [];
       const group: StudentGroup = {
         ...input,
         id: input.id ?? `group-${crypto.randomUUID()}`,
         schoolId,
-        studentIds: [...new Set(input.studentIds)],
+        studentIds: [...new Set([...input.studentIds, ...gone])],
         staffIds: [...new Set(input.staffIds)],
         takesAttendance: before?.takesAttendance ?? false,
       };

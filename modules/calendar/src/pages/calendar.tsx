@@ -114,7 +114,8 @@ export function CalendarPage({
   };
   const cals: Cal[] = [
     ...(byChild
-      ? me.students.map((s) => ({ key: `student:${s.id}`, label: given(s) }))
+      ? // A child who left has no days coming (issue 947).
+        me.students.filter((s) => !s.left).map((s) => ({ key: `student:${s.id}`, label: given(s) }))
       : (sections.data ?? []).map((s) => ({ key: `section:${s.id}`, label: s.courseName }))
     ).map((c, i) => ({ ...c, bg: tinted(i).bg, border: tinted(i).border })),
     schoolCal,

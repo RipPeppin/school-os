@@ -94,6 +94,24 @@ test("@staffing a student who left is under Left the school, marked Left in sear
       await page.getByLabel("Find a student").fill("Ibrahim Hassan");
       await expect(row.getByText("Left", { exact: true })).toBeVisible();
     }
+
+    // The office can still write to the family.
+    const office = await as("staff-office");
+    const main = office.getByRole("main");
+    const message = main.getByText("Message family");
+    const heading = (name: string) => main.getByRole("heading", { name, exact: true });
+    await open(office, `/students/${leaver}`);
+    await expect(message).toBeVisible();
+    await expect(heading("Classes until then")).toBeVisible();
+
+    // A disabled account has no leaving date: the same classes, under a heading without one.
+    host(leaver, "enable-person");
+    host(leaver, "disable-person");
+    await open(office, `/students/${leaver}`);
+    await expect(message).toBeVisible();
+    await expect(heading("Classes")).toBeVisible();
+    await expect(heading("Classes until then")).toHaveCount(0);
+    await expect(main.getByText("No classes")).toHaveCount(0);
   } finally {
     host(leaver, "enable-person");
   }

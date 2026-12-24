@@ -300,11 +300,13 @@ describePostgres("families of students who left (issue 925)", () => {
     await leave(TODAY);
     const teacher = as(DEMO.principal);
     const before = (await notices()).length;
-    await teacher.attendance.take({
+    // No mark is saved for a day after they left (issue 947), so nothing to send.
+    const taken = teacher.attendance.take({
       sectionId: SectionId.parse(section.id),
       date: TODAY,
       entries: [{ studentId: soloChild, status: "absent" }],
     });
+    expect(await code(taken)).toBe("FORBIDDEN");
     expect((await notices()).length).toBe(before);
     expect(
       (await as(DEMO.office).attendance.absencesToday()).absences.map((a) => a.student.id),

@@ -85,6 +85,7 @@ export const work = {
   dueDateSaved: "حُفظ موعد التسليم",
   dueDateFailed: "تعذّر تغيير موعد التسليم. حاول مرة أخرى.",
   noStudents: "لا طلاب في السجل.",
+  left: "انتهى القيد",
   noInstructions: "لا تعليمات.",
   yourWork: "عملك",
   closedNote:

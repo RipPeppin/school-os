@@ -142,4 +142,21 @@ describe("gradesCsv", () => {
       `"c","${long}","يُوسُفُ","","",""`,
     ]);
   });
+
+  it("writes a row for those who left during the running quarter too", () => {
+    const csv = gradesCsv(
+      {
+        lineItems: [],
+        students: [person("a", "Amal")],
+        left: [person("b", "Badr")],
+        results: [],
+        averages: { a: 90, b: 80 },
+        overrides: {},
+        rules: { latePercentPerDay: 0, missingPercent: 0 },
+        dueDates: [],
+      },
+      () => null,
+    );
+    expect(csv).toContain("Badr");
+  });
 });

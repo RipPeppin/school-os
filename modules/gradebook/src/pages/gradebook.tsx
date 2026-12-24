@@ -32,6 +32,7 @@ export function GradebookPage({ sectionId }: { sectionId: string }) {
   const book = useSectionGradebook(sectionId, periodId);
   const pickerId = useId();
   const noteId = useId();
+  const leftId = useId();
   const closed = useClosedGrades(sectionId, periodId);
   const locked = !!closed && !closed.mayChange;
   const period = periods.find((p) => p.id === periodId);
@@ -135,6 +136,22 @@ export function GradebookPage({ sectionId }: { sectionId: string }) {
         <QueryError kind={errorKind(book.error)} onRetry={book.refetch} />
       ) : (
         <ListSkeleton rows={8} />
+      )}
+      {!!book.data?.left?.length && (
+        // Left during this period: off the class's list, still owed its final grade (issue 947).
+        <section aria-labelledby={leftId} className="flex flex-col gap-2">
+          <h3 id={leftId} className="font-medium">
+            {t("classes.people.leftTitle")}
+          </h3>
+          <GradebookGrid
+            key={periodId}
+            book={{ ...book.data, students: book.data.left }}
+            today={me.today}
+            gradingPeriodId={periodId}
+            lockedBy={locked ? noteId : undefined}
+            mayPost={changes && !locked}
+          />
+        </section>
       )}
     </PageSection>
   );

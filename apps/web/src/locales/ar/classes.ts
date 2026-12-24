@@ -62,6 +62,9 @@ export const classes = {
     discussions: "النقاشات",
   },
   people: {
+    leaves: "آخر يوم {{date}}",
+    leftTitle: "انتهى قيدهم",
+    lastDay: "كان آخر يوم {{date}}",
     familyName: "اسم العائلة",
     givenName: "الاسم الأول",
     custody: "حضانة: راجِع الإدارة",
@@ -102,6 +105,8 @@ export const classes = {
     student: "الطالب",
     average: "المعدل",
     finalGrade: "الدرجة النهائية",
+    lastDay: "آخر يوم {{date}}",
+    noScoreAfter: "لا تُسجَّل درجة لعمل موعده بعد آخر يوم للطالب.",
     finalGradeLabel: "الدرجة النهائية لـ {{student}}. اتركها فارغة لاستخدام المعدل.",
     outOf: "من {{points}}",
     held: "محجوبة عن العائلات",
@@ -229,6 +234,9 @@ export const classes = {
     noMissing: "لا توجد واجبات ناقصة.",
   },
   grades: {
+    leftChild: "انتهى قيد {{name}} في المدرسة",
+    leftSelf: "انتهى قيدك في المدرسة",
+    leftDetail: "تبقى الدرجات والرسائل متاحة لك هنا.",
     titleSelf: "كيف أدائي",
     titleChild: "كيف أداء {{name}}",
     notAllowed: "هذه الصفحة للطلاب وأولياء الأمور.",

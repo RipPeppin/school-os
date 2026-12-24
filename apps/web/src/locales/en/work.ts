@@ -85,6 +85,7 @@ export const work = {
   dueDateSaved: "Due date saved",
   dueDateFailed: "Couldn't change the due date. Try again.",
   noStudents: "No students on the register.",
+  left: "Left the school",
   noInstructions: "No instructions.",
   yourWork: "Your work",
   closedNote:

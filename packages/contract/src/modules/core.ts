@@ -25,7 +25,10 @@ export const ClassColor = z.enum(["blue", "teal", "green", "amber", "rose", "vio
  * A student on a class roster. `custody` tells staff to ask the office before releasing the child
  * or sharing details; the custody notes themselves stay with the office (docs/privacy.md).
  */
-export const RosterEntry = Person.extend({ custody: z.literal("askOffice").optional() });
+export const RosterEntry = Person.extend({
+  custody: z.literal("askOffice").optional(),
+  leaves: z.string().optional().describe("Last day, for a student whose leaving date is ahead."),
+});
 
 /** A palette search result and where it opens (issue 476). Names only: nothing else about a person. */
 const SearchResult = z.discriminatedUnion("kind", [
@@ -209,7 +212,9 @@ export const coreProcedures = {
         school: School,
         /** A parent's children, or the student themself. Empty for staff. */
         /** `left`: the student no longer attends; past records stay, class pages are closed. */
-        students: z.array(Person.extend({ left: z.literal(true).optional() })),
+        students: z.array(
+          Person.extend({ left: z.literal(true).optional(), lastDay: z.string().optional() }),
+        ),
         /** The day the school is on, YYYY-MM-DD. Screens treat it as today. */
         today: z.string(),
         /** Whether `?` and the `g` sequences work for this person (WCAG 2.1.4, issue 475). */
@@ -392,6 +397,16 @@ export const coreProcedures = {
     .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
     .input(BySection)
     .output(z.array(RosterEntry)),
+  departed: api
+    .route({
+      method: "GET",
+      path: "/sections/{sectionId}/departed",
+      summary:
+        "Students who were in a class until they left the school, for who may see its roster",
+    })
+    .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
+    .input(BySection)
+    .output(z.array(Person.extend({ lastDay: z.string().optional() }))),
   grantCover: api
     .route({
       method: "POST",

@@ -35,6 +35,7 @@ import {
   lockWork,
   lockWorkToChange,
   recordQuizScore,
+  refuseAfterLeaving,
   resultOf,
   setLineItemPoints,
 } from "./gradebook.ts";
@@ -197,7 +198,11 @@ export const quizzes = {
     const { db, schoolId, today } = context;
     const found = await quizWork(db, input.assignmentId);
     await can.gradeWork(context, found.sectionId);
-    const register = new Set((await studentsOn(db, found.sectionId, today)).map((p) => p.id));
+    // Those with an accommodation already keep it after leaving the class or school (issue 947).
+    const register = new Set([
+      ...(await studentsOn(db, found.sectionId, today)).map((p) => p.id),
+      ...((await quizOf(db, found.id))?.accommodations.map((a) => a.studentId) ?? []),
+    ]);
     if (input.accommodations.some((a) => !register.has(a.studentId)))
       throw new ORPCError("BAD_REQUEST", {
         message: "Accommodations are only for students in this class.",
@@ -346,6 +351,7 @@ export const quizzes = {
     const { db, schoolId, viewer } = context;
     const row = await quizWork(db, input.assignmentId);
     await can.gradeWork(context, row.sectionId, input.studentId);
+    await refuseAfterLeaving(db, { lineItemId: row.id, studentId: input.studentId });
     const grader = graderOf(context);
     return audit.change(db, async (tx) => {
       await lockTaker(tx, row.id, input.studentId);
