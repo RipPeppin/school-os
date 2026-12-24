@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom-server
 import { personName } from "@school-os/ui/lib/format";
 import { act } from "react";
-import { expect, it } from "vitest";
+import { expect, it, onTestFinished } from "vitest";
 import {
   click,
   DEMO,
@@ -24,6 +24,12 @@ async function teacherClass() {
   return { school, sectionId: section!.id, assignmentId: online.assignment.lineItem.id };
 }
 
+const described = (field: HTMLElement) =>
+  (field.getAttribute("aria-describedby") ?? "")
+    .split(" ")
+    .map((id) => document.getElementById(id)?.textContent)
+    .join(" ");
+
 describeServer("the assignment form", () => {
   it("marks what's missing, keeps the dialog open, then saves", async () => {
     const { school, sectionId } = await teacherClass();
@@ -37,9 +43,24 @@ describeServer("the assignment form", () => {
     // Save waits for the form's standards (issue 807).
     await findButton("Add standards");
     await click(await findButton("Save assignment"));
-    for (const field of [title, due, points])
+    for (const field of [title, due, points]) {
       expect(field.getAttribute("aria-invalid")).toBe("true");
+      expect(described(field)).toBe("Fill this in.");
+    }
+    expect(document.activeElement).toBe(title);
     expect(queryText("Assignment saved")).toBe(false);
+
+    // The contract's limits, in words that say them.
+    const instructions = await findField("Instructions");
+    await type(title, "a".repeat(201));
+    expect(described(title)).toBe("Use no more than 200 characters.");
+    await type(points, "10001");
+    expect(described(points)).toBe("Enter 10000 or less.");
+    await type(points, "0");
+    expect(described(points)).toBe("Enter a number more than 0.");
+    await type(instructions, "a".repeat(10_001));
+    expect(described(instructions)).toBe("Use no more than 10000 characters.");
+    await type(instructions, "");
 
     await type(title, "Fractions practice");
     await type(due, "2026-12-20T09:00");
@@ -55,6 +76,26 @@ describeServer("the assignment form", () => {
       dueAt: "2026-12-20T09:00:00",
       pointsPossible: 20,
     });
+  });
+});
+
+describeServer("the assignment form in Arabic", () => {
+  it("says what is wrong in Arabic", async () => {
+    const { school, sectionId } = await teacherClass();
+    await school.client.core.setLanguage({ language: "ar" });
+    onTestFinished(async () => {
+      await school.client.core.setLanguage({ language: "en" });
+    });
+    await renderApp(`/classes/${sectionId}/assignments`, school);
+    await click(await findButton("واجب جديد"));
+    const title = await findField("العنوان");
+    await findButton("إضافة معايير");
+    await click(await findButton("حفظ الواجب"));
+    await findText("املأ هذا الحقل.");
+    await type(title, "ا".repeat(201));
+    expect(described(title)).toBe("لا تستخدم أكثر من 200 حرف.");
+    await type(await findField("الدرجات"), "0");
+    await findText("أدخل عددًا أكبر من 0.");
   });
 });
 
