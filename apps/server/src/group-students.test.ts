@@ -1,6 +1,7 @@
 // Needs PostgreSQL: set CONTROL_DATABASE_URL (CI does). Issue 963: who may change a group's students,
 // what they can find out while doing it, Undo, and the one message a new member's family gets.
 import { ORPCError } from "@orpc/server";
+import { z } from "zod";
 import { PersonId } from "@school-os/contract";
 import { and, eq, inArray } from "drizzle-orm";
 import { DEMO, generateDataset } from "@school-os/fake-data";
@@ -55,14 +56,13 @@ describePostgres("changing a group's students on PostgreSQL", () => {
     await dbs.drop();
   }, 60_000);
 
+  const Refusal = z.object({ reason: z.string() });
   const as = serverAs(() => app);
   const code = (p: Promise<unknown>) =>
     p.then(
       () => "ok",
       (e: unknown) =>
-        e instanceof ORPCError
-          ? ((e.data as { reason?: string } | undefined)?.reason ?? e.code)
-          : String(e),
+        e instanceof ORPCError ? (Refusal.safeParse(e.data).data?.reason ?? e.code) : String(e),
     );
   const ids = (list: string[]) => list.map((id) => PersonId.parse(id));
   let changes = 0;
@@ -172,7 +172,7 @@ describePostgres("changing a group's students on PostgreSQL", () => {
       // Put one there, as the office would.
       await change(DEMO.principal, soccer.id, [hiddenOutside]).done;
     }
-    const held = String(inside?.id ?? hiddenOutside);
+    const held = inside?.id ?? hiddenOutside;
     expect(inGroup.map(String)).not.toContain(held);
     // Adding or removing a student they don't see is refused the same way, in the group or not.
     const stranger = hidden.find((id) => id !== held && !soccer.studentIds.some((x) => x === id))!;

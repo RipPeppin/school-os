@@ -176,7 +176,10 @@ export function GroupDialog({
   };
 
   const submit = () => {
-    if (sent) return send(sent);
+    if (sent) {
+      send(sent);
+      return;
+    }
     const name = form.name.trim();
     if (!name) {
       setNameError(t("groups.nameNeeded"));
@@ -185,10 +188,14 @@ export function GroupDialog({
     }
     let schedule: GroupSchedule | null = null;
     if (form.days.length > 0) {
-      if (!form.startsAt || !form.endsAt || toMinutes(form.endsAt) <= toMinutes(form.startsAt))
-        return setProblem(t("groups.endAfterStart"));
-      if (form.startsOn && form.endsOn && form.endsOn < form.startsOn)
-        return setProblem(t("groups.lastAfterFirst"));
+      if (!form.startsAt || !form.endsAt || toMinutes(form.endsAt) <= toMinutes(form.startsAt)) {
+        setProblem(t("groups.endAfterStart"));
+        return;
+      }
+      if (form.startsOn && form.endsOn && form.endsOn < form.startsOn) {
+        setProblem(t("groups.lastAfterFirst"));
+        return;
+      }
       schedule = {
         days: form.days.toSorted((a, b) => a - b),
         startsAt: toMinutes(form.startsAt),
@@ -539,7 +546,10 @@ export function StudentsDialog({
   };
 
   const submit = () => {
-    if (!sent && add.length === 0 && remove.length === 0) return onClose();
+    if (!sent && add.length === 0 && remove.length === 0) {
+      onClose();
+      return;
+    }
     const input = sent ?? { id: group.id, changeId: newId(), add, remove };
     const ticks = { add: kept?.add ?? [], remove: kept?.remove ?? [] };
     keep({ ...ticks, sent: input });
