@@ -90,7 +90,7 @@ afterEach(async () => {
  * `network` is the connection, for tests of what a screen shows before and after the server
  * answers: `held` delays every answer until it settles or the app stops waiting,
  * `offline` fails calls as a dropped connection does, and `refuse` names one procedure (such as "attendance/take") the server turns
- * away with a 403. `lost` names one the server does, but whose answer never arrives. `queue` is the offline queue; `queue.setOwner(id)` turns it on as the shell does.
+ * away with a 403, and `broken` one that fails with a 500. `calls` lists what was asked. `lost` names one the server does, but whose answer never arrives. `queue` is the offline queue; `queue.setOwner(id)` turns it on as the shell does.
  */
 export function fakeSchool(viewerId: string = DEMO.teacher) {
   let viewer = viewerId;
@@ -101,12 +101,15 @@ export function fakeSchool(viewerId: string = DEMO.teacher) {
     heldOnly?: string | undefined;
     offline?: boolean | undefined;
     refuse?: string | undefined;
+    broken?: string | undefined;
+    calls: string[];
     lost?: string | undefined;
-  } = {};
+  } = { calls: [] };
   // The browser's cookie jar, in front of the server in this process.
   const send = async (input: RequestInfo | URL, init?: RequestInit) => {
     if (!server) throw new Error("No server: screen tests need PostgreSQL (describeServer).");
     const request = new Request(input, init);
+    network.calls.push(new URL(request.url).pathname.replace("/rpc/", ""));
     if (
       network.held &&
       (!network.heldOnly || new URL(request.url).pathname === `/rpc/${network.heldOnly}`)
@@ -123,6 +126,11 @@ export function fakeSchool(viewerId: string = DEMO.teacher) {
       return Response.json(
         { json: { defined: false, code: "FORBIDDEN", status: 403, message: "Refused." } },
         { status: 403 },
+      );
+    if (network.broken && new URL(request.url).pathname === `/rpc/${network.broken}`)
+      return Response.json(
+        { json: { defined: false, code: "INTERNAL_SERVER_ERROR", status: 500, message: "Broke." } },
+        { status: 500 },
       );
     if (cookie) request.headers.set("cookie", cookie);
     const response = Promise.resolve(server.fetch(request));

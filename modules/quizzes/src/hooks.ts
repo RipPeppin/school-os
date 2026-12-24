@@ -1,13 +1,7 @@
 // The only file in this module that talks to the API (ADR 0002).
 import { useCallback, useEffect } from "react";
 import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  PersonId,
-  QUIZ_LOG_LIMIT,
-  QuizLogEvent,
-  type SectionId,
-  forgetOnRefusal,
-} from "@school-os/contract";
+import { PersonId, QUIZ_LOG_LIMIT, QuizLogEvent, type SectionId } from "@school-os/contract";
 import { useApi } from "@school-os/contract/react";
 
 import { deviceStorage, readDraft, saveDraft, type DraftStorage } from "@school-os/ui/lib/drafts";
@@ -19,7 +13,6 @@ export function useQuiz(assignmentId: string) {
   const api = useApi();
   return useQuery({
     ...api.quizzes.get.queryOptions({ input: { assignmentId } }),
-    ...forgetOnRefusal,
   });
 }
 
@@ -48,7 +41,6 @@ export function useQuizAttempts(assignmentId: string, studentId: string | undefi
     ...api.quizzes.take.queryOptions({
       input: { assignmentId, ...(studentId && { studentId: PersonId.parse(studentId) }) },
     }),
-    ...forgetOnRefusal,
   });
 }
 

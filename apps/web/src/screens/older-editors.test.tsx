@@ -124,7 +124,7 @@ describeServer("a unit editor opened before someone else's change", () => {
     await theirs({ title: "Theirs", hidden: true, items: [page("C"), page("B")] });
     await type(await findField("Unit title"), "My title");
     // Every read of the units fails from here, the refresh after the refusal too.
-    school.network.refuse = "units/list";
+    school.network.broken = "units/list";
     await save();
     await findText(CHANGED);
     await click(await findButton(THEIRS));
@@ -133,7 +133,7 @@ describeServer("a unit editor opened before someone else's change", () => {
     expect(pageTitles()).toEqual(["A", "B"]);
     await focusIn(await problem(CHANGED));
 
-    school.network.refuse = undefined;
+    school.network.broken = undefined;
     await loadSlowly(school.network, async () => {
       const title = await findField("Unit title");
       expect(title.closest("[inert]")).not.toBeNull();
@@ -280,14 +280,14 @@ describeServer("an assignment form opened before someone else's change", () => {
     const { school, stored, theirs } = await editing("Theirs wins");
     await theirs({ description: "Newer", assignedAt: LATER });
     await type(await findField("Title"), "Typo fixed");
-    school.network.refuse = "assignments/queue";
+    school.network.broken = "assignments/queue";
     await save();
     await findText("students and parents will see this assignment if you save yours");
     await click(await findButton(THEIRS));
     await findText("The other version didn't load.");
     expect((await findField("Title")).value).toBe("Typo fixed");
 
-    school.network.refuse = undefined;
+    school.network.broken = undefined;
     await loadSlowly(school.network, async () =>
       expect((await findField("Title")).closest("[inert]")).not.toBeNull(),
     );

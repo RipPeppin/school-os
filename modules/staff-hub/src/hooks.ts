@@ -34,7 +34,6 @@ import {
   type HubStateChange,
   type HubTarget,
   type HubTopic,
-  forgetOnRefusal,
 } from "@school-os/contract";
 import {
   refresh,
@@ -531,7 +530,6 @@ export function useDirectory() {
   const staff = usesStaffHub(me.person);
   const directory = useQuery({
     ...api.staffHub.directory.queryOptions(),
-    ...forgetOnRefusal,
     enabled: staff,
     staleTime: 0,
     gcTime: 0,
@@ -555,7 +553,6 @@ export function useInbox(input: HubFilter, enabled = true) {
     enabled,
     gcTime: 0,
     refetchInterval: (q) => q.state.data?.refreshAfter ?? false,
-    ...forgetOnRefusal,
   });
 }
 export function useFront() {
@@ -568,7 +565,6 @@ export function useActivity(input: HubFilter, enabled = true) {
     enabled,
     gcTime: 0,
     refetchInterval: (q) => q.state.data?.refreshAfter ?? false,
-    ...forgetOnRefusal,
   });
 }
 export function useResolutions(topicId: string, before: number | undefined) {
@@ -644,14 +640,7 @@ export function useHistory(input: HubHistory) {
       const received = client
         .getQueryData<WaitingReply[]>(waitingReplies)
         ?.flatMap(({ row, received: known }) => (known ? [row.id] : []));
-      const data = await api.history
-        .call(anchor ? { anchor } : input, { signal })
-        .catch((error: unknown) => {
-          // Forget a page the reader lost, so a later error can't bring it back.
-          if (refused(error))
-            client.getQueryCache().find({ queryKey })?.setState({ data: undefined });
-          throw error;
-        });
+      const data = await api.history.call(anchor ? { anchor } : input, { signal });
       const opened = !anchor && anchorOf(input, data);
       if (opened && !signal.aborted) first.current = { cursor: input, anchor: opened };
       // A page asked for after the receipt has the last word. Once it is on screen, stop waiting.
@@ -702,7 +691,6 @@ export function useScheduled(after: { at: string; clientId: string } | undefined
   return useQuery({
     ...useApi().staffHub.scheduled.queryOptions({ input: { after } }),
     gcTime: 0,
-    ...forgetOnRefusal,
   });
 }
 export function useReports(
@@ -711,7 +699,6 @@ export function useReports(
   return useQuery({
     ...useApi().staffHub.reports.queryOptions({ input: { before } }),
     gcTime: 0,
-    ...forgetOnRefusal,
   });
 }
 export function useUploads() {

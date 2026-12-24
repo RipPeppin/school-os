@@ -1,5 +1,4 @@
 // The only file in this module that talks to the API (ADR 0002).
-import { forgetOnRefusal } from "@school-os/contract";
 import {
   useMutation,
   useQueries,
@@ -23,7 +22,7 @@ export function useMe() {
 /** Menus for weeks that haven't ended, who the viewer orders for, and their orders. */
 export function useLunch() {
   const api = useApi();
-  return useQuery({ ...api.lunch.menus.queryOptions(), ...forgetOnRefusal });
+  return useQuery({ ...api.lunch.menus.queryOptions() });
 }
 
 export function useOrderLunch() {

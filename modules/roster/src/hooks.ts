@@ -1,5 +1,4 @@
 // The only file in this module that talks to the API (ADR 0002).
-import { forgetOnRefusal } from "@school-os/contract";
 import {
   keepPreviousData,
   useMutation,
@@ -51,7 +50,6 @@ export function useRoster(sectionId: string) {
   return useQuery({
     ...api.core.roster.queryOptions({ input: { sectionId } }),
     retry: false,
-    ...forgetOnRefusal,
   });
 }
 
@@ -92,7 +90,6 @@ export function useAssignments(sectionId: string) {
   const api = useApi();
   return useQuery({
     ...api.assignments.list.queryOptions({ input: { sectionId } }),
-    ...forgetOnRefusal,
   });
 }
 

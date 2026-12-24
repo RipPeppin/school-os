@@ -1,6 +1,6 @@
 // The only file in this module that talks to the API (ADR 0002).
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { PersonId, forgetOnRefusal } from "@school-os/contract";
+import { PersonId } from "@school-os/contract";
 import { useApi } from "@school-os/contract/react";
 
 export { useWorkEditing } from "@school-os/contract/react";
@@ -12,7 +12,6 @@ export function useRubric(assignmentId: string, studentId?: string) {
     ...api.rubrics.get.queryOptions({
       input: { assignmentId, ...(studentId && { studentId: PersonId.parse(studentId) }) },
     }),
-    ...forgetOnRefusal,
   });
 }
 

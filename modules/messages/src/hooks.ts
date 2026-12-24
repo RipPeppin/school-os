@@ -1,5 +1,4 @@
 // The only file in this module that talks to the API (ADR 0002).
-import { forgetOnRefusal } from "@school-os/contract";
 import {
   useInfiniteQuery,
   useMutation,
@@ -42,7 +41,6 @@ export function useThread(threadId?: string, anchor?: string) {
     enabled: !!threadId,
     retry: false,
     gcTime: 0,
-    ...forgetOnRefusal,
   });
 }
 
@@ -65,7 +63,7 @@ export function useUnreadCount() {
 
 export function useRecipients() {
   const api = useApi();
-  return useQuery({ ...api.messaging.recipients.queryOptions(), ...forgetOnRefusal });
+  return useQuery({ ...api.messaging.recipients.queryOptions() });
 }
 
 /** Every change refreshes the thread list, so the menu count follows at once. */

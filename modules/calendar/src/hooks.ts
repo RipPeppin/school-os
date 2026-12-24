@@ -1,5 +1,4 @@
 // The only file in this module that talks to the API (ADR 0002).
-import { forgetOnRefusal } from "@school-os/contract";
 import {
   keepPreviousData,
   useMutation,
@@ -94,7 +93,7 @@ export function useResetCalendarFeed() {
 /** The school's feed switches; principal only (#36). */
 export function useFeedSettings(enabled: boolean) {
   const api = useApi();
-  return useQuery({ ...api.calendar.feedSettings.queryOptions(), enabled, ...forgetOnRefusal });
+  return useQuery({ ...api.calendar.feedSettings.queryOptions(), enabled });
 }
 
 export function useSetFeedSettings() {
@@ -113,7 +112,7 @@ export function useSetFeedSettings() {
 /** Conference slots (issue 205): a teacher's own, or a parent's children's teachers' open slots and bookings. */
 export function useConferenceSlots() {
   const api = useApi();
-  return useQuery({ ...api.conferences.list.queryOptions(), ...forgetOnRefusal });
+  return useQuery({ ...api.conferences.list.queryOptions() });
 }
 
 /** Offer, book or cancel a conference slot; each refreshes the slots and the calendar. */

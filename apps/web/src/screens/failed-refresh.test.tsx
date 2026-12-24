@@ -409,4 +409,53 @@ describeServer("a failed refresh keeps editors open", () => {
     await failRefresh(school, app);
     expect(document.querySelector(selector)).toBeNull();
   });
+
+  it("forgets the class list a refresh refused, also from the quiz questions page", async () => {
+    // The class page and the quiz's accommodations both read the roster.
+    const { school, sectionId, quizId } = await geometry();
+    const [student] = await school.client.core.roster({ sectionId });
+    const app = await renderApp(`/classes/${sectionId}/assignments/${quizId}/questions`, school);
+    const question = await findField("Question");
+    school.network.refuse = "core/roster";
+    await act(() => app.queryClient.invalidateQueries());
+    await waitFor(() => !question.isConnected, "the page to close");
+    // It asks once, not again and again.
+    const asked = () => school.network.calls.filter((c) => c === "core/roster").length;
+    const before = asked();
+    await act(() => new Promise((r) => setTimeout(r, 300)));
+    expect(asked()).toBe(before);
+    school.network.refuse = undefined;
+    await failRefresh(school, app);
+    school.network.offline = true;
+    await act(() => app.router.navigate({ to: `/classes/${sectionId}/people` }));
+    await act(() => new Promise((r) => setTimeout(r, 50)));
+    expect(queryText(student!.familyName)).toBe(false);
+  });
+
+  it("forgets a conversation a refresh refused", async () => {
+    const school = fakeSchool(DEMO.teacher);
+    const [thread] = await school.client.messaging.threads({});
+    const app = await renderApp(`/inbox?c=${thread!.id}`, school);
+    const reply = await field("#reply");
+    school.network.refuse = "messaging/history";
+    await act(() => app.queryClient.invalidateQueries());
+    await waitFor(() => !reply.isConnected, "the conversation to close");
+    school.network.refuse = undefined;
+    await failRefresh(school, app);
+    expect(document.querySelector("#reply")).toBeNull();
+  });
+
+  it.each(["rubrics/get", "quizzes/get", "core/roster"])(
+    "keeps the page when the server fails (%s)",
+    async (procedure) => {
+      const { school, sectionId, quizId } = await geometry();
+      const page = procedure === "rubrics/get" ? "rubric" : "questions";
+      const app = await renderApp(`/classes/${sectionId}/assignments/${quizId}/${page}`, school);
+      const shown = await field("form input, textarea");
+      school.network.broken = procedure;
+      await act(() => app.queryClient.invalidateQueries());
+      await act(() => new Promise((r) => setTimeout(r, 50)));
+      expect(shown.isConnected).toBe(true);
+    },
+  );
 });

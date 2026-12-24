@@ -113,9 +113,3 @@ export function retryQuery(failureCount: number, error: unknown): boolean {
   const kind = errorKind(error);
   return failureCount < 3 && (kind === "network" || kind === "server");
 }
-
-/**
- * For a query whose screen stays up through a failed refresh: a refusal forgets what it held, as
- * the server no longer gives this person that answer, and a later failure can't bring it back.
- */
-export const forgetOnRefusal = { meta: { forgetOnRefusal: true } };
