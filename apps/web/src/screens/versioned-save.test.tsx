@@ -96,15 +96,15 @@ it("does not save while a save runs", async () => {
 });
 
 it("loads theirs, blocking saves meanwhile, and says when that fails", async () => {
-  const theirs = Promise.withResolvers<string>();
-  const load = () => theirs.promise;
+  let fail: (reason: unknown) => void = () => {};
+  const load = () => new Promise<string>((_, reject) => (fail = reject));
   await render({ error: refused("2"), load });
   await press(THEIRS);
   expect(module.loading).toBe(true);
   await press(MINE);
   await act(async () => module.save());
   expect(send).not.toHaveBeenCalled();
-  await act(async () => theirs.reject(new TypeError("Failed to fetch")));
+  await act(async () => fail(new TypeError("Failed to fetch")));
   expect(container.textContent).toContain("saveProblem.loadFailed");
   expect(reopen).not.toHaveBeenCalled();
   await render({ error: refused("2") });
@@ -129,11 +129,11 @@ it.each([
 });
 
 it("does not start a closed editor again", async () => {
-  const theirs = Promise.withResolvers<string>();
-  const load = () => theirs.promise;
+  let answer: (theirs: string) => void = () => {};
+  const load = () => new Promise<string>((resolve) => (answer = resolve));
   await render({ error: refused("2"), load });
   await press(THEIRS);
   await act(async () => root.render(null));
-  await act(async () => theirs.resolve("late"));
+  await act(async () => answer("late"));
   expect(reopen).not.toHaveBeenCalled();
 });
