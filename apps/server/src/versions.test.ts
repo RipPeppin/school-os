@@ -876,7 +876,25 @@ describePostgres("saves from an older editor on PostgreSQL", () => {
     const theirs = (await as(DEMO.office).core.permissions()).groups.find((g) => g.id === id)!;
     expect(theirs.version).toBeUndefined();
     expect(await outcome(as(DEMO.office).core.saveGroup(mine))).toBe("FORBIDDEN");
+    // Forbidden for what it sends, so never told it changed, however old its version.
+    await principal.core.saveGroup({ ...form, id, members: { kind: "teachers" } });
+    expect(await outcome(as(DEMO.office).core.saveGroup(mine))).toBe("FORBIDDEN");
     await principal.core.deleteGroup({ groupId: id });
     expect(await outcome(principal.core.saveGroup(mine))).toBe("NOT_FOUND");
+  });
+
+  it("keeps who read a staff notice when an older edit is refused", async () => {
+    const notice = { title: "Keys", body: "Return them" };
+    const audience = { scope: "staff" as const };
+    const { id } = await principal.announcements.create({ audience, ...notice });
+    const { version } = (await principal.announcements.list({ announcementId: id }))[0]!;
+    await principal.announcements.update({ id, ...notice, body: "By Friday" });
+    await teacher.announcements.markRead({ id });
+    const before = await principal.announcements.readers({ id });
+    expect(before.read.map((p) => p.id)).toContain(DEMO.teacher);
+    expect(await outcome(principal.announcements.update({ id, ...notice, version }))).not.toBe(
+      "saved",
+    );
+    expect(await principal.announcements.readers({ id })).toEqual(before);
   });
 });

@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import {
   groupMayHave,
   mayChangeAccessOf,
@@ -21,16 +21,18 @@ import { ErrorText } from "@school-os/ui/components/error-text";
 import { FieldLegend, FieldSet } from "@school-os/ui/components/field";
 import { Form, useSchoolForm } from "@school-os/ui/components/form";
 import { PageSection } from "@school-os/ui/components/page";
-import {
-  SaveProblem,
-  savesOnTheWay,
-  useVersionedSave,
-} from "@school-os/ui/components/save-problem";
+import { SaveProblem, useVersionedSave } from "@school-os/ui/components/save-problem";
 import { toast } from "@school-os/ui/components/toast";
 import { useTranslation } from "react-i18next";
 
 import { useFormat } from "../format.ts";
-import { useDeleteGroup, useLoadStaffGroup, useMe, useSaveGroup } from "../hooks.ts";
+import {
+  useDeleteGroup,
+  useLoadStaffGroup,
+  useMe,
+  useSaveGroup,
+  useSavingGroups,
+} from "../hooks.ts";
 import { useRoleText } from "../role-text.ts";
 import {
   Choices,
@@ -50,6 +52,8 @@ export function GroupsSection({ school, people }: { school: School; people: Pers
   const { gradeName } = useFormat();
   const me = useMe();
   const [editing, setEditing] = useState<OpenedGroup | "new" | null>(null);
+  const saving = useSavingGroups();
+  const savingId = useId();
   const who = (members: GroupMembers) => {
     switch (members.kind) {
       case "people":
@@ -100,14 +104,28 @@ export function GroupsSection({ school, people }: { school: School; people: Pers
                   )}
                 </div>
                 {mayManageGroup(me.person, roles, new Set(group.memberIds)) && (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    aria-label={t("permissions.editRole", { role: group.name })}
-                    onClick={() => setEditing(group)}
-                  >
-                    {t("permissions.edit")}
-                  </Button>
+                  <div className="flex items-center gap-2">
+                    {saving.includes(group.id) && (
+                      <p id={`${savingId}-${group.id}`} className="text-sm text-muted-foreground">
+                        {t("permissions.saving")}
+                      </p>
+                    )}
+                    {/* Focusable while off: the closing dialog returns focus here. */}
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      aria-label={t("permissions.editRole", { role: group.name })}
+                      aria-describedby={
+                        saving.includes(group.id) ? `${savingId}-${group.id}` : undefined
+                      }
+                      disabled={saving.includes(group.id)}
+                      focusableWhenDisabled
+                      className="aria-disabled:opacity-50"
+                      onClick={() => setEditing(group)}
+                    >
+                      {t("permissions.edit")}
+                    </Button>
+                  </div>
                 )}
               </li>
             );
@@ -130,7 +148,7 @@ export function GroupsSection({ school, people }: { school: School; people: Pers
 }
 
 type OpenedGroup = School["groups"][number];
-const valuesOf = (group: StaffGroup | undefined) => ({
+const valuesOf = (group: OpenedGroup | undefined) => ({
   name: group?.name ?? "",
   kind: group?.members.kind ?? "people",
   personIds: group?.members.kind === "people" ? group.members.personIds : [],
@@ -139,8 +157,6 @@ const valuesOf = (group: StaffGroup | undefined) => ({
     (group?.roles ?? []).map((r) => [r.roleId, draftOf(r.scope)]),
   ) as Partial<Record<string, ScopeDraft>>,
 });
-
-const saving = savesOnTheWay<StaffGroup & { version?: string | undefined }>();
 
 function GroupDialog({
   group: opened,
@@ -163,14 +179,12 @@ function GroupDialog({
   const [theirs, setTheirs] = useState<OpenedGroup>();
   const group = theirs ?? opened;
   const load = useLoadStaffGroup();
-  // Closed and opened again while its own save is on the way.
-  const [earlier] = useState(() => saving.over(opened?.id, opened?.version));
   const fields = useRef<HTMLDivElement>(null);
   // A role the chosen members can't hold drops out of the list, so out of the save too.
   const rolesFor = (kind: GroupMembers["kind"]) =>
     school.roles.filter((r) => mayManageRole(me.person, r) && groupMayHave({ kind }, r));
   const form = useSchoolForm({
-    values: valuesOf(earlier?.sent ?? opened),
+    values: valuesOf(opened),
     schema: StaffGroup.partial({ id: true }),
     toInput: ({ name, kind, personIds, gradeLevels, scopes }) => ({
       ...(group && { id: group.id }),
@@ -212,25 +226,20 @@ function GroupDialog({
         scopes: pick && t(pick),
       };
     },
-    onSubmit: (checked, over: string | undefined) => {
-      const send = (version: string | undefined) =>
-        save.mutateAsync(
-          { ...checked, version },
-          // As the mutation's option, so it doesn't close a dialog opened after this one.
-          {
-            onSuccess: () => {
-              toast.add({
-                title: t("permissions.roleSaved", { role: checked.name }),
-                type: "success",
-              });
-              onClose();
-            },
+    onSubmit: (checked, over: string | undefined) =>
+      // As the mutation's option, so it doesn't close a dialog opened after this one.
+      save.mutateAsync(
+        { ...checked, version: over },
+        {
+          onSuccess: () => {
+            toast.add({
+              title: t("permissions.roleSaved", { role: checked.name }),
+              type: "success",
+            });
+            onClose();
           },
-        );
-      return opened
-        ? saving.send(opened.id, { ...checked, id: opened.id, version: over }, earlier, send)
-        : send(over);
-    },
+        },
+      ),
   });
   const versioned = useVersionedSave({
     opened: opened?.version,

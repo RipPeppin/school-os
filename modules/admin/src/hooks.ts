@@ -5,6 +5,7 @@ import {
   useQuery,
   useQueryClient,
   useSuspenseQuery,
+  useMutationState,
 } from "@tanstack/react-query";
 import { errorKind } from "@school-os/contract";
 import { useApi } from "@school-os/contract/react";
@@ -67,6 +68,16 @@ export function useLoadStaffGroup() {
     });
     return now.groups.find((g) => g.id === groupId) ?? null;
   };
+}
+
+/** The groups whose save is on its way: until then the list shows them from before it. */
+export function useSavingGroups() {
+  const mutationKey = useApi().core.saveGroup.mutationKey();
+  return useMutationState({
+    filters: { mutationKey, status: "pending" },
+    select: ({ state: { variables: v } }) =>
+      typeof v === "object" && v && "id" in v ? v.id : undefined,
+  });
 }
 
 /** Makes a staff group, or changes who is in one and the roles they get. */

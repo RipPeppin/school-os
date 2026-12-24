@@ -492,8 +492,7 @@ describePostgres("communication on PostgreSQL", () => {
     const post = (who: ApiClient, audience: AnnouncementAudience, urgent = false) =>
       code(who.announcements.create({ title: "Dept meeting", body: "Room 4.", audience, urgent }));
     const people = (...personIds: PersonId[]) => ({ kind: "people" as const, personIds });
-    // Without the version, so each later save writes over whatever is stored.
-    const { version: _, ...science } = await principal.core.saveGroup({
+    const science = await principal.core.saveGroup({
       name: "Science department",
       members: people(DEMO.teacher, DEMO.homeroomTeacher),
       roles: [],

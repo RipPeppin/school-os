@@ -237,10 +237,10 @@ export const staffRoles = {
       if (before) await checkGroup(tx, lock, before);
       const { version, ...sent } = input;
       const group = { ...sent, id: before?.id ?? `group-${crypto.randomUUID()}` };
-      // After the permission check: the refusal names the version.
+      const given = await checkGroup(tx, lock, group);
+      // After both permission checks: the refusal names the version.
       if (before && version !== undefined)
         refuseStaleList(versionOfGroup(before), edited(group), version);
-      const given = await checkGroup(tx, lock, group);
       if (new Set(group.roles.map((r) => r.roleId)).size !== group.roles.length)
         throw refuse("A group can have each role once.");
       if (given.length !== group.roles.length) throw new ORPCError("NOT_FOUND");
@@ -273,8 +273,7 @@ export const staffRoles = {
         .values({ ...group, schoolId })
         .onConflictDoUpdate({ target: t.staffGroup.id, set: values });
       return {
-        // The saver passed checkGroup for it, so may have its version.
-        result: { ...group, version: versionOfGroup(group).version },
+        result: group,
         audit: {
           schoolId,
           actorId: lock.actor.id,

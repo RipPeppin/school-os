@@ -8,6 +8,7 @@ import {
   useQuery,
   useQueryClient,
   useSuspenseQuery,
+  useMutationState,
 } from "@tanstack/react-query";
 import type { AnnouncementAudience, MemoPreviewReader } from "@school-os/contract";
 import {
@@ -143,6 +144,16 @@ export function useUpdateAnnouncement() {
   return useMutation(
     api.announcements.update.mutationOptions({ onSuccess: useRefreshAnnouncements() }),
   );
+}
+
+/** Whether an edit of this one is on its way: until then what is on screen is from before it. */
+export function useSavingAnnouncement(id: string | undefined) {
+  const mutationKey = useApi().announcements.update.mutationKey();
+  const sent = useMutationState({
+    filters: { mutationKey, status: "pending" },
+    select: ({ state }) => state.variables,
+  });
+  return sent.some((v) => typeof v === "object" && !!v && "id" in v && v.id === id);
 }
 
 export function useDeleteAnnouncement() {

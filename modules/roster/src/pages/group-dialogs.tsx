@@ -180,11 +180,9 @@ export function GroupDialog({
   const send = (input: z.infer<typeof Sent>) => {
     const fields = kept?.fields ?? {};
     keep({ fields, version: input.version, sent: input });
-    save.mutateAsync(input).then(
-      (saved) => {
-        keep(undefined);
-        onSaved(saved);
-      },
+    // onSaved as the mutation's option, so it doesn't close a dialog opened after this one.
+    save.mutateAsync(input, { onSuccess: onSaved }).then(
+      () => keep(undefined),
       (error: unknown) => {
         if (!unconfirmed(error)) keep({ fields, version: input.version });
       },

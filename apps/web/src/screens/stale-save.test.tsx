@@ -438,87 +438,146 @@ describeServer("an editor opened before someone else's change", () => {
       return act(async () => answer());
     };
   };
+  const shut = (el: Element) => el.getAttribute("aria-disabled") === "true";
+  const described = (el: Element) =>
+    document.getElementById(el.getAttribute("aria-describedby") ?? "")?.textContent;
 
-  it.each([false, true])(
-    "announcement: reopened while its save is on the way (someone else saved: %s)",
-    async (others) => {
-      const school = fakeSchool(DEMO.principal);
-      const { announcements } = school.client;
-      const audience = { scope: "section" as const, sectionId };
-      const title = `Held, others ${others}`;
-      const { id } = await announcements.create({ audience, title, body: "Friday" });
-      const stored = async () => (await announcements.list({ announcementId: id }))[0]!;
-      await renderApp(`/classes/${sectionId}/announcements`, school);
-      const message = () => findField("Message");
-      const urgent = () => field("#announcement-urgent");
-      const edit = async () => {
-        await click(await findButton(new RegExp(`^(Urgent: )?${title}`)));
-        await press("Edit announcement");
-      };
-
-      await edit();
-      await type(await message(), "First");
-      await click(await urgent());
-      const land = holding(school, "announcements/update");
+  it("announcement: Edit is off while its own save is on the way, and no old version returns", async () => {
+    const school = fakeSchool(DEMO.principal);
+    const { announcements } = school.client;
+    const audience = { scope: "section" as const, sectionId };
+    const { id } = await announcements.create({ audience, title: "Held", body: "Friday" });
+    const stored = async () => (await announcements.list({ announcementId: id }))[0]!.body;
+    await renderApp(`/classes/${sectionId}/announcements`, school);
+    const message = () => findField("Message");
+    const button = () => findButton("Edit announcement");
+    const show = async () => click(await findButton(/^Held/));
+    const back = () =>
+      waitFor(() => buttons("Edit announcement").find((b) => !shut(b)), "Edit to come back");
+    const save = async (body: string) => {
+      await type(await message(), body);
       await press("Save");
-      await press("Cancel");
-      await edit();
-      // What was sent, not the card from before it: saving again must not undo it.
-      expect((await message()).value).toBe("First");
-      expect((await urgent()).getAttribute("aria-checked")).toBe("true");
-      await type(await message(), "Second");
-      if (others) {
-        await land();
-        await eventually(async () => (await stored()).body === "First", "the first save");
-        await announcements.update({ id, title, body: "Theirs" });
-      }
-      await press("Save");
-      if (others) await findText(CHANGED);
-      else {
-        await land();
-        await eventually(async () => (await stored()).body === "Second", "the second save");
-      }
-      expect(await stored()).toMatchObject({
-        body: others ? "Theirs" : "Second",
-        urgent: !others,
-      });
-      expect(queryText(CHANGED)).toBe(others);
-    },
-  );
+    };
 
-  it.each([false, true])(
-    "staff group: reopened while its save is on the way (someone else saved: %s)",
-    async (others) => {
-      const school = fakeSchool(DEMO.principal);
-      const { core } = school.client;
-      const name = `Gate ${others}`;
-      const form = { name, members: { kind: "teachers" as const }, roles: [] };
-      const { id } = await core.saveGroup(form);
-      const stored = async () => (await core.permissions()).groups.find((g) => g.id === id)!.name;
-      await renderApp("/permissions", school);
-      const box = () => findField("Group name");
+    await show();
+    await click(await button());
+    const land = holding(school, "announcements/update");
+    await save("First");
+    await press("Cancel");
+    await show();
+    expect(shut(await button())).toBe(true);
+    expect(described(await button())).toBe("Saving…");
+    await click(await button());
+    expect(document.querySelector("textarea")).toBeNull();
+    await land();
 
-      await press(`Edit ${name}`);
-      await type(await box(), `${name} first`);
+    await click(await back());
+    await type(await message(), "Second");
+    await press("Cancel");
+    await show();
+    await click(await back());
+    expect((await message()).value).toBe("Second");
+    const fail = holding(school, "announcements/update");
+    await press("Save");
+    await press("Cancel");
+    await show();
+    expect(shut(await button())).toBe(true);
+    expect(queryText(CHANGED)).toBe(false);
+    school.network.refuse = "announcements/update";
+    await fail();
+    await click(await back());
+    school.network.refuse = undefined;
+    await press("Save");
+    await eventually(async () => (await stored()) === "Second", "the save after a failed one");
+    expect(queryText(CHANGED)).toBe(false);
+
+    await waitFor(() => !document.querySelector("textarea"), "the editor to close");
+    await show();
+    await click(await back());
+    await type(await message(), "Mine");
+    await announcements.update({ id, title: "Held", body: "Theirs" });
+    await press("Save");
+    await findText(CHANGED);
+    expect(await stored()).toBe("Theirs");
+  });
+
+  it("staff group: Edit is off but keeps focus while its own save is on the way", async () => {
+    const school = fakeSchool(DEMO.principal);
+    const { core } = school.client;
+    const form = { name: "Gate", members: { kind: "teachers" as const }, roles: [] };
+    const { id } = await core.saveGroup(form);
+    const stored = async () => (await core.permissions()).groups.find((g) => g.id === id)!.name;
+    await renderApp("/permissions", school);
+    const box = () => findField("Group name");
+    const button = (name: string) => findButton(`Edit ${name}`);
+    const back = (name: string) =>
+      waitFor(() => buttons(`Edit ${name}`).find((b) => !shut(b)), "Edit to come back");
+    const sendThenCancel = async (name: string, next: string) => {
+      // As a real click does, which this one doesn't.
+      const opener = await back(name);
+      opener.focus();
+      await click(opener);
+      await type(await box(), next);
       const land = holding(school, "core/saveGroup");
       await press("Save");
       await press("Cancel");
-      await press(`Edit ${name}`);
-      expect((await box()).value).toBe(`${name} first`);
-      await type(await box(), `${name} second`);
-      if (others) {
-        await land();
-        await eventually(async () => (await stored()) === `${name} first`, "the first save");
-        await core.saveGroup({ ...form, id, name: `${name} theirs` });
-      }
-      await press("Save");
-      if (others) await findText(CHANGED);
-      else {
-        await land();
-        await eventually(async () => (await stored()) === `${name} second`, "the second save");
-      }
-      expect(await stored()).toBe(`${name} ${others ? "theirs" : "second"}`);
-      expect(queryText(CHANGED)).toBe(others);
-    },
-  );
+      expect(shut(await button(name))).toBe(true);
+      expect(described(await button(name))).toBe("Saving…");
+      await eventually(
+        async () => document.activeElement === (await button(name)),
+        "focus to return to Edit",
+      );
+      await click(await button(name));
+      expect(document.querySelector("[role=dialog]")).toBeNull();
+      return land;
+    };
+
+    await (
+      await sendThenCancel("Gate", "Gate one")
+    )();
+    const fail = await sendThenCancel("Gate one", "Lost");
+    school.network.refuse = "core/saveGroup";
+    await fail();
+    await click(await back("Gate one"));
+    school.network.refuse = undefined;
+    await type(await box(), "Gate two");
+    await press("Save");
+    await eventually(async () => (await stored()) === "Gate two", "the save");
+    expect(queryText(CHANGED)).toBe(false);
+
+    await click(await back("Gate two"));
+    await type(await box(), "Mine");
+    await core.saveGroup({ ...form, id, name: "Theirs" });
+    await press("Save");
+    await findText(CHANGED);
+    expect(await stored()).toBe("Theirs");
+    const land = holding(school, "core/permissions");
+    await press(THEIRS);
+    expect(shut(await findButton(MINE))).toBe(true);
+    await land();
+    await gone();
+  });
+
+  it("student group: a late save leaves the editor opened since", async () => {
+    const school = fakeSchool(DEMO.principal);
+    const { groups } = school.client;
+    const { id } = await groups.save({
+      name: "Gardeners",
+      kindId: "activity",
+      ownerId: DEMO.principal,
+      staffIds: [],
+      studentIds: [],
+      schedule: null,
+    });
+    const app = await renderApp(`/groups/${id}`, school);
+    await press("Change the group");
+    await type(await findField("Name"), "Growers");
+    const land = holding(school, "groups/save");
+    await press("Save");
+    await press("Close");
+    await press("Change the group");
+    await land();
+    await eventually(async () => app.queryClient.isMutating() === 0, "the first save to finish");
+    expect(await findField("Name")).toBeTruthy();
+  });
 });
