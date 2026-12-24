@@ -131,3 +131,21 @@ describeServer("a new discussion", () => {
     expect(saves(app)).toBe(1);
   });
 });
+
+describeServer("the role editor", () => {
+  it("says what is wrong with the name and saves once", async () => {
+    const app = await renderApp("/permissions", fakeSchool(DEMO.principal));
+    await click(await findButton("New role"));
+    const name = await findField("Role name");
+    await submit(name);
+    expect(described(name)).toBe("Give the role a name.");
+    expect(document.activeElement).toBe(name);
+
+    await type(name, "a".repeat(61));
+    expect(described(name)).toBe("Use no more than 60 characters.");
+    await type(name, "Forms test role");
+    await submit(name, 2);
+    await findText("Saved Forms test role.");
+    expect(saves(app)).toBe(1);
+  });
+});
