@@ -29,3 +29,5 @@ Only the people in a conversation can read it.
 Each family gets its own conversation, so families never see each other.
 
 Only a student's own parents and guardians get messages about that student.
+
+If you see **You can't write to** and a name, the message won't reach that person. Ask the office if you need to reach them.

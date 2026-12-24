@@ -20,6 +20,7 @@ export const ABILITY_AREAS = {
   messages: [
     "startConversations",
     "overseeMessages",
+    "setNoContact",
     "readNotices",
     "sendAnnouncements",
     "postAllStaff",

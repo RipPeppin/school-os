@@ -20,6 +20,7 @@ import { messageIcon } from "@school-os/ui/lib/icons";
 
 import { useMe, useStudent } from "../hooks.ts";
 import { Leaving } from "./student-leaving.tsx";
+import { NoContact } from "./student-no-contact.tsx";
 import { listMemory, StudentList } from "./student-parts.tsx";
 
 /** One student: parents, brothers and sisters, and classes (issue 946). */
@@ -126,6 +127,7 @@ function Student({ student: s }: { student: StudentDetail }) {
                       {p.email && (
                         <Contact href={`mailto:${p.email}`} icon={MailIcon} text={p.email} />
                       )}
+                      <NoContact guardian={p} student={s} />
                     </div>
                   </li>
                 ))}

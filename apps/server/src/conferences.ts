@@ -25,7 +25,9 @@ import { addDays, school, schoolNow } from "./clock.ts";
 import { peopleById } from "./core.ts";
 import { shared } from "./db/share.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
-import { familiesOf, startThreads, type Writer } from "./messaging.ts";
+import { familiesToWrite, startThreads, type Writer } from "./messaging.ts";
+import { noticeText } from "./notice-text.ts";
+import type { NewNotice } from "./notifications.ts";
 
 const os = authed;
 const s = t.conferenceSlot;
@@ -311,10 +313,9 @@ async function tellFamily(
   slot: { id: string; schoolId: string; startsAt: string; studentId: PersonId },
   defaultLanguage: (typeof t.school.$inferSelect)["defaultLanguage"],
   sentAt: string,
-) {
-  const guardianIds = [
-    ...new Set((await familiesOf(tx, [slot.studentId])).flatMap((f) => f.guardianIds)),
-  ];
+): Promise<NewNotice[]> {
+  const { homes, leftOut } = await familiesToWrite(tx, [slot.studentId]);
+  const guardianIds = [...new Set(homes.flatMap((f) => f.guardianIds))];
   const people = await tx
     .select()
     .from(t.person)
@@ -356,5 +357,17 @@ async function tellFamily(
       };
     }),
   );
-  return started.map((thread) => thread.notice);
+  return [
+    ...started.map((thread) => thread.notice),
+    // No conversation with them (issue 789), but the school tells them, so nobody comes for nothing.
+    ...(leftOut.length
+      ? [
+          {
+            ...noticeText.familyConference(teacher, slot.startsAt, false),
+            path: "/conferences",
+            people: leftOut,
+          },
+        ]
+      : []),
+  ];
 }

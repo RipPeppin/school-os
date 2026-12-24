@@ -1,8 +1,8 @@
 // The OneRoster 1.2 CSV export (#35) from PostgreSQL. The file format lives in
 // @school-os/contract; this file reads the school's records and logs the disclosure (docs/privacy.md).
-import { buildOneRoster } from "@school-os/contract";
-import { getTableName, ne } from "drizzle-orm";
-import { authed, can, withAccess } from "./access.ts";
+import { buildOneRoster, holds } from "@school-os/contract";
+import { and, getTableName, inArray, ne, not } from "drizzle-orm";
+import { authed, can, closedByOffice, knowsNoContact, withAccess } from "./access.ts";
 import * as audit from "./audit.ts";
 import { schoolRecord, sectionsWhere, toPerson } from "./core.ts";
 import { schoolSchema as t } from "./db/index.ts";
@@ -14,7 +14,8 @@ const os = authed;
  * Left out: sign-in sessions, keys and tokens (they would let someone act as a person), replay caches,
  * notices, webhook endpoints and deliveries (a sealed signing key, and logs of what was sent), and
  * survey tables (single answers, and who answered; docs/privacy.md, Surveys), and why a student is
- * leaving (docs/privacy.md). Private messages, and the reasons in the audit log for opening one or exporting them (a reason can
+ * leaving (docs/privacy.md). "No school contact" goes in only for those who may set it, and a
+ * conversation it closes to the person exporting never does (issue 789). Private messages, and the reasons in the audit log for opening one or exporting them (a reason can
  * quote a message), go in only when the principal gives a reason, which the audit log records (docs/privacy.md, Messages; issue 283).
  */
 const exported = [
@@ -31,7 +32,6 @@ const exported = [
   t.sectionMember,
   t.coverGrant,
   t.attendanceMark,
-  t.auditEntry,
   t.importRef,
   t.feedback,
   t.category,
@@ -68,7 +68,6 @@ const exported = [
   t.standardSet,
   t.standard,
 ];
-const messageTables = [t.messageThread, t.threadParticipant, t.message];
 
 export const exports = {
   // shortcut: uploaded files (attachments, hand-ins) stay in storage; add them to this download once exports run as a background job.
@@ -78,25 +77,43 @@ export const exports = {
     can.exportRecords(actor);
     const reason = input?.messagesReason;
     return audit.change(db, async (tx) => {
-      const tables = await Promise.all(
-        [...exported, ...(reason ? messageTables : [])].map(async (table) => {
-          const rows =
-            table === t.auditEntry && !reason
-              ? (
-                  await tx
-                    .select()
-                    .from(t.auditEntry)
-                    .where(ne(t.auditEntry.action, "thread.opened"))
-                ).map((e) =>
-                  // An earlier export's reason can name a pupil or quote a message too.
-                  e.action === "records.exported"
-                    ? { ...e, details: { ...e.details, reason: undefined } }
-                    : e,
-                )
-              : await tx.select().from(table);
-          return [`${getTableName(table)}.json`, JSON.stringify(rows, null, 2)] as const;
-        }),
-      );
+      const { messageThread: th, threadParticipant: tp, message: m, noSchoolContact: nc } = t;
+      const open = tx
+        .select({ id: th.id })
+        .from(th)
+        .where(not(closedByOffice(actor.id)));
+      const file = (table: Parameters<typeof getTableName>[0], rows: unknown[]) =>
+        [`${getTableName(table)}.json`, JSON.stringify(rows, null, 2)] as const;
+      const log = await tx
+        .select()
+        .from(t.auditEntry)
+        .where(
+          and(audit.mayKnow(actor), reason ? undefined : ne(t.auditEntry.action, "thread.opened")),
+        );
+      const tables = [
+        ...(await Promise.all(
+          exported.map(async (table) => file(table, await tx.select().from(table))),
+        )),
+        file(
+          t.auditEntry,
+          log.map((e) =>
+            // An earlier export's reason can name a pupil or quote a message too.
+            !reason && e.action === "records.exported"
+              ? { ...e, details: { ...e.details, reason: undefined } }
+              : e,
+          ),
+        ),
+        ...(holds(actor, "setNoContact")
+          ? [file(nc, await tx.select().from(nc).where(knowsNoContact(actor, nc.studentId)))]
+          : []),
+        ...(reason
+          ? [
+              file(th, await tx.select().from(th).where(inArray(th.id, open))),
+              file(tp, await tx.select().from(tp).where(inArray(tp.threadId, open))),
+              file(m, await tx.select().from(m).where(inArray(m.threadId, open))),
+            ]
+          : []),
+      ];
       return {
         result: Object.fromEntries(tables),
         audit: {

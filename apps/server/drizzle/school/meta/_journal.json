@@ -561,6 +561,13 @@
       "when": 1798091643575,
       "tag": "0079_student_leaving",
       "breakpoints": true
+    },
+    {
+      "idx": 80,
+      "version": "7",
+      "when": 1798096538951,
+      "tag": "0080_no_school_contact",
+      "breakpoints": true
     }
   ]
 }

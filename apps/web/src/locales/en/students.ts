@@ -31,6 +31,37 @@ export const students = {
   noClasses: "Not in any class.",
   notAllowed: "Only staff who manage people can open this page.",
   notFound: "Student not found.",
+  noContact: {
+    on: "No school contact",
+    because: "Reason: {{reason}}",
+    stop: "Turn on no school contact",
+    stopFor: "Turn on no school contact for {{fullName}}",
+    allow: "Allow school contact again",
+    allowFor: "Allow school contact again for {{fullName}}",
+    title: "No school contact with {{fullName}} about {{child}}",
+    stops: "What stops",
+    stopsMessages:
+      "{{guardian}} can’t open, find, send or get messages about {{child}}, old ones too.",
+    stopsShared:
+      "A conversation about {{child}} and a brother or sister closes to {{guardian}} too.",
+    stopsStaff:
+      "Teachers see only that they can’t write to {{guardian}}. Nobody in the family is told.",
+    stays: "What stays",
+    staysRecords: "Grades and attendance: what {{guardian}} sees doesn’t change.",
+    staysAlerts:
+      "School news, notices and emergency alerts still reach {{guardian}}, as before. So does a notice when a conference is cancelled.",
+    staysOthers: "{{guardian}}’s conversations about other children, and everyone else’s messages.",
+    staysKept: "Nothing is deleted. Turn this off and it all comes back.",
+    why: "Reason (only staff who may change this see it)",
+    whyNeeded: "Write a reason of at least 3 characters.",
+    save: "Turn on no school contact",
+    allowTitle: "Allow school contact with {{fullName}} about {{child}} again",
+    allowHappens:
+      "{{guardian}} can open and answer conversations about {{child}} again, with every message in them, those written meanwhile too.",
+    allowSave: "Allow school contact again",
+    notAllowed: "You may not change this. Nothing was saved.",
+    failed: "Couldn’t save. Nothing changed. Try again.",
+  },
   leaving: {
     open: "{{name}} is leaving the school",
     title: "When is {{name}}’s last day?",

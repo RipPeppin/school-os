@@ -6,8 +6,8 @@ import {
   type Person,
   type PersonId,
 } from "@school-os/contract";
-import { and, desc, eq, inArray } from "drizzle-orm";
-import { can } from "./access.ts";
+import { and, desc, eq, inArray, ne, or } from "drizzle-orm";
+import { can, knowsNoContact } from "./access.ts";
 import { inBatches, type SchoolDb } from "./db/index.ts";
 import { auditEntry } from "./db/school-schema.ts";
 
@@ -62,10 +62,19 @@ export async function read(
 ): Promise<AuditEntry[]> {
   const scope = can.readAudit(viewer);
   if (scope === "none") return [];
-  return newest(db, scope === "all" ? undefined : viewer.id, actions);
+  return newest(db, scope === "all" ? undefined : viewer.id, actions, viewer);
 }
 
-async function newest(db: SchoolDb, actorId?: PersonId, actions?: readonly AuditEntry["action"][]) {
+/** SQL: the entries this person may know of: "No school contact" only as access.ts allows (issue 789). */
+export const mayKnow = (viewer: AuditViewer) =>
+  or(ne(auditEntry.action, "student.noContact"), knowsNoContact(viewer, auditEntry.subjectId));
+
+async function newest(
+  db: SchoolDb,
+  actorId?: PersonId,
+  actions?: readonly AuditEntry["action"][],
+  viewer?: AuditViewer,
+) {
   const rows = await db
     .select()
     .from(auditEntry)
@@ -73,6 +82,7 @@ async function newest(db: SchoolDb, actorId?: PersonId, actions?: readonly Audit
       and(
         actorId && eq(auditEntry.actorId, actorId),
         actions ? inArray(auditEntry.action, [...actions]) : undefined,
+        viewer && mayKnow(viewer),
       ),
     )
     .orderBy(desc(auditEntry.at), desc(auditEntry.id))

@@ -10,12 +10,26 @@ import {
   type SectionId,
   type ThreadWithPeople,
 } from "@school-os/contract";
-import { and, asc, desc, eq, getTableColumns, inArray, lt, lte, ne, or, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  getTableColumns,
+  inArray,
+  lt,
+  lte,
+  ne,
+  not,
+  or,
+  sql,
+} from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import {
   authed,
   can,
   childrenAmong,
+  closedByOffice,
   inConversation,
   mustExist,
   type SignedIn,
@@ -131,6 +145,7 @@ async function threadViews(
       studentId,
       sectionId,
       otherStudentIds: _,
+      childrenKnown: _known,
       ...th
     } = mustExist(threads.find((x) => x.id === id));
     const ps = participants.filter((p) => p.threadId === id);
@@ -165,6 +180,19 @@ async function threadViews(
       archived: mine?.archived ?? false,
     };
   });
+}
+
+/**
+ * May this person still read all of these conversations? Asked before a saved answer that holds them
+ * is sent again (app.ts), since a resend otherwise skips the check.
+ */
+export async function stillReads(db: SchoolDb, personId: PersonId, threadIds: string[]) {
+  const rows = await db
+    .select({ id: t.messageThread.id })
+    .from(t.threadParticipant)
+    .innerJoin(t.messageThread, eq(t.messageThread.id, t.threadParticipant.threadId))
+    .where(and(inArray(t.messageThread.id, threadIds), mayRead(personId)));
+  return rows.length === new Set(threadIds).size;
 }
 
 /** Someone else's thread answers NOT_FOUND, the same as a missing one, so IDs reveal nothing. */
@@ -265,6 +293,7 @@ export async function startThreads(
       subject,
       studentId,
       otherStudentIds,
+      childrenKnown: true,
       sectionId,
     })),
   );
@@ -296,8 +325,29 @@ export async function startThreads(
 }
 
 /**
- * Each student's homes, one family each, with only that student's own guardians in it: a parent who
- * joined the family for a brother or sister isn't one (issue 972).
+ * Which home a guardian is in: the family's, or one of their own when the records disagree. A guardian
+ * marked as living apart for any child of the family lives apart, whatever the family record says.
+ */
+export async function homesIn(db: Pick<SchoolDb, "select">, familyIds: string[]) {
+  const g = t.guardianship;
+  const apart = await db
+    .select({ familyId: t.familyMember.familyId, guardianId: g.guardianId })
+    .from(g)
+    .innerJoin(
+      t.familyMember,
+      and(eq(t.familyMember.personId, g.studentId), eq(t.familyMember.kind, "student")),
+    )
+    .where(and(eq(g.separateHousehold, true), inArray(t.familyMember.familyId, familyIds)));
+  const alone = new Set(apart.map((a) => `${a.familyId} ${a.guardianId}`));
+  return (familyId: string, guardianId: PersonId) => {
+    const own = `${familyId} ${guardianId}`;
+    return alone.has(own) ? own : familyId;
+  };
+}
+
+/**
+ * Each student's homes (`homesIn`), with only that student's own guardians in it: a parent who joined
+ * the family for a brother or sister isn't one (issue 972). To write to them, `familiesToWrite`.
  */
 export async function familiesOf(db: Pick<SchoolDb, "select">, studentIds: PersonId[]) {
   if (studentIds.length === 0) return [];
@@ -324,15 +374,42 @@ export async function familiesOf(db: Pick<SchoolDb, "select">, studentIds: Perso
     )
     .orderBy(asc(child.familyId), asc(child.personId), asc(t.familyMember.personId));
   const own = await childrenAmong(db, [...new Set(members.map((m) => m.guardianId))], studentIds);
+  const homeOf = await homesIn(db, [...new Set(members.map((m) => m.id))]);
   const homes = new Map<string, { id: string; studentId: PersonId; guardianIds: PersonId[] }>();
-  for (const { id, studentId, guardianId } of members) {
+  for (const { id: familyId, studentId, guardianId } of members) {
     if (!own.some((o) => o.staffId === guardianId && o.studentId === studentId)) continue;
+    const id = homeOf(familyId, guardianId);
     const key = `${id} ${studentId}`;
     const home = homes.get(key) ?? { id, studentId, guardianIds: [] };
     home.guardianIds.push(guardianId);
     homes.set(key, home);
   }
   return [...homes.values()];
+}
+
+/**
+ * The homes a conversation about each student may start with. A guardian the office closed them to
+ * (issue 789) is in none; `leftOut` has those who would otherwise be.
+ */
+export async function familiesToWrite(db: Pick<SchoolDb, "select">, studentIds: PersonId[]) {
+  const closed = studentIds.length
+    ? await db
+        .select({
+          guardianId: t.noSchoolContact.guardianId,
+          studentId: t.noSchoolContact.studentId,
+        })
+        .from(t.noSchoolContact)
+        .where(inArray(t.noSchoolContact.studentId, studentIds))
+    : [];
+  const isClosed = (guardianId: PersonId, studentId: PersonId) =>
+    closed.some((c) => c.guardianId === guardianId && c.studentId === studentId);
+  const all = await familiesOf(db, studentIds);
+  const homes = all.flatMap((home) => {
+    const guardianIds = home.guardianIds.filter((id) => !isClosed(id, home.studentId));
+    return guardianIds.length ? [{ ...home, guardianIds }] : [];
+  });
+  const leftOut = all.flatMap((h) => h.guardianIds.filter((id) => isClosed(id, h.studentId)));
+  return { homes, leftOut: [...new Set(leftOut)], isClosed };
 }
 
 /**
@@ -353,20 +430,40 @@ export async function recipients(db: SchoolDb, person: Viewer, today: string, on
     )
     .filter((s) => can.messageClass(person, s));
   const studentIds = [...new Set(sections.flatMap((s) => s.studentIds))];
-  const families = await familiesOf(db, studentIds);
-  const people = await peopleById(db, [...studentIds, ...families.flatMap((f) => f.guardianIds)]);
+  const { homes: families, isClosed } = await familiesToWrite(db, studentIds);
+  const links = studentIds.length
+    ? await db
+        .select({ studentId: t.guardianship.studentId, guardianId: t.guardianship.guardianId })
+        .from(t.guardianship)
+        .where(inArray(t.guardianship.studentId, studentIds))
+    : [];
+  const people = await peopleById(db, [...studentIds, ...links.map((l) => l.guardianId)]);
   const guardiansOf = (studentId: PersonId) =>
     families
       .filter((f) => f.studentId === studentId)
       .flatMap((f) => f.guardianIds)
       .flatMap((id) => people.get(id) ?? [])
       .map(toPerson);
+  // Everyone else on record: closed by the office, left, or in no family. One list, so it can't say why.
+  const unreachableOf = (studentId: PersonId, guardians: Person[]) =>
+    links.flatMap((l) => {
+      const row = people.get(l.guardianId);
+      if (l.studentId !== studentId || !row || guardians.some((g) => g.id === row.id)) return [];
+      const { id, givenName, familyName, arabicName } = row;
+      return [{ id, givenName, familyName, ...(arabicName && { arabicName }) }];
+    });
   return sections.map((s) => ({
     section: { id: s.id, courseName: s.courseName },
     students: s.studentIds
+      // Closed to the writer, who is a guardian too: as if the child had no one to write to.
+      .filter((id) => !isClosed(person.id, id))
       .flatMap((id) => people.get(id) ?? [])
-      .map((student) => ({ student: toPerson(student), guardians: guardiansOf(student.id) }))
-      .filter((r) => r.guardians.length > 0)
+      .map((student) => {
+        const guardians = guardiansOf(student.id);
+        const unreachable = unreachableOf(student.id, guardians);
+        return { student: toPerson(student), guardians, unreachable };
+      })
+      .filter((r) => r.guardians.length + r.unreachable.length > 0)
       .sort((a, b) => a.student.familyName.localeCompare(b.student.familyName)),
   }));
 }
@@ -499,13 +596,15 @@ export const messaging = {
     const section = (await recipients(db, me, context.today)).find(
       (r) => r.section.id === input.sectionId,
     );
-    const allowed = new Set(section?.students.map((s) => s.student.id));
+    const allowed = new Set(
+      section?.students.flatMap((s) => (s.guardians.length ? [s.student.id] : [])),
+    );
     if (!section || !input.studentIds.every((id) => allowed.has(id)))
       throw new ORPCError("FORBIDDEN");
     // One conversation per family, so families never see each other. A child with two homes has two.
     // Brothers and sisters share one, named for the first, only if their guardians are the same: then
     // everyone in it may see every child it is about (issue 972).
-    const homes = await familiesOf(db, input.studentIds);
+    const { homes } = await familiesToWrite(db, input.studentIds);
     const together = (a: (typeof homes)[number]) =>
       homes.filter((b) => a.id === b.id && a.guardianIds.join() === b.guardianIds.join());
     const sentAt = await stamp(db);
@@ -583,7 +682,8 @@ export const messaging = {
     const [thread] = await db
       .select()
       .from(t.messageThread)
-      .where(eq(t.messageThread.id, input.threadId));
+      // Staff the office closed it to don't get in this way either (issue 789).
+      .where(and(eq(t.messageThread.id, input.threadId), not(closedByOffice(me.id))));
     if (!thread) throw new ORPCError("NOT_FOUND");
     // The entry commits with the read, so no one sees a thread without it being logged.
     return audit.change(db, async (tx) => ({

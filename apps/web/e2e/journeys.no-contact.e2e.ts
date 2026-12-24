@@ -1,0 +1,158 @@
+import { expect, type Page } from "@playwright/test";
+import {
+  choose,
+  CLASS_LIST,
+  csv,
+  family,
+  finished,
+  importAll,
+  importClassWithTeacher,
+  STUDENTS,
+} from "./import-files.ts";
+import { open, test } from "./people.ts";
+
+// "No school contact" for one parent and one child (issue 789), as the office, the teacher and both parents.
+test.describe.configure({ timeout: 240_000 });
+
+test("the office closes one parent's conversations about one child, and opens them again @staffing", async ({
+  as,
+}) => {
+  const f = family();
+  const office = await as("staff-office");
+  const art = await importClassWithTeacher(office, await as("staff-principal"));
+  const child = (n: number, name: string, parent: string) =>
+    `${f.id(n)},${name},${f.name},5,${parent},${f.name},${f.email(parent.toLowerCase())},`;
+  const children = [
+    [1, "Sami"],
+    [2, "Lina"],
+  ] as const;
+  await open(office, "/import");
+  await importAll(
+    office,
+    "Students and families",
+    csv(STUDENTS, ...children.map(([n, name]) => child(n, name, "Mona"))),
+    2,
+  );
+  await importAll(
+    office,
+    "Class lists",
+    csv(CLASS_LIST, ...children.map(([n]) => `${art.fileId},${f.id(n)}`)),
+  );
+  // Again, by student ID, with a second parent.
+  await office
+    .getByRole("group", { name: "What to import" })
+    .getByRole("button", { name: "Students and families" })
+    .click();
+  await choose(
+    office,
+    "journey.csv",
+    csv(STUDENTS, ...children.map(([n, name]) => child(n, name, "Omar"))),
+  );
+  await office.getByRole("button", { name: "Check what will happen" }).click();
+  await office.getByRole("button", { name: /^Import \d+ changes?$/ }).click();
+  await finished(office);
+
+  const teacher = await as(art.teacherId);
+  // View as lists only the seeded people, so the test asks the server for the parents' IDs.
+  const classes: {
+    students: {
+      student: { id: string; givenName: string };
+      guardians: { id: string; givenName: string }[];
+    }[];
+  }[] = await (await teacher.request.get("/api/me/recipients")).json();
+  const rows = classes.flatMap((c) => c.students);
+  const parentId = (name: string) =>
+    rows.flatMap((r) => r.guardians).find((p) => p.givenName === name)?.id ?? `no ${name}`;
+  const samiId = rows.find((r) => r.student.givenName === "Sami")?.student.id ?? "no Sami";
+  const [mother, father] = [
+    await as(parentId("Mona")),
+    await as(parentId("Omar"), { refused: 404 }),
+  ];
+  const omar = `Omar ${f.name}`;
+
+  const compose = async (page: Page) => {
+    await open(page, "/inbox?compose=true");
+    const form = page.getByRole("form", { name: "New message" });
+    await form.getByRole("combobox", { name: "Class" }).click();
+    await page.getByRole("option", { name: art.course }).click();
+    return form;
+  };
+  const write = async (name: string) => {
+    const form = await compose(teacher);
+    await form.getByRole("checkbox", { name: new RegExp(`^${name}`) }).check();
+    await form.getByLabel("Subject").fill(`${name} ${f.name}`);
+    await form.getByRole("textbox", { name: "Message" }).fill(`About ${name}`);
+    await form.getByRole("button", { name: "Send", exact: true }).click();
+    await expect(teacher.getByRole("article").getByText(`About ${name}`)).toBeVisible();
+    return new URL(teacher.url()).pathname + new URL(teacher.url()).search;
+  };
+  const aboutSami = await write("Sami");
+  await write("Lina");
+  const link = (page: Page, name: string) =>
+    page.getByRole("link", { name: new RegExp(`${name} ${f.name}`) });
+  await open(father, "/inbox");
+  await link(father, "Sami").click();
+  await father.getByRole("textbox", { name: "Reply" }).fill("Thank you from Omar");
+  await father.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(father.getByRole("article").getByText("Thank you from Omar")).toBeVisible();
+
+  // The office reads what stops and what stays, gives a reason, and turns it on.
+  await open(office, `/students/${samiId}`);
+  await office.getByRole("button", { name: `Turn on no school contact for ${omar}` }).click();
+  const dialog = office.getByRole("dialog", { name: `No school contact with ${omar} about Sami` });
+  await expect(dialog.getByRole("heading", { name: "What stops" })).toBeVisible();
+  await expect(dialog).toContainText("old ones too");
+  await expect(dialog).toContainText("emergency alerts still reach Omar");
+  await expect(dialog).toContainText("Nothing is deleted");
+  const save = dialog.getByRole("button", { name: "Turn on no school contact" });
+  await save.click();
+  const why = dialog.getByRole("textbox", { name: /^Reason/ });
+  await expect(why).toBeFocused();
+  await expect(dialog.getByText("Write a reason of at least 3 characters.")).toBeVisible();
+  await why.fill("Court order on file");
+  await save.click();
+  await expect(dialog).toBeHidden();
+  const allow = office.getByRole("button", { name: `Allow school contact again for ${omar}` });
+  await expect(allow).toBeFocused();
+  await expect(office.getByText("Reason: Court order on file")).toBeVisible();
+
+  // Omar: as if there were no conversation about Sami. Lina's stays.
+  await open(father, "/inbox");
+  await expect(link(father, "Lina")).toBeVisible();
+  await expect(link(father, "Sami")).toHaveCount(0);
+  await open(father, aboutSami);
+  await expect(father.getByText(/^This conversation doesn't exist/)).toBeVisible();
+  await expect(father.getByRole("main")).not.toContainText("contact");
+
+  // The teacher sees only that Omar can't be written to, in the conversation and in a new message.
+  const cant = `You can't write to ${omar}.`;
+  await open(teacher, aboutSami);
+  await expect(teacher.getByText(cant)).toBeVisible();
+  await expect(teacher.getByRole("article").getByText("Thank you from Omar")).toBeVisible();
+  await teacher.getByRole("textbox", { name: "Reply" }).fill("Only for Mona");
+  await teacher.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(teacher.getByRole("article").getByText("Only for Mona")).toBeVisible();
+  const form = await compose(teacher);
+  await expect(form.getByRole("checkbox", { name: /^Sami/ })).toHaveAccessibleName(
+    new RegExp(`Parents: Mona ${f.name}\\s*${cant}$`),
+  );
+  await expect(form.getByRole("checkbox", { name: /^Lina/ })).not.toHaveAccessibleName(/can't/);
+  await expect(teacher.getByRole("main")).not.toContainText(/no school contact|Court order/i);
+
+  // Mona keeps everything.
+  await open(mother, "/inbox");
+  await link(mother, "Sami").click();
+  await expect(mother.getByRole("article").getByText("Only for Mona")).toBeVisible();
+
+  // Turned off, with a reason: it all comes back.
+  await allow.click();
+  const again = office.getByRole("dialog", { name: `Allow school contact with ${omar}` });
+  await again.getByRole("textbox", { name: /^Reason/ }).fill("The order ended");
+  await again.getByRole("button", { name: "Allow school contact again" }).click();
+  await expect(again).toBeHidden();
+  await expect(office.getByText("Reason: Court order on file")).toHaveCount(0);
+  await open(father, "/inbox");
+  await link(father, "Sami").click();
+  await expect(father.getByRole("article").getByText("Thank you from Omar")).toBeVisible();
+  await expect(father.getByRole("article").getByText("Only for Mona")).toBeVisible();
+});
