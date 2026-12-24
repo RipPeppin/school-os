@@ -6,7 +6,6 @@ import {
   useMemo,
   useRef,
   useState,
-  type RefObject,
 } from "react";
 import { ArrowDownIcon, ArrowLeftIcon, CheckCheckIcon, LockIcon, XIcon } from "lucide-react";
 import {
@@ -19,14 +18,13 @@ import {
 } from "@school-os/contract";
 import { Button } from "@school-os/ui/components/button";
 import { QueryError } from "@school-os/ui/components/query-error";
-import { Spinner } from "@school-os/ui/components/spinner";
 import { cn } from "@school-os/ui/lib/utils";
 import { discardReply } from "../draft.ts";
 import {
   ReadingTopic,
   refused,
   useHistory,
-  useJump,
+  type AtEnd,
   useTopicState,
   useTopicTyping,
 } from "../hooks.ts";
@@ -57,11 +55,11 @@ export function Conversation(props: Props) {
   const [cursor, navigate] = useState<HubHistory>(() =>
     props.messageId ? { anchor: props.messageId } : { topicId: props.topicId, firstUnread: true },
   );
-  const tailRef = useRef(true);
+  const tailRef: AtEnd = useRef<AtEnd["current"]>(true);
   const query = useHistory(cursor, tailRef);
-  const jump = useJump();
   const go = (next: HubHistory) => {
-    if (!jump.jump(next)) navigate({ ...next });
+    tailRef.current = false;
+    navigate({ ...next });
   };
   const gone = query.error && refused(query.error);
   // An unavailable message says nothing about a topic supplied alongside it
@@ -94,9 +92,8 @@ export function Conversation(props: Props) {
     <Discussion
       {...props}
       data={query.data}
-      loadError={jump.error ?? query.error}
-      reload={jump.error ? jump.again : query.refetch}
-      jumping={jump.isPending}
+      loadError={query.error}
+      reload={query.refetch}
       cursor={cursor}
       go={go}
       tailRef={tailRef}
@@ -120,7 +117,6 @@ function Discussion({
   data,
   loadError,
   reload,
-  jumping,
   cursor,
   go,
   tailRef,
@@ -136,11 +132,9 @@ function Discussion({
   data: HistoryPage;
   loadError: unknown;
   reload: () => unknown;
-  jumping: boolean;
   cursor: HubHistory;
   go: (next: HubHistory) => void;
-  /** Whether the reader is at the newest message, and so follows new ones. */
-  tailRef: RefObject<boolean>;
+  tailRef: AtEnd;
 }) {
   const { d, t, channels, channelName, dateOf, time, title, name } = useHub();
   const { topic: h, messages, older, newer, focus, opened } = data;
@@ -179,8 +173,14 @@ function Discussion({
       open(h.id);
       return;
     }
-    if (cursor.before || cursor.after || cursor.day || newer) {
+    if (cursor.before || cursor.after || cursor.day || (cursor.firstUnread && newer)) {
       go({ topicId: h.id });
+      return;
+    }
+    // Its page is open already, but no longer has the newest message.
+    if (newer) {
+      tailRef.current = "latest";
+      void reload();
       return;
     }
     const el = pane.current;
@@ -190,6 +190,7 @@ function Discussion({
   useLayoutEffect(() => {
     const el = pane.current;
     if (!el || !messages.length) return;
+    const waits = tailRef.current === "latest" && newer;
     if (drawn.current?.cursor !== cursor || drawn.current.opened !== opened) {
       const row = focus ? el.querySelector<HTMLElement>(`[data-seq="${focus}"]`) : null;
       if (row)
@@ -198,7 +199,7 @@ function Discussion({
       else el.scrollTop = cursor.after && !opened ? 0 : el.scrollHeight;
       drawn.current = { cursor, opened };
     } else if (tailRef.current && !newer) el.scrollTop = el.scrollHeight;
-    tailRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+    if (!waits) tailRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
     // Every message, not only the last: a reaction makes an earlier one taller, and following it later
     // would move the buttons under a finger (issue 980).
   }, [focus, messages, newer, cursor, opened, tailRef]);
@@ -209,7 +210,7 @@ function Discussion({
     if (!el || typeof ResizeObserver !== "function") return undefined;
     const observer = new ResizeObserver(() => {
       paneHeight.current = el.clientHeight;
-      if (tailRef.current) el.scrollTop = el.scrollHeight;
+      if (tailRef.current === true) el.scrollTop = el.scrollHeight;
     });
     observer.observe(el);
     return () => observer.disconnect();
@@ -293,7 +294,6 @@ function Discussion({
             <bdi className="truncate">{c ? channelName(c.id) : t("privateChat")}</bdi>
           </p>
         </div>
-        {jumping && <Spinner className="shrink-0" />}
         <TopicActions
           topic={h}
           messages={messages}

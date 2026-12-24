@@ -807,7 +807,7 @@ test("a conversation merged or split while someone has it open shows what they h
 }) => {
   const principal = await as("staff-principal");
   await open(principal, "/staff-hub");
-  const reader = await as("staff-math");
+  const reader = await as("staff-math", { refused: 400 });
   await open(reader, "/staff-hub");
   const name = "Journey 989 shelves";
   const { id: channelId } = z.object({ id: z.string() }).parse(
@@ -885,8 +885,18 @@ test("a conversation merged or split while someone has it open shows what they h
     release();
     await reader.unroute("**/rpc/staffHub/history");
     await expect(said(words(total + 1))).toBeInViewport();
+
+    // Latest can't load, and they read on: a later load leaves them there. The next Latest works.
+    await reader.route("**/rpc/staffHub/history", (route) => route.fulfill({ status: 400 }));
     await button(reader, "Latest").click();
-    await expect(said(words(total + 59))).toBeInViewport();
+    await expect(button(reader, "Try again")).toBeVisible();
+    await said(words(total + 15)).evaluate((el) => el.scrollIntoView({ block: "center" }));
+    await reader.unroute("**/rpc/staffHub/history");
+    await post(words(total + 60));
+    await expect(button(reader, "Try again")).toHaveCount(0);
+    await expect(said(words(total + 15))).toBeInViewport();
+    await button(reader, "Latest").click();
+    await expect(said(words(total + 60))).toBeInViewport();
     await expect.poll(async () => (await history(topicId, reader)).topic.unread).toBe(0);
   }
 
@@ -904,7 +914,7 @@ test("a conversation merged or split while someone has it open shows what they h
   await expect(reader.getByRole("article")).toHaveCount(7);
 });
 
-test("on a shared device, going to the first unread message keeps an unsent reply (issue 989)", async ({
+test("on a shared device, going to the first unread message keeps an unsent reply, also when nothing loads (issue 989)", async ({
   as,
 }) => {
   const words = (n: number) => `Unsent ${n}.`;
@@ -931,38 +941,117 @@ test("on a shared device, going to the first unread message keeps an unsent repl
     HistoryPage.parse(await call(reader, "history", { topicId })).topic.unread;
   await expect.poll(unread).toBeLessThan(40);
   const next = 65 - (await unread()) + 1;
-  const jump = async () => {
+  const firstUnread = async () => {
     await button(reader, "Conversation actions").click();
     await reader.getByRole("menuitem", { name: "First unread" }).click();
-  };
-  const kept = async () => {
+    await expect(row(next)).toBeInViewport();
+    await expect(row(next + 4)).toBeInViewport();
+    await expect(rows).toHaveCount(40);
     await expect(reply).toHaveValue("Half a reply");
     await expect(button(reader, "Conversation actions")).toBeFocused();
   };
+  await act(9, { kind: "react", emoji: "👍", active: true });
+  await expect(row(9).getByRole("button", { name: "👍 · 1 reaction" })).toBeAttached();
+  await readAt(5);
+  await firstUnread();
 
-  // The jump fails: everything stays as it was, and Try again still goes there.
+  // It needs nothing from the school, so it works the same when the page can't load again.
   await reader.route("**/rpc/staffHub/history", (route) => route.fulfill({ status: 400 }));
-  await jump();
-  const retry = button(reader, "Try again");
-  await expect(retry).toBeVisible();
-  await expect(rows).toHaveCount(40);
-  await expect(row(1)).toBeAttached();
-  await kept();
+  await act(10, { kind: "react", emoji: "👍", active: true });
+  await expect(button(reader, "Try again")).toBeVisible();
+  await readAt(5);
+  await firstUnread();
   await reader.unroute("**/rpc/staffHub/history");
 
-  // That jump is over. A colleague's reaction loads the page again, and the reader stays where they were.
+  // Reading on, the reader stays there when the next load gets through.
   const at = await readAt(10);
-  await act(10, { kind: "react", emoji: "👍", active: true });
-  await expect(row(10).getByRole("button", { name: "👍 · 1 reaction" })).toBeVisible();
+  await act(11, { kind: "react", emoji: "👍", active: true });
+  await expect(row(11).getByRole("button", { name: "👍 · 1 reaction" })).toBeAttached();
   expect(await place(10)).toBe(at);
   await expect(rows).toHaveCount(40);
-  await retry.click();
-  await expect(row(next + 5)).toBeInViewport();
-  await expect(row(1)).toHaveCount(0);
   await expect(reply).toHaveValue("Half a reply");
+});
 
-  // Again, and this time it answers.
-  await jump();
-  await expect(row(next)).toBeInViewport();
-  await kept();
+test("going to a day or the first unread message on the open page never brings old messages back or takes someone from the end (issue 989)", async ({
+  as,
+}) => {
+  const words = (n: number) => `Again ${n}.`;
+  const office = await as("staff-office");
+  await open(office, "/staff-hub");
+  const { topicId, post, act } = await longChat(office, "staff-social", words, 30);
+  const reader = await as("staff-social", { refused: 400 });
+  await open(reader, `/staff-hub?topic=${topicId}`);
+  const { said, row, readAt } = messageList(reader, words);
+  const unread = async () =>
+    HistoryPage.parse(await call(reader, "history", { topicId })).topic.unread;
+  await expect(row(1)).toBeInViewport();
+  await readAt(6);
+  await expect.poll(unread).toBeLessThan(30);
+
+  /** A load that a press starts is answered at once, but arrives only when let through, and later ones fail. */
+  const hold = async () => {
+    let state: "press" | "live" | "failing" = "press";
+    let release = () => {};
+    const late = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await reader.route("**/rpc/staffHub/history", async (route) => {
+      if (state === "failing") return route.fulfill({ status: 400 });
+      if (state === "live") return route.continue();
+      const response = await route.fetch();
+      await late;
+      return route.fulfill({ response }).catch(() => undefined);
+    });
+    const pause = () => reader.evaluate(() => new Promise((done) => setTimeout(done, 500)));
+    return {
+      pressed: async () => {
+        await pause();
+        state = "live";
+      },
+      letThrough: async () => {
+        state = "failing";
+        release();
+        await pause();
+        await reader.unroute("**/rpc/staffHub/history");
+      },
+    };
+  };
+  const pick = async (name: string) => {
+    await button(reader, "Conversation actions").click();
+    await reader.getByRole("menuitem", { name }).click();
+  };
+
+  // "First unread", then "Latest": the later one counts.
+  let held = await hold();
+  await pick("First unread");
+  await held.pressed();
+  await button(reader, "Latest").click();
+  await expect(row(30)).toBeInViewport();
+  await held.letThrough();
+  await expect(row(30)).toBeInViewport({ ratio: 1 });
+  await expect.poll(unread).toBe(0);
+
+  // The same day twice, and a colleague who writes, edits and deletes meanwhile.
+  const day = async () => {
+    await pick("Jump to date");
+    await reader.locator('input[type="date"]').fill("2026-01-01");
+    await button(reader, "Jump").click();
+  };
+  await day();
+  await expect(row(1)).toBeInViewport();
+  await readAt(8);
+  held = await hold();
+  await day();
+  await held.pressed();
+  await post(words(31));
+  await act(3, { kind: "edit", body: "Again corrected.", editedAt: null });
+  await act(4, { kind: "delete", reason: "Sent twice." });
+  const shown = async () => {
+    await expect(row(31)).toBeAttached();
+    await expect(said("Again corrected.")).toBeAttached();
+    await expect(row(4)).toHaveCount(0);
+  };
+  await shown();
+  await held.letThrough();
+  await shown();
 });

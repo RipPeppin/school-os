@@ -76,6 +76,8 @@ type Hub = ReturnType<typeof useApi>["staffHub"];
 type Read<K extends keyof ApiClient["staffHub"]> = Awaited<ReturnType<ApiClient["staffHub"][K]>>;
 /** `opened` counts the times the page on screen opened again, elsewhere in the conversation. */
 type HistoryData = Read<"history"> & { opened?: number | undefined };
+/** Whether the reader is at the end of the page, or asked for the newest message and waits for it. */
+export type AtEnd = RefObject<boolean | "latest">;
 type Load = (cursor: HubHistory) => Promise<HistoryData>;
 type InboxData = Read<"inbox">;
 type Act = Parameters<ApiClient["staffHub"]["act"]>[0];
@@ -653,29 +655,36 @@ async function kept(load: Load, shown: HistoryData, most: number): Promise<Histo
  * What a refresh puts on the page (issue 989). The reader keeps their place; one at the end of a full
  * page gets the newest. But when that has unread messages before it, or nothing is left of it, the
  * conversation opens again at the first unread one: a receipt counts everything before it as read, so
- * it may pass only what was on the page or what the reader jumped over themselves.
+ * it may pass only what was on the page or what the reader jumped over themselves, as with "Latest".
  */
 async function refreshed(
   load: Load,
+  input: HubHistory,
   shown: HistoryData,
-  atEnd: RefObject<boolean>,
+  atEnd: AtEnd,
   me: PersonId,
   marked: () => Promise<void>,
 ): Promise<HistoryData> {
   const topicId = shown.topic.id;
-  const follows = atEnd.current && !shown.newer;
+  const latest = atEnd.current === "latest";
+  // A picked day stays on its page.
+  const follows = latest || (atEnd.current && !shown.newer && !input.day);
   let page =
     follows && shown.messages.length >= PAGE
       ? await load({ topicId })
       : await kept(load, shown, follows ? 1 : MAX_PAGES);
   if (follows && page.newer) page = await load({ topicId });
-  let answer: HistoryData = { ...page, opened: shown.opened };
   const start = page.messages[0]?.seq ?? Infinity;
   const { unread, readSeq } = page.topic;
   const isUnread = (m: HubMessage) => m.seq > readSeq && !m.deleted && m.authorId !== me;
+  // Where "First unread" or the same day goes when picked again.
+  const focus = page.messages.find((m) =>
+    input.firstUnread ? isUnread(m) : m.seq >= (shown.focus ?? Infinity),
+  );
+  let answer: HistoryData = { ...page, focus: focus?.seq ?? null, opened: shown.opened };
   if (
     start > readSeq + 1 &&
-    (!page.messages.length || page.messages.filter(isUnread).length < unread)
+    (!page.messages.length || (!latest && page.messages.filter(isUnread).length < unread))
   ) {
     await marked();
     const fresh = await load({ topicId, firstUnread: true });
@@ -685,11 +694,10 @@ async function refreshed(
       answer = { ...fresh, opened: (shown.opened ?? 0) + 1 };
   }
   // They scrolled up while it was on its way: what they went back to stays.
-  return follows && !atEnd.current ? refreshed(load, shown, atEnd, me, marked) : answer;
+  return follows && !atEnd.current ? refreshed(load, input, shown, atEnd, me, marked) : answer;
 }
 export const refused = (error: unknown) => ["forbidden", "notFound"].includes(errorKind(error));
-/** A page of a conversation. `atEnd` says whether its reader is at the newest message. */
-export function useHistory(input: HubHistory, atEnd: RefObject<boolean>) {
+export function useHistory(input: HubHistory, atEnd: AtEnd) {
   const api = useApi().staffHub;
   const client = useQueryClient();
   const me = useMe().person.id;
@@ -740,14 +748,14 @@ export function useHistory(input: HubHistory, atEnd: RefObject<boolean>) {
       const shown = client.getQueryData<HistoryData>(queryKey);
       // An older page, and one around a linked message, answer the same when asked again.
       const again = shown?.messages.length && !input.before && !input.anchor;
-      const data = await (again ? refreshed(load, shown, atEnd, me, marked) : load(input)).catch(
-        (error: unknown) => {
-          // Forget a page the reader lost, so a later error can't bring it back.
-          if (refused(error))
-            client.getQueryCache().find({ queryKey })?.setState({ data: undefined });
-          throw error;
-        },
-      );
+      const data = await (
+        again ? refreshed(load, input, shown, atEnd, me, marked) : load(input)
+      ).catch((error: unknown) => {
+        // Forget a page the reader lost, so a later error can't bring it back.
+        if (refused(error))
+          client.getQueryCache().find({ queryKey })?.setState({ data: undefined });
+        throw error;
+      });
       // A page asked for after the receipt has the last word. Once it is on screen, stop waiting.
       if (!signal.aborted)
         setTimeout(() =>
@@ -762,48 +770,6 @@ export function useHistory(input: HubHistory, atEnd: RefObject<boolean>) {
       return data;
     },
   });
-}
-/**
- * Loads the page already on screen afresh, for someone who jumps to it. What is shown stays until the
- * answer: emptying it would take an unsent reply away. The jump is a request of its own, so it ends with
- * its answer or failure, and a refresh neither makes it nor replaces it.
- */
-export function useJump() {
-  const api = useApi().staffHub;
-  const client = useQueryClient();
-  const { mutate, reset, isPending, error, variables } = useMutation({
-    mutationFn: (input: HubHistory) => api.history.call(input),
-    gcTime: 0,
-    // Like any other page that doesn't load: "Try again" on the page, no report message.
-    meta: { reportsItself: true },
-  });
-  /** Says whether that page is the one on screen. Any other page is opened instead, and ends this jump. */
-  const jump = (input: HubHistory) => {
-    const queryKey = api.history.queryKey({ input });
-    const query = client.getQueryCache().find({ queryKey, type: "active" });
-    if (!query) {
-      reset();
-      return false;
-    }
-    // These run only for the latest jump, and only while the conversation is open.
-    mutate(input, {
-      onSuccess: (data) => {
-        client.setQueryData<HistoryData>(
-          queryKey,
-          (shown) => shown && { ...data, opened: (shown.opened ?? 0) + 1 },
-        );
-        // A refresh on its way still holds the old place, and may bring what this answer missed.
-        void client.invalidateQueries({ queryKey, exact: true });
-      },
-      onError: (failure) => {
-        if (!refused(failure)) return;
-        query.setState({ data: undefined });
-        void client.invalidateQueries({ queryKey, exact: true });
-      },
-    });
-    return true;
-  };
-  return { jump, isPending, error, again: () => variables && jump(variables) };
 }
 /** Load a topic's first page while the pointer rests on it. Never on a shared device. */
 export function usePrefetchTopic() {
