@@ -43,6 +43,8 @@ it("knows every POST that changes something", () => {
       "groups.restore",
       "groups.changeStudents",
       "groups.undoStudents",
+      "groups.callOff",
+      "groups.putBack",
       "calendar.createPersonal",
       "calendar.resetFeed",
       "messaging.start",

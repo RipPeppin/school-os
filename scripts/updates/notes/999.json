@@ -1,0 +1,12 @@
+{
+  "date": "2026-12-24",
+  "kind": "new",
+  "en": {
+    "title": "Call off one meeting of a group",
+    "detail": "Whoever runs or manages a group can call off one meeting. Students, the parents who get notices and the others who run the group are told at once, and the day shows as called off on Home, Calendar and phone calendar feeds. It can be put back."
+  },
+  "ar": {
+    "title": "إلغاء لقاء واحد لمجموعة",
+    "detail": "يمكن لمن يدير مجموعة أو يتولى إدارة المجموعات إلغاء لقاء واحد. يُبلَّغ الطلاب وأولياء الأمور الذين يتلقون الإشعارات وبقية من يديرون المجموعة فورًا، ويظهر اليوم ملغى في الرئيسية والتقويم وتقويم الهاتف. ويمكن إعادته."
+  }
+}

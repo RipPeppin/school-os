@@ -63,6 +63,7 @@ const exported = [
   t.lunchOrder,
   t.project,
   t.studentGroup,
+  t.groupCallOff,
   t.alert,
   t.drill,
   t.drillAttendance,

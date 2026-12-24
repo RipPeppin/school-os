@@ -711,6 +711,22 @@ describePostgres("saves from an older editor on PostgreSQL", () => {
     expect((await student.groups.list()).groups.filter((g) => g.version !== undefined)).toEqual([]);
     expect(await student.groups.list()).not.toHaveProperty("kindsVersion");
 
+    // A called-off day is not part of what the editor saves, so it doesn't refuse a rename.
+    const { date } = (await principal.groups.callOffChoices({ id })).meetings[0]!;
+    await principal.groups.callOff({ id, changeId: "readers-off", date });
+    expect((await stored()).version).toBe(opened.version);
+    expect(await outcome(principal.groups.save({ ...mine, name: "Renamed" }))).toBe("saved");
+    // Neither change undoes the other: new hours keep the day off, and putting it on keeps them.
+    const later = { days: [3, 1], startsAt: 930, endsAt: 990 };
+    const off = (await stored()).version;
+    await principal.groups.save({ ...form, id, schedule: later, version: off });
+    expect((await stored()).calledOff.map((day) => day.date)).toEqual([date]);
+    const hours = (await stored()).version;
+    await principal.groups.putBack({ id, changeId: "readers-off" });
+    const back = await stored();
+    expect([back.calledOff, back.schedule, back.version]).toEqual([[], later, hours]);
+    expect(await outcome(principal.groups.save({ ...mine, version: hours }))).toBe("saved");
+
     await principal.groups.allowAttendance({ allowed: true });
     await principal.groups.setAttendance({ id, on: true });
     expect((await stored()).version).toBe(opened.version);

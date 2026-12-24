@@ -575,6 +575,13 @@
       "when": 1798111182573,
       "tag": "0081_group_students",
       "breakpoints": true
+    },
+    {
+      "idx": 82,
+      "version": "7",
+      "when": 1798118148508,
+      "tag": "0082_group_call_off",
+      "breakpoints": true
     }
   ]
 }

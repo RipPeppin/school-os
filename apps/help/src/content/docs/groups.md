@@ -39,6 +39,23 @@ A **Support** group is private: only its staff, and each student's own teachers 
 
 Tap **Kinds and attendance** at the bottom of **Groups** to rename, add or remove kinds, or to tick **Private** on a kind. You can't remove a kind that groups still use. If you make a private kind open, every teacher, and staff who see every student, will see who is in its groups. Tap **Save kinds**.
 
+## Call off one meeting
+
+For the people who run a group, private groups too, and people with **Make and change groups**.
+
+1. Open the group and tap **Call off this meeting**.
+2. **Which meeting?** shows the next one. You can choose a later one.
+3. If you like, type why. Families and students see it, so don't name anyone.
+4. Tap **Call it off**.
+
+The students, the parents who get notices and the other people who run the group get a message right away, so a coach hears when the office calls off a practice. A family with two children in the group gets one. The other weeks stay the same. No attendance is asked for that day, and marks already taken are kept.
+
+The day then shows as called off on the group's page, on Calendar and in calendar feeds on phones. Some phone calendars take a few hours to update, and some hide a called-off event. That day, **Home** tells families and students that the group is off.
+
+If the meeting happens after all, tap **It is on after all** on the group's page. The people who were told it was off get a message, and so does a coach who called it off when someone else puts it back.
+
+In a private group, the email and phone alert don't name the group. For any group, the reason and children's names show only in the app.
+
 ## Attendance in a group
 
 Groups don't take attendance unless the school turns it on. Someone with **Make and change groups** opens **Kinds and attendance** and ticks **Groups can take attendance**. Then a group's owner ticks **Take attendance in this group** on their group.

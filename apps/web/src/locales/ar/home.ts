@@ -11,6 +11,8 @@ export const home = {
   announcements: "الإعلانات",
   emergencyAlerts: "تنبيهات الطوارئ",
   emergencyAlertsHelp: "ما أبلغت به المدرسة العائلات اليوم.",
+  offToday: "لا لقاء لـ\u2068{{group}}\u2069 اليوم",
+  openGroup: "فتح المجموعة",
   comingUp: "قريبًا",
   attendance: "الحضور",
   thisQuarter: "هذا الربع",
