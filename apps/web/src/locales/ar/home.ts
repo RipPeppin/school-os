@@ -5,6 +5,8 @@ export const home = {
     evening: "مساء الخير يا {{name}}",
   },
   needsYou: "يحتاج إلى انتباهك",
+  /** A staff Home, when their own child is away. */
+  ownChild: "عائلتك اليوم",
   allCaughtUp: "لا يوجد ما يحتاجك الآن.",
   dueSoon: "واجبات {{name}} القادمة",
   grades: "الدرجات",

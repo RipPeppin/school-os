@@ -5,6 +5,8 @@ export const home = {
     evening: "Good evening, {{name}}",
   },
   needsYou: "Needs your attention",
+  /** A staff Home, when their own child is away. */
+  ownChild: "Your family today",
   allCaughtUp: "You're all caught up. Nothing needs you right now.",
   dueSoon: "{{name}}'s work due soon",
   grades: "Grades",

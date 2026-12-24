@@ -2,7 +2,7 @@
 title: "How do I tell the school why my child is absent?"
 ---
 
-When your child is marked absent or late today, your home page tells you.
+When your child is marked absent or late today, your home page tells you. If you work at the school, look under **Your family today** on your home page.
 
 1. Tap **Give a reason** beside your child's name.
 2. Tap a ready-made reason, for example **Appointment**. It is sent at once.
