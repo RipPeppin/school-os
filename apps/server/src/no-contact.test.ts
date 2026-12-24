@@ -3,7 +3,7 @@
 import { ORPCError } from "@orpc/client";
 import { type Ability, PersonId, type SectionId } from "@school-os/contract";
 import { DEMO } from "@school-os/fake-data";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import type { DeliveryJob } from "./notifications.ts";
 import { FAKE_SCHOOL_NOW, serverAs, suiteDatabases } from "./test-databases.ts";
@@ -37,7 +37,7 @@ describePostgres("No school contact (issue 789)", () => {
       (e: unknown) => (e instanceof ORPCError ? e.code : String(e)),
     );
   const set = (guardianId: PersonId, on: boolean, by = DEMO.office, studentId = layla) =>
-    as(by).students.setNoContact({ studentId, guardianId, on, reason });
+    as(by).students.setNoContact({ studentId, guardianId, on, reason, was: on ? null : reason });
   /** Runs `check` while the office has closed contact with this guardian about Layla. */
   const during = async (guardianId: PersonId, check: () => Promise<void>, studentId = layla) => {
     await set(guardianId, true, DEMO.office, studentId);
@@ -47,6 +47,32 @@ describePostgres("No school contact (issue 789)", () => {
       await set(guardianId, false, DEMO.office, studentId);
     }
   };
+  /** Runs `inside` while nobody else can write to this table, or read it with "access exclusive". */
+  const holding = (
+    table: "message" | "audit_entry",
+    mode: "share" | "access exclusive",
+    inside: () => Promise<void>,
+  ) =>
+    db().transaction(async (tx) => {
+      await tx.execute(sql.raw(`lock table ${table} in ${mode} mode`));
+      await inside();
+    });
+  /** Until this many statements wait for a lock. */
+  const waiting = (n: number) =>
+    expect
+      .poll(async () => {
+        const locks = await db().execute<{ n: number }>(
+          sql`select count(distinct pid)::int as n from pg_locks where not granted and pid in (select pid from pg_stat_activity where datname = current_database())`,
+        );
+        return locks.rows[0]!.n;
+      })
+      .toBeGreaterThanOrEqual(n);
+  /** Did it finish within half a second? */
+  const finishes = (p: Promise<unknown>) =>
+    Promise.race([
+      p.then(() => true),
+      new Promise<boolean>((done) => setTimeout(() => done(false), 500)),
+    ]);
   const give = (personId: PersonId, roleId: string) =>
     as(DEMO.principal).core.giveRole({ personId, roleId, scope: { kind: "school" } });
   const start = async (by: PersonId, studentIds: PersonId[], subject: string) => {
@@ -59,6 +85,17 @@ describePostgres("No school contact (issue 789)", () => {
     expect(threads).toHaveLength(1);
     return threads[0]!;
   };
+  /** Makes this person Layla's guardian too. */
+  const linkTo = (id: string, guardianId: PersonId) => ({
+    id,
+    schoolId: data.school.id,
+    guardianId,
+    studentId: layla,
+    seesGrades: true,
+    receivesNotices: true,
+    canPickUp: true,
+    separateHousehold: false,
+  });
   const addresses = (by: "email" | "push" | "sms") =>
     sent.flatMap((s) => (s.by === by ? [s.to] : []));
 
@@ -352,6 +389,32 @@ describePostgres("No school contact (issue 789)", () => {
     expect(about.flatMap((th) => th.participantIds.slice(1))).toEqual([mother]);
   });
 
+  it("sends the family a plain notice when it is closed to the teacher who cancels", async () => {
+    const t = index.schoolSchema;
+    const { conferenceSlot: slot } = t;
+    const [open] = await db()
+      .select()
+      .from(slot)
+      .where(and(eq(slot.teacherId, DEMO.teacher), isNull(slot.studentId)))
+      .orderBy(sql`${slot.startsAt} desc`)
+      .limit(1);
+    await as(mother).conferences.book({ slotId: open!.id, studentId: layla });
+    await db().insert(t.guardianship).values(linkTo("guardianship-792", DEMO.teacher));
+    try {
+      await during(DEMO.teacher, async () => {
+        const threads = async () => (await db().select().from(t.messageThread)).length;
+        const [before, notices] = [await threads(), (await as(mother).core.inbox()).length];
+        await as(DEMO.teacher).conferences.cancel({ slotId: open!.id });
+        expect(await threads()).toBe(before);
+        const now = await as(mother).core.inbox();
+        expect(now).toHaveLength(notices + 1);
+        expect(now[0]!.body).not.toContain("Layla");
+      });
+    } finally {
+      await db().delete(t.guardianship).where(eq(t.guardianship.guardianId, DEMO.teacher));
+    }
+  });
+
   it("doesn't resend a saved answer once it is closed", async () => {
     const { id } = await start(DEMO.teacher, [layla], "Saved answer");
     const other = await start(DEMO.teacher, [maryam], "Saved answer kept");
@@ -380,16 +443,7 @@ describePostgres("No school contact (issue 789)", () => {
       personId: staffParent,
       kind: "teacher",
     });
-    await db().insert(t.guardianship).values({
-      id: "guardianship-789",
-      schoolId: data.school.id,
-      guardianId: staffParent,
-      studentId: layla,
-      seesGrades: true,
-      receivesNotices: true,
-      canPickUp: true,
-      separateHousehold: false,
-    });
+    await db().insert(t.guardianship).values(linkTo("guardianship-789", staffParent));
     await give(staffParent, "role-office");
     try {
       const mine = await start(staffParent, [layla], "She started it");
@@ -417,6 +471,7 @@ describePostgres("No school contact (issue 789)", () => {
         expect(await code(set(staffParent, false, staffParent))).toBe("FORBIDDEN");
         expect(await code(set(father, true, staffParent))).toBe("FORBIDDEN");
         // About a child who isn't theirs, they may.
+        expect(await code(set(father, true, staffParent, maryam))).toBe("ok");
         expect(await code(set(father, false, staffParent, maryam))).toBe("ok");
       });
       expect((await ways(staffParent, { ...mine, messageId: mine.messages[0]!.id })).history).toBe(
@@ -434,20 +489,28 @@ describePostgres("No school contact (issue 789)", () => {
     const t = index.schoolSchema;
     const geometry = data.sections.find((s) => s.courseName === "Geometry")!.id;
     // From before every child was kept (migration 0078): it names Maryam, in a class Layla is in too.
-    const old = [
-      { id: "old-both", sectionId: math },
-      {
-        id: "old-other-class",
-        sectionId: data.sections.find(
-          (s) => s.id !== geometry && s.id !== math && !s.studentIds.includes(layla),
-        )!.id,
-      },
+    // In the class too, and from another family.
+    const others = data.sections
+      .find((s) => s.id === math)!
+      .studentIds.find(
+        (id) => !data.families.some((f) => [id, layla].every((x) => f.studentIds.includes(x))),
+      )!;
+    const future = data.sections.find(
+      (s) => s.id !== geometry && s.id !== math && !s.studentIds.includes(layla),
+    )!.id;
+    const old: { id: string; sectionId?: SectionId; studentId?: PersonId }[] = [
+      { id: "old-no-child", sectionId: math },
+      { id: "old-nothing" },
+      { id: "old-both", sectionId: math, studentId: maryam },
+      // Layla joins this class later, so it can't be about her.
+      { id: "old-other-class", sectionId: future, studentId: maryam },
     ];
     await db()
+      .insert(t.sectionMember)
+      .values({ sectionId: future, personId: layla, kind: "student", startsOn: "2999-01-01" });
+    await db()
       .insert(t.messageThread)
-      .values(
-        old.map((th) => ({ ...th, schoolId: data.school.id, subject: th.id, studentId: maryam })),
-      );
+      .values(old.map((th) => ({ ...th, schoolId: data.school.id, subject: th.id })));
     await db()
       .insert(t.threadParticipant)
       .values(
@@ -464,10 +527,129 @@ describePostgres("No school contact (issue 789)", () => {
     expect(await reads(father, "old-both")).toBe("ok");
     await during(father, async () => {
       expect(await reads(father, "old-both")).toBe("NOT_FOUND");
+      expect(await reads(father, "old-no-child")).toBe("NOT_FOUND");
+      expect(await reads(father, "old-nothing")).toBe("ok");
       expect(await reads(father, "old-other-class")).toBe("ok");
       expect(await reads(mother, "old-both")).toBe("ok");
     });
     expect(await reads(father, "old-both")).toBe("ok");
+    await db()
+      .delete(t.sectionMember)
+      .where(and(eq(t.sectionMember.sectionId, future), eq(t.sectionMember.personId, layla)));
+
+    // A teacher who is Layla's guardian, not Maryam's, loses those of Layla's family, no one else's.
+    await db()
+      .insert(t.messageThread)
+      .values(
+        [maryam, others].map((studentId) => ({
+          id: `old-staff-${studentId}`,
+          sectionId: math,
+          schoolId: data.school.id,
+          subject: "Old",
+          studentId,
+        })),
+      );
+    await db()
+      .insert(t.threadParticipant)
+      .values(
+        [maryam, others].map((id) => ({
+          threadId: `old-staff-${id}`,
+          personId: staffParent,
+          position: 0,
+        })),
+      );
+    await db().insert(t.guardianship).values(linkTo("guardianship-791", staffParent));
+    try {
+      await during(staffParent, async () => {
+        expect(await reads(staffParent, `old-staff-${maryam}`)).toBe("NOT_FOUND");
+        expect(await reads(staffParent, `old-staff-${others}`)).toBe("ok");
+      });
+    } finally {
+      await db().delete(t.guardianship).where(eq(t.guardianship.guardianId, staffParent));
+    }
+  });
+
+  it("lets no reply, conversation or read in flight past it", async () => {
+    const { id } = await start(DEMO.teacher, [layla], "In flight");
+    const reply = (body: string) => code(as(father).messaging.send({ threadId: id, body }));
+    const bodies = async () =>
+      (await as(DEMO.teacher).messaging.history({ threadId: id })).messages.map((m) => m.body);
+
+    // A reply already let through is saved first; the restriction waits for it.
+    let [replied, closing]: Promise<unknown>[] = [];
+    let closedEarly = false;
+    await holding("message", "share", async () => {
+      replied = reply("Let through");
+      await waiting(1);
+      closing = set(father, true);
+      closedEarly = await finishes(closing);
+    });
+    await closing;
+    expect([await replied, closedEarly]).toEqual(["ok", false]);
+    expect(await bodies()).toContain("Let through");
+    await set(father, false);
+
+    // The restriction first: a reply and a new conversation wait, and then find it closed.
+    let started: ReturnType<typeof start> | undefined;
+    await holding("audit_entry", "share", async () => {
+      closing = set(father, true);
+      await waiting(1);
+      replied = reply("Too late");
+      started = start(DEMO.teacher, [layla], "Meanwhile");
+      await finishes(Promise.all([replied, started]));
+    });
+    await closing;
+    expect(await replied).toBe("NOT_FOUND");
+    expect(await bodies()).not.toContain("Too late");
+    expect((await started)!.participantIds).toEqual([DEMO.teacher, mother]);
+    await set(father, false);
+
+    // A read that began before it answers nothing once it is closed.
+    for (const read of [
+      () => as(father).messaging.history({ threadId: id }),
+      () => as(father).messaging.update({ threadId: id, starred: true }),
+    ]) {
+      let answer: Promise<unknown> | undefined;
+      await holding("message", "access exclusive", async () => {
+        answer = code(read());
+        await waiting(1);
+        await set(father, true);
+      });
+      expect(await answer).toBe("NOT_FOUND");
+      await set(father, false);
+    }
+  });
+
+  it("asks again before each channel of a notice being delivered", async () => {
+    const { createNotifications } = await import("./notifications.ts");
+    const { notice } = index.schoolSchema;
+    for (const during of ["link", "email", "never"]) {
+      held = [];
+      const { id } = await start(DEMO.teacher, [layla], `Slow ${during}`);
+      const jobs = held;
+      held = undefined;
+      const rows = await db().select().from(notice).where(eq(notice.recipientId, father));
+      const his = rows.find((n) => n.path?.endsWith(id))!.id;
+      const out: string[] = [];
+      const slow = async (step: string) => {
+        if (step === during) await set(father, true);
+      };
+      await createNotifications({
+        schoolFor: index.schoolById,
+        enqueue: async () => {},
+        signInLink: async () => slow("link").then(() => "link"),
+        email: async () => {
+          out.push("email");
+          await slow("email");
+        },
+        push: async () => void out.push("push"),
+      }).deliver(jobs.find((j) => j.noticeId === his)!);
+      expect([during, out]).toEqual([
+        during,
+        { link: [], email: ["email"], never: ["email", "push"] }[during],
+      ]);
+      if (during !== "never") await set(father, false);
+    }
   });
 
   it("never follows from a custody note, pick-up or living apart", async () => {
@@ -524,19 +706,27 @@ describePostgres("No school contact (issue 789)", () => {
       db()
         .select()
         .from(index.schoolSchema.auditEntry)
-        .where(eq(index.schoolSchema.auditEntry.action, "student.noContact"));
+        .where(eq(index.schoolSchema.auditEntry.action, "student.noContact"))
+        .orderBy(index.schoolSchema.auditEntry.at);
     const before = (await audited()).length;
     expect((await page(DEMO.office)).noContact).toBeNull();
     await during(father, async () => {
       expect((await page(DEMO.office)).noContact).toEqual({ reason });
       expect((await page(DEMO.principal)).noContact).toEqual({ reason });
-      // Again changes nothing, and keeps the first reason.
-      await as(DEMO.principal).students.setNoContact({
-        studentId: layla,
-        guardianId: father,
-        on: true,
-        reason: "Another",
-      });
+      // From a page that shows something else, nothing changes: not the reason, not on or off.
+      const stale = (on: boolean, was: string | null) =>
+        code(
+          as(DEMO.principal).students.setNoContact({
+            studentId: layla,
+            guardianId: father,
+            on,
+            reason: "Another",
+            was,
+          }),
+        );
+      expect(await stale(true, null)).toBe("CONFLICT");
+      expect(await stale(false, null)).toBe("CONFLICT");
+      expect(await stale(false, "An earlier reason")).toBe("CONFLICT");
       expect((await page(DEMO.office)).noContact).toEqual({ reason });
 
       await only(["managePeople", "exportRecords", "readAudit", "viewStudents"]);
@@ -585,6 +775,7 @@ describePostgres("No school contact (issue 789)", () => {
           guardianId: father,
           on: true,
           reason: " ",
+          was: null,
         }),
       ),
     ).toBe("BAD_REQUEST");
@@ -593,17 +784,19 @@ describePostgres("No school contact (issue 789)", () => {
   it("leaves a conversation closed to the person exporting out of their export", async () => {
     const t = index.schoolSchema;
     await give(staffParent, "role-principal");
-    await db().insert(t.guardianship).values({
-      id: "guardianship-790",
-      schoolId: data.school.id,
-      guardianId: staffParent,
-      studentId: layla,
-      seesGrades: true,
-      receivesNotices: true,
-      canPickUp: true,
-      separateHousehold: false,
-    });
+    await db().insert(t.guardianship).values(linkTo("guardianship-790", staffParent));
     const { id, messages } = await start(DEMO.teacher, [layla], "Exported");
+    // The log's reason for opening it can quote it.
+    const quoted = "She wrote: see you at nine";
+    await as(DEMO.principal).messaging.oversee({ threadId: id, reason: quoted });
+    const logs = async () => {
+      const files = await as(staffParent).exports.full({ messagesReason: "Moving systems" });
+      const { withAccess } = await import("./access.ts");
+      const rows = await db().select().from(t.person).where(eq(t.person.id, staffParent));
+      const { read } = await import("./audit.ts");
+      const list = await read(db(), (await withAccess(db(), rows))[0]!);
+      return [files["audit_entry.json"]!, JSON.stringify(list)].map((x) => x.includes(quoted));
+    };
     const exported = async () => {
       const files = await as(staffParent).exports.full({ messagesReason: "Moving systems" });
       return JSON.stringify([
@@ -614,13 +807,18 @@ describePostgres("No school contact (issue 789)", () => {
     };
     try {
       expect(await exported()).toContain(id);
+      expect(await logs()).toEqual([true, true]);
       await during(staffParent, async () => {
+        expect(await logs()).toEqual([false, false]);
         const text = await exported();
         expect(text).not.toContain(id);
         expect(text).not.toContain(messages[0]!.id);
         const files = await as(staffParent).exports.full();
         expect(files["no_school_contact.json"]).toBe("[]");
-        expect(files["audit_entry.json"]).not.toContain(reason);
+        const log: { action: string; subjectId: string }[] = JSON.parse(files["audit_entry.json"]!);
+        expect(
+          log.filter((e) => e.action === "student.noContact" && e.subjectId === layla),
+        ).toEqual([]);
       });
     } finally {
       await db().delete(t.roleGrant).where(eq(t.roleGrant.personId, staffParent));

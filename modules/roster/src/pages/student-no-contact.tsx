@@ -26,7 +26,8 @@ export function NoContact({
 }) {
   const { t } = useTranslation();
   const save = useSetNoContact();
-  const [open, setOpen] = useState(false);
+  /** What was set when the pop-up opened: it keeps that meaning, whatever another tab saves meanwhile. */
+  const [was, setWas] = useState<Guardian["noContact"]>();
   // Kept while the page is open, so closing the pop-up loses nothing.
   const [reason, setReason] = useState("");
   const [tried, setTried] = useState(false);
@@ -41,6 +42,7 @@ export function NoContact({
     fullName: personName(guardian),
     child: firstName(student),
   };
+  const failure = save.isError && errorKind(save.error);
   const short = reason.trim().length < 3;
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -48,10 +50,16 @@ export function NoContact({
     if (short) why.current?.focus();
     else if (!save.isPending)
       save.mutate(
-        { studentId: student.id, guardianId: guardian.id, on: !set, reason: reason.trim() },
+        {
+          studentId: student.id,
+          guardianId: guardian.id,
+          on: !was,
+          reason: reason.trim(),
+          was: was?.reason ?? null,
+        },
         {
           onSuccess: () => {
-            setOpen(false);
+            setWas(undefined);
             setReason("");
             setTried(false);
           },
@@ -77,27 +85,31 @@ export function NoContact({
         aria-label={t(set ? "students.noContact.allowFor" : "students.noContact.stopFor", names)}
         onClick={() => {
           save.reset();
-          setOpen(true);
+          setWas(set);
         }}
       >
         {t(set ? "students.noContact.allow" : "students.noContact.stop")}
       </Button>
-      <Dialog open={open} onOpenChange={(next) => !save.isPending && setOpen(next)}>
-        {open && (
+      <Dialog
+        open={was !== undefined}
+        onOpenChange={(next) => !next && !save.isPending && setWas(undefined)}
+      >
+        {was !== undefined && (
           <DialogContent className="sm:max-w-lg" finalFocus={() => opener.current}>
             <DialogHeader>
               <DialogTitle className="pe-8 leading-snug">
-                {t(set ? "students.noContact.allowTitle" : "students.noContact.title", names)}
+                {t(was ? "students.noContact.allowTitle" : "students.noContact.title", names)}
               </DialogTitle>
             </DialogHeader>
             <form noValidate className="flex flex-col gap-4" onSubmit={submit}>
-              {set ? (
+              {was ? (
                 <p className="text-sm">{t("students.noContact.allowHappens", names)}</p>
               ) : (
                 <>
                   <Lines title={t("students.noContact.stops")}>
                     {t("students.noContact.stopsMessages", names)}
                     {t("students.noContact.stopsShared", names)}
+                    {t("students.noContact.stopsOlder")}
                     {t("students.noContact.stopsStaff", names)}
                   </Lines>
                   <Lines title={t("students.noContact.stays")}>
@@ -125,17 +137,19 @@ export function NoContact({
                   <ErrorText id={errorId}>{t("students.noContact.whyNeeded")}</ErrorText>
                 )}
               </div>
-              {save.isError && (
+              {failure && (
                 <ErrorText>
                   {t(
-                    errorKind(save.error) === "forbidden"
-                      ? "students.noContact.notAllowed"
-                      : "students.noContact.failed",
+                    failure === "conflict"
+                      ? "students.noContact.changed"
+                      : failure === "forbidden"
+                        ? "students.noContact.notAllowed"
+                        : "students.noContact.failed",
                   )}
                 </ErrorText>
               )}
               <Button type="submit" className="self-end" disabled={save.isPending}>
-                {t(set ? "students.noContact.allowSave" : "students.noContact.save")}
+                {t(was ? "students.noContact.allowSave" : "students.noContact.save")}
               </Button>
             </form>
           </DialogContent>

@@ -255,12 +255,16 @@ export function createNotifications(deps: {
     async deliver({ schoolId, noticeId }: DeliveryJob) {
       const school = await deps.schoolFor(schoolId);
       const { db } = school;
-      const [row] = await db
-        .select({ notice, email: person.email, phone: person.phone })
-        .from(notice)
-        .innerJoin(person, eq(person.id, notice.recipientId))
-        // Stored before they left, delivered after: not sent (issue 925), nor once out of its conversation.
-        .where(and(eq(notice.id, noticeId), atSchool(await schoolToday(db)), stillStands));
+      const standing = async () =>
+        (
+          await db
+            .select({ notice, email: person.email, phone: person.phone })
+            .from(notice)
+            .innerJoin(person, eq(person.id, notice.recipientId))
+            // Stored before they left, delivered after: not sent (issue 925), nor once out of its conversation.
+            .where(and(eq(notice.id, noticeId), atSchool(await schoolToday(db)), stillStands))
+        )[0];
+      const row = await standing();
       if (!row) return;
       const { notice: n } = row;
       const done = new Set(
@@ -288,10 +292,12 @@ export function createNotifications(deps: {
       // and push are logged and the job is thrown back to the queue, which retries only those.
       const failures: unknown[] = [];
 
+      // Each channel asks again right before it sends (issue 789): the one before it, or the sign-in
+      // link, can take long enough for the conversation to close.
       // An SMS goes first in an emergency and is logged whatever the provider says. Only a
       // transient failure (no answer, a timeout, a 429 or 5xx) is retried with the job; a text the
       // provider accepted or refused is never sent again.
-      if (n.emergency && row.phone && deps.sms && !done.has("sms")) {
+      if (n.emergency && row.phone && deps.sms && !done.has("sms") && (await standing())) {
         const outcome = await deps
           .sms(row.phone, `${n.title}: ${n.body}`)
           .catch((error: unknown): SmsOutcome => ({ kind: "transient", detail: String(error) }));
@@ -314,12 +320,14 @@ export function createNotifications(deps: {
         const to = row.email;
         try {
           const link = await deps.signInLink(school, to, n.path ?? undefined);
-          await deps.email({
-            to,
-            subject: n.title,
-            text: `${n.body}\n\nOpen it in the school app: ${link}\n`,
-          });
-          await log("email", "sent");
+          if (await standing()) {
+            await deps.email({
+              to,
+              subject: n.title,
+              text: `${n.body}\n\nOpen it in the school app: ${link}\n`,
+            });
+            await log("email", "sent");
+          }
         } catch (error) {
           await log("email", "failed", String(error));
           failures.push(error);
@@ -327,10 +335,11 @@ export function createNotifications(deps: {
       }
       if (deps.push && !done.has("push")) {
         const push = deps.push;
-        const subs = await db
+        const devices = await db
           .select()
           .from(pushSubscription)
           .where(eq(pushSubscription.personId, n.recipientId));
+        const subs = (await standing()) ? devices : [];
         const payload = JSON.stringify({ title: n.title, body: n.body, noticeId });
         const results = await Promise.allSettled(subs.map((sub) => push(sub, payload)));
         const errors = results.flatMap((r) => (r.status === "rejected" ? [r.reason] : []));

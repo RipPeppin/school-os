@@ -30,7 +30,7 @@ Use this when, for example, a court order says so. It works for one parent and o
 3. Write the reason. Only staff who may change this see it.
 4. Tap **Turn on no school contact**.
 
-The parent can no longer open, find, send or get messages about that child, old ones too. Teachers see only that they can't write to this parent. Emergency alerts, school news, grades and attendance stay as they were.
+The parent can no longer open, find, send or get messages about that child, old ones too. Some older messages about a brother or sister in the same class may be hidden too. Teachers see only that they can't write to this parent. Emergency alerts, school news, grades and attendance stay as they were.
 
 To end it, tap **Allow school contact again**. All the messages come back.
 

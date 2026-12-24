@@ -478,6 +478,12 @@ export async function rebuild(
       await tx.execute(
         sql`update result set handed_in_since = true where status = 'missing' and submitted_at > graded_at`,
       );
+    // From before 0080: its grant ran on no roles, so it runs again on the school's (issue 789).
+    if (!opts.atBackupVersion && !("no_school_contact" in backupFile.tables))
+      await tx.execute(
+        sql`update staff_role set abilities = array_append(abilities, 'setNoContact')
+            where id = 'role-office' and name = 'Office' and 'managePeople' = any(abilities) and not 'setNoContact' = any(abilities)`,
+      );
     for (const k of keys)
       await tx.execute(
         sql`alter table ${quote(k.owner)} add constraint ${quote(k.name)} ${sql.raw(k.definition)}`,

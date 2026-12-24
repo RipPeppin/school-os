@@ -25,7 +25,7 @@ import { addDays, school, schoolNow } from "./clock.ts";
 import { peopleById } from "./core.ts";
 import { shared } from "./db/share.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
-import { familiesToWrite, startThreads, type Writer } from "./messaging.ts";
+import { familiesToWrite, holdContact, startThreads, type Writer } from "./messaging.ts";
 import { noticeText } from "./notice-text.ts";
 import type { NewNotice } from "./notifications.ts";
 
@@ -314,8 +314,23 @@ async function tellFamily(
   defaultLanguage: (typeof t.school.$inferSelect)["defaultLanguage"],
   sentAt: string,
 ): Promise<NewNotice[]> {
-  const { homes, leftOut } = await familiesToWrite(tx, [slot.studentId]);
+  await holdContact(tx, teacher.id, [slot.studentId]);
+  const { homes, leftOut, isClosed } = await familiesToWrite(tx, [slot.studentId]);
   const guardianIds = [...new Set(homes.flatMap((f) => f.guardianIds))];
+  // No conversation with them (issue 789), but the school tells them, so nobody comes for nothing.
+  const plainNotice = (people: PersonId[]) =>
+    people.length
+      ? [
+          {
+            ...noticeText.familyConference(teacher, slot.startsAt, false),
+            path: "/conferences",
+            people,
+          },
+        ]
+      : [];
+  // Closed to the teacher, who is a guardian too: they start none, so everyone gets the notice.
+  if (isClosed(teacher.id, slot.studentId))
+    return plainNotice([...guardianIds, ...leftOut].filter((id) => id !== teacher.id));
   const people = await tx
     .select()
     .from(t.person)
@@ -357,17 +372,5 @@ async function tellFamily(
       };
     }),
   );
-  return [
-    ...started.map((thread) => thread.notice),
-    // No conversation with them (issue 789), but the school tells them, so nobody comes for nothing.
-    ...(leftOut.length
-      ? [
-          {
-            ...noticeText.familyConference(teacher, slot.startsAt, false),
-            path: "/conferences",
-            people: leftOut,
-          },
-        ]
-      : []),
-  ];
+  return [...started.map((thread) => thread.notice), ...plainNotice(leftOut)];
 }

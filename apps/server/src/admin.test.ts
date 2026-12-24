@@ -284,7 +284,7 @@ describePostgres("admin command line on PostgreSQL", { timeout: 60_000 }, () => 
 
   it("restores No school contact, and an older backup without it", async () => {
     const { db } = await admin.connect(b);
-    const { messageThread, noSchoolContact, person: people } = index.schoolSchema;
+    const { messageThread, noSchoolContact, person: people, staffRole } = index.schoolSchema;
     const [child, guardian] = [PersonId.parse(`${b}-kid3`), PersonId.parse(`${b}-g3`)];
     await db.insert(people).values([child, guardian].map((id) => person(id, b, "Closed")));
     await db
@@ -302,14 +302,27 @@ describePostgres("admin command line on PostgreSQL", { timeout: 60_000 }, () => 
       return {
         closed: (await now.select().from(noSchoolContact)).map((r) => [r.guardianId, r.reason]),
         known: (await now.select().from(messageThread)).map((th) => th.childrenKnown),
+        office: (await now.select().from(staffRole))
+          .find((r) => r.id === "role-office")
+          ?.abilities.includes("setNoContact"),
       };
     };
+    // The school took it away from the office: a backup that knows of it keeps that.
+    await db
+      .update(staffRole)
+      .set({ abilities: sql`array_remove(${staffRole.abilities}, 'setNoContact')` })
+      .where(eq(staffRole.id, "role-office"));
     const file = (await admin.backup({ school: b, dir: join(dir, "closed") })).schools[0]!.file;
     await db.delete(noSchoolContact);
     await admin.restore({ file, yes: true });
-    expect(await stored()).toEqual({ closed: [[guardian, "Order on file"]], known: [true] });
+    expect(await stored()).toEqual({
+      closed: [[guardian, "Order on file"]],
+      known: [true],
+      office: false,
+    });
 
-    // Taken before migration 0080: nothing is closed, and which children it is about isn't known.
+    // Taken before migration 0080: nothing is closed, which children it is about isn't known, and the
+    // office gets the permission, as the migration gives it.
     const content = z
       .looseObject({ tables: z.record(z.string(), z.array(z.record(z.string(), z.unknown()))) })
       .parse(JSON.parse(await readFile(file, "utf8")));
@@ -318,7 +331,7 @@ describePostgres("admin command line on PostgreSQL", { timeout: 60_000 }, () => 
     const older = join(dir, "closed", "older.json");
     await writeFile(older, seal(content));
     await admin.restore({ file: older, yes: true });
-    expect(await stored()).toEqual({ closed: [], known: [false] });
+    expect(await stored()).toEqual({ closed: [], known: [false], office: true });
     const now = (await admin.connect(b)).db;
     await now.delete(messageThread);
     await now.delete(people).where(sql`${people.id} in (${child}, ${guardian})`);

@@ -44,6 +44,10 @@ export const students = {
       "{{guardian}} can’t open, find, send or get messages about {{child}}, old ones too.",
     stopsShared:
       "A conversation about {{child}} and a brother or sister closes to {{guardian}} too.",
+    stopsOlder:
+      "Some older messages about a brother or sister in the same class, or that name no child, may be hidden too.",
+    changed:
+      "Someone else changed this in the meantime. Nothing was saved. Close this and look again.",
     stopsStaff:
       "Teachers see only that they can’t write to {{guardian}}. Nobody in the family is told.",
     stays: "What stays",

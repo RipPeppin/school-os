@@ -18,7 +18,8 @@ test("the office closes one parent's conversations about one child, and opens th
   as,
 }) => {
   const f = family();
-  const office = await as("staff-office");
+  // Two people change it at once at the end: a conflict is met on purpose.
+  const office = await as("staff-office", { refused: 409 });
   const art = await importClassWithTeacher(office, await as("staff-principal"));
   const child = (n: number, name: string, parent: string) =>
     `${f.id(n)},${name},${f.name},5,${parent},${f.name},${f.email(parent.toLowerCase())},`;
@@ -102,6 +103,7 @@ test("the office closes one parent's conversations about one child, and opens th
   const dialog = office.getByRole("dialog", { name: `No school contact with ${omar} about Sami` });
   await expect(dialog.getByRole("heading", { name: "What stops" })).toBeVisible();
   await expect(dialog).toContainText("old ones too");
+  await expect(dialog).toContainText("Some older messages about a brother or sister");
   await expect(dialog).toContainText("emergency alerts still reach Omar");
   await expect(dialog).toContainText("Nothing is deleted");
   const save = dialog.getByRole("button", { name: "Turn on no school contact" });
@@ -155,4 +157,30 @@ test("the office closes one parent's conversations about one child, and opens th
   await link(father, "Sami").click();
   await expect(father.getByRole("article").getByText("Thank you from Omar")).toBeVisible();
   await expect(father.getByRole("article").getByText("Only for Mona")).toBeVisible();
+
+  // The principal turns it on while the office has the same pop-up open: it keeps its meaning, so
+  // pressing Save there can't turn it off.
+  const turnOn = async (page: Page, reason: string) => {
+    await page.getByRole("button", { name: `Turn on no school contact for ${omar}` }).click();
+    const popUp = page.getByRole("dialog", { name: `No school contact with ${omar} about Sami` });
+    await popUp.getByRole("textbox", { name: /^Reason/ }).fill(reason);
+    return popUp;
+  };
+  const late = await turnOn(office, "From the office");
+  const principal = await as("staff-principal");
+  await open(principal, `/students/${samiId}`);
+  const first = await turnOn(principal, "From the principal");
+  await first.getByRole("button", { name: "Turn on no school contact" }).click();
+  await expect(first).toBeHidden();
+  const saveLate = late.getByRole("button", { name: "Turn on no school contact" });
+  for (const _ of ["once", "again"]) {
+    await saveLate.focus();
+    await office.keyboard.press("Enter");
+    await expect(late).toContainText("Someone else changed this in the meantime.");
+    // The page behind has loaded what is set now.
+    await expect(office.getByText("Reason: From the principal")).toBeAttached();
+  }
+  await office.keyboard.press("Escape");
+  await expect(late).toBeHidden();
+  await expect(allow).toBeVisible();
 });

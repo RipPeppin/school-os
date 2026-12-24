@@ -6,10 +6,10 @@ import {
   type Person,
   type PersonId,
 } from "@school-os/contract";
-import { and, desc, eq, inArray, ne, or } from "drizzle-orm";
-import { can, knowsNoContact } from "./access.ts";
+import { and, desc, eq, inArray, ne, or, sql } from "drizzle-orm";
+import { can, closedByOffice, knowsNoContact } from "./access.ts";
 import { inBatches, type SchoolDb } from "./db/index.ts";
-import { auditEntry } from "./db/school-schema.ts";
+import { auditEntry, messageThread } from "./db/school-schema.ts";
 
 type DistributiveOmit<T, K extends keyof never> = T extends unknown ? Omit<T, K> : never;
 export type NewAuditEntry = DistributiveOmit<AuditEntry, "id" | "at">;
@@ -65,9 +65,19 @@ export async function read(
   return newest(db, scope === "all" ? undefined : viewer.id, actions, viewer);
 }
 
-/** SQL: the entries this person may know of: "No school contact" only as access.ts allows (issue 789). */
+/**
+ * SQL: the entries this person may know of (issue 789): "No school contact" only as access.ts allows,
+ * and none about opening a conversation it closes to them, whose reason can quote it.
+ */
 export const mayKnow = (viewer: AuditViewer) =>
-  or(ne(auditEntry.action, "student.noContact"), knowsNoContact(viewer, auditEntry.subjectId));
+  and(
+    or(ne(auditEntry.action, "student.noContact"), knowsNoContact(viewer, auditEntry.subjectId)),
+    or(
+      ne(auditEntry.action, "thread.opened"),
+      sql`not exists (select 1 from ${messageThread}
+        where ${messageThread.id} = ${auditEntry.subjectId} and ${closedByOffice(viewer.id)})`,
+    ),
+  );
 
 async function newest(
   db: SchoolDb,

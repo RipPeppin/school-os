@@ -161,6 +161,8 @@ export const studentsProcedures = {
         on: z.boolean(),
         /** For the audit log, and the page while it is on. */
         reason: z.string().trim().min(3).max(500),
+        /** `noContact.reason` as the page showed it, null for none. Changed since: CONFLICT. */
+        was: z.string().nullable(),
       }),
     )
     .output(z.object({ ok: z.literal(true) })),

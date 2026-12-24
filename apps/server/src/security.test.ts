@@ -206,6 +206,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
         guardianId: DEMO.parent,
         on: true,
         reason: "None given",
+        was: null,
       }),
     "core.me": (c) => c.core.me(),
     "core.viewers": "public", // The View as list: development viewers only, empty in production.
@@ -1659,6 +1660,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
             .guardianId,
           on: false,
           reason: "None given",
+          was: "Order",
         }),
     ],
     "core.setLanguage": [{ ...everyone, noRole: "yes" }],
@@ -3799,6 +3801,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
             guardianId: data.guardianships.find((g) => g.studentId === leaver)!.guardianId,
             on: true,
             reason: "Order on file",
+            was: null,
           }),
         subject: leaver,
       },

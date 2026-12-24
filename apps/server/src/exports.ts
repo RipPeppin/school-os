@@ -6,6 +6,7 @@ import { authed, can, closedByOffice, knowsNoContact, withAccess } from "./acces
 import * as audit from "./audit.ts";
 import { schoolRecord, sectionsWhere, toPerson } from "./core.ts";
 import { schoolSchema as t } from "./db/index.ts";
+import { holdContact } from "./messaging.ts";
 
 const os = authed;
 
@@ -77,6 +78,7 @@ export const exports = {
     can.exportRecords(actor);
     const reason = input?.messagesReason;
     return audit.change(db, async (tx) => {
+      await holdContact(tx, actor.id);
       const { messageThread: th, threadParticipant: tp, message: m, noSchoolContact: nc } = t;
       const open = tx
         .select({ id: th.id })

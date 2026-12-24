@@ -446,15 +446,23 @@ const whoIsStaff = sql`(who.roles && '{teacher,admin}' or ('student' <> all(who.
 /**
  * SQL: did the office set "No school contact" for this person and a child this `messageThread` is
  * about (issue 789)? Then it is closed to them, staff or not. A conversation from before every child
- * was kept may also be about anyone who was in its class, so those count too.
+ * was kept may also be about someone it doesn't name: anyone who has been in its class counts, or, when
+ * it names a child, only that child's family there, since a conversation never held two families.
  */
 export const closedByOffice = (personId: SQL | PersonId) => sql<boolean>`exists (
   select 1 from ${t.noSchoolContact} closed
-  where closed.guardian_id = ${personId} and ${t.messageThread.studentId} is not null and (
+  where closed.guardian_id = ${personId} and (
     closed.student_id = any(array_prepend(${t.messageThread.studentId}, ${t.messageThread.otherStudentIds}))
-    or (not ${t.messageThread.childrenKnown} and exists (
+    or ((${t.messageThread.studentId} is null or not ${t.messageThread.childrenKnown}) and exists (
       select 1 from ${t.sectionMember} was
       where was.section_id = ${t.messageThread.sectionId} and was.person_id = closed.student_id and was.kind = 'student'
+        and (was.starts_on is null or was.starts_on <= (select (now() at time zone time_zone)::date from ${t.school}))
+    ) and (
+      ${t.messageThread.studentId} is null
+      or exists (select 1 from ${t.guardianship} a join ${t.guardianship} b on b.guardian_id = a.guardian_id
+        where a.student_id = closed.student_id and b.student_id = ${t.messageThread.studentId})
+      or exists (select 1 from ${t.familyMember} a join ${t.familyMember} b on b.family_id = a.family_id
+        where a.person_id = closed.student_id and b.person_id = ${t.messageThread.studentId})
     ))
   )
 )`;
