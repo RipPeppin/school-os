@@ -46,7 +46,9 @@ export function OwnChildAway() {
   const children = hasRole(me.person, "parent") ? me.students.filter((s) => !s.left) : [];
   const absences = useMyAbsences(children.map((c) => c.id));
   const failed = absences.filter((a) => a.isLoadingError);
-  const items = children.flatMap((child, i) => item(child, absences[i]?.data) ?? []);
+  const items = children
+    .map((child, i) => item(child, absences[i]?.data))
+    .filter((i) => i !== undefined);
   if (items.length === 0 && failed.length === 0) return null;
   return (
     <PageSection title={t("home.ownChild")}>
