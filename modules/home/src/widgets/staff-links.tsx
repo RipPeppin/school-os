@@ -1,7 +1,7 @@
 import { useSourceTarget } from "@school-os/ui/lib/source-target";
 import { errorKind, holds, StaffLinkInput, type StaffLink } from "@school-os/contract";
 import { ExternalLinkIcon, PinIcon, PlusIcon, Trash2Icon } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@school-os/ui/components/button";
 import {
@@ -13,18 +13,10 @@ import {
   DialogTitle,
 } from "@school-os/ui/components/dialog";
 import { ErrorText } from "@school-os/ui/components/error-text";
-import { Field, FieldError, FieldLabel } from "@school-os/ui/components/field";
-import { Input } from "@school-os/ui/components/input";
+import { Form, useSchoolForm } from "@school-os/ui/components/form";
 import { ListSkeleton } from "@school-os/ui/components/list-skeleton";
 import { PageSection } from "@school-os/ui/components/page";
 import { QueryError } from "@school-os/ui/components/query-error";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@school-os/ui/components/select";
 import { toast } from "@school-os/ui/components/toast";
 import { shortDate } from "@school-os/ui/lib/format";
 import { cn } from "@school-os/ui/lib/utils";
@@ -195,57 +187,50 @@ function LinkRow({
   );
 }
 
-const EMPTY = { title: "", url: "", note: "", groupId: "", endsOn: "" };
+/** The "Who it's for" choice for everyone; a `Choice` can't hold "". */
+const EVERYONE = "all";
+const EMPTY = { title: "", url: "", note: "", groupId: EVERYONE, endsOn: "" };
 
 function AddLinkButton({ groups }: { groups: { id: string; name: string }[] }) {
   const { t } = useTranslation();
   const { today } = useMe();
   const add = useAddLink();
   const [open, setOpen] = useState(false);
-  const [form, setForm] = useState(EMPTY);
-  const [errors, setErrors] = useState<{ title?: string | undefined; url?: string | undefined }>(
-    {},
-  );
-  const set = (field: keyof typeof EMPTY) => (value: string) => {
-    setForm((f) => ({ ...f, [field]: value }));
-    if (field === "title" || field === "url") setErrors((e) => ({ ...e, [field]: undefined }));
-  };
-  const audiences = [
-    { value: "", label: t("home.links.allStaff") },
-    ...groups.map((g) => ({ value: g.id, label: g.name })),
-  ];
-
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    const found = {
-      title: form.title.trim() ? undefined : t("home.links.errors.title"),
-      url: StaffLinkInput.shape.url.safeParse(form.url.trim()).success
-        ? undefined
-        : t("home.links.errors.url"),
-    };
-    setErrors(found);
-    const first = found.title ? "title" : found.url ? "url" : undefined;
-    if (first) {
-      document.getElementById(`link-${first}`)?.focus();
-      return;
-    }
-    add.mutate(
-      {
-        title: form.title,
-        url: form.url.trim(),
-        ...(form.note.trim() && { note: form.note }),
-        ...(form.groupId && { groupId: form.groupId }),
-        ...(form.endsOn && { endsOn: form.endsOn }),
-      },
-      {
+  const form = useSchoolForm({
+    values: EMPTY,
+    schema: StaffLinkInput,
+    toInput: ({ title, url, note, groupId, endsOn }) => ({
+      title,
+      url: url.trim(),
+      ...(note.trim() && { note }),
+      ...(groupId !== EVERYONE && { groupId }),
+      ...(endsOn && { endsOn: endsOn.slice(0, 10) }),
+    }),
+    check: ({ title, url }) => ({
+      title: title.trim() ? undefined : t("home.links.errors.title"),
+      // Only the address's shape: too long has its own words.
+      url: StaffLinkInput.shape.url
+        .safeParse(url.trim())
+        .error?.issues.some((i) => i.code === "invalid_format")
+        ? t("home.links.errors.url")
+        : undefined,
+    }),
+    onSubmit: (link, _, unchanged) =>
+      add.mutateAsync(link, {
         onSuccess: () => {
           toast.add({ title: t("home.links.added") });
-          setForm(EMPTY);
+          // The dialog may since have been reopened for another link: leave that one alone.
+          if (!unchanged()) return;
+          form.reset(EMPTY);
           setOpen(false);
         },
-      },
-    );
-  };
+      }),
+  });
+  const optional = (label: string) => (
+    <>
+      {label} <span className="font-normal text-muted-foreground">{t("home.links.optional")}</span>
+    </>
+  );
 
   return (
     <>
@@ -255,89 +240,41 @@ function AddLinkButton({ groups }: { groups: { id: string; name: string }[] }) {
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent>
-          <form onSubmit={submit} noValidate className="flex flex-col gap-4">
+          <Form of={form} className="flex flex-col gap-4">
             <DialogHeader>
               <DialogTitle>{t("home.links.add")}</DialogTitle>
             </DialogHeader>
-            <Field>
-              <FieldLabel htmlFor="link-title">{t("home.links.titleLabel")}</FieldLabel>
-              <Input
-                id="link-title"
-                dir="auto"
-                maxLength={120}
-                value={form.title}
-                onChange={(e) => set("title")(e.target.value)}
-                aria-invalid={!!errors.title || undefined}
-                aria-describedby={errors.title ? "link-title-error" : undefined}
-              />
-              {errors.title && <FieldError id="link-title-error">{errors.title}</FieldError>}
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="link-url">{t("home.links.urlLabel")}</FieldLabel>
-              <Input
-                id="link-url"
-                type="url"
-                dir="ltr"
-                inputMode="url"
-                placeholder="https://"
-                maxLength={2000}
-                value={form.url}
-                onChange={(e) => set("url")(e.target.value)}
-                aria-invalid={!!errors.url || undefined}
-                aria-describedby={errors.url ? "link-url-error" : undefined}
-              />
-              {errors.url && <FieldError id="link-url-error">{errors.url}</FieldError>}
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="link-note">
-                {t("home.links.noteLabel")}{" "}
-                <span className="font-normal text-muted-foreground">
-                  {t("home.links.optional")}
-                </span>
-              </FieldLabel>
-              <Input
-                id="link-note"
-                dir="auto"
-                maxLength={200}
-                value={form.note}
-                onChange={(e) => set("note")(e.target.value)}
-              />
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="link-audience">{t("home.links.audienceLabel")}</FieldLabel>
-              <Select
-                items={audiences}
-                value={form.groupId}
-                onValueChange={(v) => set("groupId")(v ?? "")}
-              >
-                <SelectTrigger id="link-audience" className="w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {audiences.map((a) => (
-                    <SelectItem key={a.value} value={a.value}>
-                      {a.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="link-ends">
-                {t("home.links.endsLabel")}{" "}
-                <span className="font-normal text-muted-foreground">
-                  {t("home.links.optional")}
-                </span>
-              </FieldLabel>
-              <Input
-                id="link-ends"
-                type="date"
-                min={today}
-                className="w-auto self-start"
-                value={form.endsOn}
-                onChange={(e) => set("endsOn")(e.target.value)}
-              />
-            </Field>
+            <form.Text
+              name="title"
+              label={t("home.links.titleLabel")}
+              inputProps={{ dir: "auto" }}
+            />
+            <form.Text
+              name="url"
+              type="url"
+              label={t("home.links.urlLabel")}
+              inputProps={{ dir: "ltr", inputMode: "url", placeholder: "https://" }}
+            />
+            <form.Text
+              name="note"
+              label={optional(t("home.links.noteLabel"))}
+              inputProps={{ dir: "auto" }}
+            />
+            <form.Choice
+              name="groupId"
+              label={t("home.links.audienceLabel")}
+              options={[
+                { value: EVERYONE, label: t("home.links.allStaff") },
+                ...groups.map((g) => ({ value: g.id, label: g.name })),
+              ]}
+            />
+            <form.DateTime
+              name="endsOn"
+              type="date"
+              label={optional(t("home.links.endsLabel"))}
+              className="*:data-[slot=input]:w-auto *:data-[slot=input]:self-start"
+              inputProps={{ min: today }}
+            />
             <DialogFooter className="flex-wrap items-center">
               {add.isError && <ErrorText className="me-auto">{t("home.links.notAdded")}</ErrorText>}
               <Button variant="ghost" type="button" onClick={() => setOpen(false)}>
@@ -347,7 +284,7 @@ function AddLinkButton({ groups }: { groups: { id: string; name: string }[] }) {
                 {t("home.links.add")}
               </Button>
             </DialogFooter>
-          </form>
+          </Form>
         </DialogContent>
       </Dialog>
     </>
