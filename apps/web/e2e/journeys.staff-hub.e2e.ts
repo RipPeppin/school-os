@@ -1,6 +1,7 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 import { z } from "zod";
 import { open, test } from "./people.ts";
+import { slowFrames } from "./slow-frames.ts";
 
 // The Staff Hub front page (issue 748): what needs a person, the places, and the way back.
 // Grace Okafor, Dina Kamal and Khadija Abdullah-Rahman write only about what this journey made.
@@ -233,8 +234,24 @@ for (const phone of [false, true])
       }
     };
     await act("React", "React");
+    // The reaction makes the row taller, and the page follows at once. If it moved only when the
+    // school answers, the buttons would slide away under a finger (issue 980).
+    let release = () => {};
+    const school = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await teacher.route(/staffHub\/history/, async (route) => {
+      await school;
+      await route.continue();
+    });
     await button(teacher, "React with 👍").click();
     await expect(target.getByRole("button", { name: "👍 · 1 reaction" })).toBeVisible();
+    const below = await teacher
+      .locator("section", { has: teacher.getByRole("article") })
+      .last()
+      .evaluate((pane) => pane.scrollHeight - pane.scrollTop - pane.clientHeight);
+    expect(below).toBeLessThan(2);
+    release();
     await act("Quote", "Quote selection");
     await expect(button(teacher, "Remove quote")).toBeVisible();
     const reply = `Bubbles ${size}: yes, take it.`;
@@ -393,10 +410,8 @@ test("a mention stays on the row under a later reply (issue 848)", async ({ as }
   await open(teacher, "/staff-hub");
 
   const principal = await as("staff-principal");
-  // A slow device draws late: keys typed right after picking the name must all land, in order.
-  await principal.addInitScript(() => {
-    window.requestAnimationFrame = (f) => window.setTimeout(() => f(performance.now()), 150);
-  });
+  // Keys typed right after picking the name must all land, in order, also on a slow device.
+  await slowFrames(principal);
   await open(principal, `/staff-hub?channel=staff&topic=${topic}`);
   const box = principal.getByRole("textbox", { name: /^Reply/ });
   await box.pressSequentially("@Grace");

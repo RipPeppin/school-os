@@ -170,7 +170,7 @@ function Discussion({
 
   useLayoutEffect(() => {
     const el = pane.current;
-    if (!el || !last) return;
+    if (!el || !messages.length) return;
     if (drawn.current !== cursor) {
       const row = focus ? el.querySelector<HTMLElement>(`[data-seq="${focus}"]`) : null;
       if (row)
@@ -180,8 +180,9 @@ function Discussion({
       drawn.current = cursor;
     } else if (tail.current && !newer) el.scrollTop = el.scrollHeight;
     tail.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
-    // The last row, not its number: a reply shown before the server confirms it shares the number.
-  }, [focus, last, newer, cursor]);
+    // Every message, not only the last: a reaction makes an earlier one taller, and following it later
+    // would move the buttons under a finger (issue 980).
+  }, [focus, messages, newer, cursor]);
 
   // A longer draft, an error line or a phone's keyboard shortens the pane, which would hide the newest reply.
   useEffect(() => {
