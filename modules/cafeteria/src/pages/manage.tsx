@@ -219,7 +219,7 @@ function WeekEditor({
   // A version is of the week on one date: a new week's date may be moved to another.
   const [read, setRead] = useState({ startsOn: week.startsOn, version: week.version ?? "" });
   // A week not there yet has none.
-  const version = read.startsOn === startsOn ? read.version : "";
+  const readFor = read.startsOn === startsOn ? read.version : "";
   const [added, setAdded] = useState(0);
   const lastDay = addDays(startsOn, 6);
   const caterers = [...new Set(rows.map((r) => r.caterer).filter(Boolean))];
@@ -227,8 +227,8 @@ function WeekEditor({
     setRows((rs) => rs.map((r) => (r.key === key ? { ...r, ...patch } : r)));
 
   const versioned = useVersionedSave({
-    opened: version,
-    kept: [version, (now) => setRead({ startsOn, version: now })],
+    opened: readFor,
+    kept: [readFor, (now) => setRead({ startsOn, version: now })],
     error: save.error,
     saving: save.isPending,
     load: () => loadWeek(startsOn),
