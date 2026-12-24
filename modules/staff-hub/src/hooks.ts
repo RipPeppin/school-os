@@ -74,7 +74,9 @@ const viewReads = liveReads.filter((scope) => scope !== "staffHub.directory");
 
 type Hub = ReturnType<typeof useApi>["staffHub"];
 type Read<K extends keyof ApiClient["staffHub"]> = Awaited<ReturnType<ApiClient["staffHub"][K]>>;
-type HistoryData = Read<"history">;
+/** `opened` counts the times a refresh had to open the conversation again, elsewhere in it. */
+type HistoryData = Read<"history"> & { opened?: number | undefined };
+type Load = (cursor: HubHistory) => Promise<HistoryData>;
 type InboxData = Read<"inbox">;
 type Act = Parameters<ApiClient["staffHub"]["act"]>[0];
 type ActivityData = Read<"activity">;
@@ -624,55 +626,66 @@ function withPending(data: HistoryData, sent: SentAct[], me: PersonId): HistoryD
 const PAGE = 40;
 /** The most pages one walk asks for: 120 messages. Past that, "Newer messages" has the rest. */
 const MAX_PAGES = 3;
-/**
- * Loads a page on screen again without moving it: from its first message, up to the newest when it
- * reached that far. Asking for "first unread" or "the newest" again would answer with other messages
- * (issue 989). Someone at the end of a full page gets the newest one, unless that skips unread
- * messages: a page they never had must not count as read, so the first of those come next instead.
- */
-async function reload(
-  load: (cursor: HubHistory) => Promise<HistoryData>,
-  shown: HistoryData,
-  atEnd: RefObject<boolean>,
-  me: PersonId,
-): Promise<HistoryData> {
+/** A page on screen again: from its first message, as far as it reached, or to the newest if it reached that. */
+async function kept(load: Load, shown: HistoryData, most: number): Promise<HistoryData> {
   const topicId = shown.topic.id;
-  const seqOf = (m: HubMessage | undefined) => m?.seq ?? 0;
+  const first = shown.messages[0];
+  const until = shown.newer ? (shown.messages.at(-1)?.seq ?? 0) : Infinity;
   // The school's very first message has nothing before it to ask after.
-  const from = (m: HubMessage | undefined) =>
-    load(m && m.seq > 1 ? { topicId, after: m.seq - 1 } : { anchor: m?.id });
-  let start = shown.messages[0];
-  let until = shown.newer ? seqOf(shown.messages.at(-1)) : Infinity;
-  if (atEnd.current && !shown.newer) {
-    if (shown.messages.length < PAGE) {
-      const same = await from(start);
-      if (!same.newer) return same;
-    }
-    const newest = await load({ topicId });
-    // They may have scrolled up while it was on its way.
-    if (atEnd.current) {
-      const { unread, readSeq } = newest.topic;
-      const has = newest.messages.filter((m) => m.seq > readSeq && !m.deleted && m.authorId !== me);
-      // The page may know of a read mark that is still on its way to the school.
-      if (has.length >= unread || seqOf(newest.messages[0]) <= shown.topic.readSeq) return newest;
-      start = shown.messages.at(-PAGE * (MAX_PAGES - 1)) ?? start;
-      until = Math.max(seqOf(shown.messages.at(-1)), readSeq + 1);
-    }
-  }
-  let data = await from(start);
-  for (let pages = 1; pages < MAX_PAGES && data.newer; pages += 1) {
-    const last = seqOf(data.messages.at(-1));
+  let page = await load(
+    first && first.seq > 1 ? { topicId, after: first.seq - 1 } : { anchor: first?.id },
+  );
+  for (let pages = 1; pages < most && page.newer; pages += 1) {
+    const last = page.messages.at(-1)?.seq;
     if (!last || last >= until) break;
     const next = await load({ topicId, after: last });
-    const waits = [data.refreshAfter, next.refreshAfter].filter((ms) => ms !== null);
-    data = {
+    const waits = [page.refreshAfter, next.refreshAfter].filter((ms) => ms !== null);
+    page = {
       ...next,
-      messages: [...data.messages, ...next.messages],
-      older: data.older,
+      messages: [...page.messages, ...next.messages],
+      older: page.older,
       refreshAfter: waits.length ? Math.min(...waits) : null,
     };
   }
-  return data;
+  return page;
+}
+/**
+ * What a refresh puts on the page (issue 989). The reader keeps their place; one at the end of a full
+ * page gets the newest. But when that has unread messages before it, or nothing is left of it, the
+ * conversation opens again at the first unread one: a receipt counts everything before it as read, so
+ * it may pass only what was on the page or what the reader jumped over themselves.
+ */
+async function refreshed(
+  load: Load,
+  shown: HistoryData,
+  atEnd: RefObject<boolean>,
+  me: PersonId,
+  marked: () => Promise<void>,
+): Promise<HistoryData> {
+  const topicId = shown.topic.id;
+  const follows = atEnd.current && !shown.newer;
+  let page =
+    follows && shown.messages.length >= PAGE
+      ? await load({ topicId })
+      : await kept(load, shown, follows ? 1 : MAX_PAGES);
+  if (follows && page.newer) page = await load({ topicId });
+  let answer: HistoryData = { ...page, opened: shown.opened };
+  const start = page.messages[0]?.seq ?? Infinity;
+  const { unread, readSeq } = page.topic;
+  const isUnread = (m: HubMessage) => m.seq > readSeq && !m.deleted && m.authorId !== me;
+  if (
+    start > readSeq + 1 &&
+    (!page.messages.length || page.messages.filter(isUnread).length < unread)
+  ) {
+    await marked();
+    const fresh = await load({ topicId, firstUnread: true });
+    const unreadAt = fresh.focus ?? Infinity;
+    const jumped = unreadAt > shown.topic.readSeq && unreadAt < (shown.messages[0]?.seq ?? 0);
+    if (!page.messages.length || (unreadAt < start && !jumped))
+      answer = { ...fresh, opened: (shown.opened ?? 0) + 1 };
+  }
+  // They scrolled up while it was on its way: what they went back to stays.
+  return follows && !atEnd.current ? refreshed(load, shown, atEnd, me, marked) : answer;
 }
 export const refused = (error: unknown) => ["forbidden", "notFound"].includes(errorKind(error));
 /** A page of a conversation. `atEnd` says whether its reader is at the newest message. */
@@ -718,11 +731,16 @@ export function useHistory(input: HubHistory, atEnd: RefObject<boolean>) {
       const received = client
         .getQueryData<WaitingReply[]>(waitingReplies)
         ?.flatMap(({ row, received: known }) => (known ? [row.id] : []));
-      const load = (cursor: HubHistory) => api.history.call(cursor, { signal });
+      const load: Load = (cursor) => api.history.call(cursor, { signal });
+      /** Waits for a receipt on its way, so the school's first unread message is the real one. */
+      const marked = async () => {
+        while (!signal.aborted && client.isMutating({ mutationKey: api.state.mutationKey() }))
+          await new Promise((next) => setTimeout(next, 50));
+      };
       const shown = client.getQueryData<HistoryData>(queryKey);
       // An older page, and one around a linked message, answer the same when asked again.
       const again = shown?.messages.length && !input.before && !input.anchor;
-      const data = await (again ? reload(load, shown, atEnd, me) : load(input)).catch(
+      const data = await (again ? refreshed(load, shown, atEnd, me, marked) : load(input)).catch(
         (error: unknown) => {
           // Forget a page the reader lost, so a later error can't bring it back.
           if (refused(error))
@@ -730,12 +748,6 @@ export function useHistory(input: HubHistory, atEnd: RefObject<boolean>) {
           throw error;
         },
       );
-      // "First unread" and a picked day still find their message when chosen again.
-      if (again)
-        data.focus = input.firstUnread
-          ? (data.messages.find((m) => m.seq > data.topic.readSeq && m.authorId !== me)?.seq ??
-            null)
-          : shown.focus;
       // A page asked for after the receipt has the last word. Once it is on screen, stop waiting.
       if (!signal.aborted)
         setTimeout(() =>
@@ -750,6 +762,13 @@ export function useHistory(input: HubHistory, atEnd: RefObject<boolean>) {
       return data;
     },
   });
+}
+/** Loads a page again from nothing when someone goes to the one already on screen. */
+export function useReopen() {
+  const api = useApi().staffHub;
+  const client = useQueryClient();
+  return (input: HubHistory) =>
+    client.resetQueries({ queryKey: api.history.queryKey({ input }), exact: true });
 }
 /** Load a topic's first page while the pointer rests on it. Never on a shared device. */
 export function usePrefetchTopic() {

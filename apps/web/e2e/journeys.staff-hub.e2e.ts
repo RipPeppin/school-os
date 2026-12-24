@@ -541,25 +541,27 @@ async function call(page: Page, procedure: string, json: object) {
   return z.object({ json: z.unknown() }).parse(await response.json()).json;
 }
 
+/** Sends as `senderId`, whoever is signed in on `page`. */
+const send = async (page: Page, senderId: string, target: object, body: string) =>
+  Receipt.parse(
+    await call(page, "send", {
+      clientId: crypto.randomUUID(),
+      senderId,
+      target,
+      body,
+      files: [],
+      quote: null,
+      mentions: [],
+      everyone: false,
+      poll: null,
+      silent: false,
+      scheduledAt: null,
+    }),
+  );
 /** A private group chat the office has filled with `total` messages, and what the office does in it. */
 async function longChat(office: Page, third: string, words: (n: number) => string, total: number) {
   let target: object = { kind: "direct", recipients: ["staff-principal", third] };
-  const post = async (body: string) =>
-    Receipt.parse(
-      await call(office, "send", {
-        clientId: crypto.randomUUID(),
-        senderId: "staff-office",
-        target,
-        body,
-        files: [],
-        quote: null,
-        mentions: [],
-        everyone: false,
-        poll: null,
-        silent: false,
-        scheduledAt: null,
-      }),
-    );
+  const post = (body: string) => send(office, "staff-office", target, body);
   const { topicId } = await post(words(1));
   const history = async (input: object = {}, page = office) =>
     HistoryPage.parse(await call(page, "history", { topicId, ...input }));
@@ -796,3 +798,105 @@ for (const phone of [false, true])
     await expect(row(130)).toBeInViewport({ ratio: 1 });
     await expect.poll(unread).toBe(0);
   });
+
+test("a conversation merged or split while someone has it open shows what they haven't read, and Latest always goes to the end (issue 989)", async ({
+  as,
+}) => {
+  const principal = await as("staff-principal");
+  await open(principal, "/staff-hub");
+  const reader = await as("staff-math");
+  await open(reader, "/staff-hub");
+  const name = "Journey 989 shelves";
+  const { id: channelId } = z.object({ id: z.string() }).parse(
+    await call(principal, "channel", {
+      kind: "create",
+      name,
+      mode: "managed",
+      members: ["staff-principal", "staff-math"],
+      settings: {
+        purpose: "",
+        history: "all",
+        since: null,
+        start: "members",
+        reply: "members",
+        archived: false,
+        idleDays: 0,
+      },
+    }),
+  );
+  const Directory = z.object({
+    channels: z.array(z.object({ id: z.string(), audience: z.string() })),
+  });
+  const history = async (topicId: string, page = principal) =>
+    HistoryPage.parse(await call(page, "history", { topicId }));
+  /** A topic someone starts in the channel, and how to write more in it. */
+  const start = async (page: Page, senderId: string, body: string) => {
+    const audience = Directory.parse(await call(page, "directory", {})).channels.find(
+      (channel) => channel.id === channelId,
+    )?.audience;
+    const title = body;
+    const target = { kind: "channel", channelId, title, audience };
+    const { topicId } = await send(page, senderId, target, body);
+    const topic = { kind: "topic", topicId, audience: (await history(topicId)).topic.audience };
+    return { topicId, post: (text: string) => send(principal, "staff-principal", topic, text) };
+  };
+  const organise = (topicId: string, action: object) =>
+    call(principal, "organise", { topicId, action });
+  const said = (text: string) => reader.getByRole("article").filter({ hasText: text });
+  const openRead = async (topicId: string) => {
+    const through = (await history(topicId)).messages.at(-1)?.seq;
+    await call(reader, "state", { topicId, action: { kind: "read", through } });
+    await open(reader, `/staff-hub?topic=${topicId}`);
+  };
+
+  // An unread reply, older than everything on the page, arrives by a merge.
+  for (const total of [2, 45]) {
+    const reply = `Reply before ${total}.`;
+    const asked = await start(reader, "staff-math", `Question before ${total}.`);
+    await asked.post(reply);
+    const words = (n: number) => `Shelf ${total}, note ${n}.`;
+    const { topicId, post } = await start(principal, "staff-principal", words(1));
+    for (let n = 2; n <= total; n += 1) await post(words(n));
+    await openRead(topicId);
+    await expect(said(words(total))).toBeInViewport();
+    await organise(asked.topicId, { kind: "merge", into: topicId });
+    await expect(said(reply)).toBeInViewport();
+    if (total < 40) continue;
+
+    // Older messages and back, then more than a page at once. Latest goes past them, to the end.
+    await openRead(topicId);
+    await expect(said(words(total))).toBeInViewport();
+    await button(reader, "Older messages").click();
+    await expect(said(reply)).toBeAttached();
+    await button(reader, "Latest").click();
+    await expect(said(words(total))).toBeInViewport();
+    let release = () => {};
+    const school = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await reader.route("**/rpc/staffHub/history", async (route) => {
+      await school;
+      await route.continue().catch(() => undefined);
+    });
+    for (let n = total + 1; n <= total + 59; n += 1) await post(words(n));
+    release();
+    await reader.unroute("**/rpc/staffHub/history");
+    await expect(said(words(total + 1))).toBeInViewport();
+    await button(reader, "Latest").click();
+    await expect(said(words(total + 59))).toBeInViewport();
+    await expect.poll(async () => (await history(topicId, reader)).topic.unread).toBe(0);
+  }
+
+  // Everything on the page moves to a topic of its own: what is left opens instead.
+  const words = (n: number) => `Paint tin ${n}.`;
+  const { topicId, post } = await start(principal, "staff-principal", words(1));
+  for (let n = 2; n <= 47; n += 1) await post(words(n));
+  await openRead(topicId);
+  await said(words(20)).evaluate((el) => el.scrollIntoView({ block: "center" }));
+  await expect(button(reader, "Latest")).toBeVisible();
+  const first = (await history(topicId)).messages[0];
+  expect(first?.body).toBe(words(8));
+  await organise(topicId, { kind: "split", messageId: first?.id, title: "Paint tins to keep" });
+  await expect(said(words(7))).toBeInViewport();
+  await expect(reader.getByRole("article")).toHaveCount(7);
+});
