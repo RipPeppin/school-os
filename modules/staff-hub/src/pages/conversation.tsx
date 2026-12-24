@@ -19,13 +19,14 @@ import {
 } from "@school-os/contract";
 import { Button } from "@school-os/ui/components/button";
 import { QueryError } from "@school-os/ui/components/query-error";
+import { Spinner } from "@school-os/ui/components/spinner";
 import { cn } from "@school-os/ui/lib/utils";
 import { discardReply } from "../draft.ts";
 import {
   ReadingTopic,
   refused,
   useHistory,
-  useReopen,
+  useJump,
   useTopicState,
   useTopicTyping,
 } from "../hooks.ts";
@@ -58,9 +59,9 @@ export function Conversation(props: Props) {
   );
   const tailRef = useRef(true);
   const query = useHistory(cursor, tailRef);
-  const reopen = useReopen();
+  const jump = useJump();
   const go = (next: HubHistory) => {
-    if (!reopen(next)) navigate({ ...next });
+    if (!jump.jump(next)) navigate({ ...next });
   };
   const gone = query.error && refused(query.error);
   // An unavailable message says nothing about a topic supplied alongside it
@@ -93,8 +94,9 @@ export function Conversation(props: Props) {
     <Discussion
       {...props}
       data={query.data}
-      loadError={query.error}
-      reload={query.refetch}
+      loadError={jump.error ?? query.error}
+      reload={jump.error ? jump.again : query.refetch}
+      jumping={jump.isPending}
       cursor={cursor}
       go={go}
       tailRef={tailRef}
@@ -118,6 +120,7 @@ function Discussion({
   data,
   loadError,
   reload,
+  jumping,
   cursor,
   go,
   tailRef,
@@ -133,6 +136,7 @@ function Discussion({
   data: HistoryPage;
   loadError: unknown;
   reload: () => unknown;
+  jumping: boolean;
   cursor: HubHistory;
   go: (next: HubHistory) => void;
   /** Whether the reader is at the newest message, and so follows new ones. */
@@ -289,6 +293,7 @@ function Discussion({
             <bdi className="truncate">{c ? channelName(c.id) : t("privateChat")}</bdi>
           </p>
         </div>
+        {jumping && <Spinner className="shrink-0" />}
         <TopicActions
           topic={h}
           messages={messages}

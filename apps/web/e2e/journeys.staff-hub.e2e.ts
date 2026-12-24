@@ -910,7 +910,7 @@ test("on a shared device, going to the first unread message keeps an unsent repl
   const words = (n: number) => `Unsent ${n}.`;
   const office = await as("staff-office");
   await open(office, "/staff-hub");
-  const { topicId } = await longChat(office, "staff-english", words, 65);
+  const { topicId, act } = await longChat(office, "staff-english", words, 65);
   const reader = await as("staff-english", { refused: 400 });
   await open(reader, `/staff-hub?topic=${topicId}`);
   await button(reader, "Staff Hub settings").click();
@@ -919,7 +919,7 @@ test("on a shared device, going to the first unread message keeps an unsent repl
   await button(reader, "Save").click();
   await expect(reader.getByText(/Shared device\. Send while connected/)).toBeVisible();
 
-  const { rows, row } = messageList(reader, words);
+  const { rows, row, place, readAt } = messageList(reader, words);
   await expect(rows).toHaveCount(40);
   const reply = reader.getByRole("textbox", { name: /^Reply/ });
   await reply.fill("Half a reply");
@@ -949,6 +949,13 @@ test("on a shared device, going to the first unread message keeps an unsent repl
   await expect(row(1)).toBeAttached();
   await kept();
   await reader.unroute("**/rpc/staffHub/history");
+
+  // That jump is over. A colleague's reaction loads the page again, and the reader stays where they were.
+  const at = await readAt(10);
+  await act(10, { kind: "react", emoji: "👍", active: true });
+  await expect(row(10).getByRole("button", { name: "👍 · 1 reaction" })).toBeVisible();
+  expect(await place(10)).toBe(at);
+  await expect(rows).toHaveCount(40);
   await retry.click();
   await expect(row(next + 5)).toBeInViewport();
   await expect(row(1)).toHaveCount(0);
