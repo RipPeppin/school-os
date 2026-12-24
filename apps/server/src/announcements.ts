@@ -33,7 +33,6 @@ import {
   reachOf,
   authed,
   can,
-  isStaff,
 } from "./access.ts";
 import { schoolNow as stamp } from "./clock.ts";
 import { peopleById, sectionsWhere } from "./core.ts";
@@ -237,6 +236,13 @@ async function cards(db: SchoolDb, rows: (typeof t.announcement.$inferSelect)[])
   });
 }
 
+const groupPosters = shared((db: SchoolDb) =>
+  db
+    .selectDistinct({ id: t.announcement.authorId })
+    .from(t.announcement)
+    .where(sql`${t.announcement.audience}->>'scope' = 'group'`),
+);
+
 /** What decides which announcements someone sees: plain values, so equal ones share a read. */
 async function reachArgs(context: SignedIn, studentId?: PersonId) {
   const reach = await reachOf(context, studentId);
@@ -249,9 +255,13 @@ async function reachArgs(context: SignedIn, studentId?: PersonId) {
   const seen = reach.everything ? await seenGroups(context) : undefined;
   return {
     everything: reach.everything,
-    ...(seen && { seen: seen.toSorted() }),
-    // Staff read what they posted to a group. Set only for them, so families still share a read.
-    ...(!studentId && isStaff(context.viewer) && { author: context.viewer.id }),
+    ...(seen && { seen: { families: seen.families.toSorted(), staff: seen.staff.toSorted() } }),
+    // Whoever posted to a group reads it, whatever roles they hold now. Set only for them, so
+    // everyone else still shares a read.
+    ...(!studentId &&
+      (await groupPosters(context.db)).some((p) => p.id === context.viewer.id) && {
+        author: context.viewer.id,
+      }),
     // Only there when set, so a made-up reader (the memo preview) needs no say in it.
     ...(reach.familyGone && { noSchoolWide: true }),
     familyAlerts: can.seeFamilyAlerts(context.viewer),
@@ -307,7 +317,9 @@ function shownFilter(f: Awaited<ReturnType<typeof reachArgs>>): SQL | undefined 
   const own = f.author ? eq(t.announcement.authorId, f.author) : undefined;
   const reached = reachFilter(a, f);
   if (reached) return or(reached, own && and(sql`${a}->>'scope' = 'group'`, own));
-  return f.seen && or(inGroups(a, [...f.seen, ...f.families, ...f.runs]), own);
+  if (!f.seen) return undefined;
+  const families = [...f.seen.families, ...f.families];
+  return or(inGroups(a, { families, staff: [...f.seen.staff, ...f.runs] }), own);
 }
 
 /** The newest announcements in reach that also meet `also`, applied before the limit. */

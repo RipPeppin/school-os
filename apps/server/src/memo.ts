@@ -423,7 +423,7 @@ async function groupsNamed(context: SignedIn, rows: Pick<Row, "audience">[]) {
   return (id: string) => {
     const group = groups.find((f) => f.id === id);
     return {
-      name: !told || told.includes(id) ? group?.name : undefined,
+      name: !told || told.families.includes(id) ? group?.name : undefined,
       // A deleted group, or a kind since removed, counts as private.
       private: kinds.find((k) => k.id === group?.kindId)?.private !== false,
     };

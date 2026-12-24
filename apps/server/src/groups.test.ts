@@ -287,12 +287,36 @@ describePostgres("groups on PostgreSQL", () => {
     const teacherParent = PersonId.parse(DEMO.teacherParent);
     await give("role-billing", teacherParent);
     expect(await ids(DEMO.teacherParent)).not.toContain(hidden.id);
-    await principal.groups.save({
-      ...group,
-      studentIds: [...group.studentIds, PersonId.parse("student-1")],
-    });
+    const child = PersonId.parse("student-1");
+    const kids = new Set(
+      data.guardianships.filter((x) => x.guardianId === teacherParent).map((x) => x.studentId),
+    );
+    const taught = data.sections
+      .filter((x) => x.teacherIds.includes(teacherParent))
+      .flatMap((x) => x.studentIds)
+      .find((id) => !kids.has(id))!;
+    const save = (studentIds: PersonId[], staffIds = group.staffIds) =>
+      principal.groups.save({ ...group, studentIds, staffIds });
+    const got = async (id: string) => [
+      (await ids(DEMO.teacherParent)).includes(id),
+      (await as(DEMO.teacherParent).announcements.list({ announcementId: id })).length === 1,
+      (await hits(DEMO.teacherParent, { query: "Readers" })).includes(id),
+      (await hits(DEMO.teacherParent, { query: "", recent: [{ kind: "announcement", id }] }))
+        .length > 0,
+    ];
+    const all = [true, true, true, true];
+    const none = [false, false, false, false];
     try {
-      expect(await ids(DEMO.teacherParent)).toContain(hidden.id);
+      // Seen only through their own child: the families' notices, never the staff's.
+      await save([child]);
+      expect(await got(hidden.id)).toEqual(all);
+      expect(await got(staffOnly.id)).toEqual(none);
+      // A student they teach, or running the group, brings the staff's too.
+      await save([child, taught]);
+      expect(await got(staffOnly.id)).toEqual(all);
+      await save([child], [...group.staffIds, teacherParent]);
+      expect(await got(hidden.id)).toEqual(all);
+      expect(await got(staffOnly.id)).toEqual(all);
     } finally {
       await principal.groups.save(group);
       await principal.core.takeRole({ roleId: "role-billing", personId: teacherParent });
@@ -300,13 +324,15 @@ describePostgres("groups on PostgreSQL", () => {
 
     // Who posted it keeps it after losing the role, whether or not they read every notice.
     const poster = await role("Notice poster", ["sendAnnouncements"]);
-    for (const who of [DEMO.billing, DEMO.teacher]) {
+    // A parent too, who counts as staff only while they hold a role.
+    for (const who of [DEMO.billing, DEMO.teacher, DEMO.parent]) {
       const personId = PersonId.parse(who);
       await give(poster.id, personId);
       const own = await post(who, "Readers note from a poster", families);
       await principal.core.takeRole({ roleId: poster.id, personId });
       expect(await ids(who)).toContain(own.id);
-      expect(await ids(who)).not.toContain(hidden.id);
+      // Posting didn't open the group to them: the parent has a child in it already.
+      expect((await ids(who)).includes(hidden.id)).toBe(who === DEMO.parent);
       expect(await as(who).announcements.list({ announcementId: own.id })).toHaveLength(1);
     }
 
@@ -334,6 +360,10 @@ describePostgres("groups on PostgreSQL", () => {
     await principal.groups.delete({ id: chess.id });
     expect(await ids(DEMO.billing)).not.toContain(open.id);
     expect(await ids(DEMO.principal)).toContain(open.id);
+    // Who manages groups still reads a deleted group's notices.
+    await give(manager.id);
+    expect(await ids(DEMO.billing)).toContain(open.id);
+    await principal.core.takeRole({ roleId: manager.id, personId: billingPerson });
   });
 
   it("lets only managers change groups and kinds, logs each change, and keeps kinds in use", async () => {
