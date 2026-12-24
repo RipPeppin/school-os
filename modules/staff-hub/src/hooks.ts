@@ -6,6 +6,7 @@ import {
   useQueryClient,
   useSuspenseQuery,
   type Mutation,
+  type MutationStatus,
   type Query,
   type QueryClient,
   type QueryKey,
@@ -593,38 +594,76 @@ function withWaiting(data: HistoryData, replies: WaitingReply[] | undefined): Hi
   const seq = data.messages.at(-1)?.seq ?? 0;
   return { ...data, messages: [...data.messages, ...rows.map(({ row }) => ({ ...row, seq }))] };
 }
+type SentAct = { act: Act | undefined; status: MutationStatus };
+const sentAct = ({ state }: Mutation<unknown, Error, Act>): SentAct => ({
+  act: state.variables,
+  status: state.status,
+});
+/** The person's later choice for the same thing (that emoji, the save, the pin, the vote), unless refused. */
+function laterChoice(sent: SentAct[], act: Act) {
+  const thing = ({ messageId, action }: Act) =>
+    [messageId, action.kind, action.kind === "react" ? action.emoji : ""].join(" ");
+  return sent
+    .slice(sent.findIndex((s) => s.act === act) + 1)
+    .findLast((s) => s.act && s.status !== "error" && thing(s.act) === thing(act));
+}
 /** Reactions, saves, pins and votes still being sent, on whatever page a load brings meanwhile. */
-function withPending(data: HistoryData, acts: (Act | undefined)[], me: PersonId): HistoryData {
-  if (!acts.length) return data;
+function withPending(data: HistoryData, sent: SentAct[], me: PersonId): HistoryData {
+  const drawn = sent.flatMap(({ act, status }) =>
+    act && status === "pending" && !laterChoice(sent, act) ? [act] : [],
+  );
+  if (!drawn.length) return data;
   return {
     ...data,
     messages: data.messages.map((m) =>
-      acts.reduce((row, act) => (act?.messageId === m.id ? acted(row, act.action, me) : row), m),
+      drawn.reduce((row, act) => (act.messageId === m.id ? acted(row, act.action, me) : row), m),
     ),
   };
 }
-/** The most pages one refresh asks for: 120 messages. Past that, "Newer messages" has the rest. */
+/** How many messages the school puts on one page. */
+const PAGE = 40;
+/** The most pages one walk asks for: 120 messages. Past that, "Newer messages" has the rest. */
 const MAX_PAGES = 3;
 /**
  * Loads a page on screen again without moving it: from its first message, up to the newest when it
  * reached that far. Asking for "first unread" or "the newest" again would answer with other messages
- * (issue 989). Someone at the end only needs the newest.
+ * (issue 989). Someone at the end of a full page gets the newest one, unless that skips unread
+ * messages: a page they never had must not count as read, so the first of those come next instead.
  */
 async function reload(
   load: (cursor: HubHistory) => Promise<HistoryData>,
   shown: HistoryData,
-  first: HubMessage,
-  atEnd: boolean,
+  atEnd: RefObject<boolean>,
+  me: PersonId,
 ): Promise<HistoryData> {
   const topicId = shown.topic.id;
-  if (atEnd && !shown.newer) return load({ topicId });
-  const until = shown.newer ? (shown.messages.at(-1)?.seq ?? 0) : Infinity;
+  const seqOf = (m: HubMessage | undefined) => m?.seq ?? 0;
   // The school's very first message has nothing before it to ask after.
-  let data = await load(first.seq > 1 ? { topicId, after: first.seq - 1 } : { anchor: first.id });
+  const from = (m: HubMessage | undefined) =>
+    load(m && m.seq > 1 ? { topicId, after: m.seq - 1 } : { anchor: m?.id });
+  let start = shown.messages[0];
+  let until = shown.newer ? seqOf(shown.messages.at(-1)) : Infinity;
+  if (atEnd.current && !shown.newer) {
+    if (shown.messages.length < PAGE) {
+      const same = await from(start);
+      if (!same.newer) return same;
+    }
+    const newest = await load({ topicId });
+    // They may have scrolled up while it was on its way.
+    if (atEnd.current) {
+      const { unread, readSeq } = newest.topic;
+      const has = newest.messages.filter((m) => m.seq > readSeq && !m.deleted && m.authorId !== me);
+      // The page may know of a read mark that is still on its way to the school.
+      if (has.length >= unread || seqOf(newest.messages[0]) <= shown.topic.readSeq) return newest;
+      start = shown.messages.at(-PAGE * (MAX_PAGES - 1)) ?? start;
+      until = Math.max(seqOf(shown.messages.at(-1)), readSeq + 1);
+    }
+  }
+  let data = await from(start);
   for (let pages = 1; pages < MAX_PAGES && data.newer; pages += 1) {
-    const last = data.messages.at(-1);
-    if (!last || last.seq >= until) break;
-    const next = await load({ topicId, after: last.seq });
+    const last = seqOf(data.messages.at(-1));
+    if (!last || last >= until) break;
+    const next = await load({ topicId, after: last });
     const waits = [data.refreshAfter, next.refreshAfter].filter((ms) => ms !== null);
     data = {
       ...next,
@@ -660,8 +699,8 @@ export function useHistory(input: HubHistory, atEnd: RefObject<boolean>) {
     queryFn: skipToken,
   }).data;
   const acts = useMutationState({
-    filters: { mutationKey: api.act.mutationKey(), status: "pending" },
-    select: (mutation: Mutation<unknown, Error, Act>) => mutation.state.variables,
+    filters: { mutationKey: api.act.mutationKey() },
+    select: sentAct,
   });
   return useQuery<HistoryData>({
     queryKey,
@@ -681,10 +720,9 @@ export function useHistory(input: HubHistory, atEnd: RefObject<boolean>) {
         ?.flatMap(({ row, received: known }) => (known ? [row.id] : []));
       const load = (cursor: HubHistory) => api.history.call(cursor, { signal });
       const shown = client.getQueryData<HistoryData>(queryKey);
-      const first = shown?.messages[0];
       // An older page, and one around a linked message, answer the same when asked again.
-      const again = shown && first && !input.before && !input.anchor;
-      const data = await (again ? reload(load, shown, first, atEnd.current) : load(input)).catch(
+      const again = shown?.messages.length && !input.before && !input.anchor;
+      const data = await (again ? reload(load, shown, atEnd, me) : load(input)).catch(
         (error: unknown) => {
           // Forget a page the reader lost, so a later error can't bring it back.
           if (refused(error))
@@ -1049,6 +1087,18 @@ const messageViews = [
 export function useAct() {
   const { api, client, me, onSuccess } = useWrite();
   const pages = [api.history.key(), api.activity.key()];
+  /** Draws what the person chose last, when an earlier answer comes after it. */
+  const drawLatest = (act: Act, own: Act | undefined) => {
+    const cache = client.getMutationCache();
+    const sent = cache.findAll({ mutationKey: api.act.mutationKey() }).flatMap((found) => {
+      // Only find() gives a mutation its own type.
+      const mutation = cache.find<unknown, Error, Act>({ predicate: (m) => m === found });
+      return mutation ? [sentAct(mutation)] : [];
+    });
+    const later = laterChoice(sent, act);
+    const saved = later ? (later.status === "success" ? later.act : undefined) : own;
+    if (saved) patchMessage(client, api, saved.messageId, (m) => acted(m, saved.action, me()));
+  };
   return useMutation(
     api.act.mutationOptions({
       onMutate: async ({ messageId, action }) => {
@@ -1059,14 +1109,15 @@ export function useAct() {
           patchMessage(client, api, messageId, (m) => acted(m, action, viewer)),
         );
       },
-      onSuccess: (_, { messageId, action }) => {
+      onSuccess: (_, act) => {
         // A load since the click may have replaced the page. Saved now, so it stays until the next one.
-        patchMessage(client, api, messageId, (m) => acted(m, action, me()));
-        void refresh(client, instantActs.has(action.kind) ? messageViews : viewReads);
+        drawLatest(act, act);
+        void refresh(client, instantActs.has(act.action.kind) ? messageViews : viewReads);
       },
-      onError: (_, __, saved) => {
+      onError: (_, act, saved) => {
         if (!saved) return;
         restore(client, saved);
+        drawLatest(act, undefined);
         onSuccess();
       },
     }),

@@ -521,7 +521,7 @@ test("a failed load says so beside the conversations, and a long list has more (
 
 const Receipt = z.object({ topicId: z.string() });
 const HistoryPage = z.object({
-  topic: z.object({ audience: z.string() }),
+  topic: z.object({ audience: z.string(), unread: z.int() }),
   messages: z.array(
     z.object({
       id: z.string(),
@@ -541,6 +541,64 @@ async function call(page: Page, procedure: string, json: object) {
   return z.object({ json: z.unknown() }).parse(await response.json()).json;
 }
 
+/** A private group chat the office has filled with `total` messages, and what the office does in it. */
+async function longChat(office: Page, third: string, words: (n: number) => string, total: number) {
+  let target: object = { kind: "direct", recipients: ["staff-principal", third] };
+  const post = async (body: string) =>
+    Receipt.parse(
+      await call(office, "send", {
+        clientId: crypto.randomUUID(),
+        senderId: "staff-office",
+        target,
+        body,
+        files: [],
+        quote: null,
+        mentions: [],
+        everyone: false,
+        poll: null,
+        silent: false,
+        scheduledAt: null,
+      }),
+    );
+  const { topicId } = await post(words(1));
+  const history = async (input: object = {}, page = office) =>
+    HistoryPage.parse(await call(page, "history", { topicId, ...input }));
+  target = { kind: "topic", topicId, audience: (await history()).topic.audience };
+  for (let n = 2; n <= total; n += 1) await post(words(n));
+  const newest = (await history()).messages;
+  const ids = new Map(
+    [...(await history({ before: newest[0]?.seq })).messages, ...newest].map((m) => [m.body, m.id]),
+  );
+  const act = (n: number, action: object) =>
+    call(office, "act", { messageId: ids.get(words(n)), action });
+  /** Opens it for someone who has read everything. */
+  const openRead = async (reader: Page) => {
+    await open(reader, "/staff-hub");
+    await call(reader, "state", {
+      topicId,
+      action: { kind: "read", through: newest.at(-1)?.seq },
+    });
+    await open(reader, `/staff-hub?topic=${topicId}`);
+    await expect(reader.getByRole("region", { name: "History" }).getByRole("article")).toHaveCount(
+      40,
+    );
+  };
+  return { topicId, post, history, ids, act, openRead };
+}
+/** The messages on screen, and where one is in the list, so a list that moves under the reader shows. */
+function messageList(page: Page, words: (n: number) => string) {
+  const rows = page.getByRole("region", { name: "History" }).getByRole("article");
+  const said = (text: string) => rows.filter({ hasText: text });
+  const row = (n: number) => said(words(n));
+  const place = (n: number) => row(n).evaluate((el) => Math.round(el.getBoundingClientRect().top));
+  const readAt = async (n: number) => {
+    await row(n).evaluate((el) => el.scrollIntoView({ block: "center" }));
+    await expect(button(page, "Latest")).toBeVisible();
+    return place(n);
+  };
+  return { rows, said, row, place, readAt };
+}
+
 for (const phone of [false, true])
   test(`someone reading older messages keeps their place while a colleague writes, ${phone ? "on phones" : "on computers"} (issue 989)`, async ({
     as,
@@ -548,61 +606,12 @@ for (const phone of [false, true])
     const words = (n: number) => `Place ${phone ? "phone" : "computer"} ${n}.`;
     const office = await as("staff-office", { phone });
     await open(office, "/staff-hub");
-    let target: object = {
-      kind: "direct",
-      recipients: ["staff-principal", phone ? "staff-math" : "staff-homeroom-1"],
-    };
-    const post = async (body: string) =>
-      Receipt.parse(
-        await call(office, "send", {
-          clientId: crypto.randomUUID(),
-          senderId: "staff-office",
-          target,
-          body,
-          files: [],
-          quote: null,
-          mentions: [],
-          everyone: false,
-          poll: null,
-          silent: false,
-          scheduledAt: null,
-        }),
-      );
-    const { topicId } = await post(words(1));
-    const history = async (input: object = {}) =>
-      HistoryPage.parse(await call(office, "history", { topicId, ...input }));
-    target = { kind: "topic", topicId, audience: (await history()).topic.audience };
-    for (let n = 2; n <= 75; n += 1) await post(words(n));
-    const newest = (await history()).messages;
-    const ids = new Map(
-      [...(await history({ before: newest[0]?.seq })).messages, ...newest].map((m) => [
-        m.body,
-        m.id,
-      ]),
-    );
-    const act = (n: number, action: object) =>
-      call(office, "act", { messageId: ids.get(words(n)), action });
+    const third = phone ? "staff-math" : "staff-homeroom-1";
+    const { topicId, post, history, ids, act, openRead } = await longChat(office, third, words, 75);
 
     const reader = await as("staff-principal", { phone });
-    await open(reader, "/staff-hub");
-    await call(reader, "state", {
-      topicId,
-      action: { kind: "read", through: newest.at(-1)?.seq },
-    });
-    await open(reader, `/staff-hub?topic=${topicId}`);
-    const pane = reader.getByRole("region", { name: "History" });
-    const rows = pane.getByRole("article");
-    const said = (text: string) => rows.filter({ hasText: text });
-    const row = (n: number) => said(words(n));
-    /** Where a message is in the list, so a list that moves under the reader shows. */
-    const place = (n: number) =>
-      row(n).evaluate((el) => Math.round(el.getBoundingClientRect().top));
-    const readAt = async (n: number) => {
-      await row(n).evaluate((el) => el.scrollIntoView({ block: "center" }));
-      await expect(button(reader, "Latest")).toBeVisible();
-      return place(n);
-    };
-    await expect(rows).toHaveCount(40);
+    await openRead(reader);
+    const { said, row, place, readAt } = messageList(reader, words);
     await expect(row(75)).toBeInViewport();
 
     // Scrolled up in the newest messages: what a colleague does shows, and nothing moves.
@@ -663,4 +672,127 @@ for (const phone of [false, true])
     await expect(row(80)).toBeInViewport({ ratio: 1 });
     await open(reader, `/staff-hub?topic=${topicId}`);
     await expect(row(80)).toBeInViewport({ ratio: 1 });
+  });
+
+for (const phone of [false, true])
+  test(`messages someone hasn't had on the page stay unread, and what they did last is what shows, ${phone ? "on phones" : "on computers"} (issue 989)`, async ({
+    as,
+  }) => {
+    const words = (n: number) => `Unread ${phone ? "phone" : "computer"} ${n}.`;
+    const office = await as("staff-office", { phone });
+    await open(office, "/staff-hub");
+    const third = phone ? "staff-assistant" : "staff-science";
+    const { post, history, act, openRead } = await longChat(office, third, words, 45);
+    const reader = await as("staff-principal", { phone });
+    await openRead(reader);
+    const { rows, row, place, readAt } = messageList(reader, words);
+    const unread = async () => (await history({}, reader)).topic.unread;
+    /** The reader's next page is on its way until the returned function lets it through. */
+    const holdHistory = async () => {
+      let release = () => {};
+      const school = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      await reader.route("**/rpc/staffHub/history", async (route) => {
+        await school;
+        // A newer load may have replaced this one.
+        await route.continue().catch(() => undefined);
+      });
+      return async () => {
+        release();
+        await reader.unroute("**/rpc/staffHub/history");
+      };
+    };
+
+    // Taking a reaction back, while the first answer is still on its way.
+    await act(43, { kind: "react", emoji: "👍", active: true });
+    const theirs = row(43).getByRole("button", { name: "👍 · 1 reaction" });
+    const both = row(43).getByRole("button", { name: "👍 · 2 reactions" });
+    let answerFirst = () => {};
+    const late = new Promise<void>((resolve) => {
+      answerFirst = resolve;
+    });
+    await reader.route(
+      "**/rpc/staffHub/act",
+      async (route) => {
+        const response = await route.fetch();
+        await late;
+        await route.fulfill({ response });
+      },
+      { times: 1 },
+    );
+    const sent = reader.waitForRequest("**/rpc/staffHub/act");
+    await theirs.click();
+    await sent;
+    await expect(both).toBeVisible();
+    const removed = reader.waitForResponse("**/rpc/staffHub/act");
+    await both.click();
+    await removed;
+    await post(words(46));
+    await expect(row(46)).toBeInViewport();
+    await expect(theirs).toBeVisible();
+    // The first answer comes last. Nothing it does may show, also before the next page is here.
+    const next = await holdHistory();
+    const answered = reader.waitForResponse("**/rpc/staffHub/act");
+    answerFirst();
+    await answered;
+    await reader.evaluate(() => new Promise((done) => setTimeout(done, 300)));
+    await expect(theirs).toBeVisible();
+    await next();
+
+    // Scrolling back up while a page is on its way keeps the messages gone back to.
+    await readAt(20);
+    for (let n = 47; n <= 68; n += 1) await post(words(n));
+    await expect(row(68)).toBeAttached();
+    await button(reader, "Latest").click();
+    await expect(row(68)).toBeInViewport();
+    await expect.poll(unread).toBe(0);
+    let release = await holdHistory();
+    const asked = reader.waitForRequest("**/rpc/staffHub/history");
+    await post(words(69));
+    await asked;
+    const back = await readAt(12);
+    await release();
+    await expect(row(69)).toBeAttached();
+    await expect(row(12)).toBeAttached();
+    expect(Math.abs((await place(12)) - back)).toBeLessThanOrEqual(2);
+
+    // At the end, each new message is followed and read.
+    await button(reader, "Latest").click();
+    await post(words(70));
+    await expect(row(70)).toBeInViewport({ ratio: 1 });
+    await expect.poll(unread).toBe(0);
+
+    // More arrive at once than one page holds, as after a lost connection: the first of them shows
+    // next, and the rest stay unread.
+    release = await holdHistory();
+    for (let n = 71; n <= 129; n += 1) await post(words(n));
+    await release();
+    await expect(row(71)).toBeAttached();
+    await expect(row(70)).toBeInViewport();
+    await expect(row(129)).toHaveCount(0);
+    // Longer than the page waits before it says something is read.
+    await reader.evaluate(() => new Promise((done) => setTimeout(done, 1000)));
+    expect(await unread()).toBeGreaterThan(40);
+
+    // On to the last page. It stays as short as it is until more is written, then follows.
+    await button(reader, "Newer messages").click();
+    await expect(row(129)).toBeAttached();
+    const short = await rows.count();
+    expect(short).toBeLessThan(40);
+    await row(129).evaluate((el) => el.scrollIntoView({ block: "end" }));
+    await reader
+      .getByRole("region", { name: "History" })
+      .evaluate((el) => el.scrollTo(0, el.scrollHeight));
+    await expect.poll(unread).toBe(0);
+    const reacted = z.object({ id: z.string() }).parse((await history()).messages.at(-1));
+    await call(office, "act", {
+      messageId: reacted.id,
+      action: { kind: "react", emoji: "👍", active: true },
+    });
+    await expect(row(129).getByRole("button", { name: "👍 · 1 reaction" })).toBeVisible();
+    await expect(rows).toHaveCount(short);
+    await post(words(130));
+    await expect(row(130)).toBeInViewport({ ratio: 1 });
+    await expect.poll(unread).toBe(0);
   });
