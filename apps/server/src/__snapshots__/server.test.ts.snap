@@ -6419,6 +6419,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           },
         ],
         "dueDates": [],
+        "held": [],
         "keptRules": null,
         "lineItems": [
           {
@@ -7239,6 +7240,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           },
         ],
         "dueDates": [],
+        "held": [],
         "keptRules": null,
         "lineItems": [],
         "overrides": {},
@@ -15473,6 +15475,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           },
         ],
         "dueDates": [],
+        "held": [],
         "keptRules": null,
         "lineItems": [
           {
@@ -16499,6 +16502,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           },
         ],
         "dueDates": [],
+        "held": [],
         "keptRules": null,
         "lineItems": [],
         "overrides": {},
@@ -31717,6 +31721,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           },
         ],
         "dueDates": [],
+        "held": [],
         "keptRules": null,
         "lineItems": [
           {
@@ -32743,6 +32748,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           },
         ],
         "dueDates": [],
+        "held": [],
         "keptRules": null,
         "lineItems": [],
         "overrides": {},
@@ -42069,6 +42075,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           },
         ],
         "dueDates": [],
+        "held": [],
         "keptRules": null,
         "lineItems": [
           {
@@ -42974,6 +42981,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           },
         ],
         "dueDates": [],
+        "held": [],
         "keptRules": null,
         "lineItems": [],
         "overrides": {},
@@ -52584,6 +52592,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           },
         ],
         "dueDates": [],
+        "held": [],
         "keptRules": null,
         "lineItems": [
           {
@@ -53615,6 +53624,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           },
         ],
         "dueDates": [],
+        "held": [],
         "keptRules": null,
         "lineItems": [],
         "overrides": {},

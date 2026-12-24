@@ -7,8 +7,10 @@ import {
   type LineItem,
   type Person,
   type Result,
+  type Section,
   workStatus,
 } from "@school-os/contract";
+import { Link } from "@tanstack/react-router";
 import { LockIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@school-os/ui/components/hover-card";
@@ -16,38 +18,47 @@ import { WorkKindIcon } from "@school-os/ui/components/work-kind";
 import { Badge } from "@school-os/ui/components/badge";
 import { toast } from "@school-os/ui/components/toast";
 import { statusIcon } from "@school-os/ui/lib/icons";
+import { cn } from "@school-os/ui/lib/utils";
 import { percent, personName, shortDate } from "@school-os/ui/lib/format";
 
 import { useSetFinalGrade, useSetResult } from "./hooks.ts";
 
 type Book = {
   lineItems: LineItem[];
+  held: string[];
   students: Person[];
   results: Result[];
   averages: Record<string, number | null>;
   overrides: Record<string, number>;
-  section: { id: string };
+  section: Pick<Section, "id">;
   categories: Category[];
   rules: GradingRules;
   dueDates: DueDate[];
 };
 
+// Stays in view while the scores scroll. With large text on a phone it leaves them room.
+const nameColumn =
+  "sticky start-0 z-10 bg-card p-3 text-start font-medium large-text:max-w-[45vw] large-text:min-w-[45vw] large-text:px-2 large-text:wrap-anywhere";
+
 /**
  * Students down the side, newest work first across the top, like the
  * spreadsheet teachers already use. Type a score and press Enter: it saves and
  * moves down to the next student. Work waiting to be graded is marked. With `lockedBy`, the ID of the
- * note that says why, every score can be read and none changed (issue 893).
+ * note that says why, every score can be read and none changed (issue 893). Work whose scores families
+ * can't see yet says so, with the way to the page that posts them for whoever `mayPost` (issue 918).
  */
 export function GradebookGrid({
   book,
   today,
   gradingPeriodId,
   lockedBy,
+  mayPost,
 }: {
   book: Book;
   today: string;
   gradingPeriodId: string;
   lockedBy?: string | undefined;
+  mayPost: boolean;
 }) {
   const { t } = useTranslation();
   const gridId = useId();
@@ -72,10 +83,7 @@ export function GradebookGrid({
         <caption className="sr-only">{t("classes.gradebook.caption")}</caption>
         <thead>
           <tr className="border-b">
-            <th
-              scope="col"
-              className="sticky start-0 z-10 min-w-40 bg-card p-3 text-start font-medium"
-            >
+            <th scope="col" className={cn(nameColumn, "min-w-40")}>
               {t("classes.gradebook.student")}
             </th>
             <th scope="col" className="min-w-20 p-3 text-end font-medium">
@@ -98,6 +106,22 @@ export function GradebookGrid({
                   {shortDate(item.dueAt)} · {categoryName.get(item.categoryId)} ·{" "}
                   {t("classes.gradebook.outOf", { points: item.pointsPossible })}
                 </span>
+                {book.held.includes(item.id) && (
+                  <>
+                    <Badge variant="secondary" className="mt-1.5">
+                      {t("classes.gradebook.held")}
+                    </Badge>
+                    {mayPost && (
+                      <Link
+                        to="/classes/$sectionId/assignments/$assignmentId"
+                        params={{ sectionId: book.section.id, assignmentId: item.id }}
+                        className="flex min-h-6 w-fit items-center rounded-sm font-medium text-primary underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring max-sm:min-h-11"
+                      >
+                        {t("work.post")}
+                      </Link>
+                    )}
+                  </>
+                )}
               </th>
             ))}
           </tr>
@@ -107,7 +131,7 @@ export function GradebookGrid({
             const average = book.averages[student.id] ?? null;
             return (
               <tr key={student.id} className="border-b last:border-0">
-                <th scope="row" className="sticky start-0 z-10 bg-card p-3 text-start font-medium">
+                <th scope="row" className={nameColumn}>
                   <StudentPreview
                     student={student}
                     average={average}
