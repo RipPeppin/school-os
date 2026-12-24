@@ -131,7 +131,7 @@ export function AnnouncementDialog({
       body: typed.body.trim() ? undefined : t("announcements.errors.message"),
     }),
     onSubmit: (text) => {
-      if (!audience) return;
+      if (!audience) return undefined;
       const done = (message: string) => () => {
         toast.add({ title: message, type: "success" });
         if (editing) {

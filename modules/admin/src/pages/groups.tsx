@@ -147,7 +147,7 @@ function GroupDialog({
   const form = useSchoolForm({
     values: {
       name: group?.name ?? "",
-      kind: group?.members.kind ?? ("people" as GroupMembers["kind"]),
+      kind: group?.members.kind ?? "people",
       personIds: group?.members.kind === "people" ? group.members.personIds : [],
       gradeLevels: group?.members.kind === "gradeTeachers" ? group.members.gradeLevels : [],
       scopes: Object.fromEntries(

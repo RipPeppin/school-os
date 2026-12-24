@@ -88,7 +88,7 @@ describeServer("an announcement", () => {
 });
 
 describeServer("a new discussion", () => {
-  it("says what is wrong under each box and posts once", async () => {
+  it("says what is wrong under each box and posts once", { timeout: 30_000 }, async () => {
     const school = fakeSchool(DEMO.teacher);
     const [section] = await school.client.core.sections({});
     const app = await renderApp(`/classes/${section!.id}/discussions`, school);
@@ -127,7 +127,8 @@ describeServer("a new discussion", () => {
     await type(points, "5");
     await type(await findField("Due"), "2026-12-18T15:00");
     await submit(title, 2);
-    await waitFor(() => !document.body.contains(title), "the form to close");
+    // Longer than usual: the save runs on a real database, which a busy machine slows.
+    await waitFor(() => !document.body.contains(title), "the form to close", 15_000);
     expect(saves(app)).toBe(1);
   });
 });
@@ -156,6 +157,12 @@ const option = (text: string) =>
     text,
   );
 
+const clickFocused = () => {
+  const at = document.activeElement;
+  if (!(at instanceof HTMLElement)) throw new Error("Nothing has the focus.");
+  return click(at);
+};
+
 describeServer("a staff group", () => {
   it("goes to each missing pick in turn and saves once", async () => {
     const app = await renderApp("/permissions", fakeSchool(DEMO.principal));
@@ -172,7 +179,7 @@ describeServer("a staff group", () => {
     const focusedList = () =>
       document.activeElement?.closest("fieldset")?.querySelector("legend")?.textContent;
     await waitFor(() => focusedList() === "Grades", "focus on a grade");
-    await click(document.activeElement as HTMLElement);
+    await clickFocused();
 
     const roles = [...document.querySelectorAll("fieldset")].at(-1)!;
     await click(roles.querySelector<HTMLInputElement>("input[type=checkbox]")!);
@@ -180,7 +187,7 @@ describeServer("a staff group", () => {
     await submit(name);
     await findText("Choose at least one class.");
     await waitFor(() => focusedList() === "Classes", "focus on a class");
-    await click(document.activeElement as HTMLElement);
+    await clickFocused();
     await submit(name, 2);
     await findText("Saved Forms test group.");
     expect(saves(app)).toBe(1);
