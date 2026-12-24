@@ -88,9 +88,12 @@ describePostgres("calling off a group's meeting on PostgreSQL", () => {
     data.guardianships
       .filter((g) => studentIds.includes(g.studentId) && g.receivesNotices)
       .map((g) => String(g.guardianId));
-  /** Everyone a soccer call-off should reach: its students and their notice-receiving parents. */
-  const everyone = (students: string[] = soccer.studentIds) =>
-    [...new Set([...students, ...parentsOf(students)])].sort();
+  const runners = [...new Set([soccer.ownerId, ...soccer.staffIds].map(String))];
+  /** Everyone a soccer call-off should reach: students, their notice parents, the other runners. */
+  const everyone = (students: string[] = soccer.studentIds, pressed: string = coach) =>
+    [
+      ...new Set([...students, ...parentsOf(students), ...runners.filter((r) => r !== pressed)]),
+    ].sort();
   const event = async (who: string, date: string, id: string = soccer.id) =>
     (await as(who).calendar.events({ from: date, to: date })).find(
       (e) => e.id === `group-meeting-${id}-${date}`,
@@ -148,6 +151,7 @@ describePostgres("calling off a group's meeting on PostgreSQL", () => {
         expect(n.path).toBe(`/groups/${soccer.id}`);
         // Neither a child's name nor what was typed reaches email or a lock screen.
         expect(n.outsideBody).toBe("Sign in to read it.");
+        // A coach reads no names.
         const own = stay.filter((s) => parentsOf([s]).includes(n.recipientId));
         for (const s of stay) expect(n.body.includes(names.get(s)!)).toBe(own.includes(s));
       }
@@ -196,11 +200,13 @@ describePostgres("calling off a group's meeting on PostgreSQL", () => {
       "false",
       "true",
     ]);
-    expect(await to()).toEqual(everyone());
+    // Whichever of the two won the race hears nothing.
+    const pressed = both[0]!.already ? DEMO.principal : coach;
+    expect(await to()).toEqual(everyone(soccer.studentIds, pressed));
     // Sent again after a lost answer.
     const winner = (await listed(coach)).calledOff[0]!.changeId;
     await as(coach).groups.callOff({ id: soccer.id, changeId: winner, date: monday });
-    expect(await to()).toEqual(everyone());
+    expect(await to()).toEqual(everyone(soccer.studentIds, pressed));
 
     // Someone who joins after the call-off was told nothing, so hears nothing when it is put back.
     const newcomer = data.people.find(
@@ -211,9 +217,10 @@ describePostgres("calling off a group's meeting on PostgreSQL", () => {
       .set({ studentIds: [...soccer.studentIds, newcomer.id] })
       .where(eq(t().studentGroup.id, soccer.id));
     await forget();
-    await Promise.all([on(coach, winner), on(DEMO.principal, winner)]);
+    await on(DEMO.principal, winner);
     await on(coach, winner);
-    expect(await to()).toEqual(everyone());
+    // The coach hears of it, whether they were told it was off or called it off.
+    expect(await to()).toEqual(everyone(soccer.studentIds, DEMO.principal));
     expect((await notices())[0]!.title).toContain("Soccer team is on after all");
     expect((await listed(coach)).calledOff).toEqual([]);
 
@@ -232,6 +239,47 @@ describePostgres("calling off a group's meeting on PostgreSQL", () => {
       .from(t().auditEntry)
       .where(inArray(t().auditEntry.action, ["group.calledOff", "group.putBack"]));
     expect(logged.map((l) => l.action).sort()).toContain("group.putBack");
+  });
+
+  it("tells the others who run it, not whoever pressed, and nobody who left", async () => {
+    const [other, gone] = [DEMO.homeroomTeacher, "staff-homeroom-1"];
+    const set = (staffIds: string[]) =>
+      school.db
+        .update(t().studentGroup)
+        .set({ studentIds: [], staffIds: staffIds.map((id) => PersonId.parse(id)) })
+        .where(eq(t().studentGroup.id, soccer.id));
+    const left = (leftOn: string | null) =>
+      school.db
+        .update(t().person)
+        .set({ leftOn })
+        .where(eq(t().person.id, PersonId.parse(gone)));
+    await set([coach, other, gone]);
+    await left("2026-12-01");
+    try {
+      const first = off(DEMO.principal, monday);
+      await first.done;
+      expect(await to()).toEqual([coach, other].sort());
+      await forget();
+      await on(coach, first.changeId);
+      expect(await to()).toEqual([other]);
+      await forget();
+      const second = off(coach, monday);
+      await second.done;
+      expect(await to()).toEqual([other]);
+      await forget();
+      await on(coach, second.changeId);
+      expect(await to()).toEqual([other]);
+    } finally {
+      await left(null);
+      await set(soccer.staffIds);
+    }
+  });
+
+  it("offers no put back once the meeting is over", async () => {
+    await off(coach, today).done;
+    expect((await listed(coach)).calledOff).toMatchObject([{ date: today, over: false }]);
+    setNow(new Date("2026-12-09T22:00:00Z"));
+    expect((await listed(coach)).calledOff).toMatchObject([{ date: today, over: true }]);
   });
 
   it("refuses a day with no meeting left, by the school's clock", async () => {

@@ -15,7 +15,7 @@ import { TodoList } from "../widgets/todo-list.tsx";
 import { UpcomingEvents } from "../widgets/upcoming-events.tsx";
 import { ListSkeleton } from "@school-os/ui/components/list-skeleton";
 import { QueryError } from "@school-os/ui/components/query-error";
-import { useMe, useStudentHome } from "../hooks.ts";
+import { useEvents, useMe, useStudentHome } from "../hooks.ts";
 
 /**
  * Grades 6–12. Students told us they don't know what's due, so the to-do list is
@@ -31,7 +31,9 @@ export function StudentHome() {
   const overdue = data?.todo.filter((x) => x.state === "overdue").length ?? 0;
   const dueToday = data?.todo.filter((x) => x.state === "dueToday").length ?? 0;
   const left = me.students[0]?.left;
-  const off = calledOffToday(data?.events, me.today, {
+  // All of today's: "Coming up" is cut to a few, and a called-off meeting may be later than those.
+  const today = useEvents(me.today, me.today);
+  const off = calledOffToday(today.data, me.today, {
     title: (group) => t("home.offToday", { group }),
     open: t("home.openGroup"),
   });
@@ -45,6 +47,7 @@ export function StudentHome() {
         }
       />
       {left && <LeftNote>{t("home.left.self")}</LeftNote>}
+      {today.isError && <QueryError kind={errorKind(today.error)} onRetry={today.refetch} />}
       {off.length > 0 && (
         <PageSection title={t("home.needsYou")}>
           <Attention items={off} />

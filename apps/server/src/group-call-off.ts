@@ -6,6 +6,7 @@ import {
   mayCallOff,
   nextMeeting,
   type PersonId,
+  runsGroup,
   type StudentGroup,
 } from "@school-os/contract";
 import { and, eq, gte, inArray } from "drizzle-orm";
@@ -63,8 +64,10 @@ async function family(db: SchoolDb, group: StudentGroup, today: string) {
 }
 
 /**
- * One message for each student, and one for each parent naming their own children in the group, so a
- * family with two there reads it once. `only`: the people who may get it.
+ * One message for each student, for each parent naming their own children in the group, so a family
+ * with two there reads it once, and for each other person who runs it, so no coach turns up to a
+ * practice the office called off. Not whoever pressed, unless their child is in it. `only`: the
+ * people who may get it.
  */
 async function tell(
   context: SignedIn,
@@ -95,8 +98,15 @@ async function tell(
     const set = sets.get(key) ?? { of, to: [] };
     sets.set(key, { ...set, to: [...set.to, parent] });
   }
+  const runners = await stillAtSchool(
+    db,
+    [...new Set([group.ownerId, ...group.staffIds])].filter(
+      (id) => id !== context.viewer.id && !parents.has(id),
+    ),
+    context.today,
+  );
   const notices: (NewNotice & { people: PersonId[] })[] = [
-    { of: [] as PersonId[], to: students },
+    { of: [] as PersonId[], to: [...students, ...runners] },
     ...sets.values(),
   ].flatMap(({ of, to }) => {
     const people = only ? to.filter((id) => only.has(id)) : to;
@@ -177,6 +187,8 @@ export const groupCallOff = {
         reason,
         back: false,
       });
+      // A coach who called it off knows too, so hears if someone else puts it back.
+      if (runsGroup(viewer.id, group)) told.push(viewer.id);
       await tx.insert(o).values({
         groupId: group.id,
         changeId: input.changeId,

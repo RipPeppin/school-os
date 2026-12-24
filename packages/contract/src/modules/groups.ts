@@ -190,8 +190,11 @@ export type CallOff = z.infer<typeof CallOff>;
 export const ListedGroup = StudentGroup.extend({
   /** The day of the next meeting that isn't called off (`nextMeeting`), in the school's time zone. */
   next: z.iso.date().nullable(),
-  /** The meetings from today on that are called off, soonest first (issue 964). */
-  calledOff: z.array(CallOff),
+  /**
+   * The meetings from today on that are called off, soonest first (issue 964). `over`: that
+   * meeting's time has passed by the school's clock, so it can no longer be put back.
+   */
+  calledOff: z.array(CallOff.extend({ over: z.boolean() })),
   /** The viewer's own children in it. */
   yourChildren: z.array(PersonId),
   /** The students in it whom the viewer teaches. */
@@ -340,7 +343,7 @@ export const groupsProcedures = {
       method: "POST",
       path: "/groups/{id}/call-off",
       summary:
-        "Call off one meeting and tell the students and the parents who get notices. Who runs the group or manages groups; logged (issue 964)",
+        "Call off one meeting and tell the students, the parents who get notices and the others who run the group. Who runs the group or manages groups; logged (issue 964)",
     })
     .errors({ FORBIDDEN: {}, NOT_FOUND: {}, BAD_REQUEST: apiErrors.BAD_REQUEST })
     .input(

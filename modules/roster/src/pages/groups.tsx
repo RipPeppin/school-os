@@ -596,7 +596,7 @@ function OneGroup({ groupId }: { groupId: string }) {
                   {c.reason}
                 </p>
               )}
-              {mayStop && (
+              {mayStop && !c.over && (
                 <Button
                   variant="outline"
                   size="sm"

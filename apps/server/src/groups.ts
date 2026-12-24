@@ -316,9 +316,12 @@ async function listed(context: SignedIn, where?: SQL) {
       ...v,
       next: nextMeeting(v.schedule, wallNow, daysOff(closed, off.get(v.id))),
       // Only days it still meets: a day dropped from its schedule since shows nothing.
-      calledOff: (off.get(v.id) ?? []).filter(
-        (c) => v.schedule !== null && meetsOn(v.schedule, c.date, closed),
-      ),
+      calledOff: (off.get(v.id) ?? []).flatMap((c) => {
+        const { schedule } = v;
+        if (!schedule || !meetsOn(schedule, c.date, closed)) return [];
+        const day = { ...schedule, startsOn: c.date, endsOn: c.date };
+        return [{ ...c, over: nextMeeting(day, wallNow, closed) !== c.date }];
+      }),
       yourChildren: v.studentIds.filter((id) => mine.has(id)),
       yourStudents: v.studentIds.filter((id) =>
         (classes.get(id) ?? []).some((section) => facts.teaches.has(section)),

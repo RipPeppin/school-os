@@ -48,11 +48,11 @@ For the people who run a group, private groups too, and people with **Make and c
 3. If you like, type why. Families and students see it, so don't name anyone.
 4. Tap **Call it off**.
 
-The students and the parents who get notices get a message right away. A family with two children in the group gets one. The other weeks stay the same. No attendance is asked for that day, and marks already taken are kept.
+The students, the parents who get notices and the other people who run the group get a message right away, so a coach hears when the office calls off a practice. A family with two children in the group gets one. The other weeks stay the same. No attendance is asked for that day, and marks already taken are kept.
 
 The day then shows as called off on the group's page, on Calendar and in calendar feeds on phones. Some phone calendars take a few hours to update, and some hide a called-off event. That day, **Home** tells families and students that the group is off.
 
-If the meeting happens after all, tap **It is on after all** on the group's page. The people who were told it was off get a message.
+If the meeting happens after all, tap **It is on after all** on the group's page. The people who were told it was off get a message, and so does a coach who called it off when someone else puts it back.
 
 In a private group, the email and phone alert don't name the group. For any group, the reason and children's names show only in the app.
 

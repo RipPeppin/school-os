@@ -977,7 +977,11 @@ test("the coach calls off today's meeting, its family and student see that, and 
   const callOff = coach.getByRole("button", { name: "Call off this meeting" });
   const dialog = coach.getByRole("dialog", { name: `Call off a meeting of ${group}` });
   await callOff.click();
-  await expect(dialog.getByText("1 family and the students get a message now.")).toBeVisible();
+  await expect(
+    dialog.getByText(
+      "The students, 1 family and anyone else who runs the group get a message now.",
+    ),
+  ).toBeVisible();
   await dialog.getByLabel("Why? (optional)").fill(reason);
   await coach.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
@@ -986,7 +990,7 @@ test("the coach calls off today's meeting, its family and student see that, and 
   await expect(dialog.getByLabel("Why? (optional)")).toHaveValue(reason);
   await dialog.getByRole("button", { name: "Call it off" }).click();
   await expect(dialog).toHaveCount(0);
-  await expect(coach.getByText("Called off. Families and students get a message.")).toBeVisible();
+  await expect(coach.getByText("Called off. Messages are on their way.")).toBeVisible();
   const offList = (page: Page) => page.getByRole("list", { name: "Called-off meetings" });
   await expect(offList(coach)).toContainText("Not meeting today");
   await expect(offList(coach)).toContainText(reason);
