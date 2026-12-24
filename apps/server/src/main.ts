@@ -14,6 +14,7 @@ import {
   schoolById,
 } from "./db/index.ts";
 import { tellHost } from "./feedback.ts";
+import { sendGroupMessages } from "./groups.ts";
 import { deliverDue } from "./staff-hub/scheduled.ts";
 import { indexAttachments } from "./attachment-text.ts";
 import { runMemo } from "./memo-schedule.ts";
@@ -149,6 +150,13 @@ async function deliverStaffMessages() {
       await runMemo(await schoolById(id), notifications);
     } catch (error) {
       log.error("weekly memo sweep failed", { schoolId: id, error: errorKind(error) });
+    }
+    try {
+      // A new group member's family hears a couple of minutes after they were added.
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      await sendGroupMessages(await schoolById(id), notifications);
+    } catch (error) {
+      log.error("group message sweep failed", { schoolId: id, error: errorKind(error) });
     }
   }
 }

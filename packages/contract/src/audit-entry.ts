@@ -97,6 +97,16 @@ export const AuditEntry = z.discriminatedUnion("action", [
     after: StudentGroup,
   }),
   AuditBase.extend({ action: z.literal("group.deleted"), before: StudentGroup }),
+  /** Who was added to and removed from a group (issue 963); the subject is the group. */
+  AuditBase.extend({
+    action: z.literal("group.students"),
+    name: z.string(),
+    added: z.array(PersonId),
+    removed: z.array(PersonId),
+  }),
+  AuditBase.extend({ action: z.literal("group.restored"), after: StudentGroup }),
+  /** The school's switch for whether those who run an open group change its students. */
+  AuditBase.extend({ action: z.literal("groupRunners.allowed"), allowed: z.boolean() }),
   /** The school's group kinds changed; the subject is the school. */
   AuditBase.extend({
     action: z.literal("groupKinds.saved"),

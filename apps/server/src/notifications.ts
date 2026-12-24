@@ -64,7 +64,9 @@ export type NewNotice = {
   title: string;
   body: string;
   /** The same notice in other languages; each recipient gets the one for their language (ADR 0011). */
-  translations?: Partial<Record<Language, { title: string; body: string }>>;
+  translations?: Partial<Record<Language, { title: string; body: string; outside?: Outside }>>;
+  /** What email and push say instead, when the notice itself would tell a lock screen too much. */
+  outside?: Outside;
   /** The app page the email's sign-in link opens; the home page when not set. */
   path?: string;
   /** Goes to every guardian whatever their settings, and by SMS as well (issue 23). */
@@ -74,10 +76,14 @@ export type NewNotice = {
   guardiansOf?: PersonId[];
 };
 
+type Outside = { title: string; body: string };
+
 export type Notifications = ReturnType<typeof createNotifications>;
 
-const pick = (n: NewNotice, language: Language | null | undefined) =>
-  (language && n.translations?.[language]) || { title: n.title, body: n.body };
+const pick = (n: NewNotice, language: Language | null | undefined) => {
+  const { title, body, outside } = (language && n.translations?.[language]) || n;
+  return { title, body, outsideTitle: outside?.title, outsideBody: outside?.body };
+};
 
 /** How many notices the inbox returns. shortcut: older ones aren't reachable; add paging if people need them. */
 export const INBOX_LIMIT = 200;
@@ -323,6 +329,8 @@ export function createNotifications(deps: {
             outcome satisfies never;
         }
       }
+      // What a lock screen may show: the notice itself unless it says to send something plainer.
+      const out = { title: n.outsideTitle ?? n.title, body: n.outsideBody ?? n.body };
       if (row.email && !done.has("email")) {
         const to = row.email;
         try {
@@ -330,8 +338,8 @@ export function createNotifications(deps: {
           if (await stands()) {
             await deps.email({
               to,
-              subject: n.title,
-              text: `${n.body}\n\nOpen it in the school app: ${link}\n`,
+              subject: out.title,
+              text: `${out.body}\n\nOpen it in the school app: ${link}\n`,
             });
             await log("email", "sent");
           }
@@ -347,7 +355,7 @@ export function createNotifications(deps: {
           .from(pushSubscription)
           .where(eq(pushSubscription.personId, n.recipientId));
         const subs = devices.length && (await stands()) ? devices : [];
-        const payload = JSON.stringify({ title: n.title, body: n.body, noticeId });
+        const payload = JSON.stringify({ ...out, noticeId });
         const results = await Promise.allSettled(subs.map((sub) => push(sub, payload)));
         const errors = results.flatMap((r) => (r.status === "rejected" ? [r.reason] : []));
         // The push service says a device unsubscribed: forget it rather than retry it forever.

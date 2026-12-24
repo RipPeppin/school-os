@@ -121,6 +121,8 @@ export const school = pgTable("school", {
     .default([...DEFAULT_GROUP_KINDS]),
   /** May groups take attendance (issue 511)? Off until the school turns it on. */
   groupAttendance: boolean("group_attendance").notNull().default(false),
+  /** May those who run an open group change its students (issue 963)? The owner's default: yes. */
+  groupRunnersChange: boolean("group_runners_change").notNull().default(true),
   /** The interface languages this school offers (pull request 113); with one, the language switch is hidden. */
   languages: language().array().$type<School["languages"]>().notNull().default(["en", "ar"]),
   /** The language for people who haven't chosen one; one of `languages`. */
@@ -558,6 +560,9 @@ export const notice = pgTable(
     emergency: boolean().notNull().default(false),
     /** The app page its email link opens; null is the home page (issue 790). */
     path: text(),
+    /** What leaves the app (email, push) instead of the title and body, so a lock screen says nothing (issue 963). */
+    outsideTitle: text("outside_title"),
+    outsideBody: text("outside_body"),
     createdAt: timestamp("created_at", { withTimezone: true, mode: "string" })
       .notNull()
       .defaultNow(),
@@ -1222,6 +1227,38 @@ export const studentGroup = pgTable(
     ),
   ],
 );
+
+/**
+ * The last change to one student's place in one group (issue 963): Undo reverts only a change nobody
+ * has made over since, and the message to a new family waits until `notifyAt`. No foreign key: it
+ * outlives a deleted group, which Undo brings back.
+ */
+export const groupStudentChange = pgTable(
+  "group_student_change",
+  {
+    groupId: text("group_id").notNull(),
+    studentId: text("student_id")
+      .$type<PersonId>()
+      .notNull()
+      .references(() => person.id),
+    schoolId: schoolId(),
+    changeId: text("change_id").notNull(),
+    /** When the family's message goes; null when none waits. */
+    notifyAt: timestamp("notify_at", { withTimezone: true, mode: "string" }),
+    /** When it went; null until then. */
+    toldAt: timestamp("told_at", { withTimezone: true, mode: "string" }),
+  },
+  (t) => [primaryKey({ columns: [t.groupId, t.studentId] }), index().on(t.notifyAt)],
+);
+
+/** A deleted group as it was, with its nicknames, so Undo brings it back exactly (issue 963). */
+export const deletedGroup = pgTable("deleted_group", {
+  id: text().primaryKey(),
+  schoolId: schoolId(),
+  group: jsonb().$type<typeof studentGroup.$inferSelect>().notNull(),
+  aliases: jsonb().$type<Record<string, unknown>[]>().notNull(),
+  deletedAt: timestamp("deleted_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
+});
 
 /** A nickname never grants access. Only an approved, current name participates in lookup. */
 export const nameAlias = pgTable(

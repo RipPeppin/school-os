@@ -276,6 +276,14 @@ export const shell = {
       "Nothing was saved: this quarter is closed, and your school doesn't let you change its grades.",
     categoryInUse:
       "Nothing was saved: a category you removed has assignments. Close this and open it again to see how many, and move them to another category first.",
+    groupKindUnknown: "Nothing was saved: that kind of group is gone. Choose another kind.",
+    groupStudentsOnly: "Nothing was saved: only students who are at the school can join a group.",
+    groupStaffOnly: "Nothing was saved: only staff can run a group.",
+    groupKindInUse: "Nothing was saved: groups still use a kind you removed.",
+    groupKindNames: "Nothing was saved: give each kind its own name.",
+    groupAttendanceOff: "Nothing was saved: the school has turned off attendance for groups.",
+    groupStudentNotYours:
+      "Nothing was saved: you can't add or remove one of these students. Throw away your changes and choose again.",
     recordChanged:
       "This changed after you opened it. Someone else may have changed it, or you in another tab, or your last save may have gone through after all. Nothing was saved just now, and your changes are still here.",
     unauthorized: "You're signed out. Sign in again.",

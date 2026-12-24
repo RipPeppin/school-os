@@ -231,8 +231,8 @@ function useRefreshGroups() {
 
 export function useSaveGroup() {
   const api = useApi();
-  const onSuccess = useRefreshGroups();
-  return useMutation(api.groups.save.mutationOptions({ onSuccess }));
+  const onSettled = useRefreshGroups();
+  return useMutation(api.groups.save.mutationOptions({ onSettled }));
 }
 
 export function useDeleteGroup() {
@@ -248,6 +248,38 @@ export function useSaveGroupKinds() {
   const api = useApi();
   const onSuccess = useRefreshGroups();
   return useMutation(api.groups.saveKinds.mutationOptions({ onSuccess }));
+}
+
+/** The students the viewer may choose for a group's "Who is in it?" (issue 963). */
+export function useGroupCandidates(id: string) {
+  const api = useApi();
+  return useQuery(api.groups.candidates.queryOptions({ input: { id } }));
+}
+
+// Refreshed after a refusal or a lost answer too: the save may have gone through.
+export function useChangeStudents() {
+  const api = useApi();
+  const onSettled = useRefreshGroups();
+  return useMutation(api.groups.changeStudents.mutationOptions({ onSettled }));
+}
+
+export function useUndoStudents() {
+  const api = useApi();
+  const onSettled = useRefreshGroups();
+  return useMutation(api.groups.undoStudents.mutationOptions({ onSettled }));
+}
+
+export function useRestoreGroup() {
+  const api = useApi();
+  const onSettled = useRefreshGroups();
+  return useMutation(api.groups.restore.mutationOptions({ onSettled }));
+}
+
+/** The school's switch for whether those who run an open group change its students (issue 963). */
+export function useAllowGroupRunners() {
+  const api = useApi();
+  const onSuccess = useRefreshGroups();
+  return useMutation(api.groups.allowRunners.mutationOptions({ onSuccess }));
 }
 
 /** The school's switch for attendance in groups (issue 511). */
