@@ -64,7 +64,7 @@ describeServer("importing students and families", () => {
     const header = COLUMNS.join(",");
     const parent = "Rima,Sabbagh,rima.s@example.com,";
     await upload(header, [`N-1,Nabil,Sabbagh,3,${parent}`, `N-2,Lina,Sabbagh,5,${parent}`]);
-    await findText("2 students are ready to import");
+    await findText("2 rows are ready to import");
     await fakeSchool(DEMO.principal).client.imports.commit({
       csv: [header, `OTHER-1,Nabil,Sabbagh,3,${parent}`].join("\n"),
       decisions: {},
@@ -93,12 +93,12 @@ describeServer("importing students and families", () => {
     await choose("Grade", "Year");
     expect(queryText("Still to choose")).toBe(false);
     await click(await findButton("Continue"));
-    await findText("2 students are ready to import");
+    await findText("2 rows are ready to import");
 
     // The same columns next time go straight to the review.
     await click(await findButton("Choose another file"));
     await upload(header);
-    await findText("2 students are ready to import");
+    await findText("2 rows are ready to import");
   });
 
   it("reads a file whose header row ends in a comma", async () => {
@@ -107,7 +107,7 @@ describeServer("importing students and families", () => {
       `${COLUMNS.join(",")},`,
       ROWS.map((r) => `${r},`),
     );
-    await findText("2 students are ready to import");
+    await findText("2 rows are ready to import");
     expect(queryText("Match the columns")).toBe(false);
   });
 });
