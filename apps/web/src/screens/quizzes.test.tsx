@@ -36,8 +36,8 @@ describeServer("the quiz builder", () => {
     await renderApp(`/classes/${sectionId}/assignments/${assignmentId}/questions`, school);
 
     await findText(`Question ${count}`);
-    expect(buttons("Move question 1 up")[0]?.hasAttribute("disabled")).toBe(true);
-    expect(buttons(`Move question ${count} down`)[0]?.hasAttribute("disabled")).toBe(true);
+    expect((await findButton("Move question 1 up")).hasAttribute("disabled")).toBe(true);
+    expect((await findButton(`Move question ${count} down`)).hasAttribute("disabled")).toBe(true);
 
     await click(await findButton("Add a question"));
     await findText(`Question ${count + 1}`);
