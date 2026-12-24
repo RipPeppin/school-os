@@ -140,45 +140,73 @@ test("gradebook: Enter saves a score and moves down the column", async ({ page }
   await expect(first).toHaveAttribute("data-saving", "false");
 });
 
+/** The gradebook with every column held, without holding work other tests read. */
+async function heldGradebook(page: Page, language = "en") {
+  await page.route("**/rpc/gradebook/section*", async (route) => {
+    const response = await route.fetch();
+    const body: { json: { lineItems: { id: string }[]; held: string[] } } = await response.json();
+    body.json.held = body.json.lineItems.map((li) => li.id);
+    await route.fulfill({ response, json: body });
+  });
+  await gradebook(page, language);
+}
+
 for (const { name, width, language, text } of [
   { name: "a phone", width: 375, language: "en", text: 100 },
   { name: "a phone in Arabic", width: 375, language: "ar", text: 100 },
   { name: "a phone with large text", width: 375, language: "en", text: 200 },
+  { name: "a tablet", width: 800, language: "en", text: 100 },
+  { name: "a tablet in Arabic", width: 800, language: "ar", text: 100 },
   { name: "a small computer", width: 1000, language: "en", text: 100 },
   { name: "a computer in Arabic", width: 1280, language: "ar", text: 100 },
 ] as const)
-  test(`gradebook on ${name}: focus never stops behind the pinned names`, async ({ page }) => {
-    await page.setViewportSize({ width, height: 800 });
-    // Every column held, without holding work other tests read.
-    await page.route("**/rpc/gradebook/section*", async (route) => {
-      const response = await route.fetch();
-      const body: { json: { lineItems: { id: string }[]; held: string[] } } = await response.json();
-      body.json.held = body.json.lineItems.map((li) => li.id);
-      await route.fulfill({ response, json: body });
-    });
-    await gradebook(page, language);
+  test(`gradebook on ${name}: focus stays between the pinned names and the far edge`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await heldGradebook(page, language);
     await page.addStyleTag({ content: `html { font-size: ${text}% }` });
     if (text === 200) await expect(page.locator("html")).toHaveAttribute("data-large-text", "");
-    /** How much of what has the focus is behind the names, in pixels. */
+    /** How much of what has the focus is behind the names or past the far edge, in pixels. */
     const covered = () =>
       page.evaluate(() => {
         const names = document.querySelector("thead th")?.getBoundingClientRect();
+        const grid = document.querySelector("table")?.parentElement?.getBoundingClientRect();
         const box = document.activeElement?.getBoundingClientRect();
-        if (!names || !box) throw new Error("no focus or no names");
-        return document.dir === "rtl" ? box.right - names.left : names.right - box.left;
+        if (!names || !grid || !box) throw new Error("no focus, names or grid");
+        return document.dir === "rtl"
+          ? Math.max(box.right - names.left, grid.left - box.left)
+          : Math.max(names.right - box.left, box.right - grid.right);
+      });
+    /** How far down the page has scrolled, in whichever element scrolls. */
+    const down = () =>
+      page.locator("table").evaluate((el) => {
+        let sum = 0;
+        for (let at: Element | null = el; at; at = at.parentElement) sum += at.scrollTop;
+        return sum;
       });
     const links = page.locator("thead th a");
     const cells = page.locator('[data-cell^="0:"]');
     for (const row of [links, cells]) {
       const count = await row.count();
       expect(count).toBeGreaterThan(5);
-      await row.last().focus();
-      for (let i = count - 2; i >= 0; i--) {
-        await page.keyboard.press("Shift+Tab");
-        await expect(row.nth(i)).toBeFocused();
-        // With large text a score's box is a little wider than the room beside the names.
-        expect(await covered(), `column ${i + 1}`).toBeLessThanOrEqual(text === 200 ? 8 : 1);
-      }
+      await row.first().focus();
+      const top = await down();
+      const forward = Array.from({ length: count - 1 }, (_, i) => i + 1);
+      const back = forward.map((i) => i - 1).reverse();
+      for (const [key, stops] of [
+        ["Tab", forward],
+        ["Shift+Tab", back],
+      ] as const)
+        for (const i of stops) {
+          await page.keyboard.press(key);
+          await expect(row.nth(i)).toBeFocused();
+          // With large text a score's box is a little wider than the room beside the names.
+          expect
+            .soft(await covered(), `${key} to column ${i + 1}`)
+            .toBeLessThanOrEqual(text === 200 && row === cells ? 8 : 1);
+          expect(await down(), `${key} to column ${i + 1}`).toBe(top);
+        }
     }
     // Down the column, the scores stay where they are.
     await cells.nth(2).focus();
@@ -188,6 +216,42 @@ for (const { name, width, language, text } of [
     await expect(page.locator('[data-cell="1:2"]')).toBeFocused();
     expect(await scrolled()).toBe(before);
   });
+
+test.describe("gradebook by pointer", () => {
+  test.use({ hasTouch: true, viewport: { width: 800, height: 900 } });
+  for (const language of ["en", "ar"])
+    for (const edge of ["names", "far edge"])
+      for (const pointer of ["mouse", "touchscreen"] as const)
+        test(`a ${pointer} press on a posting link half past the ${edge} follows it (${language})`, async ({
+          page,
+        }) => {
+          await heldGradebook(page, language);
+          const link = page.locator("thead th a").nth(3);
+          const href = (await link.getAttribute("href")) ?? "no link";
+          // Leaves 16 px of the link in view, and gives the middle of those.
+          const at = await link.evaluate((el, atNames) => {
+            const grid = el.closest("table")?.parentElement;
+            const names = document.querySelector("thead th")?.getBoundingClientRect();
+            if (!grid || !names) throw new Error("no grid");
+            const rtl = document.dir === "rtl";
+            const fromLeft = atNames !== rtl;
+            const room = grid.getBoundingClientRect();
+            const line = atNames ? (rtl ? names.left : names.right) : rtl ? room.left : room.right;
+            const box = el.getBoundingClientRect();
+            grid.scrollLeft += fromLeft ? box.right - line - 16 : box.left - line + 16;
+            const now = el.getBoundingClientRect();
+            return {
+              shown: fromLeft ? now.right - line : line - now.left,
+              x: fromLeft ? line + 8 : line - 8,
+              y: now.top + now.height / 2,
+            };
+          }, edge === "names");
+          expect(Math.abs(at.shown - 16)).toBeLessThan(2);
+          if (pointer === "mouse") await page.mouse.click(at.x, at.y, { delay: 100 });
+          else await page.touchscreen.tap(at.x, at.y);
+          await expect(page).toHaveURL(new RegExp(`${href}$`));
+        });
+});
 
 test("fast grading: Ctrl+Enter saves and moves to the next student", async ({ page }) => {
   await open(page, teacher);

@@ -36,9 +36,8 @@ type Book = {
   dueDates: DueDate[];
 };
 
-// Stays in view while the scores scroll. The scroller's `scroll-ps` keeps what gets the focus out from
-// behind it: as wide as this, and a link wider where there is room, because Chrome doesn't scroll for a
-// link that is partly in view. With large text on a phone this is narrower, to leave the scores room.
+// Stays in view while the scores scroll. The scroller's `scroll-ps` is as wide, so what gets the focus
+// stops beside it, not behind it. With large text on a phone it is narrower, to leave the scores room.
 const nameColumn =
   "sticky start-0 z-10 bg-card p-3 text-start font-medium large-text:max-w-[45vw] large-text:min-w-[45vw] large-text:px-2 large-text:wrap-anywhere";
 
@@ -80,7 +79,7 @@ export function GradebookGrid({
   }
 
   return (
-    <div className="scroll-ps-40 sm:scroll-ps-60 overflow-x-auto rounded-xl border bg-card large-text:scroll-ps-[45vw]">
+    <div className="scroll-ps-40 overflow-x-auto rounded-xl border bg-card large-text:scroll-ps-[45vw]">
       <table ref={grid} className="w-full border-collapse text-sm">
         <caption className="sr-only">{t("classes.gradebook.caption")}</caption>
         <thead>
@@ -117,6 +116,11 @@ export function GradebookGrid({
                       <Link
                         to="/classes/$sectionId/assignments/$assignmentId"
                         params={{ sectionId: book.section.id, assignmentId: item.id }}
+                        // Chrome doesn't scroll for a link that is partly in view. A press still lands:
+                        // "nearest" only brings in the rest of the link under the pointer.
+                        onFocus={(e) =>
+                          e.currentTarget.scrollIntoView({ inline: "nearest", block: "nearest" })
+                        }
                         className="flex min-h-6 w-fit items-center rounded-sm font-medium text-primary underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring max-sm:min-h-11"
                       >
                         {t("work.post")}
