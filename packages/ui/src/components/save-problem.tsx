@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { changedVersion, errorKind } from "@school-os/contract";
 import { Button } from "@school-os/ui/components/button";
@@ -139,14 +139,15 @@ export function SaveProblem({
   note?: ReactNode;
 }) {
   const { t } = useTranslation();
+  const id = useId();
   const box = { tabIndex: -1, ref: focus, className: "rounded-lg outline-none" };
   if (!of.problem) return null;
   const { kind, isNew, theirs, saveMine } = of.problem;
   if (kind === "recordChanged")
     return (
-      <div key={kind} {...box} role="group" aria-labelledby="save-problem">
+      <div key={kind} {...box} role="group" aria-labelledby={id}>
         <div className="flex flex-col items-start gap-3 rounded-lg border p-3">
-          <div id="save-problem" className="flex flex-col gap-2">
+          <div id={id} className="flex flex-col gap-2">
             <ErrorText>{t("errors.recordChanged")}</ErrorText>
             <p className="text-sm">{t("saveProblem.lost")}</p>
             {note && <p className="text-sm font-medium">{note}</p>}

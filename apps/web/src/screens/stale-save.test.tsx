@@ -144,7 +144,7 @@ describeServer("an editor opened before someone else's change", () => {
     const { id } = await groups.save({
       name: "Readers",
       kindId: "activity",
-      ownerId: DEMO.principal as never,
+      ownerId: DEMO.principal,
       staffIds: [],
       studentIds: [],
       schedule: null,

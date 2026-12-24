@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
 // The "someone else changed this" module (issue 983) through its interface. No i18next instance, so
 // t() answers with the key: the words are read on the real screens (stale-save.test.tsx).
+// oxlint-disable-next-line no-restricted-imports -- the module reads the server's refusal, so a test makes one
 import { ORPCError } from "@orpc/client";
-import { act } from "react";
+import { act, useEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { SaveProblem, useVersionedSave } from "@school-os/ui/components/save-problem";
@@ -38,7 +39,7 @@ const send = vi.fn<(version: string | undefined) => void>();
 const reopen = vi.fn<(theirs: string) => void>();
 
 function Editor({ opened = "1", error = null, saving = false, load }: Props) {
-  module = useVersionedSave<string>({
+  const versioned = useVersionedSave<string>({
     opened,
     error,
     saving,
@@ -46,7 +47,10 @@ function Editor({ opened = "1", error = null, saving = false, load }: Props) {
     reopen,
     send,
   });
-  return <SaveProblem of={module} refused="refused" />;
+  useEffect(() => {
+    module = versioned;
+  });
+  return <SaveProblem of={versioned} refused="refused" />;
 }
 const render = (props: Props = {}) => act(async () => root.render(<Editor {...props} />));
 const press = (name: string) =>
@@ -92,15 +96,15 @@ it("does not save while a save runs", async () => {
 });
 
 it("loads theirs, blocking saves meanwhile, and says when that fails", async () => {
-  let fail = (_: unknown) => {};
-  const load = () => new Promise<string>((_, reject) => (fail = reject));
+  const theirs = Promise.withResolvers<string>();
+  const load = () => theirs.promise;
   await render({ error: refused("2"), load });
   await press(THEIRS);
   expect(module.loading).toBe(true);
   await press(MINE);
   await act(async () => module.save());
   expect(send).not.toHaveBeenCalled();
-  await act(async () => fail(new TypeError("Failed to fetch")));
+  await act(async () => theirs.reject(new TypeError("Failed to fetch")));
   expect(container.textContent).toContain("saveProblem.loadFailed");
   expect(reopen).not.toHaveBeenCalled();
   await render({ error: refused("2") });
@@ -125,11 +129,11 @@ it.each([
 });
 
 it("does not start a closed editor again", async () => {
-  let answer = (_: string) => {};
-  const load = () => new Promise<string>((resolve) => (answer = resolve));
+  const theirs = Promise.withResolvers<string>();
+  const load = () => theirs.promise;
   await render({ error: refused("2"), load });
   await press(THEIRS);
   await act(async () => root.render(null));
-  await act(async () => answer("late"));
+  await act(async () => theirs.resolve("late"));
   expect(reopen).not.toHaveBeenCalled();
 });
