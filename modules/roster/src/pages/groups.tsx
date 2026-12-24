@@ -851,12 +851,20 @@ function KindsForm({
   );
   const ids = useId();
   // A starting kind shows in the reader's language; saved unchanged, it keeps its stored name.
-  const [rows, setRows] = useState(opened.kinds.map((k) => ({ ...k, name: kindName(k) })));
+  const asShown = (list: GroupKind[]) => list.map((k) => ({ ...k, name: kindName(k) }));
+  // The list the boxes were filled from. A later refresh mustn't change what a name in them means.
+  const [filled, setFilled] = useState(opened.kinds);
+  const [typed, setRows] = useState(() => asShown(opened.kinds));
+  // A kind someone else put a group in can't be left out, so it shows here too.
+  const missing = kinds.filter(
+    (k) => groups.some((g) => g.kindId === k.id) && !typed.some((r) => r.id === k.id),
+  );
+  const rows = [...typed, ...asShown(missing)];
   const [problem, setProblem] = useState<string>();
   const words = (list: GroupKind[]) =>
     JSON.stringify(list.map((k) => [k.id, k.name.trim(), k.private]));
-  const edited = kindsToSave(rows, kinds, kindName, shownIn);
-  const unsaved = edited.kind !== "ok" || words(edited.kinds) !== words(kinds);
+  const edited = kindsToSave(rows, filled, kindName, shownIn);
+  const unsaved = edited.kind !== "ok" || words(edited.kinds) !== words(filled);
   // Asks before a link, the back button, a reload or a closed tab drops the changes.
   const leaving = useBlocker({
     shouldBlockFn: () => unsaved,
@@ -869,7 +877,7 @@ function KindsForm({
   };
 
   const send = (version: string | undefined) => {
-    const out = kindsToSave(rows, kinds, kindName, shownIn);
+    const out = kindsToSave(rows, filled, kindName, shownIn);
     if (out.kind !== "ok") {
       setProblem(t(out.kind === "noName" ? "groups.kindNameNeeded" : "groups.kindNameTaken"));
       return;
@@ -879,6 +887,7 @@ function KindsForm({
       {
         onSuccess: (saved) => {
           versioned.saved(saved.version);
+          setFilled(saved.kinds);
           toast.add({ title: t("groups.kindsSaved"), type: "success" });
         },
       },

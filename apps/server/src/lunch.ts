@@ -254,13 +254,21 @@ export const lunch = {
         .values({ startsOn, schoolId, ...week })
         .onConflictDoUpdate({ target: t.lunchWeek.startsOn, set: week });
       const before = await tx.select().from(o).where(eq(o.startsOn, startsOn));
-      const kept = new Map(input.options.flatMap((x) => (x.id ? [[x.id, x]] : [])));
+      const ids = input.options.flatMap((x) => (x.id ? [x.id] : []));
       // An id sent twice would make the one upsert below fail.
-      if (
-        kept.size < input.options.filter((x) => x.id).length ||
-        [...kept.keys()].some((id) => !before.some((b) => b.id === id))
-      )
-        throw new ORPCError("BAD_REQUEST");
+      if (new Set(ids).size < ids.length) throw new ORPCError("BAD_REQUEST");
+      const unknown = ids.filter((id) => !before.some((b) => b.id === id));
+      if (unknown.length) {
+        // With a version, an id no week has is a meal someone removed since: it is added again.
+        const elsewhere =
+          version === undefined ||
+          (await tx.select({ id: o.id }).from(o).where(inArray(o.id, unknown)).limit(1)).length > 0;
+        if (elsewhere) throw new ORPCError("BAD_REQUEST");
+      }
+      const options = input.options.map(({ id, ...meal }) =>
+        id && !unknown.includes(id) ? { ...meal, id } : meal,
+      );
+      const kept = new Map(options.flatMap((x) => ("id" in x ? [[x.id, x]] : [])));
       // Removing an option, or moving it to another day, would lose or misplace someone's order.
       const touched = before.filter((b) => kept.get(b.id)?.date !== b.date).map((b) => b.id);
       if (touched.length) {
@@ -274,12 +282,12 @@ export const lunch = {
         if (gone.length) await tx.delete(o).where(inArray(o.id, gone));
       }
       // Every kept id belongs to this week (checked above), so one upsert updates or adds each.
-      if (input.options.length)
+      if (options.length)
         await tx
           .insert(o)
           .values(
-            input.options.map((x) => ({
-              id: x.id ?? `lunch-${crypto.randomUUID()}`,
+            options.map((x) => ({
+              id: "id" in x ? x.id : `lunch-${crypto.randomUUID()}`,
               schoolId,
               startsOn,
               date: x.date,

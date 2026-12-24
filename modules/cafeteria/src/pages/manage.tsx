@@ -216,6 +216,10 @@ function WeekEditor({
   const ids = useId();
   const [startsOn, setStartsOn] = useState(week.startsOn);
   const [rows, setRows] = useState(() => toRows(week));
+  // A version is of the week on one date: a new week's date may be moved to another.
+  const [read, setRead] = useState({ startsOn: week.startsOn, version: week.version ?? "" });
+  // A week not there yet has none.
+  const version = read.startsOn === startsOn ? read.version : "";
   const [added, setAdded] = useState(0);
   const lastDay = addDays(startsOn, 6);
   const caterers = [...new Set(rows.map((r) => r.caterer).filter(Boolean))];
@@ -223,8 +227,8 @@ function WeekEditor({
     setRows((rs) => rs.map((r) => (r.key === key ? { ...r, ...patch } : r)));
 
   const versioned = useVersionedSave({
-    // A week not there yet has none.
-    opened: week.version ?? "",
+    opened: version,
+    kept: [version, (now) => setRead({ startsOn, version: now })],
     error: save.error,
     saving: save.isPending,
     load: () => loadWeek(startsOn),
@@ -281,7 +285,11 @@ function WeekEditor({
                   type="date"
                   required
                   value={startsOn}
-                  onChange={(e) => setStartsOn(e.target.value)}
+                  onChange={(e) => {
+                    setStartsOn(e.target.value);
+                    // A refusal was about the other date.
+                    save.reset();
+                  }}
                 />
               </Field>
             )}

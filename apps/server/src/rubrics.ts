@@ -14,6 +14,7 @@ import {
   lockWork,
   lockWorkToChange,
   refuseAfterLeaving,
+  savesGrading,
   setLineItemPoints,
 } from "./gradebook.ts";
 import { contentsVersion, NONE, refuseStaleList } from "./versions.ts";
@@ -38,7 +39,7 @@ export const rubrics = {
       await can.readWork(context, row.sectionId);
       const rubric = await rubricOf(db, row.id);
       // Only for those who may save over it.
-      if (!rubric || !(await can.editsWork(context, row.sectionId))) return { rubric, picks: null };
+      if (!rubric || !(await savesGrading(context, row))) return { rubric, picks: null };
       return { rubric: { ...rubric, version: versionOfRubric(rubric.criteria) }, picks: null };
     }
     const view = await can.studentWork(context, studentId);
@@ -72,13 +73,14 @@ export const rubrics = {
     return db.transaction(async (tx) => {
       // Saves of one assignment's rubric take turns; assessments wait for the rubric row.
       const row = await lockWorkToChange(tx, found.id);
+      // Before the comparison: who may not change a closed quarter is told that, and no version.
+      await guardClosed(tx, grader, row.sectionId, row.gradingPeriodId);
       const mine = versionOfRubric(criteria);
       if (version !== undefined) {
         const now = versionOfRubric((await rubricOf(tx, row.id))?.criteria);
         refuseStaleList({ version: now, contents: now }, mine, version);
       }
       if (criteria.length === 0) {
-        await guardClosed(tx, grader, row.sectionId, row.gradingPeriodId);
         // Its picks go with it.
         await tx.delete(t.rubric).where(eq(t.rubric.lineItemId, row.id));
         return null;

@@ -34,6 +34,8 @@ import {
   lineItemFor,
   lockWork,
   lockWorkToChange,
+  guardClosed,
+  savesGrading,
   recordQuizScore,
   refuseAfterLeaving,
   resultOf,
@@ -197,7 +199,7 @@ export const quizzes = {
     await can.readWork(context, row.sectionId);
     const quiz = await quizOf(context.db, row.id);
     // Only for those who may save over it.
-    if (!quiz || !(await can.editsWork(context, row.sectionId))) return quiz;
+    if (!quiz || !(await savesGrading(context, row))) return quiz;
     return { ...quiz, version: versionOfQuiz(quiz) };
   }),
 
@@ -219,6 +221,8 @@ export const quizzes = {
     return db.transaction(async (tx) => {
       // Saves of one quiz take turns.
       const row = await lockWorkToChange(tx, found.id);
+      // Before the comparison: who may not change a closed quarter is told that, and no version.
+      await guardClosed(tx, grader, row.sectionId, row.gradingPeriodId);
       const mine = contentsVersion(fields);
       if (version !== undefined) {
         const stored = await quizOf(tx, row.id);

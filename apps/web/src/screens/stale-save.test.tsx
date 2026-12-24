@@ -16,6 +16,8 @@ import {
   type,
   waitFor,
 } from "../testing/app.tsx";
+import { groups as arGroups } from "../locales/ar/groups.ts";
+import { saveProblem as arSaveProblem } from "../locales/ar/saveProblem.ts";
 
 // The quiz, rubric, lunch week and group editors, opened before someone else's change (issue 983).
 const sectionId = SectionId.parse("section-49");
@@ -136,6 +138,94 @@ describeServer("an editor opened before someone else's change", () => {
     await gone();
     expect((await field("input[name=deadline]")).value).toBe(`${week.startsOn}T07:00`);
     expect((await meal()).value).not.toBe("My soup");
+  });
+
+  it("lunch week: save mine adds again a meal someone else removed", async () => {
+    const school = fakeSchool(DEMO.office);
+    const { lunch } = school.client;
+    const stored = async () => (await lunch.menus({})).weeks[0]!;
+    const before = await stored();
+    await lunch.saveWeek({
+      ...before,
+      options: [
+        ...before.options,
+        { date: before.startsOn, name: "Added soup", caterer: "Cafe", priceCents: 500 },
+      ],
+      version: undefined,
+    });
+    await renderApp("/lunch/manage", school);
+    await findField("Meal");
+    const opened = await stored();
+    await lunch.saveWeek({
+      ...opened,
+      options: opened.options.filter((o) => o.name !== "Added soup"),
+      version: undefined,
+    });
+    for (const price of document.querySelectorAll("input[type=number]"))
+      price.setAttribute("step", "any");
+    await press("Save menu");
+    await findText(CHANGED);
+    await press(MINE);
+    await gone();
+    await waitFor(
+      async () => (await stored()).options.some((o) => o.name === "Added soup"),
+      "the meal back",
+    );
+    expect(queryText("every meal's day must be in this week")).toBe(false);
+  });
+
+  it("lunch: a new week moved to a free date is no longer the refused one", async () => {
+    const school = fakeSchool(DEMO.office);
+    const { lunch } = school.client;
+    const weeks = async () => (await lunch.menus({})).weeks;
+    await renderApp("/lunch/manage", school);
+    await findField("Meal");
+    const last = () => [...document.querySelectorAll("form")].at(-1)!;
+    const inLast = (selector: string) => last().querySelector<HTMLInputElement>(selector)!;
+    const save = async () =>
+      click([...last().querySelectorAll<HTMLButtonElement>("button[type=submit]")].at(-1)!);
+    const startsOn = inLast("input[type=date]").value;
+    await lunch.saveWeek({
+      startsOn,
+      deadline: `${startsOn}T07:00`,
+      options: [],
+      version: undefined,
+    });
+    await save();
+    await findText(CHANGED);
+    const free = new Date(Date.parse(startsOn) + 28 * 86_400_000).toISOString().slice(0, 10);
+    await type(inLast("input[type=date]"), free);
+    await gone();
+    await save();
+    await waitFor(async () => (await weeks()).some((w) => w.startsOn === free), "the new week");
+    expect(queryText(CHANGED)).toBe(false);
+  });
+
+  it("group kinds: save mine in Arabic keeps stored names, and a kind now in use", async () => {
+    const school = fakeSchool(DEMO.principal);
+    const { groups } = school.client;
+    localStorage.setItem("language", "ar");
+    const app = await renderApp("/groups/settings", school);
+    await findText(arGroups.saveKinds);
+    const { kinds } = await groups.list({});
+    const camp = { id: "camp", name: "Camp", private: false };
+    await groups.saveKinds({
+      kinds: [...kinds.map((k, i) => (i === 0 ? { ...k, name: "Wellbeing" } : k)), camp],
+    });
+    await groups.save({
+      name: "Summer",
+      kindId: "camp",
+      ownerId: DEMO.principal,
+      staffIds: [],
+      schedule: null,
+    });
+    await act(() => app.queryClient.invalidateQueries());
+    await press(arGroups.saveKinds);
+    await findText(arSaveProblem.saveMine);
+    await press(arSaveProblem.saveMine);
+    await findText(arGroups.kindsSaved);
+    const stored = (await groups.list({})).kinds;
+    expect(stored.map((k) => k.name)).toEqual([...kinds.map((k) => k.name), "Camp"]);
   });
 
   it("group: loads theirs, and keeps what was typed when the group is deleted", async () => {

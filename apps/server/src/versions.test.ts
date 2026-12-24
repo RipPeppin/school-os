@@ -622,6 +622,79 @@ describePostgres("saves from an older editor on PostgreSQL", () => {
     expect(await outcome(office.lunch.saveWeek(old))).toBe("saved");
   });
 
+  it("adds again a meal someone removed, when mine is saved over that", async () => {
+    const meal = (date: string, name: string) => ({ date, name, caterer: "Cafe", priceCents: 500 });
+    const make = async (startsOn: string) => {
+      const options = [meal(startsOn, "Soup"), meal(startsOn, "Rice")];
+      await office.lunch.saveWeek({ startsOn, deadline: `${startsOn}T07:00`, options });
+      return (await office.lunch.menus()).weeks.find((w) => w.startsOn === startsOn)!;
+    };
+    const opened = await make("2027-03-08");
+    const elsewhere = await make("2027-03-15");
+    const soup = opened.options.find((o) => o.name === "Soup")!;
+    const without = opened.options.filter((o) => o.id !== soup.id);
+    const theirs = await office.lunch.saveWeek({ ...opened, options: without });
+    const mine = { ...opened, deadline: "2027-03-01T12:00" };
+    expect(await outcome(office.lunch.saveWeek(mine))).toBe(theirs.version);
+
+    // Another week's meal, one meal twice, and a removed meal from an app without versions.
+    for (const options of [
+      [...mine.options, elsewhere.options[0]!],
+      [soup, soup],
+    ])
+      expect(
+        await outcome(office.lunch.saveWeek({ ...mine, options, version: theirs.version })),
+      ).toBe("BAD_REQUEST");
+    expect(await outcome(office.lunch.saveWeek({ ...mine, version: undefined }))).toBe(
+      "BAD_REQUEST",
+    );
+
+    const saved = await office.lunch.saveWeek({ ...mine, version: theirs.version });
+    const added = saved.options.find((o) => o.name === "Soup")!;
+    expect(added.id).not.toBe(soup.id);
+    expect(saved.options).toHaveLength(2);
+  });
+
+  it("refuses a closed quarter before saying what changed in it, and gives no version", async () => {
+    const quizWork = (await newWork({ submission: "quiz" })).id;
+    const quiz = { assignmentId: quizWork, questions: [question("Is 2 even?")], attempts: 1 };
+    const { version: quizVersion } = await teacher.quizzes.save(quiz);
+    await teacher.quizzes.save({ ...quiz, attempts: 2 });
+    const { id: assignmentId, form } = await newWork();
+    const rubric = { assignmentId, criteria: criteria("First") };
+    const { version: rubricVersion } = (await teacher.rubrics.save(rubric))!;
+    await teacher.rubrics.save({ ...rubric, criteria: criteria("Second") });
+    await teacher.assignments.save({ ...form, title: "Renamed", version: undefined });
+
+    clock.setNow("2027-02-15T16:00:00Z");
+    try {
+      expect(
+        await outcome(teacher.quizzes.save({ ...quiz, attempts: 3, version: quizVersion })),
+      ).toBe("FORBIDDEN");
+      expect(
+        await outcome(
+          teacher.rubrics.save({
+            ...rubric,
+            criteria: criteria("Third"),
+            version: rubricVersion,
+          }),
+        ),
+      ).toBe("FORBIDDEN");
+      expect(await teacher.quizzes.get({ assignmentId: quizWork })).not.toHaveProperty("version");
+      expect((await teacher.rubrics.get({ assignmentId })).rubric).not.toHaveProperty("version");
+      expect(await principal.quizzes.get({ assignmentId: quizWork })).toHaveProperty("version");
+      // Points can't change in a closed quarter; the title still can, so that save hears of newer ones.
+      expect(await outcome(teacher.assignments.save({ ...form, pointsPossible: 20 }))).toBe(
+        "FORBIDDEN",
+      );
+      expect(await outcome(teacher.assignments.save({ ...form, title: "Mine" }))).not.toBe(
+        "FORBIDDEN",
+      );
+    } finally {
+      clock.setNow(FAKE_SCHOOL_NOW);
+    }
+  });
+
   it("refuses an older group editor, and not for the attendance switch", async () => {
     const form = {
       name: "Readers",
