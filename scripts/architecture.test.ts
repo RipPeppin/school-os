@@ -243,7 +243,8 @@ const WHOLE_DATABASE = new Set(["apps/server/src/db/seed.ts", "apps/server/src/a
 /** Writes in one server file to a table another file owns, through Drizzle or in raw SQL. */
 const strayWrites = (file: string, source: string): string[] => {
   if (WHOLE_DATABASE.has(file)) return [];
-  const code = source.replace(/(?<=^|\s)\/\/.*|\/\*[\s\S]*?\*\//gm, (m) =>
+  // A comment starts a line or follows a space: the `/*` in a route such as "/rpc/*" is not one.
+  const code = source.replace(/(?<=^|\s)(?:\/\/.*|\/\*[\s\S]*?\*\/)/gm, (m) =>
     m.replace(/[^\n]/g, " "),
   );
   const aliases = [...code.matchAll(/\bconst (\w+) = (?:t|\w*[sS]chema)\.(\w+);/g)];
@@ -296,6 +297,7 @@ describe("table owners", () => {
       "await tx.execute(sql`delete from result r using quiz q where true`);",
       'await tx.execute(sql`update only "public"."result" set score = 1`);',
       "const r = t.result;\nawait tx.update(r).set(x);\nconst r = t.quizAttempt;",
+      'app.use("/rpc/*", limited);\nawait tx.update(t.result).set(x);\n/* c */',
     ];
     expect(refused.filter((source) => strayWrites(file, source).length !== 1)).toEqual([]);
     const allowed = [
