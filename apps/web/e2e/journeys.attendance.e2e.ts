@@ -99,6 +99,58 @@ test("a teacher marks only who isn't there, with the keyboard, and the office co
   await expect(mark(teacher, 1, "Late")).toHaveAttribute("aria-pressed", "true");
 });
 
+// Reading & Writing 3: no other journey saves this register.
+test("holding a key on a mark chooses it once, and a separate press takes it back", async ({
+  as,
+}) => {
+  const register = "/classes/section-15/attendance";
+  const teacher = await as("staff-homeroom-3", { refused: 500 });
+  await open(teacher, register);
+  const mark = (student: number, status: string) =>
+    teacher
+      .getByRole("main")
+      .getByRole("listitem")
+      .filter({ has: teacher.getByRole("group") })
+      .nth(student)
+      .getByRole("button", { name: `${status}, ` });
+  /** Down again without going up is a repeat, as when the key is held. */
+  const hold = async (key: string) => {
+    for (let i = 0; i < 4; i++) await teacher.keyboard.down(key);
+    await teacher.keyboard.up(key);
+  };
+  const pressed = async (student: number, status: string, on: boolean) =>
+    expect(mark(student, status)).toHaveAttribute("aria-pressed", `${on}`);
+
+  for (const [student, key] of [
+    [0, "Enter"],
+    [1, "Space"],
+  ] as const) {
+    await mark(student, "Absent").focus();
+    await hold(key);
+    await pressed(student, "Absent", true);
+    await teacher.keyboard.press(key);
+    await pressed(student, "Absent", false);
+    await hold(key);
+    await pressed(student, "Absent", true);
+  }
+
+  // The Present button of a row that couldn't be checked works the same way.
+  await teacher.route("**/rpc/attendance/sectionToday*", (route) => route.fulfill({ status: 500 }));
+  await teacher.getByRole("button", { name: "Save: 2 not present" }).click();
+  for (const [student, key] of [
+    [2, "Enter"],
+    [3, "Space"],
+  ] as const) {
+    await mark(student, "Present").focus({ timeout: 30_000 });
+    await hold(key);
+    await pressed(student, "Present", true);
+  }
+
+  await teacher.unroute("**/rpc/attendance/sectionToday*");
+  await open(teacher, register);
+  for (const student of [0, 1]) await pressed(student, "Absent", true);
+});
+
 test("a class of 30 with long names keeps a line each on a phone, and every mark in reach", async ({
   as,
 }) => {
@@ -109,6 +161,8 @@ test("a class of 30 with long names keeps a line each on a phone, and every mark
     await phone.route("**/rpc/attendance/sectionToday*", async (route) => {
       const response = await route.fetch();
       const body = await response.json();
+      // Another journey may have saved this register.
+      body.json.taken = false;
       const [entry] = body.json.entries;
       const names = [
         ["Abdur-Rahman", "Haddad-Al-Rashidi"],

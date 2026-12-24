@@ -245,6 +245,10 @@ function Register({ of }: { of: RegisterOf }) {
                         setMarks({ ...marks, [id]: next });
                         setSaid(markFor(next, student));
                       }}
+                      onKeyDown={(e) => {
+                        // Held down, Enter clicks again and again, which would take the mark back.
+                        if (e.key === "Enter" && e.repeat) e.preventDefault();
+                      }}
                       variant="outline"
                       spacing={1}
                       className="max-w-full flex-wrap"
