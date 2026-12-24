@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/react-router";
 import { AttendanceStatus, errorKind, type Person } from "@school-os/contract";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -148,6 +149,15 @@ function Register({ of }: { of: RegisterOf }) {
       }
       className="max-w-3xl"
     >
+      {"groupId" in of && (
+        <Link
+          to="/groups/$groupId"
+          params={{ groupId: of.groupId }}
+          className="self-start text-sm text-primary underline"
+        >
+          {t("attendance.backToGroup")}
+        </Link>
+      )}
       {!today.data ? (
         today.isError ? (
           <QueryError kind={errorKind(today.error)} onRetry={today.refetch} />

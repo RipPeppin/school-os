@@ -571,7 +571,7 @@ test("group attendance: the principal allows it, the coach switches it on and ta
 }) => {
   // Principal: groups take no attendance until the school allows it (issue 511).
   await start(page, "staff-principal");
-  await go(page, "/groups");
+  await go(page, "/groups/settings");
   const allow = page.getByRole("checkbox", { name: "Groups can take attendance" });
   // The box shows the saved setting, so it turns checked only once the save comes back.
   if (!(await allow.isChecked())) await allow.click();
@@ -579,9 +579,9 @@ test("group attendance: the principal allows it, the coach switches it on and ta
 
   // Teacher: owns the soccer team, so turns its attendance off and on again.
   await viewAs(page, teacher);
-  await go(page, "/groups");
-  const takes = page.getByRole("checkbox", { name: "Take attendance in Soccer team" });
-  const register = page.getByRole("link", { name: "Take attendance: Soccer team" });
+  await go(page, "/groups/group-soccer");
+  const takes = page.getByRole("checkbox", { name: "Take attendance in this group" });
+  const register = page.getByRole("link", { name: /^(Take|Change) attendance: Soccer team$/ });
   if (await takes.isChecked()) {
     await takes.click();
     await expect(register).toHaveCount(0);
@@ -598,7 +598,7 @@ test("group attendance: the principal allows it, the coach switches it on and ta
   await page.getByRole("button", { name: /^Save: \d+ not present$/ }).click();
   await expect(toast(page, "Attendance saved")).toBeVisible();
   // Away and back, so the register comes from the server again.
-  await go(page, "/groups");
+  await go(page, "/groups/group-soccer");
   await register.click();
   await settled(page);
   await expect(page.getByText("Already taken today.", { exact: false })).toBeVisible();
@@ -1639,7 +1639,8 @@ test("palette sources: a teacher opens a lesson at the phrase, a group, a note a
     page.locator("details[open]").filter({ hasText: "ruler and a protractor" }),
   ).toBeVisible();
   await openResult(page, "When does the soccer team meet?", /Soccer team.*Field/);
-  await expect(page.locator("#group-group-soccer")).toBeFocused();
+  await expect(page).toHaveURL(/\/groups\/group-soccer$/);
+  await expect(page.getByRole("heading", { level: 1, name: "Soccer team" })).toBeVisible();
   await openResult(page, "type:note First aid refresher", /Training sign-up/);
   await expect(page.getByRole("listitem").filter({ hasText: "First aid refresher" })).toBeFocused();
   await openResult(page, "type:project Confirm the hall booking", /Winter concert/);

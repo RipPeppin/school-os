@@ -8,7 +8,6 @@ import {
   and,
   arrayOverlaps,
   eq,
-  gte,
   inArray,
   isNotNull,
   isNull,
@@ -20,7 +19,7 @@ import {
 } from "drizzle-orm";
 import { can, withAccess } from "./access.ts";
 import { record } from "./audit.ts";
-import { addDays, schoolNow, wallTimeIn } from "./clock.ts";
+import { addDays, noSchoolDays, schoolNow, wallTimeIn } from "./clock.ts";
 import { schoolSchema as t, type SchoolConnection, type SchoolDb } from "./db/index.ts";
 import { initTold, reachOfParts, tellChanges } from "./memo-changes.ts";
 import type { NewNotice, Notifications } from "./notifications.ts";
@@ -71,23 +70,8 @@ export async function noSchool(db: SchoolDb, weekOf: string) {
   const sections = await db.select({ days: t.section.days }).from(t.section);
   const meeting = new Set(sections.flatMap((s) => s.days));
   if (!meeting.size) return false;
-  const days = [...meeting].map((d) => addDays(weekOf, d - 1));
-  const holidays = (
-    await db
-      .select()
-      .from(t.calendarEvent)
-      .where(
-        and(
-          eq(t.calendarEvent.kind, "holiday"),
-          eq(t.calendarEvent.allDay, true),
-          lte(t.calendarEvent.startsAt, `${addDays(weekOf, 6)}T23:59:59`),
-          gte(t.calendarEvent.endsAt, `${weekOf}T00:00:00`),
-        ),
-      )
-  ).filter((h) => h.audience.scope === "school");
-  return days.every((day) =>
-    holidays.some((h) => h.startsAt.slice(0, 10) <= day && day <= h.endsAt.slice(0, 10)),
-  );
+  const closed = await noSchoolDays(db, weekOf, addDays(weekOf, 6));
+  return [...meeting].every((d) => closed.has(addDays(weekOf, d - 1)));
 }
 
 export async function weekRow(db: SchoolDb, weekOf: string) {

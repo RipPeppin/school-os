@@ -48,8 +48,16 @@ export const GroupSchedule = z
   });
 export type GroupSchedule = z.infer<typeof GroupSchedule>;
 
-/** Does a group with this schedule meet on `date` (YYYY-MM-DD)? One with no schedule meets any day. */
-export function meetsOn(schedule: GroupSchedule | null, date: string): boolean {
+/**
+ * Does a group with this schedule meet on `date` (YYYY-MM-DD)? One with no schedule meets any day,
+ * and none meets on a no-school day (`closed`).
+ */
+export function meetsOn(
+  schedule: GroupSchedule | null,
+  date: string,
+  closed: ReadonlySet<string> = new Set(),
+): boolean {
+  if (closed.has(date)) return false;
   if (!schedule) return true;
   if (
     (schedule.startsOn && date < schedule.startsOn) ||
@@ -58,6 +66,31 @@ export function meetsOn(schedule: GroupSchedule | null, date: string): boolean {
     return false;
   const weekday = new Date(`${date}T00:00:00Z`).getUTCDay();
   return schedule.days.includes(weekday === 0 ? 7 : weekday);
+}
+
+/**
+ * The day of the next meeting at the school's wall time `now` ("2026-12-09T08:30:00"): today while
+ * one is still to come or going on, never a no-school day. Null with no set times or none left.
+ */
+export function nextMeeting(
+  schedule: GroupSchedule | null,
+  now: string,
+  closed: ReadonlySet<string>,
+): string | null {
+  if (!schedule) return null;
+  const today = now.slice(0, 10);
+  const minutes = Number(now.slice(11, 13)) * 60 + Number(now.slice(14, 16));
+  const first = schedule.startsOn && schedule.startsOn > today ? schedule.startsOn : today;
+  // A year and a bit covers any break; a group with no meeting in that time has none to show.
+  for (let i = 0; i <= 400; i++) {
+    const day = new Date(Date.parse(`${first}T00:00:00Z`) + i * 86_400_000)
+      .toISOString()
+      .slice(0, 10);
+    if (schedule.endsOn && day > schedule.endsOn) return null;
+    if (day === today && minutes >= schedule.endsAt) continue;
+    if (meetsOn(schedule, day, closed)) return day;
+  }
+  return null;
 }
 
 /**
@@ -96,6 +129,12 @@ export type GroupPerson = z.infer<typeof GroupPerson>;
 export const runsGroup = (personId: PersonId, group: StudentGroup) =>
   group.ownerId === personId || group.staffIds.includes(personId);
 
+/** Do this person's roles alone show them Groups? Others see it only if they run one. */
+export const seesGroupsByRole = (person: ViewerFacts["person"]) =>
+  mayManageGroups(person) ||
+  holds(person, "viewStudents") ||
+  (["teacher", "parent", "student"] as const).some((r) => hasRole(person, r));
+
 /** May this person make, change and delete groups and set the kinds? A school gives it through staff roles. */
 export const mayManageGroups = (person: ViewerFacts["person"]) => holds(person, "manageGroups");
 
@@ -118,6 +157,30 @@ export function groupFor(
   return studentIds.length > 0 ? { ...group, studentIds } : undefined;
 }
 
+/** A group as its pages list it: with its next meeting and which of its students are the viewer's. */
+export const ListedGroup = StudentGroup.extend({
+  /** The day of the next meeting (`nextMeeting`), in the school's time zone. */
+  next: z.iso.date().nullable(),
+  /** The viewer's own children in it. */
+  yourChildren: z.array(PersonId),
+  /** The students in it whom the viewer teaches. */
+  yourStudents: z.array(PersonId),
+});
+export type ListedGroup = z.infer<typeof ListedGroup>;
+
+const GroupList = z.object({
+  groups: z.array(ListedGroup),
+  /** The school's today, to say "Today" and "Tomorrow". */
+  today: z.iso.date(),
+  kinds: z.array(GroupKind),
+  /** May groups take attendance (issue 511)? Off until the school turns it on. */
+  attendance: z.boolean(),
+  /** For whoever keeps the register: groups with a student only they may mark (issue 815). */
+  officeMarks: z.array(z.string()),
+  /** Everyone the groups name; for someone who manages groups, every student and staff member to pick from. */
+  people: z.array(GroupPerson),
+});
+
 // Attendance has its own switch (setAttendance), which a save keeps.
 const GroupInput = StudentGroup.omit({ schoolId: true, takesAttendance: true }).partial({
   id: true,
@@ -131,18 +194,17 @@ export const groupsProcedures = {
       summary:
         "Groups that aren't classes, as far as the viewer may see each (issue 483), the school's kinds, and the people they name",
     })
-    .output(
-      z.object({
-        groups: z.array(StudentGroup),
-        kinds: z.array(GroupKind),
-        /** May groups take attendance (issue 511)? Off until the school turns it on. */
-        attendance: z.boolean(),
-        /** For whoever keeps the register: groups with a student only they may mark (issue 815). */
-        officeMarks: z.array(z.string()),
-        /** Everyone the groups name; for someone who manages groups, every student and staff member to pick from. */
-        people: z.array(GroupPerson),
-      }),
-    ),
+    .output(GroupList),
+  get: api
+    .route({
+      method: "GET",
+      path: "/groups/{id}",
+      summary:
+        "One group, as far as the viewer may see it; a group they may not see answers as an unknown one (issue 962)",
+    })
+    .errors({ NOT_FOUND: {} })
+    .input(z.object({ id: z.string() }))
+    .output(GroupList),
   save: api
     .route({
       method: "POST",

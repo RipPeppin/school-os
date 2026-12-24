@@ -1,4 +1,5 @@
 export const attendance = {
+  backToGroup: "العودة إلى المجموعة",
   title: "الحضور: {{course}}",
   alreadyTaken: "سُجّل اليوم بالفعل. يمكنك التعديل والحفظ مرة أخرى.",
   status: {

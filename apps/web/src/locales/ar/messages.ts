@@ -77,6 +77,8 @@ export const messages = {
   chosen_few: "({{count}} مختارين)",
   chosen_many: "({{count}} مختارًا)",
   chosen_other: "({{count}} مختار)",
+  toGroup: "إلى عائلات {{group}}. تحصل كل عائلة على محادثتها الخاصة.",
+  groupNone: "لا يمكنك مراسلة عائلات هذه المجموعة.",
   familyHint: "تحصل كل عائلة على محادثة خاصة بها، فلا ترى العائلات أسماء بعضها.",
   chooseClass: "اختر فصلًا",
   chooseClassFirst: "اختر فصلًا لترى طلابه.",
