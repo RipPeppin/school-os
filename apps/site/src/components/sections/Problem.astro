@@ -49,18 +49,18 @@ const summary = tools
   .join(". ");
 ---
 
-<Section id="problem" title="Five tools that don't talk to each other">
-  <div class="mt-10 grid gap-10 md:grid-cols-2 md:gap-12">
+<Section id="problem" title="Five tools that don't talk to each other" class="wrap-anywhere">
+  <div class="mt-10 grid gap-10 @3xl/page:grid-cols-2 @3xl/page:gap-12">
     <figure>
       <figcaption class="mb-4 text-sm font-semibold tracking-wide text-muted-foreground uppercase">
         Today
       </figcaption>
-      <p class="sr-only">Who checks each tool today. {summary}.</p>
-      <div class="flex h-80 items-stretch" aria-hidden="true">
-        <ul class="grid w-32 shrink-0 grid-rows-5 sm:w-48">
+      <p class="@min-[22rem]/page:sr-only">Who checks each tool today. {summary}.</p>
+      <div class="flex h-80 items-stretch @max-[22rem]/page:hidden" aria-hidden="true">
+        <ul class="grid w-32 shrink-0 grid-rows-5 @2xl/page:w-48">
           {
             tools.map((tool) => (
-              <li class="flex items-center gap-2.5 text-sm font-medium sm:text-base">
+              <li class="flex items-center gap-2.5 text-sm font-medium @2xl/page:text-base">
                 <IconTile icon={tool.icon} />
                 {tool.name}
               </li>
@@ -98,9 +98,9 @@ const summary = tools
       <figcaption class="mb-4 text-sm font-semibold tracking-wide text-primary uppercase">
         The goal
       </figcaption>
-      <p class="sr-only">With school-os, parents, students, teachers and the office all sign in to one place.</p>
-      <div class="flex h-80 items-stretch" aria-hidden="true">
-        <div class="flex w-32 shrink-0 items-center sm:w-48">
+      <p class="@min-[22rem]/page:sr-only">With school-os, parents, students, teachers and the office all sign in to one place.</p>
+      <div class="flex h-80 items-stretch @max-[22rem]/page:hidden" aria-hidden="true">
+        <div class="flex w-32 shrink-0 items-center @2xl/page:w-48">
           <div class="flex flex-col items-start gap-2 rounded-2xl border-2 border-primary bg-card p-3 sm:p-4">
             <img src={symbol.src} alt="" width="40" height="40" class="size-10" />
             <span class="font-heading text-lg whitespace-nowrap sm:text-xl">school-os</span>
@@ -130,7 +130,7 @@ const summary = tools
     </figure>
   </div>
 
-  <ul class="mt-12 grid gap-x-10 gap-y-4 border-t-2 border-paper-foreground pt-6 md:grid-cols-3">
+  <ul class="mt-12 grid gap-x-10 gap-y-4 border-t-2 border-paper-foreground pt-6 @3xl/page:grid-cols-3">
     {
       problems.map((p) => (
         <li class="flex items-center gap-3 text-lg font-semibold">
