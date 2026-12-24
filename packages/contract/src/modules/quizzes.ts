@@ -12,6 +12,7 @@ import {
   QuizStats,
 } from "../quizzes.ts";
 import { PersonId } from "../schemas.ts";
+import { Result } from "./gradebook.ts";
 
 export const quizzesProcedures = {
   get: api
@@ -30,7 +31,7 @@ export const quizzesProcedures = {
       path: "/assignments/{assignmentId}/quiz",
       summary: "Set a quiz's questions. The assignment's points become the questions' total",
     })
-    .errors({ FORBIDDEN: {}, NOT_FOUND: {}, BAD_REQUEST: apiErrors.BAD_REQUEST })
+    .errors({ FORBIDDEN: apiErrors.FORBIDDEN, NOT_FOUND: {}, BAD_REQUEST: apiErrors.BAD_REQUEST })
     .input(QuizDraft)
     .output(Quiz),
   take: api
@@ -114,7 +115,7 @@ export const quizzesProcedures = {
       summary:
         "Give points to a student's essay answers in one attempt, for the class's staff. The attempt's score counts once every essay has points",
     })
-    .errors({ FORBIDDEN: {}, NOT_FOUND: {}, BAD_REQUEST: apiErrors.BAD_REQUEST })
+    .errors({ FORBIDDEN: apiErrors.FORBIDDEN, NOT_FOUND: {}, BAD_REQUEST: apiErrors.BAD_REQUEST })
     .input(
       z.object({
         assignmentId: id,
@@ -133,7 +134,8 @@ export const quizzesProcedures = {
           .max(100),
       }),
     )
-    .output(QuizAttempt),
+    /** `result` is the student's result with it; null when marking left it alone (a typed score, excused, part of the points in a closed quarter). */
+    .output(QuizAttempt.extend({ result: Result.nullable() })),
   stats: api
     .route({
       method: "GET",

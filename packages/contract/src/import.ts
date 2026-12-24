@@ -57,6 +57,7 @@ export const IMPORT_PROBLEMS = [
   "badDate",
   "outsideYear",
   "readOnly",
+  "editedHere",
   "badScore",
   "emailTaken",
   "ungraded",
@@ -93,8 +94,8 @@ export type ImportChange = {
   flag?: ImportFlag | undefined;
 };
 
-/** Why the preview points a change out (#22): the person was edited in school-os since their last import, or the grade is in a closed grading period. */
-export type ImportFlag = "editedSinceImport" | "readOnly";
+/** Why the preview points a change out (#22): the person was edited in school-os since their last import, or the grade is in a closed grading period, whose averages it moves. */
+export type ImportFlag = "editedSinceImport" | "closedPeriod";
 
 /** A file row that can't import, with its problem code or "decidedSkip". */
 export type SkippedRow = { line: number; code: ImportProblem; detail?: string | undefined };

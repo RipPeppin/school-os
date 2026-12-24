@@ -74,6 +74,19 @@ export const ResultStatus = z.enum([
   "excused",
 ]);
 
+/** What may still change after a grading period closes, as the school chose (issue 893). */
+export const ClosedGrades = z.object({
+  /** When a class's grading rules change: closed periods keep the rules they had, or follow the new ones. */
+  rules: z.enum(["keep", "change"]),
+  /** Who may change scores: no one, people with a role that allows it, or the class's teachers too. */
+  scores: z.enum(["noOne", "chosen", "teachers"]),
+});
+export type ClosedGrades = z.infer<typeof ClosedGrades>;
+export const DEFAULT_CLOSED_GRADES = {
+  rules: "keep",
+  scores: "chosen",
+} as const satisfies ClosedGrades;
+
 export type GradingRules = z.infer<typeof GradingRules>;
 export type GradingSettings = z.infer<typeof GradingSettings>;
 export type ResultStatus = z.infer<typeof ResultStatus>;
@@ -110,8 +123,8 @@ export const Result = SchoolScoped.extend({
   submittedAt: IsoDateTime.nullable(),
   gradedAt: IsoDateTime.nullable(),
   comment: z.string().optional(),
-  /** Imported into a closed grading period: nobody can change it. */
-  readOnly: z.literal(true).optional(),
+  /** Only on missing work: it was handed in after it was marked and still counts as missing. Read `workStatus`. */
+  handedInSince: z.literal(true).optional(),
   /** Set when an import brought this score in (#22): where from, and the score it brought, kept after a teacher changes it. */
   imported: z.object({ source: z.enum(["csv", "classroom"]), score: z.number() }).optional(),
 });
@@ -149,6 +162,16 @@ export type ClassGrade = z.infer<typeof ClassGrade>;
 /** A posted comment and who wrote it; `by` is null when that isn't known (an import, an older one). */
 const SignedComment = z.object({ text: z.string(), by: z.string().nullable() });
 
+/** A score as the average counts it (`scoreAsCounted`). */
+export const ScoreAsCounted = z.object({
+  /** Null when the work is excused. */
+  score: z.number().nullable(),
+  /** The teacher's score, when a late penalty changed it. */
+  beforePenalty: z.number().nullable(),
+  /** Marked late, or it lost points as late. */
+  late: z.boolean(),
+});
+
 /** One student's page for one class (issue 799): only that student's own results. */
 export const ClassPage = z.object({
   section: Section.pick({ id: true, courseName: true }),
@@ -163,7 +186,7 @@ export const ClassPage = z.object({
     z.object({
       lineItem: LineItem,
       /** "online" when the student can still hand it in in the app; else the teacher decides. */
-      turnIn: z.enum(["online", "teacher"]),
+      turnIn: z.enum(["online", "teacher", "handedIn"]),
       comment: SignedComment.nullable(),
     }),
   ),
@@ -171,11 +194,7 @@ export const ClassPage = z.object({
   scores: z.array(
     z.object({
       lineItem: LineItem,
-      /** The score as it counts (`countedScore`); null when the work is excused. */
-      score: z.number().nullable(),
-      /** The teacher's score, when a late penalty changed it. */
-      beforePenalty: z.number().nullable(),
-      late: z.boolean(),
+      ...ScoreAsCounted.shape,
       comment: SignedComment.nullable(),
     }),
   ),
@@ -193,6 +212,8 @@ export const ClassGradingRules = ClassRules.extend({
   ),
   /** False when the school keeps categories from teachers (`setTeachersChangeCategories`). */
   mayChangeCategories: z.boolean(),
+  /** Whether closed grading periods keep their rules or follow a change (`ClosedGrades`). */
+  closedRules: ClosedGrades.shape.rules,
   version: z.string(),
 });
 export type ClassGradingRules = z.infer<typeof ClassGradingRules>;
@@ -251,9 +272,9 @@ export const gradebookProcedures = {
       method: "PUT",
       path: "/sections/{sectionId}/final-grades/{studentId}",
       summary:
-        "Set or clear a student's final grade for a grading period (today's by default), shown as their grade; the class's teachers and the principal only; audited",
+        "Set or clear a student's final grade for a grading period (today's by default), shown as their grade; the class's teachers and the principal only, and in a closed period whoever the school lets; audited",
     })
-    .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
+    .errors({ FORBIDDEN: apiErrors.FORBIDDEN, NOT_FOUND: {} })
     .input(
       BySection.extend({
         studentId: PersonId,
@@ -278,7 +299,7 @@ export const gradebookProcedures = {
       method: "PUT",
       path: "/sections/{sectionId}/grading-rules",
       summary:
-        "Set a class's late and missing rules and its whole list of categories, for open and later grading periods; closed ones keep theirs. A category left out is removed, unless it has assignments. The class's teachers and the principal only, and the school can keep category changes from teachers; refused if the rules changed since `version`; audited",
+        "Set a class's late and missing rules and its whole list of categories, for open and later grading periods; closed ones keep theirs unless the school lets them change. A category left out is removed, unless it has assignments. The class's teachers and the principal only, and the school can keep category changes from teachers; refused if the rules changed since `version`; audited",
     })
     .errors({ FORBIDDEN: {}, NOT_FOUND: {}, BAD_REQUEST: apiErrors.BAD_REQUEST })
     .input(
@@ -292,6 +313,8 @@ export const gradebookProcedures = {
           }),
         ),
         version: z.string(),
+        /** What the person was told happens to closed grading periods: refused, as `version` is, if the school has changed it. */
+        closedRules: ClosedGrades.shape.rules,
       }),
     )
     .output(z.void()),
@@ -330,13 +353,42 @@ export const gradebookProcedures = {
     .errors({ FORBIDDEN: {} })
     .input(z.object({ on: z.boolean() }))
     .output(z.void()),
+  closedGrades: api
+    .route({
+      method: "GET",
+      path: "/school/closed-grades",
+      summary: "What may change after a grading period closes. Needs changeSchoolSettings",
+    })
+    .errors({ FORBIDDEN: {} })
+    .output(ClosedGrades),
+  setClosedGrades: api
+    .route({
+      method: "PUT",
+      path: "/school/closed-grades",
+      summary:
+        "Set what may change after a grading period closes; what isn't sent stays. No grade moves by itself. Needs changeSchoolSettings; audited",
+    })
+    .errors({ FORBIDDEN: {} })
+    .input(ClosedGrades.partial())
+    .output(ClosedGrades),
+  closedAccess: api
+    .route({
+      method: "GET",
+      path: "/sections/{sectionId}/closed-grades",
+      summary:
+        "Whether the viewer may change this class's grades in closed grading periods, and the names of the staff who may; for people who read the class's work",
+    })
+    .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
+    .input(BySection)
+    .output(z.object({ mayChange: z.boolean(), names: z.array(z.string()) })),
   setResult: api
     .route({
       method: "PUT",
       path: "/line-items/{lineItemId}/results/{studentId}",
-      summary: "Enter or clear one score; the class's teachers and the principal only",
+      summary:
+        "Enter or clear one score; the class's teachers and the principal only, and in a closed grading period whoever the school lets",
     })
-    .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
+    .errors({ FORBIDDEN: apiErrors.FORBIDDEN, NOT_FOUND: {} })
     .input(
       z.object({
         lineItemId: id,

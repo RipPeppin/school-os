@@ -36,8 +36,20 @@ A new class starts with the school's categories and weights, such as **Homework*
 
 A new weight can change your students' averages at once in the open quarter. Final grades you typed stay the same.
 
-A closed quarter keeps its grades and the rules it had when it ended. If its rules differ from today's, the gradebook shows them above the scores when you choose that quarter. To change one student's grade in a closed quarter, type it under **Final grade**.
-
-You can still add work to a closed quarter, but only in a category the class had then.
-
 If you can't change the categories, your school has turned this off. Ask the principal.
+
+## Grades in a closed quarter
+
+A quarter closes when its last day has passed. Finish its grades before then: enter the last scores, and post the ones you hold.
+
+After that, its scores and final grades are locked. The gradebook shows a lock on each one, and says who can correct it. At first that is the principal, and anyone the school picks. Ask them to:
+
+- correct a score, or mark it missing or excused
+- post scores you held
+- change the points, category or due date of the work, or add work to the quarter
+
+You can still change the title, instructions and files of the work. Your school can also let teachers correct their own closed quarters, or let no one: see [school settings](/school-settings/).
+
+A closed quarter also keeps the grading rules it had when it closed, unless your school chose otherwise. If its rules differ from today's, the gradebook shows them above the scores when you choose that quarter. A corrected score counts by those rules. New work can go only in a category the class had then.
+
+A student can still hand in work or take a quiz after the quarter closes. You see it with the time it came in, but the grade doesn't change until someone who can correct it enters a score.

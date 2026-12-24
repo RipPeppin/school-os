@@ -1256,7 +1256,7 @@ describePostgres("the weekly memo's schedule on PostgreSQL", () => {
   const upgrade = async (staffChosen: boolean) => {
     const statements = (
       await Promise.all(
-        ["0073_memo_schedule", "0074_memo_staff_add", "0076_memo_told"].map(async (name) =>
+        ["0073_memo_schedule", "0074_memo_staff_add", "0077_memo_told"].map(async (name) =>
           (await readFile(new URL(`../drizzle/school/${name}.sql`, import.meta.url), "utf8")).split(
             "--> statement-breakpoint",
           ),

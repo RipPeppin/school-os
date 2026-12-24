@@ -21,6 +21,8 @@ export const ErrorReason = z.enum([
   "categoryInUse",
   /** Work due in a closed grading period, in a category added after it closed, would count for nothing (issue 897). */
   "categoryNotInPeriod",
+  /** Grades in a closed grading period, which the school doesn't let this person change (issue 893). */
+  "periodClosed",
   /** An alert refused before any text: the host has set up no SMS provider. */
   "smsNotSetUp",
 ]);
@@ -39,7 +41,7 @@ export type ErrorData = z.infer<typeof ErrorData>;
  */
 export const apiErrors = {
   UNAUTHORIZED: {},
-  FORBIDDEN: {},
+  FORBIDDEN: { data: ErrorData.optional() },
   NOT_FOUND: {},
   CONFLICT: {},
   BAD_REQUEST: { data: ErrorData.optional() },

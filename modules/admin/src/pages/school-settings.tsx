@@ -24,8 +24,9 @@ import {
 } from "../hooks.ts";
 import { CategorySection } from "./category-settings.tsx";
 import { CheckSetting } from "./check-setting.tsx";
+import { ClosedGradesSection } from "./closed-grades-settings.tsx";
 
-/** The school's own settings (issue 672): its printouts, emergency alerts, weekly memo and grade categories. */
+/** The school's own settings (issue 672): its printouts, emergency alerts, weekly memo, grade categories and closed quarters. */
 export function SchoolSettingsPage() {
   const { t } = useTranslation();
   const me = useMe();
@@ -43,6 +44,7 @@ export function SchoolSettingsPage() {
       <AlertSection staffAlerts={me.school.staffAlerts} />
       <MemoSection />
       <CategorySection />
+      <ClosedGradesSection />
     </Page>
   );
 }

@@ -283,6 +283,7 @@ describePostgres("grade categories on PostgreSQL", () => {
         missingPercent: 0,
         categories,
         version: version ?? (await rules(id)).version,
+        closedRules: "keep",
       });
     await save(teacher, ab);
     const { version } = await rules(id);

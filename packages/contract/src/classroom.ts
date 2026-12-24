@@ -3,6 +3,7 @@
 // development and tests) and plans the run here, so both servers import the same way. A run only
 // writes `RecordOp`s, the same ones the CSV grades import uses.
 import * as z from "zod";
+import { periodClosed } from "./grading.ts";
 import { type ImportProblem, normalizeEmail } from "./import.ts";
 import {
   gradeWindow,
@@ -241,8 +242,6 @@ export function planClassroom(
       skip("outsideYear", w.title);
       continue;
     }
-    // A period that has ended is closed: its grades import read-only (#22).
-    const { closed } = window;
     const sourceId = `${cls.course.id}/${w.id}`;
     const item = {
       sectionId: section.id,
@@ -253,8 +252,9 @@ export function planClassroom(
     };
     const itemId = refOf("lineItem", sourceId);
     const known = state.lineItems.find((li) => li.id === itemId);
-    // A closed period's points possible stay: changing them would change its read-only grades.
-    if (known && closed) item.pointsPossible = known.pointsPossible;
+    const closed =
+      window.closed || periodClosed(state.gradingPeriods, known?.gradingPeriodId, state.today);
+    const locked = closed && !state.mayChangeClosed(section.id);
     const differs =
       !known ||
       known.sectionId !== item.sectionId ||
@@ -262,7 +262,8 @@ export function planClassroom(
       known.title !== item.title ||
       known.pointsPossible !== item.pointsPossible ||
       known.dueAt !== item.dueAt;
-    if (differs) {
+    if (differs && locked) skip("readOnly", w.title);
+    else if (differs) {
       plan.ops.push({ op: "saveLineItem", ...(known ? { id: known.id } : {}), sourceId, item });
       change({ record: "lineItem", action: known ? "update" : "create", name: w.title });
     } else change({ record: "lineItem", action: "skip", name: w.title, reason: "unchanged" });
@@ -275,7 +276,7 @@ export function planClassroom(
       const who = cls.students.find((s) => s.userId === g.userId);
       const name = `${who ? `${who.givenName} ${who.familyName}` : g.userId} · ${w.title}`;
       const before = saved.find((r) => r.studentId === studentId);
-      const kept = keptScore(before, { score }, closed);
+      const kept = keptScore(before, { score }, locked);
       if (kept?.reason === "readOnly") {
         skip("readOnly", name);
         continue;
@@ -289,13 +290,12 @@ export function planClassroom(
         lineItemSourceId: sourceId,
         studentId,
         score,
-        ...(closed ? { readOnly: true as const } : {}),
       } satisfies RecordOp);
       change({
         record: "result",
         action: before ? "update" : "create",
         name,
-        ...(closed ? { flag: "readOnly" as const } : {}),
+        ...(closed ? { flag: "closedPeriod" as const } : {}),
       });
     }
   }
