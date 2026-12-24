@@ -299,13 +299,13 @@ export async function familiesOf(db: Pick<SchoolDb, "select">, studentIds: Perso
  * Classes a person may write about: a teacher their own, and staff those their roles cover.
  * Parents and students reply only. Families are reached through their child.
  */
-async function recipients(db: SchoolDb, person: Viewer, today: string) {
+export async function recipients(db: SchoolDb, person: Viewer, today: string, only?: SectionId[]) {
   if (!can.writeFirst(person)) return [];
   // A student who left is off a teacher's list (issue 947); those whose role starts conversations
   // still reach the family, about records or a refund (issue 925).
   const [all, here] = await Promise.all([
-    sectionsWhere(db, undefined, today, true),
-    sectionsWhere(db, undefined, today),
+    sectionsWhere(db, only, today, true),
+    sectionsWhere(db, only, today),
   ]);
   const sections = here
     .map((s) =>

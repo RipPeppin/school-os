@@ -1,6 +1,13 @@
-import { ArrowDownIcon, ArrowUpIcon, CheckIcon, UsersIcon, UsersRoundIcon } from "lucide-react";
+import {
+  ArrowDownIcon,
+  ArrowUpIcon,
+  CheckIcon,
+  GraduationCapIcon,
+  UsersIcon,
+  UsersRoundIcon,
+} from "lucide-react";
 import { lazy } from "react";
-import { hasRole, mayInSomeClass, sectionsHeld } from "@school-os/contract";
+import { hasRole, holds, mayInSomeClass, sectionsHeld } from "@school-os/contract";
 import type { ModuleCommand, ModuleManifest, Person } from "@school-os/contract";
 
 // Only people who may see students' work reach the grading screen (issue 383).
@@ -46,6 +53,8 @@ export const manifest = {
   roles: ["teacher", "admin"],
   pages: [
     { path: "/classes" },
+    { path: "/students" },
+    { path: "/students/$studentId" },
     { path: "/classes/$sectionId/announcements" },
     { path: "/classes/$sectionId/assignments" },
     { path: "/classes/$sectionId/people" },
@@ -60,6 +69,15 @@ export const manifest = {
       sequence: "c",
       // Someone whose role covers only some classes works in them, as a teacher does (issue 383).
       visible: (p) => hasRole(p, "teacher") || sectionsHeld(p, "viewStudents").length > 0,
+    },
+    // Everyone at school, for the office to find a student or a family (issue 946).
+    {
+      to: "/students",
+      labelKey: "nav.students",
+      hintKey: "navHint.students",
+      icon: GraduationCapIcon,
+      helpSlug: "find-a-student",
+      visible: (p) => holds(p, "managePeople"),
     },
     // Groups that aren't classes (issue 483): every staff member sees the ones they may.
     {

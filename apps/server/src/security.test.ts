@@ -191,6 +191,8 @@ describePostgres("forbidden calls on PostgreSQL", () => {
   };
   const unauthenticated: Record<string, ((c: ApiClient) => Promise<unknown>) | "public"> = {
     ...staffCalls,
+    "students.list": (c) => c.students.list({}),
+    "students.get": (c) => c.students.get({ studentId: DEMO.student612 }),
     "core.me": (c) => c.core.me(),
     "core.viewers": "public", // The View as list: development viewers only, empty in production.
     "core.setLanguage": (c) => c.core.setLanguage({ language: "ar" }),
@@ -1615,6 +1617,8 @@ describePostgres("forbidden calls on PostgreSQL", () => {
   > = {
     "core.me": [{ ...everyone, noRole: "yes" }],
     "core.viewers": "public",
+    "students.list": [officeOnly, (c) => c.students.list({ query: "Ma" })],
+    "students.get": [officeOnly, (c, f) => c.students.get({ studentId: f.notTaught.student })],
     "core.setLanguage": [{ ...everyone, noRole: "yes" }],
     "core.setSingleKeyShortcuts": [everyone],
     "core.setEnterToSend": [everyone],
@@ -2599,6 +2603,8 @@ describePostgres("forbidden calls on PostgreSQL", () => {
   const audited: Record<string, AuditEntry["action"] | "read" | "self" | "not-logged"> = {
     "core.me": "read",
     "core.viewers": "read",
+    "students.list": "read",
+    "students.get": "read",
     "core.setLanguage": "self",
     "core.setSingleKeyShortcuts": "self",
     "core.setEnterToSend": "self",

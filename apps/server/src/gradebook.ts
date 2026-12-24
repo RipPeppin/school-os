@@ -1451,6 +1451,7 @@ export const gradebook = {
       rules,
       keptRules: kept ? keptSince(kept, await rulesOf(db, section.id)) : null,
       lineItems,
+      held: lineItems.filter((li) => !book.posted.has(li.id)).map((li) => li.id),
       students,
       // Left out when nobody has gone.
       ...(left.length && { left }),

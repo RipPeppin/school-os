@@ -12,6 +12,7 @@ export const shell = {
     grade: "الصف {{level}}",
   },
   nav: {
+    students: "الطلاب",
     more: "المزيد",
     surveys: "الاستبيانات",
     units: "الوحدات",
@@ -44,6 +45,7 @@ export const shell = {
     unread_other: "{{count}} رسالة غير مقروءة",
   },
   navHint: {
+    students: "ابحث عن طالب أو أسرته",
     home: "ما يحتاج إليك اليوم",
     memo: "ما يحدث في المدرسة",
     classes: "صفوفك وأعمالها",
@@ -221,7 +223,7 @@ export const shell = {
     retry: "حاول مرة أخرى",
     home: "العودة إلى الرئيسية",
   },
-  queryError: { retry: "حاول مرة أخرى" },
+  queryError: { retry: "حاول مرة أخرى", old: "قد يكون ما تراه أدناه قديمًا." },
   print: {
     button: "طباعة",
     printed: "طُبع في {{date}}",

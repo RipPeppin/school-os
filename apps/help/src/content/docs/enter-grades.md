@@ -18,10 +18,11 @@ The gradebook shows only work that is already due, with the newest first.
 
 ## Let students and parents see the scores
 
-Students and parents can't see the scores of a new assignment until you post them.
+Students and parents can't see the scores of a new assignment until you post them. Until then, its column in the gradebook says **Held from families**.
 
-1. In the grading view of the assignment, choose **Post scores**.
-2. To hide the scores again, choose **Hold scores**.
+1. In the gradebook, choose **Post scores** at the top of the column. It opens the assignment. You can also open it from **Assignments**.
+2. Check the scores, then choose **Post scores** there.
+3. To hide the scores again, choose **Hold scores**.
 
 You can still change a score after you post it.
 

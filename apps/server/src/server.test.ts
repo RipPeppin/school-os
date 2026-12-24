@@ -268,6 +268,9 @@ describePostgres("server on PostgreSQL", () => {
       await teacher.assignments.setPosted({ assignmentId, posted: false });
       const held = await page();
       expect(held.scores.map((s) => s.lineItem.id)).not.toContain(assignmentId);
+      // The gradebook tells the class's staff which work that is (issue 918).
+      const heldWork = async () => (await teacher.gradebook.section({ sectionId })).held;
+      expect(await heldWork()).toEqual([assignmentId]);
       expect(JSON.stringify(held)).not.toContain("See me");
       const [grade] = (await student.gradebook.studentGrades({ studentId })).filter(
         (g) => g.section.id === sectionId,

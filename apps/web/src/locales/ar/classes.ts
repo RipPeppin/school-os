@@ -109,6 +109,7 @@ export const classes = {
     noScoreAfter: "لا تُسجَّل درجة لعمل موعده بعد آخر يوم للطالب.",
     finalGradeLabel: "الدرجة النهائية لـ {{student}}. اتركها فارغة لاستخدام المعدل.",
     outOf: "من {{points}}",
+    held: "محجوبة عن العائلات",
     cellLabel: "{{student}}، {{item}}",
     missing: "ناقص",
     excused: "معذور",

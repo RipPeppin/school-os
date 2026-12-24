@@ -8,8 +8,10 @@ import {
   type LineItem,
   type Person,
   type Result,
+  type Section,
   workStatus,
 } from "@school-os/contract";
+import { Link } from "@tanstack/react-router";
 import { LockIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@school-os/ui/components/hover-card";
@@ -17,17 +19,19 @@ import { WorkKindIcon } from "@school-os/ui/components/work-kind";
 import { Badge } from "@school-os/ui/components/badge";
 import { toast } from "@school-os/ui/components/toast";
 import { statusIcon } from "@school-os/ui/lib/icons";
+import { cn } from "@school-os/ui/lib/utils";
 import { percent, personName, shortDate } from "@school-os/ui/lib/format";
 
 import { useSetFinalGrade, useSetResult } from "./hooks.ts";
 
 type Book = {
   lineItems: LineItem[];
+  held: string[];
   students: Person[];
   results: Result[];
   averages: Record<string, number | null>;
   overrides: Record<string, number>;
-  section: { id: string };
+  section: Pick<Section, "id">;
   categories: Category[];
   rules: GradingRules;
   dueDates: DueDate[];
@@ -35,22 +39,33 @@ type Book = {
   lastDays?: Record<string, string> | undefined;
 };
 
+// The names stay in view while the scores scroll, `--names` wide: 10rem, or what a narrow grid with large
+// text leaves beside one score box (6.25rem and the border). Where that is too little to read a name, they
+// scroll away too. The scroller's `scroll-ps` is as wide, so what gets the focus stops beside the names.
+const scroller =
+  "overflow-x-auto rounded-xl border bg-card [--names:min(10rem,100cqi-6.375rem)] scroll-ps-(--names) @max-[10.5em]:[--names:min(10rem,100cqi)] @max-[10.5em]:scroll-ps-0";
+const nameColumn =
+  "sticky start-0 z-10 bg-card p-3 text-start font-medium @max-[10.5em]:static large-text:max-w-(--names) large-text:min-w-(--names) large-text:px-2 large-text:wrap-anywhere";
+
 /**
  * Students down the side, newest work first across the top, like the
  * spreadsheet teachers already use. Type a score and press Enter: it saves and
  * moves down to the next student. Work waiting to be graded is marked. With `lockedBy`, the ID of the
- * note that says why, every score can be read and none changed (issue 893).
+ * note that says why, every score can be read and none changed (issue 893). Work whose scores families
+ * can't see yet says so, with the way to the page that posts them for whoever `mayPost` (issue 918).
  */
 export function GradebookGrid({
   book,
   today,
   gradingPeriodId,
   lockedBy,
+  mayPost,
 }: {
   book: Book;
   today: string;
   gradingPeriodId: string;
   lockedBy?: string | undefined;
+  mayPost: boolean;
 }) {
   const { t } = useTranslation();
   const gridId = useId();
@@ -72,109 +87,130 @@ export function GradebookGrid({
   }
 
   return (
-    <div className="overflow-x-auto rounded-xl border bg-card">
+    <div className="@container">
       {anyLeft && (
-        <p id={afterId} className="border-b p-3 text-sm text-muted-foreground">
+        <p id={afterId} className="mb-2 text-sm text-muted-foreground">
           {t("classes.gradebook.noScoreAfter")}
         </p>
       )}
-      <table ref={grid} className="w-full border-collapse text-sm">
-        <caption className="sr-only">{t("classes.gradebook.caption")}</caption>
-        <thead>
-          <tr className="border-b">
-            <th
-              scope="col"
-              className="sticky start-0 z-10 min-w-40 bg-card p-3 text-start font-medium"
-            >
-              {t("classes.gradebook.student")}
-            </th>
-            <th scope="col" className="min-w-20 p-3 text-end font-medium">
-              {t("classes.gradebook.average")}
-            </th>
-            <th scope="col" className="min-w-24 p-3 text-end font-medium">
-              {t("classes.gradebook.finalGrade")}
-            </th>
-            {items.map((item) => (
-              <th
-                key={item.id}
-                scope="col"
-                className="min-w-28 p-3 text-start align-bottom font-normal"
-              >
-                <WorkKindIcon kind={item.kind} size="sm" className="mb-1.5" />
-                <span className="line-clamp-2 font-medium" dir="auto">
-                  {item.title}
-                </span>
-                <span className="block text-xs text-muted-foreground">
-                  {shortDate(item.dueAt)} · {categoryName.get(item.categoryId)} ·{" "}
-                  {t("classes.gradebook.outOf", { points: item.pointsPossible })}
-                </span>
+      <div className={scroller}>
+        <table ref={grid} className="w-full border-collapse text-sm">
+          <caption className="sr-only">{t("classes.gradebook.caption")}</caption>
+          <thead>
+            <tr className="border-b">
+              <th scope="col" className={cn(nameColumn, "min-w-40")}>
+                {t("classes.gradebook.student")}
               </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {book.students.map((student, row) => {
-            const average = book.averages[student.id] ?? null;
-            const lastDay = book.lastDays?.[student.id];
-            return (
-              <tr key={student.id} className="border-b last:border-0">
-                <th scope="row" className="sticky start-0 z-10 bg-card p-3 text-start font-medium">
-                  <StudentPreview
-                    student={student}
-                    average={average}
-                    items={items}
-                    rules={book.rules}
-                    dueDates={book.dueDates}
-                    resultOf={(itemId) => byKey.get(`${itemId}:${student.id}`)}
-                  />
-                  {lastDay && (
-                    <span className="block text-xs font-normal text-muted-foreground">
-                      {t("classes.gradebook.lastDay", { date: shortDate(lastDay) })}
-                    </span>
+              <th scope="col" className="min-w-20 p-3 text-end font-medium">
+                {t("classes.gradebook.average")}
+              </th>
+              <th scope="col" className="min-w-24 p-3 text-end font-medium">
+                {t("classes.gradebook.finalGrade")}
+              </th>
+              {items.map((item) => (
+                <th
+                  key={item.id}
+                  scope="col"
+                  className="min-w-28 p-3 text-start align-bottom font-normal"
+                >
+                  <WorkKindIcon kind={item.kind} size="sm" className="mb-1.5" />
+                  <span className="line-clamp-2 font-medium" dir="auto">
+                    {item.title}
+                  </span>
+                  <span className="block text-xs text-muted-foreground">
+                    {shortDate(item.dueAt)} · {categoryName.get(item.categoryId)} ·{" "}
+                    {t("classes.gradebook.outOf", { points: item.pointsPossible })}
+                  </span>
+                  {book.held.includes(item.id) && (
+                    <>
+                      <Badge variant="secondary" className="mt-1.5">
+                        {t("classes.gradebook.held")}
+                      </Badge>
+                      {mayPost && (
+                        <Link
+                          to="/classes/$sectionId/assignments/$assignmentId"
+                          params={{ sectionId: book.section.id, assignmentId: item.id }}
+                          // Chrome doesn't scroll for a link that is partly in view. A press still lands:
+                          // "nearest" only brings in the rest of the link under the pointer.
+                          onFocus={(e) =>
+                            e.currentTarget.scrollIntoView({ inline: "nearest", block: "nearest" })
+                          }
+                          className="flex min-h-6 w-fit items-center rounded-sm font-medium text-primary underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring max-sm:min-h-11"
+                        >
+                          {t("work.post")}
+                        </Link>
+                      )}
+                    </>
                   )}
                 </th>
-                <td id={`${gridId}-average-${student.id}`} className="p-3 text-end tabular-nums">
-                  {average === null ? (
-                    <span className="text-muted-foreground">{t("classes.grades.noneYet")}</span>
-                  ) : (
-                    percent(average)
-                  )}
-                </td>
-                <td className="p-1.5">
-                  <FinalGradeCell
-                    student={student}
-                    sectionId={book.section.id}
-                    gradingPeriodId={gradingPeriodId}
-                    saved={book.overrides[student.id]}
-                    average={average}
-                    averageId={`${gridId}-average-${student.id}`}
-                    lockedBy={lockedBy}
-                  />
-                </td>
-                {items.map((item, col) => (
-                  <td key={item.id} className="p-1.5">
-                    <GradeCell
-                      item={item}
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {book.students.map((student, row) => {
+              const average = book.averages[student.id] ?? null;
+              const lastDay = book.lastDays?.[student.id];
+              return (
+                <tr key={student.id} className="border-b last:border-0">
+                  <th scope="row" className={nameColumn}>
+                    <StudentPreview
                       student={student}
-                      result={byKey.get(`${item.id}:${student.id}`)}
+                      average={average}
+                      items={items}
                       rules={book.rules}
                       dueDates={book.dueDates}
-                      cell={`${row}:${col}`}
-                      lockedBy={
-                        lockedBy ??
-                        (lastDay && dueAtFor(item, student.id, book.dueDates).slice(0, 10) > lastDay
-                          ? afterId
-                          : undefined)
-                      }
-                      onMove={(step) => move(row, col, step)}
+                      resultOf={(itemId) => byKey.get(`${itemId}:${student.id}`)}
+                    />
+                    {lastDay && (
+                      <span className="block text-xs font-normal text-muted-foreground">
+                        {t("classes.gradebook.lastDay", { date: shortDate(lastDay) })}
+                      </span>
+                    )}
+                  </th>
+                  <td id={`${gridId}-average-${student.id}`} className="p-3 text-end tabular-nums">
+                    {average === null ? (
+                      <span className="text-muted-foreground">{t("classes.grades.noneYet")}</span>
+                    ) : (
+                      percent(average)
+                    )}
+                  </td>
+                  <td className="p-1.5">
+                    <FinalGradeCell
+                      student={student}
+                      sectionId={book.section.id}
+                      gradingPeriodId={gradingPeriodId}
+                      saved={book.overrides[student.id]}
+                      average={average}
+                      averageId={`${gridId}-average-${student.id}`}
+                      lockedBy={lockedBy}
                     />
                   </td>
-                ))}
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
+                  {items.map((item, col) => (
+                    <td key={item.id} className="p-1.5">
+                      <GradeCell
+                        item={item}
+                        student={student}
+                        result={byKey.get(`${item.id}:${student.id}`)}
+                        rules={book.rules}
+                        dueDates={book.dueDates}
+                        cell={`${row}:${col}`}
+                        lockedBy={
+                          lockedBy ??
+                          (lastDay &&
+                          dueAtFor(item, student.id, book.dueDates).slice(0, 10) > lastDay
+                            ? afterId
+                            : undefined)
+                        }
+                        onMove={(step) => move(row, col, step)}
+                      />
+                    </td>
+                  ))}
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }

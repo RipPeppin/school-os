@@ -251,16 +251,205 @@ describePostgres("import on PostgreSQL", () => {
     const preview = await office.imports.preview({ csv: file("SQ-9"), decisions: {} });
     const dup = preview.uncertain.find((u) => u.kind === "possibleDuplicate");
     if (!dup) throw new Error("Expected a possible duplicate.");
-    const linked = await office.imports.commit({
-      csv: file("SQ-9"),
-      decisions: { [dup.id]: "same" },
-    });
-    expect(linked).toMatchObject({ studentsAdded: 0, guardiansAdded: 0 });
+    const decisions = { [dup.id]: "same" as const };
+    // Storing the new number is work to do, so the check lists it.
+    const check = await office.imports.preview({ csv: file("SQ-9"), decisions });
+    expect(check.changes.filter((c) => c.action !== "skip")).toEqual([
+      { line: 2, record: "student", action: "update", name: "Ziyad Qasim", reason: "matched" },
+    ]);
+    const linked = await office.imports.commit({ csv: file("SQ-9"), decisions });
+    expect(linked).toMatchObject({ studentsAdded: 0, studentsUpdated: 1, guardiansAdded: 0 });
     expect((await office.imports.preview({ csv: file("SQ-9"), decisions: {} })).uncertain).toEqual(
       [],
     );
     const people = await schoolDb.select().from(t.person).where(eq(t.person.familyName, "Qasim"));
     expect(people).toHaveLength(2);
+  });
+
+  it("lists each new link between a parent and a child already here, and writes nothing it doesn't list", async () => {
+    const t = index.schoolSchema;
+    const office = await as(DEMO.office);
+    const file = (...rows: string[]) =>
+      [`student_id,${IMPORT_COLUMNS.join(",")}`, ...rows].join("\n");
+    const hana = "Hana,Linkwood,hana.l@example.org,";
+    const tariq = "Tariq,Linkfield,tariq.l@example.org,";
+    await office.imports.commit({
+      csv: file(`L-1,Adam,Linkwood,4,${hana}`, `L-2,Basma,Linkfield,2,${tariq}`),
+      decisions: {},
+    });
+    const everything = async () => ({
+      people: await schoolDb.select().from(t.person).orderBy(t.person.id),
+      refs: await schoolDb.select().from(t.importRef).orderBy(t.importRef.sourceId),
+      families: await schoolDb.select().from(t.family).orderBy(t.family.id),
+      members: await schoolDb
+        .select()
+        .from(t.familyMember)
+        .orderBy(t.familyMember.familyId, t.familyMember.personId),
+      links: await schoolDb.select().from(t.guardianship).orderBy(t.guardianship.id),
+    });
+
+    // Tariq is Adam's parent too. He has another child here, so the office confirms it is him.
+    const link = file(`L-1,Adam,Linkwood,4,${tariq}`);
+    const asked = await office.imports.preview({ csv: link });
+    expect(asked.uncertain.map((u) => u.kind)).toEqual(["guardianOtherChildren"]);
+    const decisions = { [asked.uncertain[0]!.id]: "add" as const };
+    const check = await office.imports.preview({ csv: link, decisions });
+    expect(check.changes.filter((c) => c.action !== "skip")).toEqual([
+      {
+        line: 2,
+        record: "link",
+        action: "create",
+        name: "Tariq Linkfield",
+        child: "Adam Linkwood",
+        flag: "newLink",
+      },
+    ]);
+    const before = await everything();
+    expect(await office.imports.commit({ csv: link, decisions })).toMatchObject({
+      studentsAdded: 0,
+      studentsUpdated: 0,
+      guardiansAdded: 0,
+      familiesAdded: 0,
+      linksAdded: 1,
+    });
+    const linked = await everything();
+    expect(linked.links).toHaveLength(before.links.length + 1);
+    expect(linked.people).toEqual(before.people);
+    const [father] = await schoolDb
+      .select()
+      .from(t.person)
+      .where(eq(t.person.email, "tariq.l@example.org"));
+    const [adam] = await schoolDb
+      .select()
+      .from(t.person)
+      .where(eq(t.person.familyName, "Linkwood"))
+      .orderBy(t.person.givenName);
+    expect(linked.links).toContainEqual(
+      expect.objectContaining({ guardianId: father!.id, studentId: adam!.id }),
+    );
+
+    // Again, alone and beside rows already here: nothing is listed, and a run changes nothing.
+    for (const again of [
+      link,
+      file(`L-1,Adam,Linkwood,4,${hana}`, `L-2,Basma,Linkfield,2,${tariq}`),
+    ]) {
+      const nothing = await office.imports.preview({ csv: again, decisions: {} });
+      expect(nothing.uncertain).toEqual([]);
+      expect(nothing.changes.filter((c) => c.action !== "skip")).toEqual([]);
+      expect(await office.imports.commit({ csv: again, decisions: {} })).toMatchObject({
+        linksAdded: 0,
+      });
+      expect(await everything()).toEqual(linked);
+    }
+  });
+
+  it("names the accounts that end up linked, whatever name the file has for them", async () => {
+    const t = index.schoolSchema;
+    const office = await as(DEMO.office);
+    const file = (...rows: string[]) =>
+      [`student_id,${IMPORT_COLUMNS.join(",")}`, ...rows].join("\n");
+    const links = async () => {
+      const people = await schoolDb.select().from(t.person);
+      const names = new Map(people.map((p) => [p.id, `${p.givenName} ${p.familyName}`]));
+      const rows = await schoolDb.select().from(t.guardianship);
+      return new Map(
+        rows.map((l) => [l.id, [names.get(l.guardianId), names.get(l.studentId)] as const]),
+      );
+    };
+    const run = async (sheet: string) => {
+      const { uncertain } = await office.imports.preview({ csv: sheet, decisions: {} });
+      const decisions = Object.fromEntries(uncertain.map((u) => [u.id, "add" as const]));
+      const check = await office.imports.preview({ csv: sheet, decisions });
+      const before = await links();
+      await office.imports.commit({ csv: sheet, decisions });
+      const added = [...(await links())].filter(([id]) => !before.has(id)).map(([, pair]) => pair);
+      const listed = check.changes.filter((c) => c.record === "link").map((c) => [c.name, c.child]);
+      expect(listed).toEqual(added);
+      return added;
+    };
+    const anne = "Anne,North,anne968@example.org,";
+    await office.imports.commit({
+      decisions: {},
+      csv: file(
+        `N-A,Jo,North,4,${anne}`,
+        `N-B,Beth,North,4,${anne}`,
+        "N-C,Cara,North,2,Mark,South,mark968@example.org,",
+        "N-D,Dana,West,2,Mark,West,west968@example.org,",
+      ),
+    });
+    // Ordinary: the file has the names already here.
+    expect(await run(file("N-D,Dana,West,2,Mark,South,mark968@example.org,"))).toEqual([
+      ["Mark South", "Dana West"],
+    ]);
+    // The row says West, but the email is Mark South's.
+    expect(await run(file("N-B,Beth,North,4,Mark,West,mark968@example.org,"))).toEqual([
+      ["Mark South", "Beth North"],
+    ]);
+    // A later row, in another family, renames the child.
+    expect(
+      await run(
+        file("N-A,Beth,North,4,Mark,South,mark968@example.org,", `N-A,Joseph,North,4,${anne}`),
+      ),
+    ).toEqual([["Mark South", "Joseph North"]]);
+  });
+
+  it("saves the value the check shows when a child's rows disagree, as one update", async () => {
+    const t = index.schoolSchema;
+    const office = await as(DEMO.office);
+    const row = (grade: number, home: number) =>
+      `R968,Jo,Rowland,${grade},Parent${home},House${home},house${home}.968@example.org,`;
+    const file = (...rows: string[]) =>
+      [`student_id,${IMPORT_COLUMNS.join(",")}`, ...rows].join("\n");
+    await office.imports.commit({ csv: file(row(4, 1)), decisions: {} });
+    // One home at a time, so the child is one person with three parents.
+    for (const home of [2, 3])
+      await office.imports.commit({ csv: file(row(4, home)), decisions: {} });
+    for (const [grades, saved] of [
+      [[5, 6, 5], 5],
+      [[7, 8], 8],
+    ] as const) {
+      const rows = file(...grades.map((g, i) => row(g, i + 1)));
+      const check = await office.imports.preview({ csv: rows, decisions: {} });
+      expect(check.changes.filter((c) => c.action !== "skip")).toEqual([
+        expect.objectContaining({ record: "student", action: "update", gradeLevel: saved }),
+      ]);
+      expect(await office.imports.commit({ csv: rows, decisions: {} })).toMatchObject({
+        studentsAdded: 0,
+        studentsUpdated: 1,
+        linksAdded: 0,
+      });
+      const jo = await schoolDb.select().from(t.person).where(eq(t.person.familyName, "Rowland"));
+      expect(jo.map((p) => p.gradeLevel)).toEqual([saved]);
+    }
+  });
+
+  it("lists a teacher who becomes a parent of a new child, and gives only them the role", async () => {
+    const t = index.schoolSchema;
+    const office = await as(DEMO.office);
+    const people = () => schoolDb.select().from(t.person).orderBy(t.person.id);
+    const before = await people();
+    const teacher = before.find((p) => p.email && String(p.roles) === "teacher")!;
+    const file = [
+      `student_id,${IMPORT_COLUMNS.join(",")}`,
+      `T-ROLE-968,Jan,Examplechild,5,${teacher.givenName},${teacher.familyName},${teacher.email},`,
+    ].join("\n");
+    const check = await office.imports.preview({ csv: file, decisions: {} });
+    expect(check.changes.map((c) => [c.record, c.action, c.name, c.reason])).toEqual([
+      ["family", "create", `${teacher.familyName} family`, undefined],
+      ["student", "create", "Jan Examplechild", undefined],
+      ["guardian", "update", `${teacher.givenName} ${teacher.familyName}`, "becomesParent"],
+    ]);
+    await office.imports.commit({ csv: file, decisions: {} });
+    const here = new Map(before.map((p) => [p.id, p]));
+    const now = await people();
+    expect(now.filter((p) => !here.has(p.id)).map((p) => p.givenName)).toEqual(["Jan"]);
+    expect(
+      now
+        .filter((p) => here.has(p.id) && String(p.roles) !== String(here.get(p.id)!.roles))
+        .map((p) => [p.id, p.roles]),
+    ).toEqual([[teacher.id, ["teacher", "parent"]]]);
+    const again = await office.imports.preview({ csv: file, decisions: {} });
+    expect(again.changes.filter((c) => c.action !== "skip")).toEqual([]);
   });
 
   it("reads a file with its own column names through the mapping", async () => {

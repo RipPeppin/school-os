@@ -12,6 +12,7 @@ export const shell = {
     grade: "Grade {{level}}",
   },
   nav: {
+    students: "Students",
     more: "More",
     surveys: "Surveys",
     units: "Units",
@@ -40,6 +41,7 @@ export const shell = {
     unread_other: "{{count}} unread",
   },
   navHint: {
+    students: "Find a student or a family",
     home: "What needs you today",
     memo: "What is happening at school",
     classes: "Your classes and their work",
@@ -216,7 +218,7 @@ export const shell = {
     retry: "Try again",
     home: "Back to Home",
   },
-  queryError: { retry: "Try again" },
+  queryError: { retry: "Try again", old: "What you see below may be out of date." },
   print: {
     button: "Print",
     printed: "Printed {{date}}",

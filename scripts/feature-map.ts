@@ -12,6 +12,7 @@ const EMPTY_CASES: [string, string[]][] = [
 
 /** A route of the map with its `$` parts filled in for `person`, as the map's introduction says. */
 function fill(route: string, person: string) {
+  if (route === "/students/$studentId") return "/students/student-demo-7";
   if (route === "/work/$assignmentId") {
     return person === "guardian-demo-1"
       ? "/work/section-10-item-10?student=student-demo-k5"

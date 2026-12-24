@@ -3660,8 +3660,10 @@ test.describe("Staff Hub", () => {
     await expect(rows).toHaveCount(2);
     await expect(button(reader, "👍 · 1 reaction")).toHaveCount(0);
     await reader.unroute(history);
-    await retry.click();
+    // The conversation also reloads by itself when its stream reconnects, which can take the button away first.
+    await retry.click({ timeout: 5_000 }).catch(() => undefined);
     await expect(retry).toHaveCount(0);
+    await expect(rows).toHaveCount(2);
 
     // Two quick reactions: the first fails, the second is saved.
     await react("👍");

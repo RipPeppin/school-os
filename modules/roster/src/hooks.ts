@@ -1,12 +1,13 @@
 // The only file in this module that talks to the API (ADR 0002).
 import {
+  keepPreviousData,
   useMutation,
   useQueries,
   useQuery,
   useQueryClient,
   useSuspenseQuery,
 } from "@tanstack/react-query";
-import type { SectionId } from "@school-os/contract";
+import type { ApiClient, PersonId, SectionId } from "@school-os/contract";
 import { useApi, type ApiCache } from "@school-os/contract/react";
 
 /** The viewer, with the school's today. */
@@ -152,7 +153,32 @@ export function useGrade() {
 
 export function useSetPosted() {
   const api = useApi();
-  return useMutation(api.assignments.setPosted.mutationOptions({ onSuccess: useRefreshWork() }));
+  const queryClient = useQueryClient();
+  const refresh = useRefreshWork();
+  return useMutation(
+    api.assignments.setPosted.mutationOptions({
+      // Into what the gradebook and this page keep, so neither says the opposite if its refresh fails.
+      onSuccess: async (assignment, { assignmentId, posted }) => {
+        const { sectionId } = assignment.lineItem;
+        const book = { queryKey: api.gradebook.section.key({ input: { sectionId } }) };
+        // An older answer still on its way would bring the old state back.
+        await queryClient.cancelQueries(book);
+        queryClient.setQueriesData<Awaited<ReturnType<ApiClient["gradebook"]["section"]>>>(
+          book,
+          (b) => {
+            if (!b?.lineItems.some((li) => li.id === assignmentId)) return b;
+            const others = b.held.filter((id) => id !== assignmentId);
+            return { ...b, held: posted ? others : [...others, assignmentId] };
+          },
+        );
+        queryClient.setQueryData(
+          api.assignments.queue.queryKey({ input: { assignmentId } }),
+          (queue) => queue && { ...queue, assignment },
+        );
+        return refresh();
+      },
+    }),
+  );
 }
 
 /** Give one student a different due date, or put them back on the class's (issue 197). */
@@ -213,4 +239,23 @@ export function useSetGroupAttendance() {
   const api = useApi();
   const onSuccess = useRefreshGroups();
   return useMutation(api.groups.setAttendance.mutationOptions({ onSuccess }));
+}
+
+/** Students for the office (issue 946): everyone, or those matching a name or a parent's name. */
+export function useStudents(query: string) {
+  const api = useApi();
+  return useQuery({
+    ...api.students.list.queryOptions({ input: query ? { query } : {} }),
+    // The last results stay while the next search is on its way.
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function useStudent(studentId: PersonId, allowed: boolean) {
+  const api = useApi();
+  return useQuery({
+    ...api.students.get.queryOptions({ input: { studentId } }),
+    enabled: allowed,
+    retry: false,
+  });
 }

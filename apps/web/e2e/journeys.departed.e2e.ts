@@ -1,6 +1,5 @@
-import { execFileSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
 import { expect, type Page } from "@playwright/test";
+import { host } from "./host.ts";
 import { open, test, toast } from "./people.ts";
 
 // Both journeys set and clear a leaving date on the same student.
@@ -10,23 +9,8 @@ test.describe.configure({ mode: "serial" });
 // screen for it; then the screens show who still gets news. It changes how many families a notice
 // reaches, so it runs after the other journeys (@staffing). It counts no families: journeys beside it
 // (the office's imports) add some.
-const server = fileURLToPath(new URL("../../server/", import.meta.url));
-
-/** The host's command on the journeys' own school (playwright.config.ts). */
-const host = (command: string, ...more: string[]) =>
-  execFileSync(
-    process.execPath,
-    [
-      `--env-file=${server}dev.env`,
-      `${server}src/admin.ts`,
-      "admin",
-      command,
-      // guardian-10's only child, who also has a second home. No other journey looks at them.
-      ...["--school", "school-cedar-hill", "--person", "student-13", "--reason", "journey"],
-      ...more,
-    ],
-    { env: { ...process.env, CONTROL_DATABASE_URL: process.env["E2E_CONTROL_DATABASE_URL"] } },
-  );
+// guardian-10's only child, who also has a second home. No other journey looks at them.
+const leaver = "student-13";
 
 async function post(principal: Page, title: string) {
   await open(principal, "/");
@@ -53,7 +37,7 @@ test("@staffing a family whose only child left reads their records, with no more
   const dueSoon = family.getByRole("heading", { name: /due soon/i });
 
   try {
-    host("set-leaving-date", "--on", "2026-12-09");
+    host(leaver, "set-leaving-date", "--on", "2026-12-09");
     await post(principal, gone);
 
     await open(stays, "/");
@@ -68,7 +52,7 @@ test("@staffing a family whose only child left reads their records, with no more
     await family.getByRole("link", { name: "See grades" }).click();
     await expect(family.getByRole("heading", { level: 1, name: /is doing/ })).toBeVisible();
   } finally {
-    host("enable-person");
+    host(leaver, "enable-person");
   }
   await post(principal, back);
   await open(family, "/");
@@ -96,12 +80,12 @@ test("@staffing a student who left is off the teacher's class and shows their re
 
   try {
     // Before the date they are in class, with the last day.
-    host("set-leaving-date", "--on", "2026-12-19");
+    host(leaver, "set-leaving-date", "--on", "2026-12-19");
     await open(teacher, "/classes/section-48/people");
     await expect(inClass).toContainText("Leaves Dec 18");
     await expect(leftList).toHaveCount(0);
 
-    host("set-leaving-date", "--on", "2026-12-09");
+    host(leaver, "set-leaving-date", "--on", "2026-12-09");
     await open(teacher, "/classes/section-48/people");
     await expect(inClass).toHaveCount(0);
     await expect(leftList).toContainText("Last day was Tuesday, December 8");
@@ -160,7 +144,7 @@ test("@staffing a student who left is off the teacher's class and shows their re
     await expect(family.getByRole("link", { name: /Algebra I/ })).toBeVisible();
     await expect(family.getByRole("heading", { name: "To raise this grade" })).toHaveCount(0);
   } finally {
-    host("enable-person");
+    host(leaver, "enable-person");
   }
   await open(teacher, "/classes/section-48/people");
   await expect(inClass).not.toContainText("Leaves");

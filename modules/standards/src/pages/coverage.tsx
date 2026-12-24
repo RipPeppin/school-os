@@ -50,7 +50,7 @@ export function ClassCoveragePage({ sectionId }: { sectionId: SectionId }) {
         {coverage.data && coverage.isRefetchError && (
           <div className="flex flex-col gap-1">
             <QueryError kind={errorKind(coverage.error)} onRetry={coverage.refetch} />
-            <p className="text-sm text-muted-foreground">{t("standards.coverage.old")}</p>
+            <p className="text-sm text-muted-foreground">{t("queryError.old")}</p>
           </div>
         )}
         {coverage.data ? (
