@@ -3,4 +3,4 @@
 export const whyFairPrice =
   "We are Muslims, and serving children, families and teachers is part of our faith. Good school software shouldn't be only for schools that can pay a lot.";
 
-export const ourValues = `${whyFairPrice} So school-os is free to run yourself, and we host it at a fair, public price. We start with Islamic schools, and every school is welcome.`;
+export const ourValues = `${whyFairPrice} So school-os is free to run yourself, and we plan to host it at a fair, public price. We start with Islamic schools, and every school is welcome.`;

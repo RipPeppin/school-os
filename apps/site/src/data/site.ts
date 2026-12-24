@@ -19,10 +19,9 @@ export const site = {
 } as const;
 
 export const nav = [
+  { label: "How it works", href: "/how-it-works/" },
   { label: "Features", href: "/features/" },
-  { label: "What's new", href: "/changes/" },
+  { label: "Integrations", href: "/integrations/" },
   { label: "Plans", href: "/plans/" },
-  { label: "Privacy", href: "/privacy/" },
-  { label: "About", href: "/about/" },
   { label: "Help", href: site.helpUrl },
 ] as const;
