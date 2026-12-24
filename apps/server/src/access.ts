@@ -34,6 +34,7 @@ import {
   gte,
   sql,
   type Column,
+  type SQL,
 } from "drizzle-orm";
 import { addDays, school as schoolRow, schoolToday, todayIn } from "./clock.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
@@ -443,14 +444,39 @@ const whoIsStaff = sql`(who.roles && '{teacher,admin}' or ('student' <> all(who.
 )))`;
 
 /**
+ * SQL: did the office set "No school contact" for this person and a child this `messageThread` is
+ * about (issue 789)? Then it is closed to them, staff or not. A conversation from before every child
+ * was kept may also be about someone it doesn't name: anyone who has been in its class counts, or, when
+ * it names a child, only that child's family there, since a conversation never held two families.
+ */
+export const closedByOffice = (personId: SQL | PersonId) => sql<boolean>`exists (
+  select 1 from ${t.noSchoolContact} closed
+  where closed.guardian_id = ${personId} and (
+    closed.student_id = any(array_prepend(${t.messageThread.studentId}, ${t.messageThread.otherStudentIds}))
+    or ((${t.messageThread.studentId} is null or not ${t.messageThread.childrenKnown}) and exists (
+      select 1 from ${t.sectionMember} was
+      where was.section_id = ${t.messageThread.sectionId} and was.person_id = closed.student_id and was.kind = 'student'
+        and (was.starts_on is null or was.starts_on <= (select (now() at time zone time_zone)::date from ${t.school}))
+    ) and (
+      ${t.messageThread.studentId} is null
+      or exists (select 1 from ${t.guardianship} a join ${t.guardianship} b on b.guardian_id = a.guardian_id
+        where a.student_id = closed.student_id and b.student_id = ${t.messageThread.studentId})
+      or exists (select 1 from ${t.familyMember} a join ${t.familyMember} b on b.family_id = a.family_id
+        where a.person_id = closed.student_id and b.person_id = ${t.messageThread.studentId})
+    ))
+  )
+)`;
+
+/**
  * SQL: is this `threadParticipant` still in the conversation? Query it with its `messageThread` (issue
  * 972). Who may read it, who a reply reaches and whose notices of it stand all ask this. Being in it
  * once isn't enough: for one about children, a person must be a parent of every one of them, as
- * `isOwnChild` sees it, or the staff member who started it. A disabled account is in none.
+ * `isOwnChild` sees it, or the staff member who started it. A disabled account is in none, nor is
+ * someone the office closed it to.
  */
 export const inConversation = sql<boolean>`exists (
   select 1 from ${t.person} who
-  where who.id = ${t.threadParticipant.personId} and not who.disabled and (
+  where who.id = ${t.threadParticipant.personId} and not who.disabled and not ${closedByOffice(sql`who.id`)} and (
     ${t.messageThread.studentId} is null
     -- startThreads, the only writer, puts the staff member who starts one first.
     or (${t.threadParticipant.position} = 0 and ${whoIsStaff})
@@ -617,6 +643,21 @@ const coverRows = batched(async (db: SchoolDb, ids: PersonId[], day: string) =>
     (r) => r.teacherId,
   ),
 );
+
+/**
+ * SQL: may this person know of "No school contact" set about this student, and why (issue 789)? Only
+ * those who may set it, and never about a child of their own, whichever parent it is set for.
+ */
+export const knowsNoContact = (
+  viewer: Pick<Person, "id" | "roles" | "access">,
+  studentId: Column,
+) =>
+  and(
+    sql`${holds(viewer, "setNoContact")}::boolean`,
+    sql`not exists (
+      select 1 from ${t.guardianship} own where own.guardian_id = ${viewer.id} and own.student_id = ${studentId}
+    )`,
+  );
 
 const allow = (ok: boolean) => {
   if (!ok) throw new ORPCError("FORBIDDEN");
@@ -1060,6 +1101,15 @@ export const can = {
   importPeople: (actor: Viewer) => allow(holds(actor, "managePeople")),
   /** The Students list and each student's page (issue 946): those who manage people. */
   manageStudents: (viewing: Viewer) => allow(holds(viewing, "managePeople")),
+  /**
+   * "No school contact" for a guardian and a student (issue 789): whoever the school gives it to, but
+   * never about their own child. `knowsNoContact` is the same rule in SQL.
+   */
+  maySetNoContact: async (v: Viewing, studentId: PersonId) =>
+    holds(v.viewer, "setNoContact") &&
+    !(await factsOf(v)).children.some((c) => c.studentId === studentId),
+  setNoContact: async (v: Viewing, studentId: PersonId) =>
+    allow(await can.maySetNoContact(v, studentId)),
   /** Whether an import may create people, not just match them: Principal and Office (issue 284). */
   createPeople: (actor: Viewer) => policy.mayCreatePeople(actor),
   /**

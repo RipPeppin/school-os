@@ -31,6 +31,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
   let index: typeof import("./db/index.ts");
   let admin: typeof import("./admin.ts");
   let schoolA: string;
+  let data: Awaited<ReturnType<typeof import("./db/seed.ts").seed>>;
   const dbs = suiteDatabases("security");
   const dbUrl = dbs.url;
   const run = `${process.pid}_${Date.now().toString(36)}`;
@@ -56,7 +57,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     ({ app, router } = await import("./app.ts"));
     ({ signedIn } = await import("./access.ts"));
     const { seed } = await import("./db/seed.ts");
-    const data = await seed({ hostname: A_HOST, databaseUrl: dbUrl("a") });
+    data = await seed({ hostname: A_HOST, databaseUrl: dbUrl("a") });
     schoolA = data.school.id;
     await admin.addSchool({ id: B, hostname: B_HOST, name: "School B", databaseUrl: dbUrl("b") });
     const b = index.schoolDb(dbUrl("b"));
@@ -199,6 +200,14 @@ describePostgres("forbidden calls on PostgreSQL", () => {
       c.students.setLeaving({ studentId: DEMO.student612, lastDay: null }),
     "students.undoLeaving": (c) =>
       c.students.undoLeaving({ studentId: DEMO.student612, saveId: "none" }),
+    "students.setNoContact": (c) =>
+      c.students.setNoContact({
+        studentId: DEMO.student612,
+        guardianId: DEMO.parent,
+        on: true,
+        reason: "None given",
+        was: null,
+      }),
     "core.me": (c) => c.core.me(),
     "core.viewers": "public", // The View as list: development viewers only, empty in production.
     "core.setLanguage": (c) => c.core.setLanguage({ language: "ar" }),
@@ -1092,8 +1101,10 @@ describePostgres("forbidden calls on PostgreSQL", () => {
       ...(await read("0046_lunch_orders")).filter((s) => /^UPDATE/m.test(s)),
       // Those who sent announcements keep posting to staff; the department head role (issue 566).
       ...(await read("0051_staff_posting")),
+      // Office turns "No school contact" on and off (issue 789).
+      ...(await read("0080_no_school_contact")).filter((s) => /^UPDATE "staff_role"/m.test(s)),
     ];
-    expect(inserts).toHaveLength(9);
+    expect(inserts).toHaveLength(10);
     const state = async (tx: Pick<typeof db, "select">) => ({
       roles: (await tx.select().from(t.staffRole))
         .map((r) => ({ ...r, abilities: r.abilities.toSorted() }))
@@ -1638,6 +1649,19 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "students.undoLeaving": [
       officeOnly,
       (c, f) => c.students.undoLeaving({ studentId: f.notTaught.student, saveId: "none" }),
+    ],
+    // Off already, so this changes nothing for the rows after it.
+    "students.setNoContact": [
+      officeOnly,
+      (c, f) =>
+        c.students.setNoContact({
+          studentId: f.notTaught.student,
+          guardianId: data.guardianships.find((g) => g.studentId === f.notTaught.student)!
+            .guardianId,
+          on: false,
+          reason: "None given",
+          was: "Order",
+        }),
     ],
     "core.setLanguage": [{ ...everyone, noRole: "yes" }],
     "core.setSingleKeyShortcuts": [everyone],
@@ -2628,6 +2652,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "students.leavingPreview": "read",
     "students.setLeaving": "student.leaving",
     "students.undoLeaving": "student.leaving",
+    "students.setNoContact": "student.noContact",
     "core.setLanguage": "self",
     "core.setSingleKeyShortcuts": "self",
     "core.setEnterToSend": "self",
@@ -3766,6 +3791,18 @@ describePostgres("forbidden calls on PostgreSQL", () => {
           const { saveId } = await c.students.setLeaving({ studentId: leaver, lastDay });
           await c.students.undoLeaving({ studentId: leaver, saveId: saveId! });
         },
+        subject: leaver,
+      },
+      "students.setNoContact": {
+        actor: DEMO.office,
+        call: (c) =>
+          c.students.setNoContact({
+            studentId: leaver,
+            guardianId: data.guardianships.find((g) => g.studentId === leaver)!.guardianId,
+            on: true,
+            reason: "Order on file",
+            was: null,
+          }),
         subject: leaver,
       },
       "projects.move": {

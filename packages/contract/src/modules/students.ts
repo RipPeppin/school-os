@@ -73,6 +73,8 @@ export const StudentDetail = StudentSummary.extend({
         /** Only for those who may see it today (docs/privacy.md). */
         phone: z.string().optional(),
         email: z.string().optional(),
+        /** "No school contact" about this student; null when off, absent for those who may not set it. */
+        noContact: z.object({ reason: z.string() }).nullable().optional(),
       }),
     ),
   ),
@@ -144,6 +146,26 @@ export const studentsProcedures = {
       }),
     )
     .output(LeavingResult),
+  setNoContact: api
+    .route({
+      method: "PUT",
+      path: "/students/{studentId}/guardians/{guardianId}/no-contact",
+      summary:
+        "Close or open again conversations about this student to this guardian. Needs setNoContact, and never for one's own child",
+    })
+    .errors(apiErrors)
+    .input(
+      z.object({
+        studentId: PersonId,
+        guardianId: PersonId,
+        on: z.boolean(),
+        /** For the audit log, and the page while it is on. */
+        reason: z.string().trim().min(3).max(500),
+        /** `noContact.reason` as the page showed it, null for none. Changed since: CONFLICT. */
+        was: z.string().nullable(),
+      }),
+    )
+    .output(z.object({ ok: z.literal(true) })),
   undoLeaving: api
     .route({
       method: "POST",

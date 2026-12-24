@@ -75,6 +75,7 @@ export const messages = {
   findPeople: "Find a student or parent",
   noPeople: "No one matches.",
   parents: "Parents: {{names}}",
+  unreachable: "You can't write to {{names}}.",
   subject: "Subject",
   message: "Message",
   started_one: "Sent in {{count}} conversation",

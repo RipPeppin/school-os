@@ -48,6 +48,8 @@ export const SCHOOL_ABILITIES = [
   "reviewMemo",
   /** Open other people's threads, with a recorded reason. */
   "overseeMessages",
+  /** Turn "No school contact" on or off for one guardian and one child (issue 789). */
+  "setNoContact",
   "grantCover",
   /** Add and import students, families, staff, classes and class lists. */
   "managePeople",
@@ -103,6 +105,7 @@ export const STARTER_ROLES = {
       "postAllStaff",
       "keepRegister",
       "overseeMessages",
+      "setNoContact",
       "grantCover",
       "managePeople",
       "manageCalendar",
@@ -136,6 +139,8 @@ const NEEDS: Partial<Record<Ability, Ability>> = {
   keepRegister: "viewStudents",
   grantCover: "viewStudents",
   manageGroups: "viewStudents",
+  // It is set on the student's page, which only they open.
+  setNoContact: "managePeople",
 };
 
 /** These abilities and everything they need. */

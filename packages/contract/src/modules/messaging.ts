@@ -49,7 +49,16 @@ export const ThreadWithPeople = Thread.omit({ starredBy: true, archivedBy: true 
 /** A class the signed-in person may write about. Families are reached through their child. */
 export const RecipientClass = z.object({
   section: Section.pick({ id: true, courseName: true }),
-  students: z.array(z.object({ student: Person, guardians: z.array(Person) })),
+  students: z.array(
+    z.object({
+      student: Person,
+      guardians: z.array(Person),
+      /** The student's other guardians, whom a message can't reach. Never why: they may have left. */
+      unreachable: z.array(
+        Person.pick({ id: true, givenName: true, familyName: true, arabicName: true }),
+      ),
+    }),
+  ),
 });
 
 export type ThreadWithPeople = z.infer<typeof ThreadWithPeople>;

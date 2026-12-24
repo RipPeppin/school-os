@@ -281,6 +281,28 @@ export const guardianship = pgTable(
   (t) => [unique().on(t.guardianId, t.studentId), index().on(t.studentId)],
 );
 
+/**
+ * "No school contact": the office closed conversations about this student to this guardian (issue 789).
+ * A row is the restriction; none means none. `inConversation` (access.ts) reads it, only
+ * no-contact.ts writes it. Kept apart from `guardianship`, so no list of guardians carries the reason.
+ */
+export const noSchoolContact = pgTable(
+  "no_school_contact",
+  {
+    guardianId: text("guardian_id")
+      .$type<PersonId>()
+      .notNull()
+      .references(() => person.id),
+    studentId: text("student_id")
+      .$type<PersonId>()
+      .notNull()
+      .references(() => person.id),
+    schoolId: schoolId(),
+    reason: text().notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.guardianId, t.studentId] }), index().on(t.studentId)],
+);
+
 export const section = pgTable(
   "section",
   {
@@ -1599,6 +1621,8 @@ export const messageThread = pgTable("message_thread", {
     .references(() => person.id),
   /** The brothers and sisters it is also about (issue 972). Empty in rows from before that was kept. */
   otherStudentIds: text("other_student_ids").array().$type<PersonId[]>().notNull().default([]),
+  /** False in rows from before every child was kept: it may be about others in its class too (issue 789). */
+  childrenKnown: boolean("children_known").notNull().default(false),
   sectionId: text("section_id")
     .$type<SectionId>()
     .references(() => section.id),

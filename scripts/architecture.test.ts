@@ -148,6 +148,9 @@ const HARD_DELETE_ALLOWED = new Set([
   // The same: access to a class for some days, never a record of the class. Its cover.takenBack audit
   // entry keeps who, which class and which days (issue 732).
   "coverGrant",
+  // The same: who may read some conversations, on or off. Its student.noContact audit entries keep
+  // who, about which child, when, and the reason for each change (issue 789).
+  "noSchoolContact",
   // A shared event names no one, and its calendarEvent.deleted audit entry keeps all of it (issue 360).
   "calendarEvent",
   // A group that isn't a class: its audit entry keeps the whole group (issue 483).
@@ -234,6 +237,7 @@ const WRITERS: Record<string, string[]> = {
   finalGrade: [GRADEBOOK],
   gradingRules: [GRADEBOOK],
   closedGradingRules: [GRADEBOOK],
+  noSchoolContact: ["apps/server/src/no-contact.ts"],
   // The school's setup file adds categories and changes their weights with the rest of the setup.
   category: [GRADEBOOK, "apps/server/src/setup.ts"],
 };
@@ -518,5 +522,30 @@ describe("keyboard shortcuts", () => {
     ];
     expect(refused.filter((source) => rawShortcuts(file, source).length !== 1)).toEqual([]);
     expect(rawShortcuts(file, 'input.addEventListener("keydown", onKey);')).toEqual([]);
+  });
+});
+
+// Forms go through one module, so they all check, speak and move focus alike (issue 982).
+const FORM_MODULE = "packages/ui/src/components/form.tsx";
+const strayFormImports = (file: string, source: string) =>
+  file !== FORM_MODULE && specifiers(source).some((s) => /^@tanstack\/(react-)?form/.test(s))
+    ? [`${file}: imports TanStack Form; use @school-os/ui/components/form`]
+    : [];
+
+describe("one form module", () => {
+  it("only it imports TanStack Form", () => {
+    const files = globSync("{apps,modules,packages}/*/src/**/*.{ts,tsx}", { cwd: root }).map((f) =>
+      f.replaceAll("\\", "/"),
+    );
+    expect(files).toContain(FORM_MODULE);
+    const stray = files.flatMap((f) => strayFormImports(f, readFileSync(resolve(root, f), "utf8")));
+    expect(stray).toEqual([]);
+  });
+
+  it("refuses a planted import", () => {
+    const planted = `import { useForm } from "@tanstack/react-form";`;
+    expect(strayFormImports("modules/quizzes/src/pages/builder.tsx", planted)).toHaveLength(1);
+    expect(strayFormImports("apps/web/src/main.tsx", planted)).toHaveLength(1);
+    expect(strayFormImports(FORM_MODULE, planted)).toEqual([]);
   });
 });

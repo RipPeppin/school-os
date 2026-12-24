@@ -9,7 +9,7 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { errorKind, type MessageCursor, type ThreadWithPeople } from "@school-os/contract";
+import { errorKind, hasRole, type MessageCursor, type ThreadWithPeople } from "@school-os/contract";
 import { Button } from "@school-os/ui/components/button";
 import { QueryError } from "@school-os/ui/components/query-error";
 import { Textarea } from "@school-os/ui/components/textarea";
@@ -20,7 +20,7 @@ import { useDraft } from "@school-os/ui/lib/drafts";
 import { addDays, relativeDay, shortDate, time } from "@school-os/ui/lib/format";
 import { cn } from "@school-os/ui/lib/utils";
 import { useEarlier, useMe, usePendingReplies, useSend, useUpdateThread } from "../hooks.ts";
-import { EnterHint, usePersonName, useEnterSends, useWriterWords } from "./parts.tsx";
+import { EnterHint, useNameList, usePersonName, useEnterSends, useWriterWords } from "./parts.tsx";
 
 /**
  * A chat: a top bar, the messages scrolling in the middle, and the reply box held at the bottom.
@@ -71,6 +71,17 @@ export function Conversation({
   // Who a reply reaches now, not everyone who ever wrote here (issue 972).
   const others = thread.participants.filter(
     (p) => p.id !== meId && thread.participantIds.includes(p.id),
+  );
+  // Staff learn that a reply doesn't reach someone, never why: they may have left (issue 789).
+  const nameList = useNameList();
+  const staff = hasRole(me.person, "teacher") || hasRole(me.person, "admin");
+  const gone = thread.participants.filter(
+    (p) => p.id !== meId && !thread.participantIds.includes(p.id),
+  );
+  const unreachable = staff && !overseen && gone.length > 0 && (
+    <p className="border-t px-3 pt-2 text-sm text-muted-foreground last:pb-2">
+      {t("messages.unreachable", { names: nameList(gone) })}
+    </p>
   );
   const nameOf = (id: string) => {
     const p = thread.participants.find((x) => x.id === id);
@@ -282,6 +293,7 @@ export function Conversation({
         </ol>
       </div>
 
+      {unreachable}
       {anchor ? (
         <Button
           variant="outline"
@@ -293,7 +305,7 @@ export function Conversation({
         <p className="border-t p-3 text-sm text-muted-foreground">
           {t("messages.oversee.readOnly")}
         </p>
-      ) : (
+      ) : unreachable && others.length === 0 ? null : (
         <form
           ref={measureReply}
           className="flex flex-col gap-1 border-t p-2 lg:p-3"

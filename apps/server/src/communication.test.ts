@@ -322,11 +322,13 @@ describePostgres("communication on PostgreSQL", () => {
       for (const g of away.guardians) expect(gone).not.toContain(g.id);
       // A reply in the earlier conversation tells none of them.
       await teacher.messaging.send({ threadId: earlier!.id, body: "Thursday works for us." });
-      // With nobody left to write to, the teacher isn't offered the family, and can't start one.
+      // With nobody left to write to, the teacher sees only that, never why (issue 789), and can't
+      // start one.
       const offered = (await teacher.messaging.recipients())
         .find((r) => r.section.id === mine!.id)!
-        .students.map((r) => r.student.id);
-      expect(offered).not.toContain(studentIds[0]);
+        .students.find((r) => r.student.id === studentIds[0]);
+      expect(offered).toMatchObject({ guardians: [] });
+      expect(offered!.unreachable.map((g) => g.id)).toEqual(expect.arrayContaining(gone));
       expect(
         await code(
           teacher.messaging.start({

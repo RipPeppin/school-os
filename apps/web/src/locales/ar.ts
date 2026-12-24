@@ -23,6 +23,7 @@ import { feedbackList } from "./ar/feedbackList.ts";
 import { schoolSettings } from "./ar/schoolSettings.ts";
 import { standards } from "./ar/standards.ts";
 import { drills } from "./ar/drills.ts";
+import { form } from "./ar/form.ts";
 import { webhooks } from "./ar/webhooks.ts";
 import { alerts } from "./ar/alerts.ts";
 import { conferences } from "./ar/conferences.ts";
@@ -60,6 +61,7 @@ export const ar = {
   schoolSettings,
   standards,
   drills,
+  form,
   alerts,
   conferences,
   editor,

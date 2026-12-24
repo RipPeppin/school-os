@@ -10,12 +10,26 @@ import {
   type SectionId,
   type ThreadWithPeople,
 } from "@school-os/contract";
-import { and, asc, desc, eq, getTableColumns, inArray, lt, lte, ne, or, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  getTableColumns,
+  inArray,
+  lt,
+  lte,
+  ne,
+  not,
+  or,
+  sql,
+} from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import {
   authed,
   can,
   childrenAmong,
+  closedByOffice,
   inConversation,
   mustExist,
   type SignedIn,
@@ -68,7 +82,7 @@ const mayRead = (personId: PersonId) =>
 async function threadViews(
   db: SchoolDb,
   ids: string[],
-  personId: string,
+  personId: PersonId,
   limit = MESSAGE_LIMIT,
   before?: MessageCursor,
   anchor?: string,
@@ -131,6 +145,7 @@ async function threadViews(
       studentId,
       sectionId,
       otherStudentIds: _,
+      childrenKnown: _known,
       ...th
     } = mustExist(threads.find((x) => x.id === id));
     const ps = participants.filter((p) => p.threadId === id);
@@ -167,17 +182,65 @@ async function threadViews(
   });
 }
 
-/** Someone else's thread answers NOT_FOUND, the same as a missing one, so IDs reveal nothing. */
-async function ownThread(context: SignedIn, threadId: string) {
-  const [row] = await context.db
+/** Which of these conversations this person may read now. */
+async function openTo(db: SchoolDb, personId: PersonId, threadIds: string[]) {
+  const rows = await db
     .select({ id: t.messageThread.id })
     .from(t.threadParticipant)
     .innerJoin(t.messageThread, eq(t.messageThread.id, t.threadParticipant.threadId))
-    .where(and(eq(t.messageThread.id, threadId), mayRead(context.viewer.id)));
-  if (!row) throw new ORPCError("NOT_FOUND");
+    .where(and(inArray(t.messageThread.id, threadIds), mayRead(personId)));
+  return new Set(rows.map((r) => r.id));
+}
+
+/**
+ * May this person still read all of these conversations? Asked before a saved answer that holds them
+ * is sent again (app.ts), since a resend otherwise skips the check.
+ */
+export const stillReads = async (db: SchoolDb, personId: PersonId, threadIds: string[]) =>
+  (await openTo(db, personId, threadIds)).size === new Set(threadIds).size;
+
+/** `threadViews` without those closed to the person while they were read (issue 789). */
+async function ownViews(...args: Parameters<typeof threadViews>) {
+  const [db, ids, personId] = args;
+  const views = await threadViews(...args);
+  if (views.length === 0) return views;
+  const open = await openTo(db, personId, ids);
+  return views.filter((th) => open.has(th.id));
+}
+
+/** Someone else's thread answers NOT_FOUND, the same as a missing one, so IDs reveal nothing. */
+async function ownThread(context: SignedIn, threadId: string) {
+  if (!(await stillReads(context.db, context.viewer.id, [threadId])))
+    throw new ORPCError("NOT_FOUND");
 }
 
 export type Writer = Pick<SchoolDb, "insert" | "update" | "select">;
+
+/**
+ * Until the caller's transaction ends, "No school contact" can't change for this person and these
+ * students' guardians. Take it before the check, so what the check allows is still allowed when the
+ * transaction commits. An advisory lock of its own (issue 789, one per guardian) and not their `person`
+ * row, which an import and others update in any order: only this and `holdContactToChange` ask for it.
+ * Nobody waits for it while holding what a holder may ask for, so it can't deadlock.
+ */
+export async function holdContact(
+  tx: Pick<SchoolDb, "execute">,
+  personId: PersonId,
+  studentIds: PersonId[] = [],
+) {
+  // In one order, by the number locked, whoever asks.
+  await tx.execute(sql`select pg_advisory_xact_lock_shared(789, key) from (
+    select distinct hashtext(id) as key from (
+      select ${personId}::text as id
+      union all
+      select guardian_id from ${t.guardianship} where student_id = any(${sql.param(studentIds)}::text[])
+    ) people order by key
+  ) keys`);
+}
+
+/** Alone, to change "No school contact" for this guardian: waits for everyone `holdContact` let through. */
+export const holdContactToChange = (tx: Pick<SchoolDb, "execute">, guardianId: PersonId) =>
+  tx.execute(sql`select pg_advisory_xact_lock(789, hashtext(${guardianId}))`);
 
 /**
  * A message id that sorts after earlier ones in its thread (the time in milliseconds, never repeated
@@ -265,6 +328,7 @@ export async function startThreads(
       subject,
       studentId,
       otherStudentIds,
+      childrenKnown: true,
       sectionId,
     })),
   );
@@ -296,8 +360,29 @@ export async function startThreads(
 }
 
 /**
- * Each student's homes, one family each, with only that student's own guardians in it: a parent who
- * joined the family for a brother or sister isn't one (issue 972).
+ * Which home a guardian is in: the family's, or one of their own when the records disagree. A guardian
+ * marked as living apart for any child of the family lives apart, whatever the family record says.
+ */
+export async function homesIn(db: Pick<SchoolDb, "select">, familyIds: string[]) {
+  const g = t.guardianship;
+  const apart = await db
+    .select({ familyId: t.familyMember.familyId, guardianId: g.guardianId })
+    .from(g)
+    .innerJoin(
+      t.familyMember,
+      and(eq(t.familyMember.personId, g.studentId), eq(t.familyMember.kind, "student")),
+    )
+    .where(and(eq(g.separateHousehold, true), inArray(t.familyMember.familyId, familyIds)));
+  const alone = new Set(apart.map((a) => `${a.familyId} ${a.guardianId}`));
+  return (familyId: string, guardianId: PersonId) => {
+    const own = `${familyId} ${guardianId}`;
+    return alone.has(own) ? own : familyId;
+  };
+}
+
+/**
+ * Each student's homes (`homesIn`), with only that student's own guardians in it: a parent who joined
+ * the family for a brother or sister isn't one (issue 972). To write to them, `familiesToWrite`.
  */
 export async function familiesOf(db: Pick<SchoolDb, "select">, studentIds: PersonId[]) {
   if (studentIds.length === 0) return [];
@@ -324,15 +409,42 @@ export async function familiesOf(db: Pick<SchoolDb, "select">, studentIds: Perso
     )
     .orderBy(asc(child.familyId), asc(child.personId), asc(t.familyMember.personId));
   const own = await childrenAmong(db, [...new Set(members.map((m) => m.guardianId))], studentIds);
+  const homeOf = await homesIn(db, [...new Set(members.map((m) => m.id))]);
   const homes = new Map<string, { id: string; studentId: PersonId; guardianIds: PersonId[] }>();
-  for (const { id, studentId, guardianId } of members) {
+  for (const { id: familyId, studentId, guardianId } of members) {
     if (!own.some((o) => o.staffId === guardianId && o.studentId === studentId)) continue;
+    const id = homeOf(familyId, guardianId);
     const key = `${id} ${studentId}`;
     const home = homes.get(key) ?? { id, studentId, guardianIds: [] };
     home.guardianIds.push(guardianId);
     homes.set(key, home);
   }
   return [...homes.values()];
+}
+
+/**
+ * The homes a conversation about each student may start with. A guardian the office closed them to
+ * (issue 789) is in none; `leftOut` has those who would otherwise be.
+ */
+export async function familiesToWrite(db: Pick<SchoolDb, "select">, studentIds: PersonId[]) {
+  const closed = studentIds.length
+    ? await db
+        .select({
+          guardianId: t.noSchoolContact.guardianId,
+          studentId: t.noSchoolContact.studentId,
+        })
+        .from(t.noSchoolContact)
+        .where(inArray(t.noSchoolContact.studentId, studentIds))
+    : [];
+  const isClosed = (guardianId: PersonId, studentId: PersonId) =>
+    closed.some((c) => c.guardianId === guardianId && c.studentId === studentId);
+  const all = await familiesOf(db, studentIds);
+  const homes = all.flatMap((home) => {
+    const guardianIds = home.guardianIds.filter((id) => !isClosed(id, home.studentId));
+    return guardianIds.length ? [{ ...home, guardianIds }] : [];
+  });
+  const leftOut = all.flatMap((h) => h.guardianIds.filter((id) => isClosed(id, h.studentId)));
+  return { homes, leftOut: [...new Set(leftOut)], isClosed };
 }
 
 /**
@@ -353,20 +465,40 @@ export async function recipients(db: SchoolDb, person: Viewer, today: string, on
     )
     .filter((s) => can.messageClass(person, s));
   const studentIds = [...new Set(sections.flatMap((s) => s.studentIds))];
-  const families = await familiesOf(db, studentIds);
-  const people = await peopleById(db, [...studentIds, ...families.flatMap((f) => f.guardianIds)]);
+  const { homes: families, isClosed } = await familiesToWrite(db, studentIds);
+  const links = studentIds.length
+    ? await db
+        .select({ studentId: t.guardianship.studentId, guardianId: t.guardianship.guardianId })
+        .from(t.guardianship)
+        .where(inArray(t.guardianship.studentId, studentIds))
+    : [];
+  const people = await peopleById(db, [...studentIds, ...links.map((l) => l.guardianId)]);
   const guardiansOf = (studentId: PersonId) =>
     families
       .filter((f) => f.studentId === studentId)
       .flatMap((f) => f.guardianIds)
       .flatMap((id) => people.get(id) ?? [])
       .map(toPerson);
+  // Everyone else on record: closed by the office, left, or in no family. One list, so it can't say why.
+  const unreachableOf = (studentId: PersonId, guardians: Person[]) =>
+    links.flatMap((l) => {
+      const row = people.get(l.guardianId);
+      if (l.studentId !== studentId || !row || guardians.some((g) => g.id === row.id)) return [];
+      const { id, givenName, familyName, arabicName } = row;
+      return [{ id, givenName, familyName, ...(arabicName && { arabicName }) }];
+    });
   return sections.map((s) => ({
     section: { id: s.id, courseName: s.courseName },
     students: s.studentIds
+      // Closed to the writer, who is a guardian too: as if the child had no one to write to.
+      .filter((id) => !isClosed(person.id, id))
       .flatMap((id) => people.get(id) ?? [])
-      .map((student) => ({ student: toPerson(student), guardians: guardiansOf(student.id) }))
-      .filter((r) => r.guardians.length > 0)
+      .map((student) => {
+        const guardians = guardiansOf(student.id);
+        const unreachable = unreachableOf(student.id, guardians);
+        return { student: toPerson(student), guardians, unreachable };
+      })
+      .filter((r) => r.guardians.length + r.unreachable.length > 0)
       .sort((a, b) => a.student.familyName.localeCompare(b.student.familyName)),
   }));
 }
@@ -384,7 +516,7 @@ export async function threadsOf(context: SignedIn) {
     .groupBy(t.threadParticipant.threadId)
     .orderBy(sql`max(${t.message.sentAt}) desc`, asc(t.threadParticipant.threadId))
     .limit(THREAD_LIMIT);
-  return threadViews(
+  return ownViews(
     db,
     rows.map((r) => r.id),
     me.id,
@@ -461,14 +593,17 @@ async function householdInbox(
       .orderBy(asc(section.courseName), asc(section.id)),
   ]);
   const page = rows.slice(0, PAGE_SIZE);
-  const items = await threadViews(
+  const items = await ownViews(
     db,
     page.map((row) => row.cursor.id),
     viewer.id,
     1,
   );
   return {
-    items: items.map((item, i) => ({ ...item, messageCount: mustExist(page[i]).messageCount })),
+    items: items.map((item) => ({
+      ...item,
+      messageCount: mustExist(page.find((row) => row.cursor.id === item.id)).messageCount,
+    })),
     classes,
     next: rows.length > PAGE_SIZE ? (page.at(-1)?.cursor ?? null) : null,
     unread: counts[0]?.total ?? 0,
@@ -480,11 +615,15 @@ export const messaging = {
   history: os.messaging.history.handler(async ({ context, input }) => {
     const { db, viewer } = context;
     await ownThread(context, input.threadId);
-    const thread = mustExist(
-      (
-        await threadViews(db, [input.threadId], viewer.id, PAGE_SIZE, input.before, input.anchor)
-      )[0],
+    const [thread] = await ownViews(
+      db,
+      [input.threadId],
+      viewer.id,
+      PAGE_SIZE,
+      input.before,
+      input.anchor,
     );
+    if (!thread) throw new ORPCError("NOT_FOUND");
     if (input.anchor && thread.messages.at(-1)?.id !== input.anchor)
       throw new ORPCError("NOT_FOUND");
     return thread;
@@ -496,22 +635,25 @@ export const messaging = {
   start: os.messaging.start.handler(async ({ context, input }) => {
     const { db, schoolId } = context;
     const me = context.viewer;
-    const section = (await recipients(db, me, context.today)).find(
-      (r) => r.section.id === input.sectionId,
-    );
-    const allowed = new Set(section?.students.map((s) => s.student.id));
-    if (!section || !input.studentIds.every((id) => allowed.has(id)))
-      throw new ORPCError("FORBIDDEN");
-    // One conversation per family, so families never see each other. A child with two homes has two.
-    // Brothers and sisters share one, named for the first, only if their guardians are the same: then
-    // everyone in it may see every child it is about (issue 972).
-    const homes = await familiesOf(db, input.studentIds);
-    const together = (a: (typeof homes)[number]) =>
-      homes.filter((b) => a.id === b.id && a.guardianIds.join() === b.guardianIds.join());
-    const sentAt = await stamp(db);
     // Every conversation or none: a failure halfway leaves no family without its thread.
-    const started = await db.transaction((tx) =>
-      startThreads(
+    const { started, views } = await db.transaction(async (tx) => {
+      await holdContact(tx, me.id, input.studentIds);
+      const section = (await recipients(tx, me, context.today)).find(
+        (r) => r.section.id === input.sectionId,
+      );
+      const allowed = new Set(
+        section?.students.flatMap((s) => (s.guardians.length ? [s.student.id] : [])),
+      );
+      if (!section || !input.studentIds.every((id) => allowed.has(id)))
+        throw new ORPCError("FORBIDDEN");
+      // One conversation per family, so families never see each other. A child with two homes has two.
+      // Brothers and sisters share one, named for the first, only if their guardians are the same: then
+      // everyone in it may see every child it is about (issue 972).
+      const { homes } = await familiesToWrite(tx, input.studentIds);
+      const together = (a: (typeof homes)[number]) =>
+        homes.filter((b) => a.id === b.id && a.guardianIds.join() === b.guardianIds.join());
+      const sentAt = await stamp(tx);
+      const made = await startThreads(
         tx,
         me,
         sentAt,
@@ -528,26 +670,25 @@ export const messaging = {
             to: home.guardianIds,
             body: input.body,
           })),
-      ),
-    );
+      );
+      const ids = made.map((s) => s.id);
+      return { started: made, views: await threadViews(tx, ids, me.id) };
+    });
     // oxlint-disable-next-line no-await-in-loop -- notify only collects the notice in memory
     for (const { notice } of started) await context.notify?.(notice);
-    return threadViews(
-      db,
-      started.map((s) => s.id),
-      me.id,
-    );
+    return views;
   }),
   send: os.messaging.send.handler(async ({ context, input }) => {
     const me = context.viewer;
     const { db } = context;
-    await ownThread(context, input.threadId);
-    const sentAt = await stamp(db);
-    const notice = await db.transaction((tx) =>
-      addMessage(tx, input.threadId, me, input.body, sentAt),
-    );
+    const { notice, views } = await db.transaction(async (tx) => {
+      await holdContact(tx, me.id);
+      await ownThread({ ...context, db: tx }, input.threadId);
+      const sent = await addMessage(tx, input.threadId, me, input.body, await stamp(tx));
+      return { notice: sent, views: await threadViews(tx, [input.threadId], me.id) };
+    });
     await context.notify?.(notice);
-    return mustExist((await threadViews(db, [input.threadId], me.id))[0]);
+    return mustExist(views[0]);
   }),
   update: os.messaging.update.handler(async ({ context, input }) => {
     const { db } = context;
@@ -574,28 +715,34 @@ export const messaging = {
             eq(t.threadParticipant.personId, me.id),
           ),
         );
-    return mustExist((await threadViews(db, [input.threadId], me.id))[0]);
+    const [thread] = await ownViews(db, [input.threadId], me.id);
+    if (!thread) throw new ORPCError("NOT_FOUND");
+    return thread;
   }),
   oversee: os.messaging.oversee.handler(async ({ context, input }) => {
     const { db, schoolId } = context;
     const me = context.viewer;
     can.overseeThreads(me);
-    const [thread] = await db
-      .select()
-      .from(t.messageThread)
-      .where(eq(t.messageThread.id, input.threadId));
-    if (!thread) throw new ORPCError("NOT_FOUND");
     // The entry commits with the read, so no one sees a thread without it being logged.
-    return audit.change(db, async (tx) => ({
-      result: mustExist((await threadViews(tx, [thread.id], me.id, PAGE_SIZE, input.before))[0]),
-      audit: {
-        schoolId,
-        actorId: me.id,
-        subjectId: thread.id,
-        action: "thread.opened",
-        reason: input.reason,
-      },
-    }));
+    return audit.change(db, async (tx) => {
+      await holdContact(tx, me.id);
+      const [thread] = await tx
+        .select()
+        .from(t.messageThread)
+        // Staff the office closed it to don't get in this way either (issue 789).
+        .where(and(eq(t.messageThread.id, input.threadId), not(closedByOffice(me.id))));
+      if (!thread) throw new ORPCError("NOT_FOUND");
+      return {
+        result: mustExist((await threadViews(tx, [thread.id], me.id, PAGE_SIZE, input.before))[0]),
+        audit: {
+          schoolId,
+          actorId: me.id,
+          subjectId: thread.id,
+          action: "thread.opened",
+          reason: input.reason,
+        },
+      };
+    });
   }),
 };
 

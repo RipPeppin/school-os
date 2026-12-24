@@ -282,6 +282,66 @@ describePostgres("admin command line on PostgreSQL", { timeout: 60_000 }, () => 
     await db.delete(people).where(sql`${people.id} in (${first}, ${second})`);
   });
 
+  it("restores No school contact, and an older backup without it", async () => {
+    const { db } = await admin.connect(b);
+    const { messageThread, noSchoolContact, person: people, staffRole } = index.schoolSchema;
+    const [child, guardian] = [PersonId.parse(`${b}-kid3`), PersonId.parse(`${b}-g3`)];
+    await db.insert(people).values([child, guardian].map((id) => person(id, b, "Closed")));
+    await db
+      .insert(noSchoolContact)
+      .values({ guardianId: guardian, studentId: child, schoolId: b, reason: "Order on file" });
+    await db.insert(messageThread).values(
+      [[], [guardian]].map((otherStudentIds, i) => ({
+        id: `thread-known-${i}`,
+        schoolId: b,
+        subject: "Known",
+        studentId: child,
+        otherStudentIds,
+        childrenKnown: true,
+      })),
+    );
+    const stored = async () => {
+      const now = (await admin.connect(b)).db;
+      return {
+        closed: (await now.select().from(noSchoolContact)).map((r) => [r.guardianId, r.reason]),
+        known: (await now.select().from(messageThread).orderBy(messageThread.id)).map(
+          (th) => th.childrenKnown,
+        ),
+        office: (await now.select().from(staffRole))
+          .find((r) => r.id === "role-office")
+          ?.abilities.includes("setNoContact"),
+      };
+    };
+    // The school took it away from the office: a backup that knows of it keeps that.
+    await db
+      .update(staffRole)
+      .set({ abilities: sql`array_remove(${staffRole.abilities}, 'setNoContact')` })
+      .where(eq(staffRole.id, "role-office"));
+    const file = (await admin.backup({ school: b, dir: join(dir, "closed") })).schools[0]!.file;
+    await db.delete(noSchoolContact);
+    await admin.restore({ file, yes: true });
+    expect(await stored()).toEqual({
+      closed: [[guardian, "Order on file"]],
+      known: [true, true],
+      office: false,
+    });
+
+    // Taken before migration 0080: nothing is closed, the children are known only where more than one
+    // was kept, and the office gets the permission, all as the migration leaves it.
+    const content = z
+      .looseObject({ tables: z.record(z.string(), z.array(z.record(z.string(), z.unknown()))) })
+      .parse(JSON.parse(await readFile(file, "utf8")));
+    delete content.tables["no_school_contact"];
+    for (const row of content.tables["message_thread"]!) delete row["children_known"];
+    const older = join(dir, "closed", "older.json");
+    await writeFile(older, seal(content));
+    await admin.restore({ file: older, yes: true });
+    expect(await stored()).toEqual({ closed: [], known: [false, true], office: true });
+    const now = (await admin.connect(b)).db;
+    await now.delete(messageThread);
+    await now.delete(people).where(sql`${people.id} in (${child}, ${guardian})`);
+  });
+
   it("restores what a sent memo part's readers were told, so nobody is told twice", async () => {
     const conn = await admin.connect(b);
     const { memoItem } = index.schoolSchema;

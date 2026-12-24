@@ -13,6 +13,7 @@ import { Hono, type Context as HonoContext, type MiddlewareHandler } from "hono"
 import { createMiddleware } from "hono/factory";
 import { clientIp, crossOrigin, inlineScriptHashes, rateLimit } from "./request-guards.ts";
 import { secureHeaders } from "hono/secure-headers";
+import * as z from "zod";
 import { routePath } from "hono/route";
 import { bodyLimit } from "hono/body-limit";
 import { authFor, connectClassroom, googleToken, signedInPerson, signedInViewer } from "./auth.ts";
@@ -33,7 +34,7 @@ import { gradebook } from "./gradebook.ts";
 import { announcements } from "./announcements.ts";
 import { memo } from "./memo.ts";
 import { calendar, feedForToken, publicFeedIfOn } from "./calendar.ts";
-import { messaging } from "./messaging.ts";
+import { messaging, stillReads } from "./messaging.ts";
 import { staffHub } from "./staff-hub/index.ts";
 import {
   changed as staffChanged,
@@ -543,9 +544,10 @@ function mount(
       response = c.newResponse(handled.response.body, handled.response);
     } else {
       // A key counts once per person and procedure, so reusing one elsewhere never replays this answer.
+      const { viewerId } = context;
       response = await once(
         school.db,
-        context.viewerId,
+        viewerId,
         `${new URL(c.req.url).pathname} ${key}`,
         // A clone, so the handler can still read the body.
         createHash("sha256")
@@ -562,6 +564,9 @@ function mount(
           }
           return run.response;
         },
+        // Closed to them since (issue 789): the resend runs again, and is refused as it would be now.
+        async (tx, body) =>
+          match.path[0] !== "messaging" || (await stillReads(tx, viewerId, threadIdsIn(body))),
       );
     }
     // After the commit, so no request can cache the rows from before it (access.ts: schoolWide).
@@ -606,6 +611,15 @@ function mount(
 /** How long a saved answer is kept for resends (docs/privacy.md, Retention). */
 export const IDEMPOTENCY_KEPT_FOR = "30 days";
 
+/** The conversations a saved messaging answer holds: one or several, wrapped in `json` by /rpc. */
+const SavedThreads = z
+  .preprocess(
+    (body) => [z.object({ json: z.unknown() }).safeParse(body).data?.json ?? body].flat(),
+    z.array(z.object({ id: z.string() })),
+  )
+  .transform((threads) => threads.map((th) => th.id));
+const threadIdsIn = (body: string) => SavedThreads.parse(JSON.parse(body));
+
 class Undo {
   response: Response;
   constructor(response: Response) {
@@ -618,7 +632,8 @@ const REUSED_KEY = "This Idempotency-Key was used for a different request.";
 /**
  * Runs a change sent with an Idempotency-Key once per person and key (ADR 0003). The change and its
  * saved answer commit in one transaction; a resend waits for it and gets the first answer, and a
- * failed change rolls back with its claim so a retry runs it again.
+ * failed change rolls back with its claim so a retry runs it again. A saved answer the person may no
+ * longer see (`stillTheirs`) isn't sent: the request runs again instead.
  */
 async function once(
   db: SchoolDb,
@@ -626,6 +641,7 @@ async function once(
   key: string,
   requestHash: string,
   run: (tx: SchoolDb) => Promise<Response>,
+  stillTheirs: (tx: SchoolDb, body: string) => Promise<boolean>,
 ) {
   const r = schoolSchema.idempotentRequest;
   const mine = and(eq(r.personId, personId), eq(r.key, key));
@@ -655,10 +671,11 @@ async function once(
           );
         if (saved?.status == null)
           return Response.json({ message: "This change is still being saved." }, { status: 409 });
-        return new Response(saved.body, {
-          status: saved.status,
-          headers: { "content-type": "application/json" },
-        });
+        if (saved.body === null || (await stillTheirs(tx, saved.body)))
+          return new Response(saved.body, {
+            status: saved.status,
+            headers: { "content-type": "application/json" },
+          });
       }
       const response = await run(tx);
       if (!response.ok) throw new Undo(response);

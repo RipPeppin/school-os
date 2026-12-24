@@ -114,6 +114,7 @@ export const permissions = {
     contributeToMemo: "Add items to the weekly memo",
     reviewMemo: "Review and publish the weekly memo",
     overseeMessages: "Open other people's conversations, giving a reason",
+    setNoContact: "Stop messages between the school and one parent about one child",
     grantCover: "Arrange cover teachers",
     managePeople: "Add and import students, families, staff and classes",
     manageGroups: "Make and change groups, such as teams, clubs and support groups",
