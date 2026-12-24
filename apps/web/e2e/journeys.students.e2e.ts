@@ -105,6 +105,7 @@ test("@staffing a student who left is under Left the school, marked Left in sear
     await expect(heading("Classes until then")).toBeVisible();
 
     // A disabled account has no leaving date: the same classes, under a heading without one.
+    host(leaver, "enable-person");
     host(leaver, "disable-person");
     await open(office, `/students/${leaver}`);
     await expect(message).toBeVisible();
