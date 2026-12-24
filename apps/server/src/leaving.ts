@@ -342,8 +342,18 @@ export async function changeLeaving(
     ...cancelled.map((e) => ({ e, again: false })),
     ...restored.map((e) => ({ e, again: true })),
   ].flatMap(({ e, again }) => (e.kind === "conference" ? [{ ...e, again }] : []));
+  let familyTold = false;
   if (conferences.length) {
-    const parents = [...new Set((await familiesOf(tx, [studentId])).flatMap((f) => f.guardianIds))];
+    // Not `guardiansOf`: it tells nobody once the last day has passed.
+    const g = t.guardianship;
+    const wants = await tx
+      .select({ id: g.guardianId })
+      .from(g)
+      .where(and(eq(g.studentId, studentId), eq(g.receivesNotices, true)));
+    const parents = [
+      ...new Set((await familiesOf(tx, [studentId])).flatMap((f) => f.guardianIds)),
+    ].filter((id) => wants.some((w) => w.id === id));
+    familyTold = parents.length > 0;
     const teachers = await tx
       .select()
       .from(t.person)
@@ -373,6 +383,7 @@ export async function changeLeaving(
     cancelled: cancelledNamed,
     restored: restoredNamed,
     lost: lostNamed,
+    familyTold,
     notices,
   };
 }

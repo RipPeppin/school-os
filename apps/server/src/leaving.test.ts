@@ -388,6 +388,21 @@ describePostgres("a student's last day (issue 948)", () => {
     expect(await familyNotices()).toEqual([]);
   });
 
+  it("tells no parent who doesn't get the child's notices, and says so", async () => {
+    const g = t().guardianship;
+    const off = and(eq(g.studentId, kid), eq(g.guardianId, DEMO.parent));
+    const preview = () => office().leavingPreview({ studentId: kid, lastDay: EARLY });
+    expect((await preview()).familyTold).toBe(true);
+    await db().update(g).set({ receivesNotices: false }).where(off);
+    await set(EARLY);
+    expect(await familyNotices()).toEqual([]);
+    await set(null);
+    // Nobody left to tell.
+    await db().update(g).set({ receivesNotices: false }).where(eq(g.studentId, kid));
+    expect((await preview()).familyTold).toBe(false);
+    await db().update(g).set({ receivesNotices: true }).where(eq(g.studentId, kid));
+  });
+
   it("refuses to overwrite a date or reason changed since the screen showed it", async () => {
     const seen = { lastDay: null, reason: null };
     await office().setLeaving({ studentId: kid, lastDay: LATE, reason: "graduated", seen });

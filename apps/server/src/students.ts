@@ -204,8 +204,9 @@ export const students = {
       });
     if (!done || done === "changed") throw new ORPCError("NOT_FOUND");
     const today = await schoolToday(db);
-    const { cancelled, restored, lost } = done;
+    const { cancelled, restored, lost, familyTold } = done;
     return {
+      familyTold,
       ...(await families(db, studentId, leftOn > today ? leftOn : today)),
       cancelled,
       restored,

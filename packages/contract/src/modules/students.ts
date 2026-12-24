@@ -48,6 +48,8 @@ export const LeavingPreview = z.object({
   stops: z.array(z.object(Name)),
   /** Parents who still get them, for these other children. */
   stays: z.array(z.object({ parents: z.array(z.object(Name)), children: z.array(z.object(Name)) })),
+  /** A parent hears of the conferences cancelled or booked again. */
+  familyTold: z.boolean(),
   ...Changes,
 });
 export type LeavingPreview = z.infer<typeof LeavingPreview>;

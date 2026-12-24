@@ -125,12 +125,14 @@ export function Leaving({ student: s, children }: { student: StudentDetail; chil
                   ref={undoRef}
                   variant="outline"
                   disabled={busy}
-                  onClick={() =>
+                  onClick={() => {
+                    // An earlier failure is not this one's.
+                    set.reset();
                     undo.mutate(
                       { studentId: s.id, saveId: done.saveId ?? "" },
                       { onSuccess: (result) => report(t("students.leaving.undone"), result) },
-                    )
-                  }
+                    );
+                  }}
                 >
                   <Undo2Icon data-icon="inline-start" aria-hidden="true" />
                   {t("students.leaving.undo")}
@@ -411,7 +413,8 @@ function Happens({
     locked
       ? t("students.leaving.offListsLocked", { name })
       : t("students.leaving.offLists", { name, day: day(gone.toISOString().slice(0, 10), today) }),
-    ...(preview.stops.length
+    // A locked account's parents stopped hearing through it when it was locked.
+    ...(!locked && preview.stops.length
       ? [
           t("students.leaving.stops", {
             count: preview.stops.length,
@@ -430,7 +433,7 @@ function Happens({
     ...preview.restored.map((b) => t("students.leaving.restored", { booking: booking(b) })),
     ...preview.lost.map((b) => t("students.leaving.lost", { booking: booking(b) })),
     ...([...preview.cancelled, ...preview.restored].some((b) => b.kind === "conference")
-      ? [t("students.leaving.told")]
+      ? [t(preview.familyTold ? "students.leaving.told" : "students.leaving.teacherTold")]
       : []),
     t("students.leaving.kept"),
   ];

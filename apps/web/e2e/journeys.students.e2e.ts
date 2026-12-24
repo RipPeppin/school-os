@@ -237,6 +237,15 @@ for (const { who, student, first, parent, family } of [
       await save.click();
       await expect(main.getByText("Last day is Jan 15, 2027")).toBeVisible();
 
+      // A failed "Not leaving" says so, until an Undo works.
+      await page.route(/setLeaving|\/leaving$/, (route) => route.fulfill({ status: 403 }));
+      await main.getByRole("button", { name: "Not leaving" }).click();
+      await expect(main.getByText("Couldn’t save", { exact: false })).toBeVisible();
+      await page.unroute(/setLeaving|\/leaving$/);
+      await undo.click();
+      await expect(main.getByText("Undone")).toBeVisible();
+      await expect(main.getByText("Couldn’t save", { exact: false })).toHaveCount(0);
+
       await main.getByRole("button", { name: "Not leaving" }).click();
       await expect(main.getByText(`${name} is staying`)).toBeVisible();
       await expect(start).toBeVisible();
@@ -316,6 +325,8 @@ for (const { who, student, first, parent, family } of [
       await main.getByRole("button", { name: "Change" }).click();
       await expect(dialog).toContainText(`${name} is already off class lists and attendance.`);
       await expect(dialog).not.toContainText("From Saturday");
+      // Their parents stopped hearing through them when the account was locked.
+      await expect(dialog).not.toContainText("getting school news and alerts");
     } finally {
       host(student, "enable-person");
     }

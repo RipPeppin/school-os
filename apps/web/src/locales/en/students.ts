@@ -70,6 +70,7 @@ export const students = {
     failed: "Couldn’t save. Try again.",
     lastDayToday: "Last day is today",
     badDate: "Enter a date from 2000 to 2100.",
+    teacherTold: "The teacher is told.",
     told: "The teacher and the family are told.",
     moved:
       "Someone changed this while this was open. The last day is now {{day}} ({{reason}}). Save to replace it, or close to keep it.",
