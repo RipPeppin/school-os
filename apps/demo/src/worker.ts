@@ -165,8 +165,8 @@ async function serve(): Promise<Serving> {
       const answer = await server.answer(call);
       // A refresh must keep successful writes. An error must reach the page even if the
       // database connection it was waiting for is still held and the snapshot has to wait too.
-      const saved = kept();
-      if (answer.status < 500) await saved;
+      const persisted = kept();
+      if (answer.status < 500) await persisted;
       deliver(answer);
     },
   };
