@@ -130,6 +130,19 @@
     }
   },
   {
+    "date": "2026-12-23",
+    "kind": "new",
+    "prs": [797, 927],
+    "en": {
+      "title": "Check that a backup can be restored",
+      "detail": "Hosts can set up encrypted backups on a separate server, test a restore each week and get an email if a check fails."
+    },
+    "ar": {
+      "title": "تأكّد من إمكانية استعادة النسخة الاحتياطية",
+      "detail": "يمكن لمسؤولي الاستضافة حفظ نسخ احتياطية مشفّرة على خادم آخر، واختبار استعادتها أسبوعيًا، وتلقّي تنبيه بالبريد الإلكتروني إذا فشل أحد الفحوص."
+    }
+  },
+  {
     "date": "2026-12-22",
     "kind": "new",
     "prs": [814],
