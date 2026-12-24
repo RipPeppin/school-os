@@ -89,11 +89,14 @@ export function useAnnouncements(studentId?: string, announcementId?: string) {
 export function useLoadAnnouncement() {
   const api = useApi();
   const queryClient = useQueryClient();
+  const refresh = useRefreshAnnouncements();
   return async (announcementId: string) => {
     const [now] = await queryClient.fetchQuery({
       ...api.announcements.list.queryOptions({ input: { announcementId } }),
       staleTime: 0,
     });
+    // The page behind shows the older text until then.
+    void refresh();
     return now ?? null;
   };
 }
@@ -142,7 +145,8 @@ export function useCreateAnnouncement() {
 export function useUpdateAnnouncement() {
   const api = useApi();
   return useMutation(
-    api.announcements.update.mutationOptions({ onSuccess: useRefreshAnnouncements() }),
+    // After a failure too: a save can land and its answer be lost.
+    api.announcements.update.mutationOptions({ onSettled: useRefreshAnnouncements() }),
   );
 }
 

@@ -271,99 +271,96 @@ function GroupDialog({
             <DialogDescription>{t("permissions.groupHelp")}</DialogDescription>
           </DialogHeader>
           {/* Inert while the other version loads: what is typed then would be lost. */}
-          <div
-            ref={fields}
-            tabIndex={-1}
-            inert={versioned.loading}
-            className="flex flex-col gap-5 outline-none"
-          >
-            <form.Text
-              name="name"
-              label={t("permissions.groupName")}
-              inputProps={{ dir: "auto" }}
-            />
-            <Radios
-              legend={t("permissions.members")}
-              options={(["people", "teachers", "gradeTeachers"] as const).map((k) => ({
-                value: k,
-                label: t(`permissions.members_${k}`),
-              }))}
-              chosen={kind}
-              onChange={(k) => form.set("kind", k)}
-            />
-            {kind === "people" ? (
-              <Choices
-                legend={t("permissions.people")}
-                // Someone who only manages roles can't put themselves in a group.
-                options={people
-                  .filter((p) => mayChangeAccessOf(me.person, p.id))
-                  .map((p) => ({
-                    value: p.id,
-                    label: personName(p),
-                    ...(p.title && { detail: p.title }),
-                  }))}
-                chosen={personIds}
-                onChange={(next) => form.set("personIds", next)}
+          <div ref={fields} tabIndex={-1} className="outline-none">
+            <div inert={versioned.loading} className="flex flex-col gap-5">
+              <form.Text
+                name="name"
+                label={t("permissions.groupName")}
+                inputProps={{ dir: "auto" }}
               />
-            ) : (
-              <p className="text-muted-foreground">{t("permissions.fillsItself")}</p>
-            )}
-            {kind === "gradeTeachers" && (
-              <form.Control name="gradeLevels">
-                {({ error }) => (
-                  <GradeChoices
-                    sections={school.sections}
-                    chosen={gradeLevels}
-                    mistake={error}
-                    onChange={(next) => form.set("gradeLevels", next)}
-                  />
+              <Radios
+                legend={t("permissions.members")}
+                options={(["people", "teachers", "gradeTeachers"] as const).map((k) => ({
+                  value: k,
+                  label: t(`permissions.members_${k}`),
+                }))}
+                chosen={kind}
+                onChange={(k) => form.set("kind", k)}
+              />
+              {kind === "people" ? (
+                <Choices
+                  legend={t("permissions.people")}
+                  // Someone who only manages roles can't put themselves in a group.
+                  options={people
+                    .filter((p) => mayChangeAccessOf(me.person, p.id))
+                    .map((p) => ({
+                      value: p.id,
+                      label: personName(p),
+                      ...(p.title && { detail: p.title }),
+                    }))}
+                  chosen={personIds}
+                  onChange={(next) => form.set("personIds", next)}
+                />
+              ) : (
+                <p className="text-muted-foreground">{t("permissions.fillsItself")}</p>
+              )}
+              {kind === "gradeTeachers" && (
+                <form.Control name="gradeLevels">
+                  {({ error }) => (
+                    <GradeChoices
+                      sections={school.sections}
+                      chosen={gradeLevels}
+                      mistake={error}
+                      onChange={(next) => form.set("gradeLevels", next)}
+                    />
+                  )}
+                </form.Control>
+              )}
+              <form.Control name="scopes">
+                {({ tried }) => (
+                  <FieldSet>
+                    <FieldLegend variant="label">{t("permissions.groupRoles")}</FieldLegend>
+                    {roles.map((role) => {
+                      const draft = scopes[role.id];
+                      const label = text.roleName(role);
+                      const missing = tried && draft ? finishScope(draft).missing : undefined;
+                      return (
+                        <div key={role.id} className="flex flex-col gap-3">
+                          <label className="flex min-h-6 items-start gap-3">
+                            <input
+                              type="checkbox"
+                              className="mt-0.5 size-4 shrink-0 accent-primary"
+                              checked={!!draft}
+                              onChange={(e) => {
+                                const { [role.id]: _, ...rest } = scopes;
+                                form.set(
+                                  "scopes",
+                                  e.target.checked ? { ...rest, [role.id]: draftOf() } : rest,
+                                );
+                              }}
+                            />
+                            <bdi>{label}</bdi>
+                          </label>
+                          {draft && (
+                            <div className="flex flex-col gap-3 border-s ps-4 ms-2">
+                              <ScopePicker
+                                legend={t("permissions.whereRole", { role: label })}
+                                draft={draft}
+                                sections={school.sections}
+                                mistake={missing && t(missing)}
+                                onChange={(next) =>
+                                  form.set("scopes", { ...scopes, [role.id]: next })
+                                }
+                              />
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </FieldSet>
                 )}
               </form.Control>
-            )}
-            <form.Control name="scopes">
-              {({ tried }) => (
-                <FieldSet>
-                  <FieldLegend variant="label">{t("permissions.groupRoles")}</FieldLegend>
-                  {roles.map((role) => {
-                    const draft = scopes[role.id];
-                    const label = text.roleName(role);
-                    const missing = tried && draft ? finishScope(draft).missing : undefined;
-                    return (
-                      <div key={role.id} className="flex flex-col gap-3">
-                        <label className="flex min-h-6 items-start gap-3">
-                          <input
-                            type="checkbox"
-                            className="mt-0.5 size-4 shrink-0 accent-primary"
-                            checked={!!draft}
-                            onChange={(e) => {
-                              const { [role.id]: _, ...rest } = scopes;
-                              form.set(
-                                "scopes",
-                                e.target.checked ? { ...rest, [role.id]: draftOf() } : rest,
-                              );
-                            }}
-                          />
-                          <bdi>{label}</bdi>
-                        </label>
-                        {draft && (
-                          <div className="flex flex-col gap-3 border-s ps-4 ms-2">
-                            <ScopePicker
-                              legend={t("permissions.whereRole", { role: label })}
-                              draft={draft}
-                              sections={school.sections}
-                              mistake={missing && t(missing)}
-                              onChange={(next) =>
-                                form.set("scopes", { ...scopes, [role.id]: next })
-                              }
-                            />
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                </FieldSet>
-              )}
-            </form.Control>
+            </div>
           </div>
           {opened && <SaveProblem of={versioned} refused={t("permissions.saveFailed")} />}
           {((!opened && save.isError) || remove.isError) && (

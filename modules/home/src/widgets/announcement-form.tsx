@@ -11,6 +11,7 @@ import {
 import { PlusIcon } from "lucide-react";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import * as z from "zod";
 import { Button } from "@school-os/ui/components/button";
 import { Checkbox } from "@school-os/ui/components/checkbox";
 import {
@@ -35,7 +36,7 @@ import {
 } from "@school-os/ui/components/select";
 import { toast } from "@school-os/ui/components/toast";
 import { gradeName } from "@school-os/ui/lib/format";
-import { deviceStorage, readDraft, useDraft } from "@school-os/ui/lib/drafts";
+import { useDraft, useKept } from "@school-os/ui/lib/drafts";
 
 import {
   useAnnouncementReach,
@@ -47,6 +48,20 @@ import {
   useUpdateAnnouncement,
 } from "../hooks.ts";
 import { chosenGroup, useGroupChoices } from "./group-choices.ts";
+
+/** An edit on the device: what the form holds, and the version it was typed over. */
+const EditDraft = z.object({
+  title: z.string(),
+  body: z.string(),
+  urgent: z.boolean(),
+  version: z.string(),
+});
+type Text = { title: string; body: string; urgent: boolean };
+/** Whether the draft says what `saved` does, as the server trims it. */
+const holds = (draft: Text, saved: Text) =>
+  draft.title.trim() === saved.title &&
+  draft.body.trim() === saved.body &&
+  draft.urgent === saved.urgent;
 
 /**
  * Write or edit an announcement. A class notice comes with its audience; otherwise the poster picks
@@ -71,33 +86,46 @@ export function AnnouncementDialog({
   const update = useUpdateAnnouncement();
   const save = editing ? update : create;
   const draft = `announcement:${editing?.id ?? (fixed?.scope === "section" ? fixed.sectionId : "new")}`;
-  const [title, setTitle, forgetTitle] = useDraft(`${draft}:title`, editing?.title);
-  const [body, setBody, forgetBody] = useDraft(`${draft}:body`, editing?.body);
-  // Kept with the text: a draft from last week is no newer than what it was typed over.
-  const [version, setVersion, forgetVersion] = useDraft(`${draft}:version`, editing?.version);
-  const keepVersion = (seen: string) => {
-    setVersion(seen);
-    // Without text it would outlive what it belongs to, and refuse the next edit for nothing.
-    const kept = ["title", "body"].some((f) => readDraft(deviceStorage(), `${draft}:${f}`));
-    if (!kept) forgetVersion();
-  };
-  const forget = () => {
-    forgetTitle();
-    forgetBody();
-    forgetVersion();
-  };
-  const keeping = (set: (text: string) => void) => (text: string) => {
-    set(text);
-    if (version) keepVersion(version);
-  };
+  // A new post's text. For an edit, only one left from before its draft was one object.
+  const [title, setTitle] = useDraft(`${draft}:title`);
+  const [body, setBody] = useDraft(`${draft}:body`);
+  const [kept, keep] = useKept(`${draft}:edit`, EditDraft);
   // The notice as last loaded, when the person chose to see the other version.
   const [theirs, setTheirs] = useState<AnnouncementCard>();
   const shown = theirs ?? editing;
+  // An older draft doesn't say which text it was typed over. Over a notice never edited it can only
+  // be the first one; otherwise the empty version asks the person before it replaces anything.
+  const held =
+    kept ??
+    (editing && (title || body)
+      ? {
+          title: title || editing.title,
+          body: body || editing.body,
+          urgent: editing.urgent,
+          version: editing.editedAt ? "" : (editing.version ?? ""),
+        }
+      : undefined);
+  // A draft that says what is stored is over it: the person's own save, whose answer was lost.
+  const version = held && shown && !holds(held, shown) ? held.version : shown?.version;
+  const dropOld = () => {
+    if (!title && !body) return;
+    setTitle("");
+    setBody("");
+  };
+  const forget = () => {
+    keep(undefined);
+    dropOld();
+  };
   const load = useLoadAnnouncement();
   const fields = useRef<HTMLDivElement>(null);
   // Everything chosen is in the form, so it can tell whether it still holds what was sent.
   const form = useSchoolForm({
-    values: { title, body, urgent: editing?.urgent ?? false, picked: "" },
+    values: {
+      title: editing ? (held?.title ?? editing.title) : title,
+      body: editing ? (held?.body ?? editing.body) : body,
+      urgent: held?.urgent ?? editing?.urgent ?? false,
+      picked: "",
+    },
     schema: AnnouncementInput,
     toInput: (typed) => typed,
     check: (typed) => ({
@@ -124,6 +152,8 @@ export function AnnouncementDialog({
           { audience, ...text },
           { onSuccess: done(t("announcements.posted")) },
         );
+      // Written here too, so that a save which lands after the dialog closed has a draft to drop.
+      keepEdit({ version: over ?? "" });
       return (
         update
           .mutateAsync(
@@ -131,13 +161,25 @@ export function AnnouncementDialog({
             { onSuccess: done(t("announcements.saved")) },
           )
           // Also for a closed dialog or newer typing: what is stored now is this person's own.
-          .then((saved) => saved.version && keepVersion(saved.version))
+          .then((saved) =>
+            keep(
+              (now) =>
+                now &&
+                (holds(now, text) ? undefined : { ...now, version: saved.version ?? now.version }),
+            ),
+          )
       );
     },
   });
+  /** The whole draft at once: a version never stands beside text it wasn't read with. */
+  const keepEdit = (patch: Partial<z.infer<typeof EditDraft>>) => {
+    const { picked: _, ...typed } = form.values;
+    keep({ ...typed, version: version ?? "", ...patch });
+    dropOld();
+  };
   const versioned = useVersionedSave({
     opened: editing?.version,
-    kept: [version, keepVersion],
+    kept: [version, (now) => keepEdit({ version: now })],
     isNew: !editing,
     error: save.error,
     saving: save.isPending,
@@ -146,7 +188,6 @@ export function AnnouncementDialog({
       forget();
       form.reset({ title: now.title, body: now.body, urgent: now.urgent, picked: "" });
       setTheirs(now);
-      keepVersion(now.version ?? "");
       update.reset();
       // The button that was pressed is gone.
       fields.current?.focus();
@@ -263,43 +304,43 @@ export function AnnouncementDialog({
           )}
 
           {/* Inert while the other version loads: what is typed then would be lost. */}
-          <div
-            ref={fields}
-            tabIndex={-1}
-            inert={versioned.loading}
-            className="flex flex-col gap-4 outline-none"
-          >
-            <form.Text
-              name="title"
-              label={t("announcements.title")}
-              inputProps={{ dir: "auto" }}
-              onChange={keeping(setTitle)}
-            />
-            <form.LongText
-              name="body"
-              label={t("announcements.message")}
-              dir="auto"
-              rows={5}
-              onChange={keeping(setBody)}
-            />
+          <div ref={fields} tabIndex={-1} className="outline-none">
+            <div inert={versioned.loading} className="flex flex-col gap-4">
+              <form.Text
+                name="title"
+                label={t("announcements.title")}
+                inputProps={{ dir: "auto" }}
+                onChange={(v) => (editing ? keepEdit({ title: v }) : setTitle(v))}
+              />
+              <form.LongText
+                name="body"
+                label={t("announcements.message")}
+                dir="auto"
+                rows={5}
+                onChange={(v) => (editing ? keepEdit({ body: v }) : setBody(v))}
+              />
 
-            {mayUrgent && (
-              <label htmlFor="announcement-urgent" className="flex cursor-pointer gap-2">
-                <Checkbox
-                  id="announcement-urgent"
-                  className="mt-0.5"
-                  checked={urgent}
-                  onCheckedChange={(on) => form.set("urgent", on)}
-                  aria-describedby="announcement-urgent-hint"
-                />
-                <span className="flex flex-col gap-0.5">
-                  <span className="text-sm font-medium">{t("announcements.urgent")}</span>
-                  <span id="announcement-urgent-hint" className="text-sm text-muted-foreground">
-                    {t("announcements.urgentHint")}
+              {mayUrgent && (
+                <label htmlFor="announcement-urgent" className="flex cursor-pointer gap-2">
+                  <Checkbox
+                    id="announcement-urgent"
+                    className="mt-0.5"
+                    checked={urgent}
+                    onCheckedChange={(on) => {
+                      form.set("urgent", on);
+                      if (editing) keepEdit({ urgent: on });
+                    }}
+                    aria-describedby="announcement-urgent-hint"
+                  />
+                  <span className="flex flex-col gap-0.5">
+                    <span className="text-sm font-medium">{t("announcements.urgent")}</span>
+                    <span id="announcement-urgent-hint" className="text-sm text-muted-foreground">
+                      {t("announcements.urgentHint")}
+                    </span>
                   </span>
-                </span>
-              </label>
-            )}
+                </label>
+              )}
+            </div>
           </div>
 
           {/* The doubt at the moment of posting is "who will see this?", so answer it beside Post. */}

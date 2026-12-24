@@ -86,8 +86,8 @@ export function useSaveGroup() {
   const queryClient = useQueryClient();
   return useMutation(
     api.core.saveGroup.mutationOptions({
-      // The announcement form lists staff groups too.
-      onSuccess: () =>
+      // The announcement form lists staff groups too. After a failure too: an answer can be lost.
+      onSettled: () =>
         Promise.all([
           queryClient.invalidateQueries({ queryKey: api.core.key() }),
           queryClient.invalidateQueries({ queryKey: api.announcements.staffGroups.key() }),
