@@ -12,6 +12,8 @@ Every route of the web app: who may open it, who may not, and what each of them 
 
 ## Screens in the menu
 
+Every role can open **What’s new** at the bottom of the sidebar or under **Account and theme** on a phone. Check the dated highlights in English and Arabic. Escape and Close return focus to the button, the unread dot clears, and the recap reopens offline. Only **See all updates** opens the public timeline in a new tab.
+
 Open the palette with Ctrl+K or Command+K. Check that `staff-assistant` can take attendance only in Math 7 and has no gradebook command. On a grading screen, `staff-math` can move between students and save, while `staff-office` can only move between students. Calendar offers Add event only while it is open. Check the same commands in Arabic.
 
 The palette also searches school records. As `staff-principal`, add a nickname to a class. As `staff-math`, ask who teaches that class, follow the answer to People and open a permitted command. Repeat in Arabic and at phone width. Try `type:student grade:8` and remove a filter by keyboard. Try an invalid date and correct it. Verify the result count, active choice, errors and empty state with assistive technology.
