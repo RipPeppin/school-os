@@ -1,0 +1,77 @@
+# Contributing with an AI agent
+
+You can contribute to school-os without writing code by hand. Your job is then to choose the right task, give the agent a clear goal, and make it prove the result. This page works for Codex, Claude Code, Copilot and others.
+
+Climb these steps in order. Each one is only useful when the one before it is a habit.
+
+## 1. Give it a clear task
+
+Start from one open issue. If there is none, ask in the issue or in [Ideas](https://github.com/Today20092/school-os/discussions/categories/ideas) first, so you don't build something nobody needs. Then ask for a plan before any code:
+
+```text
+Read AGENTS.md and issue #<N>, with its comments. Check that main and the open
+pull requests don't already do this. Change nothing yet.
+
+Tell me in plain words: who has this problem, what they will see when it is
+fixed, which files you will change, and how you will prove each "Done when"
+line. Ask me about anything the issue leaves open.
+```
+
+Read the plan. If you can't explain it to a friend, ask the agent to make it simpler.
+
+## 2. Finish before you start something new
+
+Have at most two pull requests open. A pull request is finished when CI is green, it has no conflict with `main`, and every review finding is fixed or answered.
+
+After each push:
+
+```text
+Wait for CI on pull request #<N>. For each red check, read its log and tell me
+whether our change caused it. Fix what we caused. If it is a known flaky test,
+link its issue. Then show me the final list of checks.
+```
+
+## 3. Make it prove the result
+
+An agent often says "done" when the code looks right. Ask to see it work.
+
+The tests and the browser checks need PostgreSQL, which `pnpm db:up` starts in Docker. Set that up once ([Run it on the server](development.md#run-it-on-the-server)): it saves more time than any prompt. If you can't, open the pull request as a draft and let CI run the checks.
+
+```text
+Run pnpm check. For each screen we changed, follow
+.claude/skills/verify-school-os/SKILL.md: open it as a person who may use it and
+as one who may not, in English and Arabic, at phone and computer size. Also check
+it with nothing to show and when loading fails.
+
+Show me the output and the screenshots. If you could not run a check, write
+"not run" and why. Never report it as passed.
+```
+
+Look at the screenshots yourself. Would a busy teacher understand them?
+
+## 4. Get a cold review
+
+The agent that wrote the code reads past its own mistakes. Open a **new** session, without the old conversation, and give it only this:
+
+```text
+Read .claude/skills/verify-school-os/SKILL.md, section Cold review, and review
+pull request #<N> for issue #<M>. Change nothing.
+```
+
+Fix what would go wrong for a real person. Answer a far-fetched case with one sentence instead of more code. Stop after three rounds and ask for help on the pull request.
+
+## 5. Turn a repeated mistake into a check
+
+When an agent makes the same mistake twice, don't only correct it again. Ask:
+
+```text
+This mistake has happened before: <links>. What is the strongest way to stop it:
+a type, a lint rule or a test? Show me that the check fails on the mistake and
+passes without it.
+```
+
+Put it in its own pull request. Add a line to `AGENTS.md` only when no check can catch the mistake.
+
+## 6. Run several agents
+
+Do this last. Give each agent its own issue and its own [worktree](branch-workflow.md#worktrees), and pick issues that touch different folders. If your open pull requests start to pile up, go back to one agent.
