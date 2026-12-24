@@ -38,6 +38,7 @@ import { schoolNow as stamp } from "./clock.ts";
 import { contentsVersion, refuseStaleList } from "./versions.ts";
 import { peopleById, sectionsWhere } from "./core.ts";
 import { shared } from "./db/share.ts";
+import { inGroups, seenGroups, toldAbout } from "./groups.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
 
 const os = authed;
@@ -167,7 +168,8 @@ async function postable(
 async function changeable(context: SignedIn, id: string) {
   const actor = context.viewer;
   const [row] = await context.db.select().from(t.announcement).where(eq(t.announcement.id, id));
-  if (!row) throw new ORPCError("NOT_FOUND");
+  // A hidden group's notice answers as one that isn't there, whatever else they may change.
+  if (!row || !(await toldAbout(context, [row])).length) throw new ORPCError("NOT_FOUND");
   // Historical notices outlive a group. Creation requires a live target, management
   // requires a current grant. A dissolved group has no members to notify.
   const mine = await groupsForPosting(context.db, actor, row.audience);
@@ -252,6 +254,13 @@ async function cards(db: SchoolDb, rows: (typeof t.announcement.$inferSelect)[])
   });
 }
 
+const groupPosters = shared((db: SchoolDb) =>
+  db
+    .selectDistinct({ id: t.announcement.authorId })
+    .from(t.announcement)
+    .where(sql`${t.announcement.audience}->>'scope' = 'group'`),
+);
+
 /** What decides which announcements someone sees: plain values, so equal ones share a read. */
 async function reachArgs(context: SignedIn, studentId?: PersonId) {
   const reach = await reachOf(context, studentId);
@@ -260,8 +269,17 @@ async function reachArgs(context: SignedIn, studentId?: PersonId) {
     ? { staff: false, groupIds: [] }
     : await staffAudiencesOf(context.db, context.viewer);
   const groups = await groupAudiencesOf(context, studentId);
+  // Reading every notice still doesn't show a group hidden from them.
+  const seen = reach.everything ? await seenGroups(context) : undefined;
   return {
     everything: reach.everything,
+    ...(seen && { seen: { families: seen.families.toSorted(), staff: seen.staff.toSorted() } }),
+    // Whoever posted to a group reads it, whatever roles they hold now. Set only for them, so
+    // everyone else still shares a read.
+    ...(!studentId &&
+      (await groupPosters(context.db)).some((p) => p.id === context.viewer.id) && {
+        author: context.viewer.id,
+      }),
     // Only there when set, so a made-up reader (the memo preview) needs no say in it.
     ...(reach.familyGone && { noSchoolWide: true }),
     familyAlerts: can.seeFamilyAlerts(context.viewer),
@@ -308,6 +326,20 @@ export function reachFilter(
 export const reachedBy = async (context: SignedIn, a: Column | SQL, studentId?: PersonId) =>
   reachFilter(a, await reachArgs(context, studentId));
 
+/**
+ * The announcements `f` shows: the audience in reach, less any group hidden from someone who reads
+ * every notice, and a group notice to whoever posted it.
+ */
+function shownFilter(f: Awaited<ReturnType<typeof reachArgs>>): SQL | undefined {
+  const a = t.announcement.audience;
+  const own = f.author ? eq(t.announcement.authorId, f.author) : undefined;
+  const reached = reachFilter(a, f);
+  if (reached) return or(reached, own && and(sql`${a}->>'scope' = 'group'`, own));
+  if (!f.seen) return undefined;
+  const families = [...f.seen.families, ...f.families];
+  return or(inGroups(a, { families, staff: [...f.seen.staff, ...f.runs] }), own);
+}
+
 /** The newest announcements in reach that also meet `also`, applied before the limit. */
 const reachedRows = (db: SchoolDb, f: Awaited<ReturnType<typeof reachArgs>>, also?: SQL) =>
   db
@@ -315,7 +347,7 @@ const reachedRows = (db: SchoolDb, f: Awaited<ReturnType<typeof reachArgs>>, als
     .from(t.announcement)
     .where(
       and(
-        reachFilter(t.announcement.audience, f),
+        shownFilter(f),
         f.familyAlerts ? undefined : sql`${t.announcement.alertTo} is distinct from 'families'`,
         also,
       ),
