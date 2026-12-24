@@ -1,72 +1,253 @@
 ---
-import { Badge } from "@school-os/ui/components/badge";
-import {
-  Timeline,
-  TimelineContent,
-  TimelineIndicator,
-  TimelineItem,
-  TimelineTitle,
-} from "@school-os/ui/components/timeline";
-import { Sparkles, Wrench } from "lucide-react";
-import type { ChangeWeek } from "@/data/changes";
+import { ChevronDown, List, ListTree } from "lucide-react";
+import { inlineLink } from "@/components/ui/link";
+import { categories, changeHistory, dateLabel } from "@/data/changes";
 import { site } from "@/data/site";
+import ChangeNote from "./ChangeNote.astro";
 
-interface Props {
-  weeks: ChangeWeek[];
-}
-
-const { weeks } = Astro.props;
-const weekOf = (monday: string) =>
-  new Date(`${monday}T00:00:00Z`).toLocaleDateString("en-GB", {
-    day: "numeric",
-    month: "long",
-    year: "numeric",
-    timeZone: "UTC",
-  });
+const { week, weeks, notes } = changeHistory();
+const max = Math.max(1, ...week.map((day) => day.changes));
+const count = (n: number, label: string) => `${n} ${label}${n === 1 ? "" : "s"}`;
+const modes = [
+  { value: "timeline", label: "Timeline", Icon: List },
+  { value: "categories", label: "By category", Icon: ListTree },
+];
+const filters = [["", { label: "All", Icon: null }], ...Object.entries(categories)] as const;
+const choice = "inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 px-3 text-sm font-semibold hover:underline aria-pressed:bg-paper-foreground aria-pressed:text-paper";
 ---
 
-<section aria-label="Changes by week" class="border-t">
-  <div class="mx-auto max-w-6xl px-5 py-12 sm:px-8 sm:py-16">
-    {
-      weeks.length === 0 && (
-        <p class="text-lg text-muted-foreground">
-          No changes to show here yet. See{" "}
-          <a href={`${site.repoUrl}/pulls?q=is%3Amerged`} class="text-primary underline underline-offset-4">
-            every merged change on GitHub
-          </a>
-          .
+<div id="changes" class="mx-auto max-w-5xl px-5 pt-10 pb-16 wrap-anywhere sm:px-8 sm:pt-14 [&_:focus-visible]:outline-2 [&_:focus-visible]:outline-offset-4 [&_:focus-visible]:outline-primary">
+  <h1 class="text-4xl leading-[1.1] tracking-[-0.03em] @xl/page:text-6xl">What's new</h1>
+  {!week.length ? (
+    <p class="mt-6 text-lg text-muted-foreground">
+      No changes to show here yet. See{" "}
+      <a href={`${site.repoUrl}/pulls?q=is%3Amerged`} class={inlineLink}>every merged change on GitHub</a>.
+    </p>
+  ) : (
+    <section aria-label="App activity" class="mt-6 grid items-end gap-5 border-b-2 border-paper-foreground pb-7 @3xl/page:grid-cols-2">
+      <div>
+        <h2 class="text-xl tracking-[-0.02em] @xl/page:text-2xl">
+          {new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeZone: "UTC" }).formatRange(new Date(week[0].date), new Date(week[6].date))}
+        </h2>
+        <p class="mt-2 text-lg">{count(week.filter((day) => day.changes).length, "active day")}</p>
+        <p class="mt-1 text-muted-foreground">
+          {count(week.reduce((sum, day) => sum + day.changes, 0), "app change")}
+          <span aria-hidden="true"> · </span>
+          {count(week.reduce((sum, day) => sum + day.highlights, 0), "highlight")}
         </p>
-      )
-    }
-    {
-      weeks.map((week, i) => (
-        <div class:list={["grid gap-x-10 gap-y-4 lg:grid-cols-[15rem_1fr]", i > 0 && "mt-12"]}>
-          <h2 id={`week-${week.monday}`} class="scroll-mt-6 text-xl lg:sticky lg:top-6 lg:self-start">
-            <time datetime={week.monday}>Week of {weekOf(week.monday)}</time>
-          </h2>
-          <Timeline className="max-w-3xl [--timeline-indicator:--spacing(8)]">
-            {week.changes.map((change) => (
-              <TimelineItem>
-                <TimelineIndicator className="text-primary [&>svg]:size-4">
-                  {change.kind === "new" ? <Sparkles /> : <Wrench />}
-                </TimelineIndicator>
-                <TimelineContent className="text-base">
-                  <TimelineTitle className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                    {change.kind === "new" ? <Badge>New</Badge> : <Badge variant="outline">Updated</Badge>}
-                    <span>{change.title}</span>
-                  </TimelineTitle>
-                  <a
-                    href={`${site.repoUrl}/pull/${change.pr}`}
-                    class="w-fit text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground"
-                  >
-                    Pull request #{change.pr}
-                  </a>
-                </TimelineContent>
-              </TimelineItem>
-            ))}
-          </Timeline>
+        <p class="mt-2 hidden text-sm font-medium text-primary [[data-ready]_&]:block">
+          Select a day to see its highlights.
+        </p>
+      </div>
+      <div role="group" aria-label="App changes by day" class="grid grid-cols-7 gap-1 text-sm tabular-nums @max-[18rem]/page:grid-cols-1">
+        {week.map(({ date, changes, highlights }) => (
+          <button
+            disabled
+            aria-pressed="false"
+            data-day={date}
+            class="group flex min-h-11 flex-col items-center justify-end gap-1 rounded-lg py-2 enabled:cursor-pointer enabled:hover:bg-muted aria-pressed:outline-2 aria-pressed:outline-primary @max-[18rem]/page:flex-row-reverse @max-[18rem]/page:justify-between"
+          >
+            <span class="font-semibold">{changes}<span class="sr-only"> app change{changes === 1 ? "" : "s"} on </span></span>
+            <span aria-hidden="true" class="flex h-16 w-full items-end justify-center @max-[18rem]/page:h-4 @max-[18rem]/page:flex-1 @max-[18rem]/page:justify-start">
+              <span
+                style={`--size:${100 * changes / max}%`}
+                class="h-(--size) w-3/5 max-w-10 rounded-t-sm bg-primary group-aria-pressed:bg-paper-foreground @max-[18rem]/page:h-full @max-[18rem]/page:w-(--size) @max-[18rem]/page:max-w-none"
+              />
+            </span>
+            <time datetime={date} class="group-aria-pressed:font-bold group-aria-pressed:underline">
+              {dateLabel(date, { day: "numeric", month: "short" })}
+            </time>
+            <span class="sr-only">{date.slice(0, 4)}, {count(highlights, "highlight")}</span>
+          </button>
+        ))}
+      </div>
+    </section>
+  )}
+
+  {week.length > 0 && (
+    <>
+      <div id="tools" hidden class="my-5 flex flex-wrap items-center justify-between gap-4">
+        <div role="group" aria-label="View highlights" class="flex flex-wrap rounded-lg border border-muted-foreground">
+          {modes.map(({ value, label, Icon }) => (
+            <button data-mode={value} aria-pressed={value === "timeline"} class:list={[choice, "grow rounded-md"]}>
+              <Icon aria-hidden="true" className="size-4 shrink-0" /> {label}
+            </button>
+          ))}
         </div>
-      ))
+        <div role="group" aria-label="Filter timeline" id="filters" class="flex flex-wrap gap-1">
+          {filters.map(([kind, { label, Icon }]) => (
+            <button data-filter={kind} aria-pressed={!kind} class:list={[choice, "rounded-full"]}>
+              {Icon && <Icon aria-hidden="true" className="size-4 shrink-0" />} {label}
+            </button>
+          ))}
+        </div>
+        <nav hidden id="jump" aria-label="Jump to category" class="flex flex-wrap gap-1">
+          {Object.entries(categories).map(([kind, { label, Icon }]) => (
+            <a href={`#category-${kind}`} class:list={[choice, "text-primary underline underline-offset-4"]}>
+              <Icon aria-hidden="true" className="size-4 shrink-0" /> {label}
+            </a>
+          ))}
+        </nav>
+        <button hidden id="reset-day" class="min-h-11 cursor-pointer font-semibold text-primary underline underline-offset-4">Show full week</button>
+      </div>
+      <p role="status" id="results" class="text-muted-foreground"></p>
+      <div id="timeline">
+        {Array.from(weeks, ([monday, dates]) => (
+          <section id={`week-${monday}`} aria-label={`Week of ${dateLabel(monday)}`} class="scroll-mt-6">
+            {dates.map((date) => {
+              const entries = notes.get(date) ?? [];
+              return (
+                <div data-row={date} class="grid gap-x-8 border-t @xl/page:grid-cols-[9rem_1fr]">
+                  <h2 class="pt-6 text-xl">
+                    <time datetime={date}>
+                      {dateLabel(date)}
+                      <span class="ms-2 font-sans text-sm font-normal text-muted-foreground @xl/page:ms-0 @xl/page:block">
+                        {dateLabel(date, { weekday: "long" })}
+                      </span>
+                    </time>
+                  </h2>
+                  <div class="relative pt-3 pb-5 @xl/page:border-s @xl/page:ps-8 @xl/page:pt-6">
+                    <span aria-hidden="true" class="absolute top-7 -start-1.5 hidden size-3 rounded-full bg-primary ring-4 ring-paper @xl/page:block" />
+                    {!entries.length && <p>No highlights for this day.</p>}
+                    <div data-lead>{entries[0] && <ChangeNote note={entries[0]} />}</div>
+                    {entries.length > 1 && (
+                      <details data-more class="group/more">
+                        <summary class="flex min-h-11 w-fit cursor-pointer list-none items-center gap-2 text-sm font-semibold text-primary hover:underline [&::-webkit-details-marker]:hidden">
+                          <ChevronDown aria-hidden="true" className="size-4 shrink-0 group-open/more:rotate-180" />
+                          <span class="group-open/more:hidden">Show <span data-count>{entries.length - 1}</span> more</span>
+                          <span class="hidden group-open/more:inline">Show less</span>
+                        </summary>
+                        <div data-rest class="grid gap-6 pt-4">
+                          {entries.slice(1).map((note) => <ChangeNote note={note} />)}
+                        </div>
+                      </details>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </section>
+        ))}
+      </div>
+      <div id="categories" hidden>
+        {Object.entries(categories).map(([kind, { Icon, label }]) => (
+          <section id={`category-${kind}`} data-category={kind} class="group grid gap-4 border-t py-6 @xl/page:grid-cols-[10rem_1fr]">
+            <h2 class="flex flex-wrap items-center gap-2 self-start text-xl">
+              <Icon aria-hidden="true" className="size-5 text-primary" /> {label}
+              <span data-count class="font-sans text-base font-medium text-muted-foreground"></span>
+            </h2>
+            <div data-entries class="grid gap-5"></div>
+          </section>
+        ))}
+      </div>
+      {weeks.size > 1 && (
+        <nav aria-label="Browse weeks" class="flex flex-wrap items-center gap-x-6 border-t-2 border-paper-foreground py-5">
+          <h2 class="text-lg">Week of</h2>
+          {Array.from(weeks.keys(), (monday) => (
+            <a class:list={[inlineLink, "inline-flex min-h-11 items-center"]} href={`#week-${monday}`}>{dateLabel(monday)}</a>
+          ))}
+        </nav>
+      )}
+    </>
+  )}
+</div>
+
+<script>
+  const tools = document.getElementById("tools");
+  const filters = document.getElementById("filters");
+  const timeline = document.getElementById("timeline");
+  const categories = document.getElementById("categories");
+  const results = document.getElementById("results");
+  const reset = document.getElementById("reset-day");
+  const jump = document.getElementById("jump");
+
+  if (tools && filters && timeline && categories && results && reset && jump) {
+    const buttons = document.querySelectorAll<HTMLButtonElement>("#changes button");
+    const notes = Array.from(timeline.querySelectorAll("article"));
+    const rows = timeline.querySelectorAll<HTMLElement>("[data-row]");
+    const groups = categories.querySelectorAll<HTMLElement>("[data-category]");
+    let mode = "timeline";
+    let filter = "";
+    let day = "";
+
+    const show = () => {
+      const byCategory = mode === "categories";
+      timeline.hidden = byCategory;
+      categories.hidden = !byCategory;
+      filters.hidden = byCategory;
+      jump.hidden = !byCategory;
+      reset.hidden = !day;
+      for (const button of buttons) {
+        const data = button.dataset;
+        if (button !== reset) button.setAttribute("aria-pressed", String(
+          data.mode === mode || data.filter === filter || data.day === day
+        ));
+      }
+
+      const matches = notes.filter(({ dataset }) =>
+        (!day || dataset.date === day) && (!filter || dataset.kind === filter)
+      );
+      if (byCategory) {
+        for (const group of groups) {
+          const entries = matches.filter((note) => note.dataset.kind === group.dataset.category);
+          group.hidden = !entries.length;
+          const link = jump.querySelector<HTMLAnchorElement>(`a[href="#${group.id}"]`);
+          if (link) link.hidden = group.hidden;
+          group.querySelector("[data-count]")?.replaceChildren(String(entries.length));
+          group.querySelector("[data-entries]")?.replaceChildren(...entries);
+        }
+      } else {
+        for (const row of rows) {
+          const entries = matches.filter((note) => note.dataset.date === row.dataset.row);
+          row.hidden = (day !== "" && row.dataset.row !== day) || (filter !== "" && !entries.length);
+          row.querySelector("[data-lead]")?.replaceChildren(...entries.slice(0, 1));
+          const more = row.querySelector<HTMLDetailsElement>("[data-more]");
+          if (more) {
+            more.hidden = entries.length < 2;
+            more.querySelector("[data-count]")?.replaceChildren(String(entries.length - 1));
+            more.querySelector("[data-rest]")?.replaceChildren(...entries.slice(1));
+          }
+        }
+      }
+      const date = document.querySelector(`[data-day="${day}"] time`)?.textContent?.trim();
+      results.textContent = matches.length
+        ? `${matches.length} highlight${matches.length === 1 ? "" : "s"}${date ? " on " + date : ""}`
+        : "No highlights match this selection.";
+      results.classList.toggle("sr-only", matches.length > 0 && !day);
+    };
+
+    for (const button of buttons) {
+      button.disabled = false;
+      button.addEventListener("click", () => {
+        const data = button.dataset;
+        if (data.mode) {
+          mode = data.mode;
+          filter = "";
+        } else if (data.filter !== undefined) {
+          filter = data.filter;
+        } else {
+          if (button === reset) document.querySelector<HTMLButtonElement>(`[data-day="${day}"]`)?.focus();
+          day = data.day ?? "";
+        }
+        show();
+      });
     }
-  </div>
-</section>
+
+    function revealTarget(hash: string) {
+      const target = document.getElementById(hash.slice(1));
+      if (!target || (!hash.startsWith("#week-") && !hash.startsWith("#category-"))) return;
+      mode = hash.startsWith("#week-") ? "timeline" : "categories";
+      filter = "";
+      if (mode === "timeline" || target.hidden) day = "";
+      show();
+      target.scrollIntoView();
+    }
+    document.querySelectorAll<HTMLAnchorElement>('#changes a[href^="#week-"]').forEach((link) =>
+      link.addEventListener("click", () => revealTarget(link.hash))
+    );
+    window.addEventListener("hashchange", () => revealTarget(location.hash));
+    tools.hidden = false;
+    document.getElementById("changes")?.setAttribute("data-ready", "");
+    if (location.hash.startsWith("#category-")) revealTarget(location.hash);
+  }
+</script>
