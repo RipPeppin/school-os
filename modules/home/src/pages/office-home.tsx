@@ -34,6 +34,7 @@ import {
   ReasonForm,
   useReasonWords,
 } from "@school-os/module-attendance";
+import { OwnChildAway } from "../widgets/absence-item.tsx";
 import { AnnouncementList } from "../widgets/announcement-list.tsx";
 import { NewAnnouncementButton } from "../widgets/announcement-form.tsx";
 import { UpcomingEvents } from "../widgets/upcoming-events.tsx";
@@ -103,6 +104,7 @@ export function OfficeHome() {
       )}
       {/* The line above already shows the open alert to whoever sends them. */}
       <StaffAlerts except={open ? alertNoticeId(latest.id) : undefined} />
+      <OwnChildAway />
       {billingOnly && <BillingNotice tool={me.school.billingTool} />}
       <MemoNeeds />
       {!keepsRegister && !inClasses ? (
@@ -204,11 +206,9 @@ function Absences() {
             const explained = Boolean(record.reason) || given.length > 0;
             return (
               <li key={record.id} className="flex flex-wrap items-center gap-3 p-3">
-                <span className="flex min-w-0 flex-1 flex-col large-text:min-w-24">
-                  <span className="truncate font-medium large-text:break-words large-text:whitespace-normal">
-                    {personName(student)}
-                  </span>
-                  <span className="truncate text-sm text-muted-foreground large-text:break-words large-text:whitespace-normal">
+                <span className="flex min-w-[min(10rem,100%)] flex-1 flex-col">
+                  <span className="font-medium wrap-anywhere">{personName(student)}</span>
+                  <span className="text-sm text-muted-foreground">
                     {gradeName(student.gradeLevel ?? 0)}
                   </span>
                   <Reasons record={record} given={given} />
@@ -221,40 +221,33 @@ function Absences() {
                   {explained && <statusIcon.info data-icon="inline-start" aria-hidden />}
                   {explained ? t("home.office.explained") : t(`attendance.status.${record.status}`)}
                 </Badge>
-                {explained ? (
-                  <CorrectReason record={record} name={personName(student)} />
-                ) : (
-                  <span className="flex flex-wrap gap-1 large-text:min-w-0">
-                    {contact?.phone && (
-                      <a
-                        href={`tel:${contact.phone}`}
-                        className={buttonVariants({
-                          variant: "outline",
-                          size: "sm",
-                        })}
-                        aria-label={t("home.office.call", {
-                          name: personName(contact),
-                        })}
-                      >
-                        <PhoneIcon />
-                        <span className="max-sm:sr-only">{contact.phone}</span>
-                      </a>
-                    )}
-                    <ReasonForm record={record} name={personName(student)} />
-                    <Link
-                      to="/inbox"
-                      className={buttonVariants({
-                        variant: "outline",
-                        size: "sm",
-                      })}
-                      aria-label={t("home.office.messageFamily", {
-                        name: personName(student),
-                      })}
+                {/* On a line of its own, so the name and grade are always whole. */}
+                <span className="flex min-w-0 basis-full flex-wrap gap-1">
+                  {contact?.phone && (
+                    <a
+                      href={`tel:${contact.phone}`}
+                      className={cn(buttonVariants({ variant: "outline", size: "sm" }))}
+                      aria-label={`${t("home.office.call", { name: personName(contact) })}, ${contact.phone}`}
                     >
-                      <messageIcon.message />
-                    </Link>
-                  </span>
-                )}
+                      <PhoneIcon />
+                      <span className="max-sm:sr-only">{contact.phone}</span>
+                    </a>
+                  )}
+                  <Link
+                    to="/inbox"
+                    className={cn(buttonVariants({ variant: "outline", size: "sm" }))}
+                    aria-label={t("home.office.messageFamily", {
+                      name: personName(student),
+                    })}
+                  >
+                    <messageIcon.message />
+                  </Link>
+                  {explained ? (
+                    <CorrectReason record={record} name={personName(student)} />
+                  ) : (
+                    <ReasonForm record={record} name={personName(student)} />
+                  )}
+                </span>
               </li>
             );
           })}
@@ -302,7 +295,7 @@ function AlsoGiven({ rows }: { rows: AbsencesToday["alsoGiven"] }) {
       <ul className="flex flex-col divide-y rounded-xl border bg-card">
         {rows.map(({ record, student, given }) => (
           <li key={student.id} className="flex flex-wrap items-center gap-3 p-3">
-            <span className="flex min-w-0 flex-1 flex-col large-text:min-w-24">
+            <span className="flex min-w-[min(10rem,100%)] flex-1 flex-col">
               <span className="font-medium wrap-anywhere">{personName(student)}</span>
               <span className="text-sm text-muted-foreground">
                 {gradeName(student.gradeLevel ?? 0)}
@@ -351,8 +344,8 @@ function NeedsMark({ students }: { students: AbsencesToday["needsMark"] }) {
               key={`${row.kind === "class" ? row.sectionId : row.groupId}:${student.id}`}
               className="flex flex-wrap items-center gap-3 p-3"
             >
-              <span className="flex min-w-0 flex-1 flex-col">
-                <span className="truncate font-medium">{personName(student)}</span>
+              <span className="flex min-w-[min(10rem,100%)] flex-1 flex-col">
+                <span className="font-medium wrap-anywhere">{personName(student)}</span>
                 <span className="truncate text-sm text-muted-foreground">
                   <bdi>{place}</bdi>
                 </span>

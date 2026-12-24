@@ -153,6 +153,8 @@ test("each parent says why, the teacher corrects the mark, and the office sees e
   await expect(row).toContainText(/From James .+: Back after lunch/);
   await expect(row).toContainText(/From Karim .+: Family travel/);
 
+  await expect(row.getByRole("link", { name: /^Message Sami .+'s family$/ })).toBeVisible();
+
   // The teacher corrects the mark to late, then present, then absent again: the reasons stay.
   await mark("Late");
   await open(office, "/");
@@ -208,7 +210,64 @@ test("the principal changes the ready-made reasons, and long ones fit a phone in
   expect(size?.height).toBeGreaterThanOrEqual(44);
   expect(await wider(nadia)).toBe(0);
 
+  // In English the form opens below the screen's edge, so it scrolls up by itself: who reads it, and
+  // the first choice, end above the bottom menu.
+  const english = await as("guardian-demo-1", { phone: true });
+  await english.setViewportSize({ width: 360, height: 740 });
+  await open(english, "/?student=student-demo-k5");
+  const opener = english.getByRole("button", { name: "Give a reason: Maryam" });
+  await opener.tap();
+  const first = english.getByRole("button", { name: "Sick", exact: true });
+  const bottom = async () => {
+    const box = await first.boundingBox();
+    return box ? box.y + box.height : Infinity;
+  };
+  const menu = await english.locator("[data-phone-bar]").boundingBox();
+  await expect.poll(bottom).toBeLessThanOrEqual(menu?.y ?? 0);
+  await expect(english.getByText(/^This goes to the school office/)).toBeInViewport({ ratio: 1 });
+  await expect(opener.or(english.getByRole("button", { name: "Close: Maryam" }))).toBeFocused();
+
   await reasons.fill("Sick\nAppointment\nFamily travel");
   await save.click();
   await expect(toast(principal, "Saved").first()).toBeVisible();
+});
+
+test("a teacher whose own child is absent gives the reason from their Home @staffing", async ({
+  as,
+}) => {
+  // Daniel teaches 4th grade; Layla is his. Her class's register is the principal's to fill in here.
+  const principal = await as("staff-principal");
+  const sections = await principal.request.get("/api/me/sections?studentId=student-1");
+  const [section]: { id: string }[] = await sections.json();
+  const mark = async (status: "absent" | "present") => {
+    const saved = await principal.request.put(`/api/sections/${section?.id}/attendance/today`, {
+      headers: { origin: new URL(principal.url()).origin },
+      data: { date: "2026-12-09", entries: [{ studentId: "student-1", status }] },
+    });
+    expect(saved.status(), await saved.text()).toBe(200);
+  };
+  await open(principal, "/");
+  await mark("absent");
+
+  const daniel = await as("staff-homeroom-4", { phone: true });
+  await open(daniel, "/");
+  const today = daniel.getByRole("region", { name: "Your family today" });
+  await expect(today).toContainText("Layla was marked absent today");
+  await today.getByRole("button", { name: "Give a reason: Layla" }).tap();
+  await today.getByRole("button", { name: "Family travel" }).tap();
+  await expect(today.getByRole("status")).toContainText("Sent to the office: Family travel");
+
+  const office = await as("staff-office");
+  await open(office, "/");
+  await expect(
+    office
+      .getByRole("listitem")
+      .filter({ hasText: /Layla Zaman/ })
+      .first(),
+  ).toContainText(/From Daniel Toure.+: Family travel/);
+
+  // Back at school: his Home is only about his work again.
+  await mark("present");
+  await open(daniel, "/");
+  await expect(today).toHaveCount(0);
 });
