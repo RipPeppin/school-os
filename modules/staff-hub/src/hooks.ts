@@ -5,6 +5,7 @@ import {
   useQuery,
   useQueryClient,
   useSuspenseQuery,
+  type Mutation,
   type Query,
   type QueryClient,
   type QueryKey,
@@ -17,6 +18,7 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type RefObject,
 } from "react";
 import { z } from "zod";
 import {
@@ -73,6 +75,7 @@ type Hub = ReturnType<typeof useApi>["staffHub"];
 type Read<K extends keyof ApiClient["staffHub"]> = Awaited<ReturnType<ApiClient["staffHub"][K]>>;
 type HistoryData = Read<"history">;
 type InboxData = Read<"inbox">;
+type Act = Parameters<ApiClient["staffHub"]["act"]>[0];
 type ActivityData = Read<"activity">;
 
 /** One cancellable wait per signed-in tab, including when a different module is open.
@@ -590,19 +593,55 @@ function withWaiting(data: HistoryData, replies: WaitingReply[] | undefined): Hi
   const seq = data.messages.at(-1)?.seq ?? 0;
   return { ...data, messages: [...data.messages, ...rows.map(({ row }) => ({ ...row, seq }))] };
 }
-/** The message a first-unread page opened on. Later loads keep that page. */
-function anchorOf(input: HubHistory, data: HistoryData) {
-  if (!input.firstUnread || !data.newer || !data.focus) return undefined;
-  return data.messages.find((item) => item.seq === data.focus)?.id;
+/** Reactions, saves, pins and votes still being sent, on whatever page a load brings meanwhile. */
+function withPending(data: HistoryData, acts: (Act | undefined)[], me: PersonId): HistoryData {
+  if (!acts.length) return data;
+  return {
+    ...data,
+    messages: data.messages.map((m) =>
+      acts.reduce((row, act) => (act?.messageId === m.id ? acted(row, act.action, me) : row), m),
+    ),
+  };
+}
+/** The most pages one refresh asks for: 120 messages. Past that, "Newer messages" has the rest. */
+const MAX_PAGES = 3;
+/**
+ * Loads a page on screen again without moving it: from its first message, up to the newest when it
+ * reached that far. Asking for "first unread" or "the newest" again would answer with other messages
+ * (issue 989). Someone at the end only needs the newest.
+ */
+async function reload(
+  load: (cursor: HubHistory) => Promise<HistoryData>,
+  shown: HistoryData,
+  first: HubMessage,
+  atEnd: boolean,
+): Promise<HistoryData> {
+  const topicId = shown.topic.id;
+  if (atEnd && !shown.newer) return load({ topicId });
+  const until = shown.newer ? (shown.messages.at(-1)?.seq ?? 0) : Infinity;
+  // The school's very first message has nothing before it to ask after.
+  let data = await load(first.seq > 1 ? { topicId, after: first.seq - 1 } : { anchor: first.id });
+  for (let pages = 1; pages < MAX_PAGES && data.newer; pages += 1) {
+    const last = data.messages.at(-1);
+    if (!last || last.seq >= until) break;
+    const next = await load({ topicId, after: last.seq });
+    const waits = [data.refreshAfter, next.refreshAfter].filter((ms) => ms !== null);
+    data = {
+      ...next,
+      messages: [...data.messages, ...next.messages],
+      older: data.older,
+      refreshAfter: waits.length ? Math.min(...waits) : null,
+    };
+  }
+  return data;
 }
 export const refused = (error: unknown) => ["forbidden", "notFound"].includes(errorKind(error));
-export function useHistory(input: HubHistory) {
+/** A page of a conversation. `atEnd` says whether its reader is at the newest message. */
+export function useHistory(input: HubHistory, atEnd: RefObject<boolean>) {
   const api = useApi().staffHub;
   const client = useQueryClient();
+  const me = useMe().person.id;
   const queryKey = api.history.queryKey({ input });
-  // While paging through a backlog keep the initial unread message as an anchor.
-  // Advancing the read marker must not move the next query to a different page.
-  const first = useRef<{ cursor: HubHistory; anchor: string } | null>(null);
   useEffect(
     () => () => {
       // A hover-loaded page keeps a short gcTime. Leaving the screen still drops it.
@@ -620,36 +659,45 @@ export function useHistory(input: HubHistory) {
     queryKey: waitingReplies,
     queryFn: skipToken,
   }).data;
+  const acts = useMutationState({
+    filters: { mutationKey: api.act.mutationKey(), status: "pending" },
+    select: (mutation: Mutation<unknown, Error, Act>) => mutation.state.variables,
+  });
   return useQuery<HistoryData>({
     queryKey,
     gcTime: 0,
-    select: useCallback((data: HistoryData) => withWaiting(data, waiting), [waiting]),
+    select: useCallback(
+      (data: HistoryData) => withPending(withWaiting(data, waiting), acts, me),
+      [waiting, acts, me],
+    ),
     // The stream announces typing. Only the long-poll needs the page to ask again.
     refetchInterval: (query) =>
       !typing.open && query.state.data?.typing.length
         ? Math.min(query.state.data.refreshAfter ?? 5000, 5000)
         : (query.state.data?.refreshAfter ?? false),
     queryFn: async ({ signal }) => {
-      if (first.current?.cursor !== input) {
-        // A hover may have loaded the first page already.
-        const cached = client.getQueryData<HistoryData>(queryKey);
-        const anchor = cached && anchorOf(input, cached);
-        first.current = anchor ? { cursor: input, anchor } : null;
-      }
-      const anchor = first.current?.anchor;
       const received = client
         .getQueryData<WaitingReply[]>(waitingReplies)
         ?.flatMap(({ row, received: known }) => (known ? [row.id] : []));
-      const data = await api.history
-        .call(anchor ? { anchor } : input, { signal })
-        .catch((error: unknown) => {
+      const load = (cursor: HubHistory) => api.history.call(cursor, { signal });
+      const shown = client.getQueryData<HistoryData>(queryKey);
+      const first = shown?.messages[0];
+      // An older page, and one around a linked message, answer the same when asked again.
+      const again = shown && first && !input.before && !input.anchor;
+      const data = await (again ? reload(load, shown, first, atEnd.current) : load(input)).catch(
+        (error: unknown) => {
           // Forget a page the reader lost, so a later error can't bring it back.
           if (refused(error))
             client.getQueryCache().find({ queryKey })?.setState({ data: undefined });
           throw error;
-        });
-      const opened = !anchor && anchorOf(input, data);
-      if (opened && !signal.aborted) first.current = { cursor: input, anchor: opened };
+        },
+      );
+      // "First unread" and a picked day still find their message when chosen again.
+      if (again)
+        data.focus = input.firstUnread
+          ? (data.messages.find((m) => m.seq > data.topic.readSeq && m.authorId !== me)?.seq ??
+            null)
+          : shown.focus;
       // A page asked for after the receipt has the last word. Once it is on screen, stop waiting.
       if (!signal.aborted)
         setTimeout(() =>
@@ -1011,7 +1059,9 @@ export function useAct() {
           patchMessage(client, api, messageId, (m) => acted(m, action, viewer)),
         );
       },
-      onSuccess: (_, { action }) => {
+      onSuccess: (_, { messageId, action }) => {
+        // A load since the click may have replaced the page. Saved now, so it stays until the next one.
+        patchMessage(client, api, messageId, (m) => acted(m, action, me()));
         void refresh(client, instantActs.has(action.kind) ? messageViews : viewReads);
       },
       onError: (_, __, saved) => {

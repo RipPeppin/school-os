@@ -518,3 +518,149 @@ test("a failed load says so beside the conversations, and a long list has more (
   await expect(rows).toHaveCount(45);
   await expect(rows.nth(40).getByRole("button").first()).toBeFocused();
 });
+
+const Receipt = z.object({ topicId: z.string() });
+const HistoryPage = z.object({
+  topic: z.object({ audience: z.string() }),
+  messages: z.array(
+    z.object({
+      id: z.string(),
+      seq: z.int(),
+      body: z.string(),
+      reactions: z.array(z.object({ count: z.int() })),
+    }),
+  ),
+});
+/** One Staff Hub call as whoever is signed in on `page`, for a colleague whose screen doesn't matter. */
+async function call(page: Page, procedure: string, json: object) {
+  const response = await page.request.post(`/rpc/staffHub/${procedure}`, {
+    headers: { origin: new URL(page.url()).origin },
+    data: { json },
+  });
+  expect(response.status(), await response.text()).toBe(200);
+  return z.object({ json: z.unknown() }).parse(await response.json()).json;
+}
+
+for (const phone of [false, true])
+  test(`someone reading older messages keeps their place while a colleague writes, ${phone ? "on phones" : "on computers"} (issue 989)`, async ({
+    as,
+  }) => {
+    const words = (n: number) => `Place ${phone ? "phone" : "computer"} ${n}.`;
+    const office = await as("staff-office", { phone });
+    await open(office, "/staff-hub");
+    let target: object = {
+      kind: "direct",
+      recipients: ["staff-principal", phone ? "staff-math" : "staff-homeroom-1"],
+    };
+    const post = async (body: string) =>
+      Receipt.parse(
+        await call(office, "send", {
+          clientId: crypto.randomUUID(),
+          senderId: "staff-office",
+          target,
+          body,
+          files: [],
+          quote: null,
+          mentions: [],
+          everyone: false,
+          poll: null,
+          silent: false,
+          scheduledAt: null,
+        }),
+      );
+    const { topicId } = await post(words(1));
+    const history = async (input: object = {}) =>
+      HistoryPage.parse(await call(office, "history", { topicId, ...input }));
+    target = { kind: "topic", topicId, audience: (await history()).topic.audience };
+    for (let n = 2; n <= 75; n += 1) await post(words(n));
+    const newest = (await history()).messages;
+    const ids = new Map(
+      [...(await history({ before: newest[0]?.seq })).messages, ...newest].map((m) => [
+        m.body,
+        m.id,
+      ]),
+    );
+    const act = (n: number, action: object) =>
+      call(office, "act", { messageId: ids.get(words(n)), action });
+
+    const reader = await as("staff-principal", { phone });
+    await open(reader, "/staff-hub");
+    await call(reader, "state", {
+      topicId,
+      action: { kind: "read", through: newest.at(-1)?.seq },
+    });
+    await open(reader, `/staff-hub?topic=${topicId}`);
+    const pane = reader.getByRole("region", { name: "History" });
+    const rows = pane.getByRole("article");
+    const said = (text: string) => rows.filter({ hasText: text });
+    const row = (n: number) => said(words(n));
+    /** Where a message is in the list, so a list that moves under the reader shows. */
+    const place = (n: number) =>
+      row(n).evaluate((el) => Math.round(el.getBoundingClientRect().top));
+    const readAt = async (n: number) => {
+      await row(n).evaluate((el) => el.scrollIntoView({ block: "center" }));
+      await expect(button(reader, "Latest")).toBeVisible();
+      return place(n);
+    };
+    await expect(rows).toHaveCount(40);
+    await expect(row(75)).toBeInViewport();
+
+    // Scrolled up in the newest messages: what a colleague does shows, and nothing moves.
+    const middle = await readAt(60);
+    await post(words(76));
+    await expect(row(76)).toBeAttached();
+    await act(62, { kind: "react", emoji: "👍", active: true });
+    await expect(row(62).getByRole("button", { name: "👍 · 1 reaction" })).toBeAttached();
+    await act(63, { kind: "edit", body: "Place corrected.", editedAt: null });
+    await expect(said("Place corrected.")).toBeAttached();
+    await act(64, { kind: "delete", reason: "Sent twice." });
+    await expect(row(64)).toHaveCount(0);
+    await expect(row(36)).toBeAttached();
+    expect(Math.abs((await place(60)) - middle)).toBeLessThanOrEqual(2);
+
+    // A reaction the school has not answered yet stays through a colleague's message; a refused one goes.
+    let decide: (refuse: boolean) => void = () => {};
+    await reader.route("**/rpc/staffHub/act", async (route) => {
+      const refuse = await new Promise<boolean>((resolve) => {
+        decide = resolve;
+      });
+      await (refuse ? route.fulfill({ status: 403 }) : route.continue());
+    });
+    const mine = row(62).getByRole("button", { name: "👍 · 2 reactions" });
+    const theirs = row(62).getByRole("button", { name: "👍 · 1 reaction" });
+    for (const refuse of [true, false]) {
+      const sent = reader.waitForRequest("**/rpc/staffHub/act");
+      await theirs.click();
+      await sent;
+      await expect(mine).toBeVisible();
+      const next = refuse ? 77 : 78;
+      await post(words(next));
+      await expect(row(next)).toBeAttached();
+      await expect(mine).toBeVisible();
+      decide(refuse);
+      await expect(refuse ? theirs : mine).toBeVisible();
+    }
+    await expect
+      .poll(async () => (await history()).messages.find((m) => m.id === ids.get(words(62))))
+      .toMatchObject({ reactions: [{ count: 2 }] });
+
+    // The same in the older messages, which show what changed too.
+    await button(reader, "Older messages").click();
+    await expect(row(35)).toBeInViewport();
+    const older = await readAt(15);
+    await act(17, { kind: "react", emoji: "👍", active: true });
+    await act(18, { kind: "delete", reason: "Sent twice." });
+    await post(words(79));
+    await expect(row(17).getByRole("button", { name: "👍 · 1 reaction" })).toBeAttached();
+    await expect(row(18)).toHaveCount(0);
+    await expect(row(1)).toBeAttached();
+    expect(Math.abs((await place(15)) - older)).toBeLessThanOrEqual(2);
+
+    // Back at the end, new messages are followed again. Opening it again starts at the newest.
+    await button(reader, "Latest").click();
+    await expect(row(79)).toBeInViewport();
+    await post(words(80));
+    await expect(row(80)).toBeInViewport({ ratio: 1 });
+    await open(reader, `/staff-hub?topic=${topicId}`);
+    await expect(row(80)).toBeInViewport({ ratio: 1 });
+  });
