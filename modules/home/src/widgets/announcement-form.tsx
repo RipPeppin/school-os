@@ -86,7 +86,7 @@ export function AnnouncementDialog({
     forgetBody();
     forgetVersion();
   };
-  const typed = (set: (text: string) => void) => (text: string) => {
+  const keeping = (set: (text: string) => void) => (text: string) => {
     set(text);
     if (version) keepVersion(version);
   };
@@ -284,14 +284,14 @@ export function AnnouncementDialog({
               name="title"
               label={t("announcements.title")}
               inputProps={{ dir: "auto" }}
-              onChange={typed(setTitle)}
+              onChange={keeping(setTitle)}
             />
             <form.LongText
               name="body"
               label={t("announcements.message")}
               dir="auto"
               rows={5}
-              onChange={typed(setBody)}
+              onChange={keeping(setBody)}
             />
 
             {mayUrgent && (

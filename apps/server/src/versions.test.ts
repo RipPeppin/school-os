@@ -830,7 +830,7 @@ describePostgres("saves from an older editor on PostgreSQL", () => {
     expect(
       await whileChanging(
         (tx) => tx.update(t).set({ body: "Changing" }).where(eq(t.id, id)),
-        () => teacher.announcements.update({ ...mine, version: String(opened) }),
+        () => teacher.announcements.update({ ...mine, version: opened }),
       ),
     ).not.toBe("saved");
     await teacher.announcements.delete({ id });

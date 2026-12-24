@@ -351,6 +351,7 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "schoolId": "school-cedar-hill",
     "title": "Algebra I quiz moved to Friday",
     "urgent": false,
+    "version": "3oI9ldBaCVP9wTog1LBur5kFWeskb7v6zUYJxy7Hyyw",
   },
   {
     "audience": {
@@ -516,6 +517,7 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "schoolId": "school-cedar-hill",
     "title": "Algebra I quiz moved to Friday",
     "urgent": false,
+    "version": "3oI9ldBaCVP9wTog1LBur5kFWeskb7v6zUYJxy7Hyyw",
   },
   {
     "audience": {
@@ -533,6 +535,7 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "schoolId": "school-cedar-hill",
     "title": "7th grade museum trip: permission slips due Monday",
     "urgent": false,
+    "version": "fjXy6Li-Tf3ElOieIfSjrt8jxhbCUZYIy_tXPlnI9Wk",
   },
   {
     "audience": {
@@ -550,6 +553,7 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "schoolId": "school-cedar-hill",
     "title": "Parent–teacher conferences this Friday",
     "urgent": false,
+    "version": "9_-VuRFXJQ7twdJY-77iQYIwYq-ZmA_k1_gR_dVwboA",
   },
   {
     "audience": {
@@ -567,6 +571,7 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "schoolId": "school-cedar-hill",
     "title": "Winter break: December 21 to January 1",
     "urgent": false,
+    "version": "aWXPFnAaOuoCkW8JMvY_A6oTZTzoGCE7nHV7J-iNV2I",
   },
   {
     "audience": {
@@ -584,6 +589,7 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "schoolId": "school-cedar-hill",
     "title": "Early dismissal: storm warning",
     "urgent": true,
+    "version": "kmu3yLFYzqjyfzr98CQ_dwUeuEP2N8dypuucgnku6KA",
   },
 ]
 `;

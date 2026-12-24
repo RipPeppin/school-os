@@ -87,7 +87,8 @@ const GROUP = {
 
 /** What the group editor saves, in one order: a list picked again in another order is the same. */
 const edited = ({ name, members, roles }: Omit<StaffGroup, "id">) => {
-  const sorted = <T extends string | number>(list: readonly T[]) => [...new Set(list)].toSorted();
+  const sorted = <T extends string | number>(list: readonly T[]) =>
+    [...new Set(list)].toSorted((a, b) => String(a).localeCompare(String(b)));
   return [
     name,
     members.kind === "people"
