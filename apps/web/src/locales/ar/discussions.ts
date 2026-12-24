@@ -75,6 +75,5 @@ export const discussions = {
     category: "الفئة",
     points: "النقاط",
     due: "موعد التسليم",
-    gradedBad: "اختر فئة، وأعطه نقاطًا، وحدّد موعد التسليم.",
   },
 };

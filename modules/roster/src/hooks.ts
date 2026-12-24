@@ -8,7 +8,7 @@ import {
   useSuspenseQuery,
 } from "@tanstack/react-query";
 import type { ApiClient, PersonId, SectionId } from "@school-os/contract";
-import { useApi, type ApiCache } from "@school-os/contract/react";
+import { type ApiCache, useApi, useKeptWhenGone } from "@school-os/contract/react";
 
 /** The viewer, with the school's today. */
 export function useMe() {
@@ -133,13 +133,11 @@ export function useSaveAssignment() {
 export function useLoadAssignment() {
   const api = useApi();
   const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (assignmentId: string) =>
-      queryClient.fetchQuery({
-        ...api.assignments.queue.queryOptions({ input: { assignmentId } }),
-        staleTime: 0,
-      }),
-  });
+  return (assignmentId: string) =>
+    queryClient.fetchQuery({
+      ...api.assignments.queue.queryOptions({ input: { assignmentId } }),
+      staleTime: 0,
+    });
 }
 
 export function useGrade() {
@@ -208,6 +206,11 @@ export function useGroup(id: string) {
   return useQuery({ ...api.groups.get.queryOptions({ input: { id } }), retry: false });
 }
 
+/** The group as last read, kept once it is deleted: its open editor stays until that is read. */
+export function useKeptGroup({ data, error }: ReturnType<typeof useGroup>) {
+  return useKeptWhenGone(data, error);
+}
+
 /** The families the viewer may message for a group they run or manage; empty otherwise. */
 export function useGroupRecipients(groupId: string, enabled: boolean) {
   const api = useApi();
@@ -223,6 +226,21 @@ export function useGroupRegisterToday(groupId: string, enabled: boolean) {
   return useQuery({ ...api.attendance.groupToday.queryOptions({ input: { groupId } }), enabled });
 }
 
+/** Groups and kinds as stored now, for "load theirs". The list: a deleted group isn't an error there. */
+export function useLoadGroups() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return () => queryClient.fetchQuery({ ...api.groups.list.queryOptions(), staleTime: 0 });
+}
+
+/** The group as stored now, which also updates its page. */
+export function useLoadGroup() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return (id: string) =>
+    queryClient.fetchQuery({ ...api.groups.get.queryOptions({ input: { id } }), staleTime: 0 });
+}
+
 function useRefreshGroups() {
   const api = useApi();
   const queryClient = useQueryClient();
@@ -231,8 +249,8 @@ function useRefreshGroups() {
 
 export function useSaveGroup() {
   const api = useApi();
-  const onSuccess = useRefreshGroups();
-  return useMutation(api.groups.save.mutationOptions({ onSuccess }));
+  const onSettled = useRefreshGroups();
+  return useMutation(api.groups.save.mutationOptions({ onSettled }));
 }
 
 export function useDeleteGroup() {
@@ -248,6 +266,56 @@ export function useSaveGroupKinds() {
   const api = useApi();
   const onSuccess = useRefreshGroups();
   return useMutation(api.groups.saveKinds.mutationOptions({ onSuccess }));
+}
+
+/** The students the viewer may choose for a group's "Who is in it?" (issue 963). */
+export function useGroupCandidates(id: string) {
+  const api = useApi();
+  return useQuery(api.groups.candidates.queryOptions({ input: { id } }));
+}
+
+// Refreshed after a refusal or a lost answer too: the save may have gone through.
+export function useChangeStudents() {
+  const api = useApi();
+  const onSettled = useRefreshGroups();
+  return useMutation(api.groups.changeStudents.mutationOptions({ onSettled }));
+}
+
+export function useUndoStudents() {
+  const api = useApi();
+  const onSettled = useRefreshGroups();
+  return useMutation(api.groups.undoStudents.mutationOptions({ onSettled }));
+}
+
+export function useCallOffChoices(id: string) {
+  const api = useApi();
+  return useQuery(api.groups.callOffChoices.queryOptions({ input: { id } }));
+}
+
+/** A call-off shows on the group, the calendar, Home and the register, so all of them read again. */
+export function useCallOff() {
+  const api = useApi();
+  const onSettled = useRefreshAll();
+  return useMutation(api.groups.callOff.mutationOptions({ onSettled }));
+}
+
+export function usePutBack() {
+  const api = useApi();
+  const onSettled = useRefreshAll();
+  return useMutation(api.groups.putBack.mutationOptions({ onSettled }));
+}
+
+export function useRestoreGroup() {
+  const api = useApi();
+  const onSettled = useRefreshGroups();
+  return useMutation(api.groups.restore.mutationOptions({ onSettled }));
+}
+
+/** The school's switch for whether those who run an open group change its students (issue 963). */
+export function useAllowGroupRunners() {
+  const api = useApi();
+  const onSuccess = useRefreshGroups();
+  return useMutation(api.groups.allowRunners.mutationOptions({ onSuccess }));
 }
 
 /** The school's switch for attendance in groups (issue 511). */

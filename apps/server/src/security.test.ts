@@ -484,6 +484,22 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "groups.delete": (c) => c.groups.delete({ id: "group-hifdh" }),
     "groups.saveKinds": (c) =>
       c.groups.saveKinds({ kinds: [{ id: "x", name: "x", private: true }] }),
+    "groups.restore": (c) => c.groups.restore({ id: "group-hifdh" }),
+    "groups.candidates": (c) => c.groups.candidates({ id: "group-reading" }),
+    "groups.changeStudents": (c) =>
+      c.groups.changeStudents({
+        id: "group-reading",
+        changeId: "change-none-1",
+        add: [],
+        remove: [],
+      }),
+    "groups.undoStudents": (c) =>
+      c.groups.undoStudents({ id: "group-reading", changeId: "change-none-1" }),
+    "groups.callOffChoices": (c) => c.groups.callOffChoices({ id: "group-reading" }),
+    "groups.callOff": (c) =>
+      c.groups.callOff({ id: "group-reading", changeId: "change-none-1", date: "2026-01-01" }),
+    "groups.putBack": (c) => c.groups.putBack({ id: "group-reading", changeId: "change-none-1" }),
+    "groups.allowRunners": (c) => c.groups.allowRunners({ allowed: true }),
     "groups.allowAttendance": (c) => c.groups.allowAttendance({ allowed: true }),
     "groups.setAttendance": (c) => c.groups.setAttendance({ id: "group-soccer", on: true }),
     "attendance.groupToday": (c) => c.attendance.groupToday({ groupId: "group-soccer" }),
@@ -1622,6 +1638,13 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     noRole: "no",
   };
   const officeOnly: Answers = { ...nobody, office: "yes" };
+  /** Changing the private reading group's students: whoever can't see it is told it doesn't exist. */
+  const unseenGroup: Answers = {
+    ...nobody,
+    teacher: "hidden",
+    billing: "hidden",
+    student: "hidden",
+  };
   const staff: Answers = { ...officeOnly, teacher: "yes", billing: "yes" };
   /** For what only ever acts on the viewer's own records. Staff with no role yet still get nothing. */
   const everyone: Answers = { ...staff, parent: "yes", student: "yes" };
@@ -2335,6 +2358,36 @@ describePostgres("forbidden calls on PostgreSQL", () => {
       nobody,
       (c) => c.groups.saveKinds({ kinds: [{ id: "x", name: "x", private: true }] }),
     ],
+    // A group's students (issue 963): a private group's, only who manages groups.
+    "groups.restore": [nobody, (c) => c.groups.restore({ id: "group-reading" })],
+    "groups.candidates": [unseenGroup, (c) => c.groups.candidates({ id: "group-reading" })],
+    "groups.changeStudents": [
+      unseenGroup,
+      (c) =>
+        c.groups.changeStudents({
+          id: "group-reading",
+          changeId: "change-table-1",
+          add: [],
+          remove: [],
+        }),
+    ],
+    "groups.undoStudents": [
+      unseenGroup,
+      (c) => c.groups.undoStudents({ id: "group-reading", changeId: "change-table-1" }),
+    ],
+    // Calling off a meeting (issue 964): who runs the group or manages groups. A past day, so
+    // whoever may still changes nothing.
+    "groups.callOffChoices": [unseenGroup, (c) => c.groups.callOffChoices({ id: "group-reading" })],
+    "groups.callOff": [
+      unseenGroup,
+      (c) =>
+        c.groups.callOff({ id: "group-reading", changeId: "change-table-1", date: "2026-01-01" }),
+    ],
+    "groups.putBack": [
+      unseenGroup,
+      (c) => c.groups.putBack({ id: "group-reading", changeId: "change-table-1" }),
+    ],
+    "groups.allowRunners": [nobody, (c) => c.groups.allowRunners({ allowed: true })],
     // Attendance in groups (issue 511): the school by managers, a group by its owner too, and the
     // register by the group's own staff, or the office for a child only their parent could mark.
     "groups.allowAttendance": [nobody, (c) => c.groups.allowAttendance({ allowed: true })],
@@ -2870,6 +2923,14 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "groups.save": "group.saved",
     "groups.delete": "group.deleted",
     "groups.saveKinds": "groupKinds.saved",
+    "groups.restore": "group.restored",
+    "groups.candidates": "read",
+    "groups.changeStudents": "group.students",
+    "groups.undoStudents": "group.students",
+    "groups.callOffChoices": "read",
+    "groups.callOff": "group.calledOff",
+    "groups.putBack": "group.putBack",
+    "groups.allowRunners": "groupRunners.allowed",
     "groups.allowAttendance": "groupAttendance.allowed",
     "groups.setAttendance": "group.saved",
     "attendance.groupToday": "read",
@@ -3870,6 +3931,72 @@ describePostgres("forbidden calls on PostgreSQL", () => {
       "groups.allowAttendance": {
         actor: DEMO.principal,
         call: (c) => c.groups.allowAttendance({ allowed: false }),
+        subject: schoolA,
+      },
+      "groups.restore": {
+        actor: DEMO.principal,
+        call: async (c) => {
+          const made = await c.groups.save({
+            newId: "audited-restore",
+            name: "Audited restore",
+            kindId: "activity",
+            ownerId: DEMO.teacher,
+            staffIds: [],
+            schedule: null,
+          });
+          await c.groups.delete({ id: made.id });
+          await c.groups.restore({ id: made.id });
+        },
+        subject: "group-audited-restore",
+      },
+      "groups.changeStudents": {
+        actor: DEMO.principal,
+        call: (c) =>
+          c.groups.changeStudents({
+            id: "group-soccer",
+            changeId: "change-audit-1",
+            add: [],
+            remove: [DEMO.student612],
+          }),
+        subject: "group-soccer",
+      },
+      "groups.callOff": {
+        actor: DEMO.principal,
+        call: async (c) => {
+          const { meetings } = await c.groups.callOffChoices({ id: "group-soccer" });
+          const date = meetings[0]!.date;
+          await c.groups.callOff({ id: "group-soccer", changeId: "change-audit-off", date });
+        },
+        subject: "group-soccer",
+      },
+      "groups.putBack": {
+        actor: DEMO.principal,
+        call: async (c) => {
+          const { meetings } = await c.groups.callOffChoices({ id: "group-soccer" });
+          const date = meetings.at(-1)!.date;
+          const changeId = "change-audit-on";
+          await c.groups.callOff({ id: "group-soccer", changeId, date });
+          await c.groups.putBack({ id: "group-soccer", changeId });
+        },
+        subject: "group-soccer",
+      },
+      "groups.undoStudents": {
+        actor: DEMO.principal,
+        call: async (c) => {
+          const changeId = "change-audit-2";
+          await c.groups.changeStudents({
+            id: "group-soccer",
+            changeId,
+            add: [],
+            remove: [PersonId.parse("student-3")],
+          });
+          await c.groups.undoStudents({ id: "group-soccer", changeId });
+        },
+        subject: "group-soccer",
+      },
+      "groups.allowRunners": {
+        actor: DEMO.principal,
+        call: (c) => c.groups.allowRunners({ allowed: true }),
         subject: schoolA,
       },
       // Only the office's marks, for a child only their own parent could mark (issue 815).

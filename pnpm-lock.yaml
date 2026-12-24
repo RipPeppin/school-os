@@ -740,6 +740,9 @@ importers:
       react-i18next:
         specifier: ^18.0.3
         version: 18.0.3(@types/react@19.3.3)(i18next@27.2.11(typescript@7.0.2))(react@19.3.1)(typescript@7.0.2)
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
     devDependencies:
       '@types/react':
         specifier: ^19.3.3
@@ -984,6 +987,9 @@ importers:
       '@fontsource/rubik':
         specifier: ^5.3.1
         version: 5.3.1
+      '@school-os/contract':
+        specifier: workspace:*
+        version: link:../contract
       '@tanstack/react-form':
         specifier: ^1.33.6
         version: 1.33.6(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)

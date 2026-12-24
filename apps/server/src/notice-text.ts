@@ -1,5 +1,6 @@
 // The notices the server writes itself, in English and Arabic (ADR 0011). Each recipient gets the one
 // for their language. A notice says who or what, never private details: messages stay behind sign-in.
+import type { GroupSchedule } from "@school-os/contract";
 import type { NewNotice } from "./notifications.ts";
 
 type Text = { title: string; body: string };
@@ -27,7 +28,116 @@ export const THREAD_PATH = "/inbox?c=";
 /** The app page that opens one conversation. */
 export const threadPath = (threadId: string) => THREAD_PATH + encodeURIComponent(threadId);
 
+const clockTime = (minutes: number, locale: string) =>
+  new Date(Date.UTC(2024, 0, 1, 0, minutes)).toLocaleTimeString(locale, {
+    hour: "numeric",
+    minute: "2-digit",
+    timeZone: "UTC",
+  });
+
+/** A private matter's email and lock screen say only that there is news (issues 963, 964). */
+const discreet = (notice: ReturnType<typeof both>) => ({
+  ...notice,
+  outside: { title: "News from your school", body: "Sign in to read it." },
+  translations: {
+    ar: {
+      ...notice.translations.ar,
+      outside: { title: "خبر من مدرستك", body: "سجّل الدخول لقراءته." },
+    },
+  },
+});
+
+/** "Mondays and Wednesdays, 3:30 PM to 4:30 PM, Gym": a group's weekly times, or that it has none. */
+function weekly(s: GroupSchedule | null, locale: "en-US" | "ar-u-nu-latn") {
+  const ar = locale !== "en-US";
+  if (!s) return ar ? "لم تُحدَّد أوقات بعد." : "No set times yet.";
+  const list = new Intl.ListFormat(locale, { type: "conjunction" });
+  // 2024-01-01 was a Monday, so day n of the week is January n.
+  const days = list.format(
+    s.days.map((d) =>
+      new Date(Date.UTC(2024, 0, d)).toLocaleDateString(locale, {
+        weekday: "long",
+        timeZone: "UTC",
+      }),
+    ),
+  );
+  const time = (minutes: number) => clockTime(minutes, locale);
+  const hours = ar
+    ? `من ${time(s.startsAt)} إلى ${time(s.endsAt)}`
+    : `${time(s.startsAt)} to ${time(s.endsAt)}`;
+  return `${[days, hours, s.room].filter(Boolean).join(ar ? "، " : ", ")}.`;
+}
+
 export const noticeText = {
+  // To the family of a student new to a group (issue 963). No student's name. A private kind's group
+  // is named inside the app only, so email and a locked phone give nothing away.
+  addedToGroup: (name: string, schedule: GroupSchedule | null, isPrivate: boolean) => {
+    const notice = both(
+      {
+        title: `Your child is now in ${name}`,
+        body: `${name} meets: ${weekly(schedule, "en-US")}`,
+      },
+      {
+        title: `انضم طفلك إلى ${name}`,
+        body: `مواعيد ${name}: ${weekly(schedule, "ar-u-nu-latn")}`,
+      },
+    );
+    return isPrivate ? discreet(notice) : notice;
+  },
+
+  // One meeting called off, or on after all (issue 964). `children` are the reader's own, none for a
+  // student. The reason is free text and the names are children's, so neither leaves the app.
+  meetingCalledOff: (meeting: {
+    group: string;
+    date: string;
+    startsAt: number;
+    reason: string | null;
+    children: Named[];
+    back: boolean;
+    isPrivate: boolean;
+  }) => {
+    const { group, date, startsAt, reason, children, back } = meeting;
+    const day = (locale: string) =>
+      new Date(`${date}T00:00:00Z`).toLocaleDateString(locale, {
+        weekday: "long",
+        day: "numeric",
+        month: "long",
+        timeZone: "UTC",
+      });
+    const names = (locale: string, of: (p: Named) => string) =>
+      children.length
+        ? `${new Intl.ListFormat(locale, { type: "conjunction" }).format(children.map(of))}: `
+        : "";
+    const en = `${day("en-US")} at ${clockTime(startsAt, "en-US")}`;
+    const ar = `${day("ar-u-nu-latn")} الساعة ${clockTime(startsAt, "ar-u-nu-latn")}`;
+    const why = (label: string) => (!back && reason ? ` ${label}: ${reason}` : "");
+    const notice = both(
+      {
+        title: back
+          ? `${group} is on after all, ${day("en-US")}`
+          : `${group} is off on ${day("en-US")}`,
+        body: `${names("en-US", (p) => p.givenName)}the ${group} meeting on ${en} is ${back ? "on after all" : "called off"}.${why("Reason")}`,
+      },
+      {
+        title: back
+          ? `عاد موعد ${group} يوم ${day("ar-u-nu-latn")}`
+          : `أُلغي موعد ${group} يوم ${day("ar-u-nu-latn")}`,
+        body: `${names("ar-u-nu-latn", arGiven)}${back ? "عاد" : "أُلغي"} لقاء ${group} يوم ${ar}.${why("السبب")}`,
+      },
+    );
+    if (meeting.isPrivate) return discreet(notice);
+    return {
+      ...notice,
+      outside: { title: notice.title, body: "Sign in to read it." },
+      translations: {
+        ar: {
+          ...notice.translations.ar,
+          outside: { title: notice.translations.ar.title, body: "سجّل الدخول لقراءته." },
+        },
+      },
+    };
+  },
+
   // To the teacher only (issue 948). The last day, never the reason.
   conferenceCancelledByLeaving: (student: Named, startsAt: string, lastDay: string) =>
     both(

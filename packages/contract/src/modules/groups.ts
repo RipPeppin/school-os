@@ -139,6 +139,27 @@ export const seesGroupsByRole = (person: ViewerFacts["person"]) =>
 export const mayManageGroups = (person: ViewerFacts["person"]) => holds(person, "manageGroups");
 
 /**
+ * May this person add and remove the group's students (issue 963)? Whoever manages groups, always;
+ * those who run an open group only while the school lets them (`runnersChange`). A private kind, or
+ * one since removed, never comes from running it.
+ */
+export const mayChangeStudents = (
+  person: ViewerFacts["person"],
+  group: StudentGroup,
+  kind: GroupKind | undefined,
+  runnersChange: boolean,
+) =>
+  mayManageGroups(person) ||
+  (runnersChange && kind?.private === false && runsGroup(person.id, group));
+
+/**
+ * May this person call off a meeting and put it back (issue 964)? Whoever runs the group, a private
+ * one too, and whoever manages groups.
+ */
+export const mayCallOff = (person: ViewerFacts["person"], group: StudentGroup) =>
+  mayManageGroups(person) || runsGroup(person.id, group);
+
+/**
  * The part of a group this viewer may see, or undefined (docs/privacy.md, issue 483). The people
  * who run it, and those who manage groups, see it all. Anyone else sees only the students they
  * already see (`seesStudent`), and only a group with one of them in it, except that teachers and
@@ -157,14 +178,31 @@ export function groupFor(
   return studentIds.length > 0 ? { ...group, studentIds } : undefined;
 }
 
+/** One meeting called off (issue 964). `changeId` names it, to put that one back. */
+export const CallOff = z.object({
+  date: z.iso.date(),
+  reason: z.string().optional(),
+  changeId: z.string(),
+});
+export type CallOff = z.infer<typeof CallOff>;
+
 /** A group as its pages list it: with its next meeting and which of its students are the viewer's. */
 export const ListedGroup = StudentGroup.extend({
-  /** The day of the next meeting (`nextMeeting`), in the school's time zone. */
+  /** The day of the next meeting that isn't called off (`nextMeeting`), in the school's time zone. */
   next: z.iso.date().nullable(),
+  /**
+   * The meetings from today on that are called off, soonest first (issue 964). `over`: that
+   * meeting's time has passed by the school's clock, so it can no longer be put back.
+   */
+  calledOff: z.array(CallOff.extend({ over: z.boolean() })),
   /** The viewer's own children in it. */
   yourChildren: z.array(PersonId),
   /** The students in it whom the viewer teaches. */
   yourStudents: z.array(PersonId),
+  /** Only for someone who manages groups. A save takes the one its editor opened with. */
+  version: z.string().optional(),
+  /** May the viewer add and remove its students (`mayChangeStudents`)? */
+  mayChangeStudents: z.boolean(),
 });
 export type ListedGroup = z.infer<typeof ListedGroup>;
 
@@ -173,18 +211,32 @@ const GroupList = z.object({
   /** The school's today, to say "Today" and "Tomorrow". */
   today: z.iso.date(),
   kinds: z.array(GroupKind),
+  /** The list of kinds as it is now, for someone who manages groups. */
+  kindsVersion: z.string().optional(),
   /** May groups take attendance (issue 511)? Off until the school turns it on. */
   attendance: z.boolean(),
+  /** May those who run an open group change its students (issue 963)? On until the school turns it off. */
+  runnersChange: z.boolean(),
   /** For whoever keeps the register: groups with a student only they may mark (issue 815). */
   officeMarks: z.array(z.string()),
   /** Everyone the groups name; for someone who manages groups, every student and staff member to pick from. */
   people: z.array(GroupPerson),
 });
 
-// Attendance has its own switch (setAttendance), which a save keeps.
-const GroupInput = StudentGroup.omit({ schoolId: true, takesAttendance: true }).partial({
-  id: true,
-});
+// Attendance has its own switch (setAttendance), which a save keeps. Left out, the students stay as
+// they are: the screens change them only with changeStudents. `newId` names a new group, so a save
+// sent again after a lost answer finds it instead of making a second one (issue 963).
+const GroupInput = StudentGroup.omit({ schoolId: true, takesAttendance: true })
+  .partial({ id: true, studentIds: true })
+  .extend({
+    newId: z
+      .string()
+      .regex(/^[a-z0-9-]{8,60}$/)
+      .optional(),
+    version: z.string().optional(),
+  });
+
+const ChangeId = z.string().regex(/^[a-z0-9-]{8,60}$/);
 
 export const groupsProcedures = {
   list: api
@@ -209,7 +261,8 @@ export const groupsProcedures = {
     .route({
       method: "POST",
       path: "/groups",
-      summary: "Make a group, or change one by its id. Needs manageGroups; logged (issue 483)",
+      summary:
+        "Make a group, or change one by its id. Needs manageGroups; logged (issue 483). With `version`, a change over newer ones is refused (recordChanged)",
     })
     .errors({ FORBIDDEN: {}, NOT_FOUND: {}, BAD_REQUEST: apiErrors.BAD_REQUEST })
     .input(GroupInput)
@@ -223,16 +276,123 @@ export const groupsProcedures = {
     .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
     .input(z.object({ id: z.string() }))
     .output(z.object({ ok: z.boolean() })),
+  restore: api
+    .route({
+      method: "POST",
+      path: "/groups/{id}/restore",
+      summary:
+        "Undo a deletion: the group comes back with its students, times, attendance and nicknames. Needs manageGroups; logged (issue 963)",
+    })
+    .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
+    .input(z.object({ id: z.string() }))
+    .output(z.object({ ok: z.boolean() })),
+  candidates: api
+    .route({
+      method: "GET",
+      path: "/groups/{id}/candidates",
+      summary:
+        "The students the viewer may add to a group, or already may see in it. Needs the right to change its students (issue 963)",
+    })
+    .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
+    .input(z.object({ id: z.string() }))
+    .output(z.object({ students: z.array(GroupPerson), inGroup: z.array(PersonId) })),
+  changeStudents: api
+    .route({
+      method: "POST",
+      path: "/groups/{id}/students",
+      summary:
+        "Add and remove some of a group's students. Those who manage groups, or who run an open group while the school lets them; new families get a message after a short wait; logged (issue 963)",
+    })
+    .errors({
+      FORBIDDEN: { data: apiErrors.FORBIDDEN.data },
+      NOT_FOUND: {},
+      BAD_REQUEST: apiErrors.BAD_REQUEST,
+    })
+    .input(
+      z.object({
+        id: z.string(),
+        /** Named by the sender, so Undo and a repeated save know this change. */
+        changeId: ChangeId,
+        add: z.array(PersonId).max(2000),
+        remove: z.array(PersonId).max(2000),
+      }),
+    )
+    .output(z.object({ added: z.number(), removed: z.number() })),
+  undoStudents: api
+    .route({
+      method: "POST",
+      path: "/groups/{id}/students/undo",
+      summary:
+        "Take back one change to a group's students, except where someone has changed the same student since (issue 963)",
+    })
+    .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
+    .input(z.object({ id: z.string(), changeId: ChangeId }))
+    /** `messageSent`: a family had already been told of a student this undo took out again. */
+    .output(z.object({ messageSent: z.boolean() })),
+  callOffChoices: api
+    .route({
+      method: "GET",
+      path: "/groups/{id}/call-off",
+      summary:
+        "The coming meetings that can be called off, and how many families would get a message. Who runs the group or manages groups (issue 964)",
+    })
+    .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
+    .input(z.object({ id: z.string() }))
+    .output(
+      z.object({
+        meetings: z.array(z.object({ date: z.iso.date(), attendanceTaken: z.boolean() })),
+        families: z.number(),
+      }),
+    ),
+  callOff: api
+    .route({
+      method: "POST",
+      path: "/groups/{id}/call-off",
+      summary:
+        "Call off one meeting and tell the students, the parents who get notices and the others who run the group. Who runs the group or manages groups; logged (issue 964)",
+    })
+    .errors({ FORBIDDEN: {}, NOT_FOUND: {}, BAD_REQUEST: apiErrors.BAD_REQUEST })
+    .input(
+      z.object({
+        id: z.string(),
+        /** Named by the sender, so a request sent again tells nobody twice. */
+        changeId: ChangeId,
+        date: z.iso.date(),
+        reason: z.string().trim().max(120).optional(),
+      }),
+    )
+    /** `already`: someone else had called it off, so no second message went. */
+    .output(z.object({ already: z.boolean() })),
+  putBack: api
+    .route({
+      method: "POST",
+      path: "/groups/{id}/call-off/undo",
+      summary:
+        "A called-off meeting is on after all: tells the people who were told it was off. Who runs the group or manages groups; logged (issue 964)",
+    })
+    .errors({ FORBIDDEN: {}, NOT_FOUND: {}, BAD_REQUEST: apiErrors.BAD_REQUEST })
+    .input(z.object({ id: z.string(), changeId: ChangeId }))
+    .output(z.object({ ok: z.boolean() })),
+  allowRunners: api
+    .route({
+      method: "PUT",
+      path: "/groups/runners",
+      summary:
+        "Let those who run an open group change its students, or stop them. On by default. Needs manageGroups; logged (issue 963)",
+    })
+    .errors({ FORBIDDEN: {} })
+    .input(z.object({ allowed: z.boolean() }))
+    .output(z.object({ allowed: z.boolean() })),
   saveKinds: api
     .route({
       method: "PUT",
       path: "/groups/kinds",
       summary:
-        "Set the school's group kinds. Needs manageGroups; a kind still in use can't be removed; logged (issue 483)",
+        "Set the school's group kinds. Needs manageGroups; a kind still in use can't be removed; logged (issue 483). With `version`, a save over newer changes is refused (recordChanged)",
     })
     .errors({ FORBIDDEN: {}, BAD_REQUEST: apiErrors.BAD_REQUEST })
-    .input(z.object({ kinds: z.array(GroupKind).min(1).max(20) }))
-    .output(z.object({ kinds: z.array(GroupKind) })),
+    .input(z.object({ kinds: z.array(GroupKind).min(1).max(20), version: z.string().optional() }))
+    .output(z.object({ kinds: z.array(GroupKind), version: z.string() })),
   allowAttendance: api
     .route({
       method: "PUT",

@@ -206,6 +206,9 @@ const toFeed = (e: CalendarEvent | EventRow, title = e.title): FeedEvent => ({
   allDay: e.allDay,
 });
 
+/** Some phones show a cancelled event like any other, so its title says it too (issue 964). */
+const CALLED_OFF = { en: "Called off: ", ar: "أُلغي: " };
+
 async function buildFeed(db: SchoolDb, name: string, filename: string, events: FeedEvent[]) {
   const s = await school(db);
   return {
@@ -229,20 +232,22 @@ async function personalFeed(v: Viewing) {
   const { teaches } = await factsOf(v);
   const sections = await sectionsWhere(db, [...sectionIds]);
   const dated = await datedFor(v, addDays(today, -30), addDays(today, 365));
+  const own = await school(db);
+  const calledOff = CALLED_OFF[person.language ?? own.defaultLanguage];
   const events = dated.flatMap(({ event: e, studentIds: only }) => {
     const a = e.audience;
     const section = a.scope === "section" ? sections.find((s) => s.id === a.sectionId) : undefined;
     // A class the parent teaches shows as the teacher sees it, unless the date is their child's own.
+    if (e.calledOff) return [{ ...toFeed(e, `${calledOff}${e.title}`), cancelled: true }];
     if (!forChildren || !section || (!only?.length && teaches.has(section.id))) return [toFeed(e)];
     return students
       .filter((st) => section.studentIds.includes(st.id))
       .filter((st) => !only || only.includes(st.id))
       .map((st) => ({ ...toFeed(e, `${st.givenName}: ${e.title}`), id: `${e.id}-${st.id}` }));
   });
-  const s = await school(db);
   return buildFeed(
     db,
-    `${s.shortName}: ${person.givenName} ${person.familyName}`,
+    `${own.shortName}: ${person.givenName} ${person.familyName}`,
     "my-school-calendar.ics",
     events,
   );

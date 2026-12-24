@@ -7,7 +7,7 @@ import {
   type LunchOption,
   type LunchWeek,
 } from "@school-os/contract";
-import { Fragment, useId, useState } from "react";
+import { Fragment, useId, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { getI18n, useTranslation } from "react-i18next";
 import { statusIcon } from "@school-os/ui/lib/icons";
@@ -25,6 +25,7 @@ import { Input } from "@school-os/ui/components/input";
 import { Page, PageHeader, PageSection } from "@school-os/ui/components/page";
 import { PrintButton, PrintDocument, PrintPlaceholder } from "@school-os/ui/components/print";
 import { QueryError } from "@school-os/ui/components/query-error";
+import { Reopenable, SaveProblem, useVersionedSave } from "@school-os/ui/components/save-problem";
 import { Skeleton } from "@school-os/ui/components/skeleton";
 import {
   Table,
@@ -38,6 +39,7 @@ import { downloadCsv } from "@school-os/ui/lib/csv";
 import { toCsv } from "@school-os/contract";
 import { addDays, gradeName, longDate } from "@school-os/ui/lib/format";
 import {
+  useLoadLunchWeek,
   useLunch,
   useLunchList,
   useLunchLists,
@@ -103,16 +105,16 @@ export function LunchManagePage() {
               key={week.startsOn}
               title={t("lunch.weekOf", { day: longDate(week.startsOn) })}
             >
-              <WeekEditor week={week} />
+              <Reopenable current={week}>
+                {(opened, reopen) => <WeekEditor week={opened} reopen={reopen} />}
+              </Reopenable>
               <WeekOrders week={week} />
             </PageSection>
           ))}
           <PageSection title={t("lunch.manage.newWeek")}>
-            <WeekEditor
-              key={lunch.data.weeks.length}
-              week={newWeek(me.today, lunch.data.weeks)}
-              isNew
-            />
+            <Reopenable key={lunch.data.weeks.length} current={newWeek(me.today, lunch.data.weeks)}>
+              {(opened, reopen) => <WeekEditor week={opened} reopen={reopen} isNew />}
+            </Reopenable>
           </PageSection>
         </>
       )}
@@ -200,176 +202,217 @@ const toRows = (week: LunchWeek): Row[] =>
     price: (o.priceCents / 100).toFixed(2),
   }));
 
-function WeekEditor({ week, isNew = false }: { week: LunchWeek; isNew?: boolean }) {
+function WeekEditor({
+  week,
+  reopen,
+  isNew = false,
+}: {
+  week: LunchWeek;
+  reopen: (theirs: LunchWeek) => void;
+  isNew?: boolean;
+}) {
   const { t } = useTranslation();
   const save = useSaveLunchWeek();
+  const loadWeek = useLoadLunchWeek();
+  const element = useRef<HTMLFormElement>(null);
   const ids = useId();
   const [startsOn, setStartsOn] = useState(week.startsOn);
   const [rows, setRows] = useState(() => toRows(week));
+  // A version is of the week on one date: a new week's date may be moved to another.
+  const [read, setRead] = useState({ startsOn: week.startsOn, version: week.version ?? "" });
+  // A week not there yet has none.
+  const readFor = read.startsOn === startsOn ? read.version : "";
   const [added, setAdded] = useState(0);
-  // As opened, like the rows: a refresh mustn't move one deadline under the other fields.
-  const [opened] = useState(week);
   const lastDay = addDays(startsOn, 6);
   const caterers = [...new Set(rows.map((r) => r.caterer).filter(Boolean))];
   const change = (key: string, patch: Partial<Row>) =>
     setRows((rs) => rs.map((r) => (r.key === key ? { ...r, ...patch } : r)));
 
+  const versioned = useVersionedSave({
+    opened: readFor,
+    kept: [readFor, (now) => setRead({ startsOn, version: now })],
+    error: save.error,
+    saving: save.isPending,
+    load: () => loadWeek(startsOn),
+    reopen,
+    send: (version) => {
+      // "Save mine" gets here without the form's own check.
+      if (!element.current?.reportValidity()) return;
+      const form = new FormData(element.current);
+      const get = (key: string) => {
+        const v = form.get(key);
+        return typeof v === "string" ? v : "";
+      };
+      const reopenUntil = get("reopenUntil");
+      save.mutate(
+        {
+          startsOn,
+          version,
+          deadline: get("deadline").slice(0, 16),
+          ...(reopenUntil && { reopenUntil: reopenUntil.slice(0, 16) }),
+          options: rows.map((r) => ({
+            ...(r.id && { id: r.id }),
+            date: r.date,
+            name: r.name,
+            caterer: r.caterer,
+            priceCents: Math.round(Number(r.price) * 100),
+          })),
+        },
+        {
+          onSuccess: (saved) => {
+            versioned.saved(saved.version);
+            if (!isNew) setRows(toRows(saved));
+          },
+        },
+      );
+    },
+  });
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (save.isPending) return;
-    const form = new FormData(e.currentTarget);
-    const get = (key: string) => {
-      const v = form.get(key);
-      return typeof v === "string" ? v : "";
-    };
-    const reopenUntil = get("reopenUntil");
-    save.mutate(
-      {
-        startsOn,
-        deadline: get("deadline").slice(0, 16),
-        ...(reopenUntil && { reopenUntil: reopenUntil.slice(0, 16) }),
-        options: rows.map((r) => ({
-          ...(r.id && { id: r.id }),
-          date: r.date,
-          name: r.name,
-          caterer: r.caterer,
-          priceCents: Math.round(Number(r.price) * 100),
-        })),
-      },
-      { onSuccess: (saved) => !isNew && setRows(toRows(saved)) },
-    );
+    versioned.save();
   }
 
   const kind = errorKind(save.error);
   return (
-    <form onSubmit={submit} className="rounded-xl border bg-card p-4">
+    <form ref={element} onSubmit={submit} className="rounded-xl border bg-card p-4">
       <FieldGroup>
-        <div className="grid gap-3 sm:grid-cols-3">
-          {isNew && (
+        {/* Still while the other version loads: what is typed now would be lost. */}
+        <div inert={versioned.loading} className="contents">
+          <div className="grid gap-3 sm:grid-cols-3">
+            {isNew && (
+              <Field>
+                <FieldLabel htmlFor={`${ids}-starts`}>{t("lunch.manage.startsOn")}</FieldLabel>
+                <Input
+                  id={`${ids}-starts`}
+                  type="date"
+                  required
+                  value={startsOn}
+                  onChange={(e) => {
+                    setStartsOn(e.target.value);
+                    // A refusal was about the other date.
+                    save.reset();
+                  }}
+                />
+              </Field>
+            )}
             <Field>
-              <FieldLabel htmlFor={`${ids}-starts`}>{t("lunch.manage.startsOn")}</FieldLabel>
+              <FieldLabel htmlFor={`${ids}-deadline`}>{t("lunch.manage.deadline")}</FieldLabel>
               <Input
-                id={`${ids}-starts`}
-                type="date"
-                required
-                value={startsOn}
-                onChange={(e) => setStartsOn(e.target.value)}
-              />
-            </Field>
-          )}
-          <Field>
-            <FieldLabel htmlFor={`${ids}-deadline`}>{t("lunch.manage.deadline")}</FieldLabel>
-            <Input
-              id={`${ids}-deadline`}
-              name="deadline"
-              type="datetime-local"
-              required
-              defaultValue={opened.deadline}
-            />
-          </Field>
-          {!isNew && (
-            <Field>
-              <FieldLabel htmlFor={`${ids}-reopen`}>{t("lunch.manage.reopenUntil")}</FieldLabel>
-              <Input
-                id={`${ids}-reopen`}
-                name="reopenUntil"
+                id={`${ids}-deadline`}
+                name="deadline"
                 type="datetime-local"
-                defaultValue={opened.reopenUntil ?? ""}
-                aria-describedby={`${ids}-reopen-help`}
+                required
+                defaultValue={week.deadline}
               />
-              <p id={`${ids}-reopen-help`} className="text-sm text-muted-foreground">
-                {t("lunch.manage.reopenHelp")}
-              </p>
             </Field>
+            {!isNew && (
+              <Field>
+                <FieldLabel htmlFor={`${ids}-reopen`}>{t("lunch.manage.reopenUntil")}</FieldLabel>
+                <Input
+                  id={`${ids}-reopen`}
+                  name="reopenUntil"
+                  type="datetime-local"
+                  defaultValue={week.reopenUntil ?? ""}
+                  aria-describedby={`${ids}-reopen-help`}
+                />
+                <p id={`${ids}-reopen-help`} className="text-sm text-muted-foreground">
+                  {t("lunch.manage.reopenHelp")}
+                </p>
+              </Field>
+            )}
+          </div>
+          <datalist id={`${ids}-caterers`}>
+            {caterers.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </datalist>
+          {rows.length > 0 && (
+            <ul className="flex flex-col gap-3">
+              {rows.map((r, i) => (
+                <li
+                  key={r.key}
+                  className="grid items-end gap-2 lg:grid-cols-[10rem_1fr_1fr_7rem_auto]"
+                >
+                  <Field>
+                    <FieldLabel htmlFor={`${ids}-${r.key}-date`}>
+                      {t("lunch.manage.day")}
+                    </FieldLabel>
+                    <Input
+                      id={`${ids}-${r.key}-date`}
+                      type="date"
+                      required
+                      min={startsOn}
+                      max={lastDay}
+                      value={r.date}
+                      onChange={(e) => change(r.key, { date: e.target.value })}
+                    />
+                  </Field>
+                  <Field>
+                    <FieldLabel htmlFor={`${ids}-${r.key}-name`}>
+                      {t("lunch.manage.meal")}
+                    </FieldLabel>
+                    <Input
+                      id={`${ids}-${r.key}-name`}
+                      required
+                      maxLength={80}
+                      value={r.name}
+                      onChange={(e) => change(r.key, { name: e.target.value })}
+                    />
+                  </Field>
+                  <Field>
+                    <FieldLabel htmlFor={`${ids}-${r.key}-caterer`}>
+                      {t("lunch.manage.caterer")}
+                    </FieldLabel>
+                    <Input
+                      id={`${ids}-${r.key}-caterer`}
+                      list={`${ids}-caterers`}
+                      maxLength={80}
+                      value={r.caterer}
+                      onChange={(e) => change(r.key, { caterer: e.target.value })}
+                    />
+                  </Field>
+                  <Field>
+                    <FieldLabel htmlFor={`${ids}-${r.key}-price`}>
+                      {t("lunch.manage.price")}
+                    </FieldLabel>
+                    <Input
+                      id={`${ids}-${r.key}-price`}
+                      type="number"
+                      inputMode="decimal"
+                      required
+                      min={0}
+                      max={1000}
+                      step={0.01}
+                      value={r.price}
+                      onChange={(e) => change(r.key, { price: e.target.value })}
+                    />
+                  </Field>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    aria-label={t("lunch.manage.removeOption", { meal: r.name || i + 1 })}
+                    onClick={() => setRows((rs) => rs.filter((x) => x.key !== r.key))}
+                  >
+                    {t("lunch.manage.remove")}
+                  </Button>
+                </li>
+              ))}
+            </ul>
           )}
         </div>
-        <datalist id={`${ids}-caterers`}>
-          {caterers.map((c) => (
-            <option key={c} value={c}>
-              {c}
-            </option>
-          ))}
-        </datalist>
-        {rows.length > 0 && (
-          <ul className="flex flex-col gap-3">
-            {rows.map((r, i) => (
-              <li
-                key={r.key}
-                className="grid items-end gap-2 lg:grid-cols-[10rem_1fr_1fr_7rem_auto]"
-              >
-                <Field>
-                  <FieldLabel htmlFor={`${ids}-${r.key}-date`}>{t("lunch.manage.day")}</FieldLabel>
-                  <Input
-                    id={`${ids}-${r.key}-date`}
-                    type="date"
-                    required
-                    min={startsOn}
-                    max={lastDay}
-                    value={r.date}
-                    onChange={(e) => change(r.key, { date: e.target.value })}
-                  />
-                </Field>
-                <Field>
-                  <FieldLabel htmlFor={`${ids}-${r.key}-name`}>{t("lunch.manage.meal")}</FieldLabel>
-                  <Input
-                    id={`${ids}-${r.key}-name`}
-                    required
-                    maxLength={80}
-                    value={r.name}
-                    onChange={(e) => change(r.key, { name: e.target.value })}
-                  />
-                </Field>
-                <Field>
-                  <FieldLabel htmlFor={`${ids}-${r.key}-caterer`}>
-                    {t("lunch.manage.caterer")}
-                  </FieldLabel>
-                  <Input
-                    id={`${ids}-${r.key}-caterer`}
-                    list={`${ids}-caterers`}
-                    maxLength={80}
-                    value={r.caterer}
-                    onChange={(e) => change(r.key, { caterer: e.target.value })}
-                  />
-                </Field>
-                <Field>
-                  <FieldLabel htmlFor={`${ids}-${r.key}-price`}>
-                    {t("lunch.manage.price")}
-                  </FieldLabel>
-                  <Input
-                    id={`${ids}-${r.key}-price`}
-                    type="number"
-                    inputMode="decimal"
-                    required
-                    min={0}
-                    max={1000}
-                    step={0.01}
-                    value={r.price}
-                    onChange={(e) => change(r.key, { price: e.target.value })}
-                  />
-                </Field>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  aria-label={t("lunch.manage.removeOption", { meal: r.name || i + 1 })}
-                  onClick={() => setRows((rs) => rs.filter((x) => x.key !== r.key))}
-                >
-                  {t("lunch.manage.remove")}
-                </Button>
-              </li>
-            ))}
-          </ul>
-        )}
-        {save.isError && (
-          <ErrorText>
-            {t(
-              kind === "conflict"
-                ? "lunch.manage.conflict"
-                : kind === "badRequest"
-                  ? "lunch.manage.badDay"
-                  : "lunch.failed",
-            )}
-          </ErrorText>
-        )}
+        <SaveProblem
+          of={versioned}
+          refused={t(
+            kind === "conflict"
+              ? "lunch.manage.conflict"
+              : kind === "badRequest"
+                ? "lunch.manage.badDay"
+                : "lunch.failed",
+          )}
+          note={!isNew && t("lunch.manage.mineNote")}
+        />
         {save.isSuccess && !isNew && (
           <output className="text-sm text-muted-foreground">
             <statusIcon.done className="me-1 inline size-4 text-muted-foreground" aria-hidden />
@@ -397,7 +440,7 @@ function WeekEditor({ week, isNew = false }: { week: LunchWeek; isNew?: boolean 
           >
             {t("lunch.manage.addOption")}
           </Button>
-          <Button type="submit" disabled={save.isPending}>
+          <Button type="submit" disabled={save.isPending || versioned.blocked}>
             {t(isNew ? "lunch.manage.addWeek" : "lunch.manage.save")}
           </Button>
         </div>

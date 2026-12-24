@@ -20,7 +20,8 @@ import {
 import { useTranslation } from "react-i18next";
 import type * as z from "zod";
 import { Checkbox } from "@school-os/ui/components/checkbox";
-import { Field, FieldDescription, FieldError, FieldLabel } from "@school-os/ui/components/field";
+import { ErrorText } from "@school-os/ui/components/error-text";
+import { Field, FieldDescription, FieldLabel } from "@school-os/ui/components/field";
 import { Input } from "@school-os/ui/components/input";
 import {
   Select,
@@ -89,6 +90,11 @@ type ControlProps = {
 
 const { fieldContext, formContext, useFieldContext } = createFormHookContexts();
 
+/** A mistake in words with its status icon; the first one is found by this slot. */
+export function Mistake(props: ComponentProps<typeof ErrorText>) {
+  return <ErrorText {...props} data-slot="field-error" />;
+}
+
 /** The label, help and error of one box, and what ties them to it. */
 function Box({
   label,
@@ -130,17 +136,17 @@ function Box({
       {horizontal ? box : labelled}
       {horizontal ? labelled : box}
       {help && <FieldDescription id={`${id}-help`}>{help}</FieldDescription>}
-      {wrong && <FieldError id={`${id}-error`}>{wrong}</FieldError>}
+      {wrong && <Mistake id={`${id}-error`}>{wrong}</Mistake>}
     </Field>
   );
 }
 
 type InputProps = ControlProps & {
-  type?: "text" | "number" | "date" | "datetime-local";
+  type?: "text" | "url" | "number" | "date" | "datetime-local";
   onChange?: ((value: string) => void) | undefined;
   inputProps?: Pick<
     ComponentProps<typeof Input>,
-    "dir" | "autoComplete" | "inputMode" | "min" | "required"
+    "dir" | "autoComplete" | "inputMode" | "min" | "placeholder" | "required"
   >;
 };
 
@@ -268,7 +274,7 @@ function useApi() {
 
 type Named = { name: string };
 
-function Text({ name, ...props }: Named & Omit<InputProps, "type">) {
+function Text({ name, ...props }: Named & Omit<InputProps, "type"> & { type?: "url" }) {
   const { AppField } = useApi();
   return <AppField name={name}>{(f) => <f.InputControl {...props} />}</AppField>;
 }
@@ -310,7 +316,7 @@ function Choice({ name, ...props }: Named & ChoiceProps) {
 
 /**
  * A screen's own control (a list, attachments). It reads `values`, writes with `set`, marks its
- * wrong boxes `aria-invalid` or shows a `FieldError`, so the first mistake can be found.
+ * wrong boxes `aria-invalid` or shows a `Mistake`, so the first mistake can be found.
  */
 function Control({
   name,
@@ -322,7 +328,7 @@ function Control({
 }
 
 const BOXES =
-  "input:not([type=hidden], [type=file]), textarea, [role=combobox], [role=checkbox], a[href]";
+  "input:not([type=hidden], [type=file]), textarea, [contenteditable=true], [role=combobox], [role=checkbox], a[href]";
 
 /** Focuses the first mistake as the screen orders them. */
 function focusFirstMistake(form: HTMLFormElement) {
@@ -333,6 +339,8 @@ function focusFirstMistake(form: HTMLFormElement) {
     at = near ?? at.parentElement;
   }
   at?.focus();
+  // Focusing alone can leave the label above a dialog's edge.
+  at?.closest('[data-slot="field"]')?.scrollIntoView({ block: "nearest" });
 }
 
 export function useSchoolForm<Values extends Record<string, unknown>, Output, Meta = never>({
@@ -347,14 +355,17 @@ export function useSchoolForm<Values extends Record<string, unknown>, Output, Me
   schema: z.ZodType<Output>;
   /** What is typed, as the schema takes it. */
   toInput: (values: Values) => unknown;
-  /** Return the save's promise: until it settles, another save is ignored. */
-  onSubmit: (checked: Output, meta: Meta | undefined) => unknown;
+  /**
+   * Return the save's promise: until it settles, another save is ignored. `unchanged()` says the
+   * form still holds what this save sent, for a form that stays mounted when closed.
+   */
+  onSubmit: (checked: Output, meta: Meta | undefined, unchanged: () => boolean) => unknown;
   /** Rules the schema doesn't have, as words by field. */
   check?: (values: Values) => Partial<Record<keyof Values & string, string | undefined>>;
 }) {
   const { t } = useTranslation();
   // Held: TanStack swaps new defaults into an untouched form, so a refresh would change it.
-  const [first] = useState<Record<string, unknown>>(() => values);
+  const [first, setFirst] = useState<Record<string, unknown>>(() => values);
   const running = useRef(false);
   const [refusals, setRefusals] = useState(0);
   const element = useRef<HTMLFormElement>(null);
@@ -364,7 +375,9 @@ export function useSchoolForm<Values extends Record<string, unknown>, Output, Me
     const result = schema.safeParse(input);
     const problems: Problems = {};
     for (const issue of result.success ? [] : result.error.issues) {
-      const name = String(issue.path[0] ?? "");
+      // A nested problem goes to the box that holds it: `graded.dueAt` is the `dueAt` box.
+      const own = issue.path.find((key) => typeof key === "string" && key in typed);
+      const name = String(own ?? issue.path[0] ?? "");
       const [key, options] = wordsFor(issue, valueAt(input, issue.path));
       problems[name] ??= String(t(key, options ?? {}));
     }
@@ -382,7 +395,12 @@ export function useSchoolForm<Values extends Record<string, unknown>, Output, Me
         setRefusals((n) => n + 1);
         return;
       }
-      await onSubmit(result.data, meta as Meta | undefined);
+      const sent = JSON.stringify(value);
+      await onSubmit(
+        result.data,
+        meta as Meta | undefined,
+        () => JSON.stringify(api.state.values) === sent,
+      );
     },
   });
   const typed = useSelector(api.store, (s) => s.values) as Values;
@@ -413,6 +431,11 @@ export function useSchoolForm<Values extends Record<string, unknown>, Output, Me
       api.setFieldValue(name, value as never),
     tried,
     submit,
+    /** For a form that stays on screen once sent: back to an untried form with these values. */
+    reset: (next: Values) => {
+      setFirst(next);
+      api.reset(next);
+    },
     Text: Text as Part<ComponentProps<typeof Text>, string>,
     Number: NumberBox as Part<ComponentProps<typeof NumberBox>, string>,
     DateTime: DateTime as Part<ComponentProps<typeof DateTime>, string>,
@@ -470,7 +493,7 @@ export function Form({
         >
           {children}
           {unmatched.map((problem) => (
-            <FieldError key={problem}>{problem}</FieldError>
+            <Mistake key={problem}>{problem}</Mistake>
           ))}
         </form>
       </FormState>

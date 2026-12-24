@@ -4,6 +4,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { pg_trgm } from "@electric-sql/pglite/contrib/pg_trgm";
 import { app, setNotifications } from "@school-os/server/app.ts";
 import { schoolById, schoolForHost } from "@school-os/server/db/index.ts";
+import { sendGroupMessages } from "@school-os/server/groups.ts";
 import { createNotifications } from "@school-os/server/notifications.ts";
 import { deliverDue } from "@school-os/server/staff-hub/scheduled.ts";
 import type { Answer, Call } from "../protocol.ts";
@@ -25,18 +26,20 @@ export async function startServer({ school, postgres, postgresFiles }: Files) {
   globalThis.fetch = () => Promise.reject(new TypeError("The demo sends nothing."));
 
   // Notices reach the school's own screens; no copy goes out by email, push or SMS.
-  setNotifications(
-    createNotifications({
-      schoolFor: schoolById,
-      enqueue: async () => {},
-      email: async () => {},
-      signInLink: async () => "",
-    }),
-  );
+  const notifications = createNotifications({
+    schoolFor: schoolById,
+    enqueue: async () => {},
+    email: async () => {},
+    signInLink: async () => "",
+  });
+  setNotifications(notifications);
   const cedarHill = await schoolForHost(new URL(ORIGIN).hostname);
   if (!cedarHill) throw new Error("The demo's data has no school.");
-  // As main.ts does: messages a visitor scheduled go out when they are due.
-  setInterval(() => void deliverDue(cedarHill).catch(() => {}), 30_000);
+  // As main.ts does: scheduled messages and new group members' family messages go out when due.
+  setInterval(() => {
+    void deliverDue(cedarHill).catch(() => {});
+    void sendGroupMessages(cedarHill, notifications).catch(() => {});
+  }, 30_000);
 
   return {
     async answer({ id, method, path, headers, body }: Call): Promise<Answer> {

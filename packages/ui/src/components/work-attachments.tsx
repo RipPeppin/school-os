@@ -76,6 +76,7 @@ export function AttachmentsField({
   upload,
   hrefFor,
   onUploadingChange,
+  describedBy,
   labels,
 }: {
   value: AttachmentItem[];
@@ -83,6 +84,8 @@ export function AttachmentsField({
   upload: (file: File) => Promise<{ key: string }>;
   hrefFor: (key: string) => string | undefined;
   onUploadingChange?: (uploading: boolean) => void;
+  /** The form's refusal of the list, read with the link box. */
+  describedBy?: string;
   labels: {
     addFile: string;
     uploading: string;
@@ -163,6 +166,7 @@ export function AttachmentsField({
           </label>
           <Input
             id={linkId}
+            aria-describedby={describedBy}
             type="url"
             inputMode="url"
             dir="ltr"

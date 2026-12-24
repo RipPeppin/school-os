@@ -8,6 +8,7 @@ import { TodoList } from "../widgets/todo-list.tsx";
 import { AttendanceSummary } from "../widgets/attendance-summary.tsx";
 import { UpcomingEvents } from "../widgets/upcoming-events.tsx";
 import { Attention, type AttentionItem } from "../widgets/attention.tsx";
+import { calledOffToday } from "../widgets/called-off.ts";
 import { ChildSwitcher } from "../widgets/child-switcher.tsx";
 import { ListSkeleton } from "@school-os/ui/components/list-skeleton";
 import { QueryError } from "@school-os/ui/components/query-error";
@@ -62,6 +63,8 @@ function ChildOverview({ child }: { child: Person & { left?: true | undefined } 
   const attendance = useStudentAttendance(child.id);
   const announcements = useAnnouncements(child.id);
   const events = useEvents(me.today, addDays(me.today, 21), child.id);
+  // Every child's, not only the one shown: a meeting called off today can't wait for a switch.
+  const today = useEvents(me.today, me.today);
   const threads = useThreads();
   const name = firstName(child);
 
@@ -76,6 +79,14 @@ function ChildOverview({ child }: { child: Person & { left?: true | undefined } 
         detail: a.body,
       });
   }
+  attention.push(
+    ...calledOffToday(today.data, me.today, {
+      title: (group) => t("home.offToday", { group }),
+      open: t("home.openGroup"),
+      who: (ids) =>
+        me.students.flatMap((s) => (ids.includes(s.id) ? [firstName(s)] : [])).join(", "),
+    }),
+  );
   const unreadAboutChild = (threads.data ?? []).filter(
     (th) => th.studentId === child.id && th.unread && !th.archived,
   );
@@ -131,7 +142,7 @@ function ChildOverview({ child }: { child: Person & { left?: true | undefined } 
   }
 
   // "Nothing needs you" only when every source answered: a failed one shows its error instead.
-  const attentionSources = [grades, attendance, threads, announcements];
+  const attentionSources = [grades, attendance, threads, announcements, today];
   const failed = attentionSources.find((q) => q.isLoadingError);
   const loadingAttention = attentionSources.some((q) => q.isPending);
   return (

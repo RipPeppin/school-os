@@ -2,7 +2,7 @@ import { useId, useState } from "react";
 import type { FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { SlidersHorizontalIcon } from "lucide-react";
-import { changedVersion, type ClassGradingRules, errorKind } from "@school-os/contract";
+import { type ClassGradingRules, errorKind } from "@school-os/contract";
 import { Button } from "@school-os/ui/components/button";
 import {
   Dialog,
@@ -25,7 +25,7 @@ import {
 import { Input } from "@school-os/ui/components/input";
 import { ListSkeleton } from "@school-os/ui/components/list-skeleton";
 import { QueryError } from "@school-os/ui/components/query-error";
-import { SaveProblem } from "@school-os/ui/components/save-problem";
+import { Reopenable, SaveProblem, useVersionedSave } from "@school-os/ui/components/save-problem";
 import { toast } from "@school-os/ui/components/toast";
 
 import {
@@ -36,7 +36,7 @@ import {
   percentOf,
   weightsChanged,
 } from "./categories-field.tsx";
-import { useGradingRules, useLoadTheirs, useMe, useSetGradingRules } from "./hooks.ts";
+import { useGradingRules, useMe, useSetGradingRules } from "./hooks.ts";
 
 /** A class's categories (issue 861) and its late, missing and drop-lowest rules (issue 204). */
 export function GradingRulesDialog({ sectionId }: { sectionId: string }) {
@@ -58,15 +58,12 @@ export function GradingRulesDialog({ sectionId }: { sectionId: string }) {
   );
 }
 
-const focus = (el: HTMLElement | null) => el?.focus();
-
 /** Loads the rules afresh each time the dialog opens. */
 function RulesEditor({ sectionId, onSaved }: { sectionId: string; onSaved: () => void }) {
   const { t, i18n } = useTranslation();
   const { school, today } = useMe();
   const closed = school.gradingPeriods.filter((p) => p.endsOn < today).map((p) => p.name);
   const rules = useGradingRules(sectionId);
-  const { round, theirs } = useLoadTheirs(rules.refetch);
   if (!rules.data)
     return rules.isError ? (
       <QueryError kind={errorKind(rules.error)} onRetry={rules.refetch} />
@@ -83,22 +80,22 @@ function RulesEditor({ sectionId, onSaved }: { sectionId: string; onSaved: () =>
       )
     : t("classes.gradebook.rules.description");
   return (
-    <div
-      key={round}
-      tabIndex={-1}
-      ref={round ? focus : undefined}
-      className="flex flex-col gap-4 outline-none"
-    >
-      <DialogDescription>{effect}</DialogDescription>
-      <RulesForm
-        sectionId={sectionId}
-        opened={rules.data}
-        closedRules={closedRules}
-        effect={effect}
-        onSaved={onSaved}
-        theirs={theirs}
-      />
-    </div>
+    <Reopenable current={rules.data} className="flex flex-col gap-4">
+      {(opened, reopen) => (
+        <>
+          <DialogDescription>{effect}</DialogDescription>
+          <RulesForm
+            sectionId={sectionId}
+            opened={opened}
+            closedRules={closedRules}
+            effect={effect}
+            onSaved={onSaved}
+            load={async () => (await rules.refetch({ throwOnError: true })).data ?? null}
+            reopen={reopen}
+          />
+        </>
+      )}
+    </Reopenable>
   );
 }
 
@@ -108,7 +105,8 @@ function RulesForm({
   closedRules,
   effect,
   onSaved,
-  theirs,
+  load,
+  reopen,
 }: {
   sectionId: string;
   opened: ClassGradingRules;
@@ -117,7 +115,8 @@ function RulesForm({
   /** The dialog's words for what a save changes. */
   effect: string;
   onSaved: () => void;
-  theirs: { load: () => void; pending: boolean; failed: boolean };
+  load: () => Promise<ClassGradingRules | null>;
+  reopen: (theirs: ClassGradingRules) => void;
 }) {
   const { t } = useTranslation();
   const ids = useId();
@@ -134,38 +133,43 @@ function RulesForm({
   const averagesMove =
     weightsChanged(categories) &&
     (closedMove || school.gradingPeriods.some((p) => p.endsOn >= today));
-  const changed = changedVersion(save.error);
-
-  const send = (over: string) => {
-    if (save.isPending || theirs.pending || categoriesProblem(categories)) return;
-    save.mutate(
-      {
-        sectionId,
-        // The inputs' min, max and step keep these in range; an empty box means 0.
-        latePercentPerDay: Number(late) || 0,
-        missingPercent: Number(missing) || 0,
-        categories: categoriesToSave(categories),
-        version: over,
-        closedRules,
-      },
-      {
-        onSuccess: () => {
-          onSaved();
-          toast.add({ title: t("classes.gradebook.rules.saved"), type: "success" });
+  const versioned = useVersionedSave({
+    opened: version,
+    error: save.error,
+    saving: save.isPending,
+    load,
+    reopen,
+    send: (over) => {
+      if (categoriesProblem(categories)) return;
+      save.mutate(
+        {
+          sectionId,
+          // The inputs' min, max and step keep these in range; an empty box means 0.
+          latePercentPerDay: Number(late) || 0,
+          missingPercent: Number(missing) || 0,
+          categories: categoriesToSave(categories),
+          version: over ?? version,
+          closedRules,
         },
-      },
-    );
-  };
+        {
+          onSuccess: () => {
+            onSaved();
+            toast.add({ title: t("classes.gradebook.rules.saved"), type: "success" });
+          },
+        },
+      );
+    },
+  });
   const kind = errorKind(save.error);
   return (
     <form
       onSubmit={(e: FormEvent) => {
         e.preventDefault();
-        send(version);
+        versioned.save();
       }}
       className="flex flex-col gap-4"
     >
-      <FieldGroup inert={theirs.pending}>
+      <FieldGroup inert={versioned.loading}>
         {mayChangeCategories ? (
           <CategoriesField
             value={categories}
@@ -255,26 +259,22 @@ function RulesForm({
               : "classes.gradebook.rules.averagesChange",
           )}
       </output>
-      {save.isError && (
-        <SaveProblem
-          kind={kind}
-          refused={t(
-            kind === "categoryInUse"
-              ? "errors.categoryInUse"
-              : kind === "forbidden"
-                ? "classes.gradebook.rules.notAllowed"
-                : "classes.gradebook.rules.failed",
-          )}
-          note={closedRules !== first && effect}
-          theirs={theirs}
-          onSaveMine={() => changed !== undefined && send(changed)}
-        />
-      )}
+      <SaveProblem
+        of={versioned}
+        refused={t(
+          kind === "categoryInUse"
+            ? "errors.categoryInUse"
+            : kind === "forbidden"
+              ? "classes.gradebook.rules.notAllowed"
+              : "classes.gradebook.rules.failed",
+        )}
+        note={closedRules !== first && effect}
+      />
       <DialogFooter>
         <DialogClose render={<Button variant="ghost" type="button" />}>
           {t("classes.gradebook.rules.cancel")}
         </DialogClose>
-        <Button type="submit" disabled={save.isPending || changed !== undefined}>
+        <Button type="submit" disabled={save.isPending || versioned.blocked}>
           {save.isPending ? t("classes.gradebook.rules.saving") : t("classes.gradebook.rules.save")}
         </Button>
       </DialogFooter>

@@ -3,6 +3,7 @@
 // writes it, so contents that come back never bring back their number. `form` names the same columns
 // as the trigger, and only those: a column the form doesn't write, such as a unit's position, would
 // refuse saves that lose nothing.
+import { createHash } from "node:crypto";
 import { ORPCError } from "@orpc/server";
 import { eq, sql } from "drizzle-orm";
 import type { PgColumn } from "drizzle-orm/pg-core";
@@ -34,6 +35,20 @@ export const lineItemForm = {
 
 /** The version an editor opens with. For the class's staff only. */
 export const versionOf = (row: { revision: number }) => String(row.revision);
+
+const sortedKeys = (_key: string, value: unknown) =>
+  value && typeof value === "object" && !Array.isArray(value)
+    ? Object.fromEntries(Object.entries(value).toSorted(([a], [b]) => a.localeCompare(b)))
+    : value;
+
+/**
+ * A version made of the contents themselves, for a record with no revision: whatever order its keys
+ * come in, as jsonb keeps its own. A record that isn't there yet is `NONE`, so two people who make
+ * it at once are told too.
+ */
+export const contentsVersion = (contents: unknown) =>
+  createHash("sha256").update(JSON.stringify(contents, sortedKeys)).digest("base64url");
+export const NONE = "";
 
 const changedSince = (version: string) =>
   new ORPCError("BAD_REQUEST", {

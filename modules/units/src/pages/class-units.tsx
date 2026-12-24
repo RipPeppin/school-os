@@ -1,6 +1,4 @@
 import {
-  changedVersion,
-  errorKind,
   type RichText,
   type SectionId,
   type ShownUnit,
@@ -58,7 +56,7 @@ import { Input } from "@school-os/ui/components/input";
 import { ListSkeleton } from "@school-os/ui/components/list-skeleton";
 import { PageSection } from "@school-os/ui/components/page";
 import { RichTextEditor, type RichTextLabels } from "@school-os/ui/components/rich-text-editor";
-import { SaveProblem } from "@school-os/ui/components/save-problem";
+import { SaveProblem, useVersionedSave } from "@school-os/ui/components/save-problem";
 import { AttachmentList, AttachmentsField } from "@school-os/ui/components/work-attachments";
 import { shortDate } from "@school-os/ui/lib/format";
 
@@ -252,7 +250,7 @@ function UnitEditor({
   const { t } = useTranslation();
   const save = useSaveUnit();
   const remove = useDeleteUnit();
-  const theirs = useLoadUnit(sectionId);
+  const loadUnit = useLoadUnit(sectionId);
   const work = useLinkableWork(sectionId);
   const files = useFiles();
   const titleId = useId();
@@ -267,12 +265,7 @@ function UnitEditor({
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [tried, setTried] = useState(false);
   const [uploading, setUploading] = useState(false);
-  // What the teacher has seen or been told about.
-  const [version, setVersion] = useState(unit?.version);
-  const changed = changedVersion(save.error);
   const unavailable = unavailableStandards(save.error);
-  const problem = theirs.data === null ? "notFound" : save.error && errorKind(save.error);
-  const deleted = !!unit && problem === "notFound";
   const titleMissing = title.trim() === "";
   const itemInvalid = rows.some(
     (r) =>
@@ -304,32 +297,36 @@ function UnitEditor({
         ? work.discussions.find((d) => d.id === item.discussionId)?.title
         : undefined;
 
-  /** Always the whole form: a field left out could show students what the teacher hid. */
-  const send = (over: string | undefined) => {
-    if (save.isPending || uploading || theirs.isPending || deleted) return;
-    setTried(true);
-    if (titleMissing || itemInvalid) return;
-    theirs.reset();
-    save.mutate(
-      {
-        ...(unit && { id: unit.id }),
-        sectionId,
-        title: title.trim(),
-        hidden,
-        items: rows.map((r) => r.item),
-        standardIds: [...standards.ticked],
-        version: over,
-      },
-      { onSuccess: onClose },
-    );
-  };
+  const versioned = useVersionedSave({
+    opened: unit?.version,
+    isNew: !unit,
+    error: save.error,
+    saving: save.isPending,
+    load: async () => (unit ? loadUnit(unit.id) : null),
+    reopen: (now) => onReload?.(now),
+    // Always the whole form: a field left out could show students what the teacher hid.
+    send: (version) => {
+      if (uploading) return;
+      setTried(true);
+      if (titleMissing || itemInvalid) return;
+      save.mutate(
+        {
+          ...(unit && { id: unit.id }),
+          sectionId,
+          title: title.trim(),
+          hidden,
+          items: rows.map((r) => r.item),
+          standardIds: [...standards.ticked],
+          version,
+        },
+        { onSuccess: onClose },
+      );
+    },
+  });
+  const deleted = versioned.problem?.kind === "notFound" && !!unit;
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    send(version);
-  };
-  const loadTheirs = () => {
-    if (!unit || theirs.isPending) return;
-    theirs.mutate(unit.id, { onSuccess: (now) => now && onReload?.(now) });
+    versioned.save();
   };
 
   return (
@@ -342,7 +339,7 @@ function UnitEditor({
           className="flex flex-col gap-5"
         >
           {/* Still while the other version loads: what is typed now would be lost. */}
-          <FieldGroup inert={theirs.isPending}>
+          <FieldGroup inert={versioned.loading}>
             <h3
               id={titleId}
               tabIndex={-1}
@@ -522,19 +519,11 @@ function UnitEditor({
             />
           </FieldGroup>
 
-          {problem && (
-            <SaveProblem
-              kind={problem}
-              isNew={!unit}
-              refused={t(unavailable.length ? "errors.standardUnavailable" : "units.saveFailed")}
-              note={!hidden && t("units.mineShows")}
-              theirs={{ load: loadTheirs, pending: theirs.isPending, failed: theirs.isError }}
-              onSaveMine={() => {
-                setVersion(changed);
-                send(changed);
-              }}
-            />
-          )}
+          <SaveProblem
+            of={versioned}
+            refused={t(unavailable.length ? "errors.standardUnavailable" : "units.saveFailed")}
+            note={!hidden && t("units.mineShows")}
+          />
           {remove.isError && <p role="alert">{t("units.saveFailed")}</p>}
           <div className="flex flex-wrap items-center gap-2">
             {unit &&
@@ -543,7 +532,7 @@ function UnitEditor({
                 <Button
                   type="button"
                   variant="destructive"
-                  disabled={remove.isPending || theirs.isPending}
+                  disabled={remove.isPending || versioned.loading}
                   onClick={() => remove.mutate({ id: unit.id }, { onSuccess: onClose })}
                 >
                   {t("units.confirmDelete")}
@@ -552,7 +541,7 @@ function UnitEditor({
                 <Button
                   type="button"
                   variant="ghost"
-                  disabled={theirs.isPending}
+                  disabled={versioned.loading}
                   onClick={() => setConfirmDelete(true)}
                 >
                   {t("units.delete")}
@@ -564,7 +553,7 @@ function UnitEditor({
               </Button>
               <Button
                 type="submit"
-                disabled={save.isPending || uploading || growing || !!changed || deleted}
+                disabled={save.isPending || uploading || growing || versioned.blocked}
               >
                 {t("units.save")}
               </Button>

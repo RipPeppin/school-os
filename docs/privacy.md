@@ -20,6 +20,7 @@ Status: draft. "Enforced now" means the server (`apps/server`, rules in `src/acc
 | Health notes and allergies | All | All | No | Class: alert flag and care steps only | Own | Own (read) |
 | Quiz accommodations, such as 504 or IEP extra time (#201) | All | All, read-only | No | Class | Own, as their own time, attempts and due date | Same as Parent |
 | Discipline notes | All | All | No | Own entries, plus class flags | Own, once shared | Own, once shared |
+| Changing who is in a group (#963): find, add and remove students; delete a group and undo it | All | All, where the school gives the role `manageGroups` | No | Open groups they run, while the school lets them: add only students they already see | No | No |
 | Groups that aren't classes (#483): who is in a group; a private kind, such as a support group, shows teachers only their class's students unless they run it | All | All | No | Groups they run and open groups; otherwise their class's students only | Own | Own |
 | A group's attendance (#511), off until the school and the group turn it on; kept apart from the daily register, with no notice to families | Through the school's export; in a group only a student's own parent runs, that student's marks ([#815](https://github.com/Today20092/school-os/issues/815)) | Same as Principal | No | Groups they run | No | No |
 | Messages | Threads they are in; others need a recorded reason | Same as Principal | Threads they are in | Threads they are in | Threads they are in | Threads they are in |
@@ -107,6 +108,8 @@ From then on, one rule (`atSchool` in `apps/server/src/access.ts`) applies to ev
 
 | Rule | Test |
 | --- | --- |
+| Only group managers, or those who run an open group while the school allows it, change its students; a runner finds and adds only students they already see; a private group's name never goes by email or push; the family message follows the child's notice setting, and a guardian whose messages are stopped still gets it, as with other school notices (#963) | `apps/server/src/group-students.test.ts`, `apps/web/e2e/journeys.groups.e2e.ts` |
+| Only who runs a group, or manages groups, calls off a meeting. Its students, the parents who get notices and the other people who run it are told; a parent reads only their own children's names, and no name or reason goes by email or push, nor a private group's name. Putting it back reaches only people who were told (#964) | `apps/server/src/group-call-off.test.ts`, `apps/web/e2e/journeys.groups.e2e.ts` |
 | A student who left gets no notice, and nobody gets school, grade, class or group news through them; a parent keeps their records and their personal messages (#925) | `apps/server/src/departed.test.ts`, `apps/web/e2e/journeys.departed.e2e.ts` |
 | A student who left is off today's class lists, registers, gradebook and group lists, nothing new is saved about them for later days, and clearing the date restores them (#947) | `apps/server/src/departed-lists.test.ts`, `apps/web/e2e/journeys.departed.e2e.ts` |
 | Students list and a student's page (#946): only `managePeople`; anyone else is refused whether or not the student exists. Parents who live apart are never listed as one household, no custody details are sent, and contact details follow who already sees them. The search text travels by POST and stays out of the address and browser storage | `apps/server/src/students.test.ts`, `apps/web/e2e/journeys.students.e2e.ts` |
@@ -230,6 +233,8 @@ Defaults from ADR 0007. A school can shorten any period and lengthen it within l
 | Health notes | While enrolled, then 7 years |
 | Messages and announcements | 2 school years |
 | Emergency alert reports | 2 school years, like messages |
+| A called-off group meeting (#964): the day, the reason as typed, and the IDs of the people who were told | Not deleted yet: they come with the purge job. In the full school export |
+| A deleted group (#963), with its student list and nicknames, kept so Undo can bring it back; and the last change to each student's place in a group | Not deleted yet: they come with the purge job. No screen shows them, and they are not in the full school export |
 | Safety drills and training log (#485) | Not deleted yet: accreditation and state reports ask about past years. A school-set period comes with the purge job. A drill staff remove (#542) is hidden at once with its attendance, keeping who removed it and when, until the purge job erases it. The full school export still includes it, with `removed_at` and `removed_by_id` set |
 | Drill and training attendance and follow-up actions (#541) | Kept with the drill it belongs to, as the log is |
 | Photos and media | 1 school year, unless saved to a yearbook album |

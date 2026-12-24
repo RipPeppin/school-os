@@ -25,6 +25,16 @@ export const ErrorReason = z.enum([
   "periodClosed",
   /** An alert refused before any text: the host has set up no SMS provider. */
   "smsNotSetUp",
+  /** Why a change to a group was refused (issue 963). */
+  "groupKindUnknown",
+  "groupStudentsOnly",
+  "groupStaffOnly",
+  "groupKindInUse",
+  "groupKindNames",
+  "groupAttendanceOff",
+  "groupStudentNotYours",
+  /** No meeting to call off or put back on that day: none, over, or the school is closed (issue 964). */
+  "groupNotMeeting",
 ]);
 export type ErrorReason = z.infer<typeof ErrorReason>;
 export const ErrorData = z.object({

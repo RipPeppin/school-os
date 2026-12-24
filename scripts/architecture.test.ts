@@ -155,6 +155,8 @@ const HARD_DELETE_ALLOWED = new Set([
   "calendarEvent",
   // A group that isn't a class: its audit entry keeps the whole group (issue 483).
   "studentGroup",
+  // A deleted group kept for Undo: Undo itself moves it back (issue 963).
+  "deletedGroup",
   // Temporary: remove each one when it gets a soft delete (issue 370, wave 2).
   "announcement",
   "unit",
@@ -413,7 +415,7 @@ const EMPTY_FALLBACK_ALLOWED: Record<string, number> = {
   "modules/calendar/src/components/add-to-calendar.tsx": 1,
   "modules/calendar/src/components/school-event-dialog.tsx": 1,
   "modules/calendar/src/pages/calendar.tsx": 3,
-  "modules/discussions/src/components/new-discussion.tsx": 2,
+  "modules/discussions/src/components/new-discussion.tsx": 1,
   "modules/gradebook/src/pages/grades.tsx": 1,
   "modules/home/src/pages/k5-home.tsx": 1,
   "modules/home/src/pages/office-home.tsx": 1,

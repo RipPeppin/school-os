@@ -40,24 +40,52 @@ async function expectStudents(page: Page, group: string, heading: string, names:
   for (const name of names) await expect(students.getByText(name, { exact: true })).toBeVisible();
 }
 
-const picker = (form: Locator, list: "Students" | "Staff who run it") =>
-  form.getByRole("group", { name: new RegExp(`^${list} \\(`) });
-const person = (form: Locator, list: "Students" | "Staff who run it", name: string) =>
-  picker(form, list).getByRole("checkbox", { name: new RegExp(`^${name}`) });
-
-/** Finds someone by typing their name, and ticks them. */
-async function add(form: Locator, list: "Students" | "Staff who run it", ...names: string[]) {
-  const find = picker(form, list).getByRole("searchbox", { name: `Find: ${list}` });
-  for (const name of names) {
-    await find.fill(name.toUpperCase());
-    await person(form, list, name).check();
-  }
+/** Ticks the other people who run a group, in the pop-up that makes or changes it. */
+const staffPicker = (form: Locator) => form.getByRole("group", { name: "Staff who run it" });
+async function addStaff(form: Locator, name: string) {
+  await form.getByText("Others who also run it").click();
+  const find = staffPicker(form).getByRole("searchbox", { name: "Find: Staff who run it" });
+  await find.fill(name.toUpperCase());
+  await staffPicker(form)
+    .getByRole("checkbox", { name: new RegExp(`^${name}`) })
+    .check();
   await find.fill("");
 }
 
 async function newGroup(page: Page) {
   await page.getByRole("button", { name: "New group", exact: true }).click();
   return page.getByRole("dialog", { name: "New group", exact: true });
+}
+
+/** Step one of two: the pop-up closes on the new group's page. */
+async function make(page: Page, form: Locator, group: string) {
+  await form.getByRole("button", { name: "Make the group" }).click();
+  await expect(form).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: group, exact: true, level: 1 })).toBeVisible();
+  await expect(page.getByText(`${group} is made. Now choose who is in it.`)).toBeVisible();
+}
+
+/** "Who is in it?" for the group whose page this is: ticks or unticks these students. */
+async function whoIsIn(page: Page, group: string) {
+  await page.getByRole("button", { name: /^(Add students|Change students)$/ }).click();
+  return page.getByRole("dialog", { name: `Who is in ${group}?`, exact: true });
+}
+async function tick(dialog: Locator, name: string, on = true) {
+  const find = dialog.getByRole("searchbox", { name: "Find a student" });
+  await find.fill(name.toUpperCase());
+  await dialog.getByRole("checkbox", { name: new RegExp(`^${name}`) }).setChecked(on);
+  await find.fill("");
+}
+const saveStudents = (dialog: Locator, count: number) =>
+  dialog
+    .getByRole("button", { name: `Save ${count} ${count === 1 ? "student" : "students"}` })
+    .click();
+/** Step two: chooses the students and saves. */
+async function addStudents(page: Page, group: string, names: string[], total = names.length) {
+  const dialog = await whoIsIn(page, group);
+  for (const name of names) await tick(dialog, name);
+  await saveStudents(dialog, total);
+  await expect(dialog).toHaveCount(0);
 }
 
 async function editGroup(page: Page, group: string) {
@@ -67,7 +95,7 @@ async function editGroup(page: Page, group: string) {
 }
 
 async function saveGroup(page: Page, form: Locator, group: string) {
-  await form.getByRole("button", { name: "Save group" }).click();
+  await form.getByRole("button", { name: "Save", exact: true }).click();
   await expect(toast(page, `${group} saved`)).toBeVisible();
   await expect(form).toHaveCount(0);
 }
@@ -75,8 +103,8 @@ async function saveGroup(page: Page, form: Locator, group: string) {
 async function deleteGroup(page: Page, group: string) {
   const form = await editGroup(page, group);
   await form.getByRole("button", { name: "Delete group" }).click();
-  await expect(toast(page, `${group} deleted`)).toBeVisible();
   await expect(page).toHaveURL(/\/groups$/);
+  await expect(page.getByText(`${group} is deleted.`)).toBeVisible();
   await expect(row(page, group)).toHaveCount(0);
 }
 
@@ -142,14 +170,15 @@ test("a private kind's group shows each person only the students they may see, u
   await openGroups(principal);
   // She makes a group of that kind, run by Hana, for a 2nd and a 3rd grader. It needs a name first.
   const form = await newGroup(principal);
-  await form.getByRole("button", { name: "Save group" }).click();
+  await form.getByRole("button", { name: "Make the group" }).click();
   await expect(form.getByText("Give the group a name.")).toBeVisible();
   await expect(form.getByLabel("Name", { exact: true })).toBeFocused();
   await form.getByLabel("Name", { exact: true }).fill(group);
   await form.getByRole("radio", { name: new RegExp(`^${kind}`) }).check();
+  await expect(form.getByText(/^Private: only its staff/)).toBeVisible();
   await form.getByLabel("Owner").selectOption({ label: "Hana Saleh" });
-  await add(form, "Students", "Mariam Suleiman", "Zainab Osman");
-  await saveGroup(principal, form, group);
+  await make(principal, form, group);
+  await addStudents(principal, group, ["Mariam Suleiman", "Zainab Osman"]);
   await expectStudents(principal, group, "2 students", both);
   await expect(main(principal).getByText(onlyStaff)).toBeVisible();
 
@@ -216,7 +245,7 @@ test("a private kind's group shows each person only the students they may see, u
   const again = await newGroup(principal);
   await expect(again.getByRole("radio", { name: /^Activity/ })).toBeVisible();
   await expect(again.getByRole("radio", { name: new RegExp(kind) })).toHaveCount(0);
-  await again.getByRole("button", { name: "Cancel" }).click();
+  await again.getByRole("button", { name: "Close" }).click();
   for (const page of [runner, parent, student]) {
     await openGroups(page);
     await expect(row(page, group)).toHaveCount(0);
@@ -245,25 +274,24 @@ test("a club's meetings reach its families, and follow a new name, new students 
     else await expect(meeting).toHaveCount(0);
   };
 
-  // The principal sets it up. A meeting time with no day, and one that ends before it starts, are refused.
+  // The principal sets it up. A meeting that ends before it starts is refused.
   await openGroups(principal);
   const form = await newGroup(principal);
   await form.getByLabel("Name", { exact: true }).fill(club);
   await form.getByRole("radio", { name: "Activity", exact: true }).check();
   await form.getByLabel("Owner").selectOption({ label: "James Whitaker" });
-  await add(form, "Students", "Ismail Sharif", "Huda Hamdan");
-  await expect(picker(form, "Students")).toContainText("2 chosen");
-  await form.getByRole("checkbox", { name: "Meets at set times" }).check();
+  // Times and place show once a day is chosen.
+  await expect(form.getByLabel("Starts", { exact: true })).toHaveCount(0);
+  await form.getByRole("checkbox", { name: "Thu", exact: true }).check();
   await form.getByLabel("Starts", { exact: true }).fill("15:15");
   await form.getByLabel("Ends", { exact: true }).fill("14:00");
   await form.getByLabel("Room (optional)").fill("Room 12");
-  await form.getByRole("button", { name: "Save group" }).click();
-  await expect(form.getByText("Choose at least one day.")).toBeVisible();
-  await form.getByRole("checkbox", { name: "Thu", exact: true }).check();
-  await form.getByRole("button", { name: "Save group" }).click();
+  await form.getByRole("button", { name: "Make the group" }).click();
   await expect(form.getByText("It must end after it starts.")).toBeVisible();
   await form.getByLabel("Ends", { exact: true }).fill("16:00");
-  await saveGroup(principal, form, club);
+  await make(principal, form, club);
+  await addStudents(principal, club, ["Ismail Sharif", "Huda Hamdan"]);
+  await openGroups(principal);
   await expect(row(principal, club)).toContainText(/Tomorrow, 3:15.PM to 4:00.PM · Room 12/);
 
   // It is on the calendar of who runs it, who is in it and their families, and of nobody else.
@@ -292,9 +320,13 @@ test("a club's meetings reach its families, and follow a new name, new students 
   const edit = await editGroup(principal, club);
   await edit.getByLabel("Name", { exact: true }).fill(renamed);
   await edit.getByLabel("Owner").selectOption({ label: "Elif Yilmaz" });
-  await person(edit, "Students", "Huda Hamdan").uncheck();
-  await add(edit, "Students", "Musa Malik");
   await saveGroup(principal, edit, renamed);
+  await openGroup(principal, renamed);
+  const students = await whoIsIn(principal, renamed);
+  await tick(students, "Huda Hamdan", false);
+  await tick(students, "Musa Malik");
+  await saveStudents(students, 2);
+  await expect(students).toHaveCount(0);
   await openGroups(principal);
   await expect(row(principal, club)).toHaveCount(0);
 
@@ -339,9 +371,9 @@ test("a group's owner turns its attendance on and both who run it take the regis
   await form.getByLabel("Name", { exact: true }).fill(group);
   await form.getByRole("radio", { name: "Activity", exact: true }).check();
   await form.getByLabel("Owner").selectOption({ label: "Sheikh Idris Diallo" });
-  await add(form, "Staff who run it", "Daniel Toure");
-  await add(form, "Students", "Fatima Bakr", "Sara Bakr", "Sofia Zaman");
-  await saveGroup(principal, form, group);
+  await addStaff(form, "Daniel Toure");
+  await make(principal, form, group);
+  await addStudents(principal, group, ["Fatima Bakr", "Sara Bakr", "Sofia Zaman"]);
 
   // Off until its owner turns it on. The helper can't, and has no register to take yet.
   await openGroup(helper, group);
@@ -404,7 +436,6 @@ test("a group's owner turns its attendance on and both who run it take the regis
 
   // On a day it doesn't meet there is nothing to take.
   let edit = await editGroup(principal, group);
-  await edit.getByRole("checkbox", { name: "Meets at set times" }).check();
   await edit.getByRole("checkbox", { name: "Fri", exact: true }).check();
   await saveGroup(principal, edit, group);
   await open(owner, path);
@@ -415,7 +446,10 @@ test("a group's owner turns its attendance on and both who run it take the regis
 
   // The helper leaves, and can't open it any more. Turned off, it is gone for the owner as well.
   edit = await editGroup(principal, group);
-  await person(edit, "Staff who run it", "Daniel Toure").uncheck();
+  await edit.getByText("Others who also run it").click();
+  await staffPicker(edit)
+    .getByRole("checkbox", { name: /^Daniel Toure/ })
+    .uncheck();
   await saveGroup(principal, edit, group);
   await open(helper, path);
   await expect(helper.getByText("You don't have permission to do that.")).toBeVisible();
@@ -440,8 +474,8 @@ test("the office marks a child in a group only their own parent runs", async ({ 
   await form.getByLabel("Name", { exact: true }).fill(group);
   await form.getByRole("radio", { name: "Activity", exact: true }).check();
   await form.getByLabel("Owner").selectOption({ label: "Daniel Toure" });
-  await add(form, "Students", "Layla Zaman", "Sara Bakr");
-  await saveGroup(principal, form, group);
+  await make(principal, form, group);
+  await addStudents(principal, group, ["Layla Zaman", "Sara Bakr"]);
 
   // Her father, who runs it, turns attendance on and saves everyone else.
   const father = await as("staff-homeroom-4"); // Daniel Toure
@@ -493,7 +527,7 @@ test("the office marks a child in a group only their own parent runs", async ({ 
 
   // Someone else runs it too: the office is turned away, and that person marks her.
   const edit = await editGroup(principal, group);
-  await add(edit, "Staff who run it", "Hana Saleh");
+  await addStaff(edit, "Hana Saleh");
   await saveGroup(principal, edit, group);
   await open(office, register);
   await expect(office.getByText("You don't have permission to do that.")).toBeVisible();
@@ -528,13 +562,19 @@ test("on Arabic phones the principal makes a team and its coach takes the regist
   await form.getByLabel("الاسم", { exact: true }).fill(team);
   await form.getByRole("radio", { name: "نشاط", exact: true }).check();
   await form.getByLabel("المسؤول").selectOption({ label: "Imran Siddiqui" });
-  await form.getByRole("searchbox", { name: "بحث: الطلاب" }).fill("رقية صديقي");
-  await form.getByRole("checkbox", { name: /^رقية صديقي/ }).check();
-  await form.getByRole("button", { name: "حفظ المجموعة" }).tap();
+  await form.getByRole("button", { name: "إنشاء المجموعة" }).tap();
   await expect(form).toHaveCount(0);
+  await principal.getByRole("button", { name: "إضافة طلاب" }).tap();
+  // The name is isolated, so a Latin one doesn't reorder the Arabic question.
+  const students = principal.getByRole("dialog", { name: `من في \u2068${team}\u2069؟` });
+  await students.getByRole("searchbox", { name: "ابحث عن طالب" }).fill("رقية صديقي");
+  await students.getByRole("checkbox", { name: /^رقية صديقي/ }).check();
+  await students.getByRole("button", { name: "حفظ طالب واحد" }).tap();
+  await expect(students).toHaveCount(0);
+  await expect(principal.getByRole("main")).toContainText("رقية صديقي");
+  await toGroups(principal);
   await expect(row(principal, team)).toContainText("طالب واحد");
   await row(principal, team).tap();
-  await expect(principal.getByRole("main")).toContainText("رقية صديقي");
 
   await toGroups(coach);
   await row(coach, team).tap();
@@ -562,13 +602,13 @@ test("the principal lets a teacher make groups, and stops them again @staffing",
   const group = own("garden club");
   const principal = await as("staff-principal");
   const rania = await as("staff-homeroom-5"); // Rania Hamdan
-  const make = rania.getByRole("button", { name: "New group", exact: true });
+  const newButton = rania.getByRole("button", { name: "New group", exact: true });
 
   // Before: she reads groups, and the reading group, a private one with none of her students, isn't there.
   await openGroups(rania);
   await expect(row(rania, "Soccer team")).toBeVisible();
   await expect(row(rania, "Reading intervention")).toHaveCount(0);
-  await expect(make).toHaveCount(0);
+  await expect(newButton).toHaveCount(0);
 
   // The role, then a staff group that has it. Making groups means seeing students, so she is told.
   await open(principal, "/permissions");
@@ -595,8 +635,8 @@ test("the principal lets a teacher make groups, and stops them again @staffing",
   await expect(row(rania, "Reading intervention")).toBeVisible();
   const form = await newGroup(rania);
   await form.getByLabel("Name", { exact: true }).fill(group);
-  await add(form, "Students", "Tariq Barakat");
-  await saveGroup(rania, form, group);
+  await make(rania, form, group);
+  await addStudents(rania, group, ["Tariq Barakat"]);
   await openGroup(rania, group);
   await expect(main(rania)).toContainText("Run by Rania Hamdan");
 
@@ -609,8 +649,8 @@ test("the principal lets a teacher make groups, and stops them again @staffing",
     .getByRole("button", { name: "Delete group" })
     .click();
   await expect(toast(principal, `Deleted ${committee}.`)).toBeVisible();
-  await edit.getByRole("button", { name: "Save group" }).click();
-  await expect(edit.getByText(/^That didn't save\./)).toBeVisible();
+  await edit.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(edit.getByText("You don't have permission to do that.")).toBeVisible();
 
   // She still runs her group, as it was, and can change none.
   await openGroups(rania);
@@ -648,13 +688,14 @@ test("each person sees a group's next meeting first, opens it, and does what the
   await form.getByLabel("Name", { exact: true }).fill(group);
   await form.getByRole("radio", { name: "Activity", exact: true }).check();
   await form.getByLabel("Owner").selectOption("staff-homeroom-3");
-  await add(form, "Students", ...students);
-  await form.getByRole("checkbox", { name: "Meets at set times" }).check();
+
   await form.getByRole("checkbox", { name: "Wed", exact: true }).check();
   await form.getByLabel("Starts", { exact: true }).fill("15:30");
   await form.getByLabel("Ends", { exact: true }).fill("16:30");
   await form.getByLabel("Room (optional)").fill("Room 7");
-  await saveGroup(principal, form, group);
+  await make(principal, form, group);
+  await addStudents(principal, group, students);
+  await openGroups(principal);
 
   // Whoever manages groups: the next meeting is on the row, and the page offers to write to families.
   await expect(row(principal, group)).toContainText(next);
@@ -784,12 +825,12 @@ test("a group's page opens from its announcement and from the teacher's countdow
   await form.getByLabel("Name", { exact: true }).fill(group);
   await form.getByRole("radio", { name: "Activity", exact: true }).check();
   await form.getByLabel("Owner").selectOption("staff-homeroom-1");
-  await add(form, "Students", "Maryam Saleh");
-  await form.getByRole("checkbox", { name: "Meets at set times" }).check();
+
   await form.getByRole("checkbox", { name: "Wed", exact: true }).check();
   await form.getByLabel("Starts", { exact: true }).fill("00:00");
   await form.getByLabel("Ends", { exact: true }).fill("23:59");
-  await saveGroup(principal, form, group);
+  await make(principal, form, group);
+  await addStudents(principal, group, ["Maryam Saleh"]);
 
   await open(teacher, "/");
   await teacher.getByRole("region", { name: group }).getByRole("link", { name: group }).click();
@@ -816,5 +857,179 @@ test("a group's page opens from its announcement and from the teacher's countdow
   await shown.getByRole("button", { name: "Delete", exact: true }).click();
   await shown.getByRole("button", { name: "Delete for everyone" }).click();
   await expect(shown).toHaveCount(0);
+  await deleteGroup(principal, group);
+});
+
+// Issue 963. Making a group and choosing who is in it, then the coach of an open group changing their
+// own team. The students are Asma's, and only this test's own groups name them.
+test("the principal makes a group in two steps, and its coach adds and removes a student and undoes it", async ({
+  as,
+}) => {
+  test.slow();
+  const team = own("running team");
+  const circle = own("reading circle");
+  const principal = await as("staff-principal");
+  const coach = await as("staff-homeroom-3"); // Asma Qureshi
+  const parent = await as("guardian-14"); // Maryam Saleh's
+  const other = await as("staff-homeroom-1");
+  const change = (page: Page) => page.getByRole("button", { name: /^(Add|Change) students$/ });
+  const runners = principal.getByRole("checkbox", {
+    name: "Let people who run an open group change its students",
+  });
+
+  try {
+    await openGroups(principal);
+    for (const [name, kind] of [
+      [team, "Activity"],
+      [circle, "Support"],
+    ] as const) {
+      await openGroups(principal);
+      const form = await newGroup(principal);
+      await form.getByLabel("Name", { exact: true }).fill(name);
+      await form.getByRole("radio", { name: kind, exact: true }).check();
+      await form.getByLabel("Owner").selectOption("staff-homeroom-3");
+      await make(principal, form, name);
+      await addStudents(principal, name, ["Noor Salem"]);
+    }
+
+    // The coach: what is ticked is kept when the pop-up closes, until saved or thrown away.
+    await openGroup(coach, team);
+    let dialog = await whoIsIn(coach, team);
+    await tick(dialog, "Maryam Saleh");
+    await coach.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    dialog = await whoIsIn(coach, team);
+    await expect(dialog.getByRole("checkbox", { name: /^Maryam Saleh/ })).toBeChecked();
+    await dialog.getByRole("button", { name: "Throw away changes" }).click();
+    await expect(dialog).toHaveCount(0);
+
+    // Adds one, takes it back, adds again.
+    await addStudents(coach, team, ["Maryam Saleh"], 2);
+    await expect(coach.getByText(`2 students in ${team}.`)).toBeVisible();
+    await coach.getByRole("button", { name: "Undo" }).click();
+    await expect(coach.getByText("Undone.", { exact: true })).toBeVisible();
+    await expect(main(coach).getByRole("region", { name: "1 student" })).toBeVisible();
+    await addStudents(coach, team, ["Maryam Saleh"], 2);
+    await expectStudents(parent, team, "Your children in it", ["Maryam Saleh"]);
+
+    // Removes one, and takes that back too.
+    await openGroup(coach, team);
+    dialog = await whoIsIn(coach, team);
+    await tick(dialog, "Noor Salem", false);
+    await saveStudents(dialog, 1);
+    await coach.getByRole("button", { name: "Undo" }).click();
+    await expect(main(coach).getByRole("region", { name: "2 students" })).toBeVisible();
+
+    // A private group stays with who manages groups; another teacher and a family can't change either.
+    await openGroup(coach, circle);
+    await expect(change(coach)).toHaveCount(0);
+    await openGroup(other, team);
+    await expect(change(other)).toHaveCount(0);
+    await openGroup(parent, team);
+    await expect(change(parent)).toHaveCount(0);
+
+    // The school can turn it off, and the coach's button goes.
+    await open(principal, "/groups/settings");
+    await runners.click();
+    await expect(runners).not.toBeChecked();
+    await openGroup(coach, team);
+    await expect(change(coach)).toHaveCount(0);
+
+    // A deleted group comes back with its students.
+    await deleteGroup(principal, team);
+    await principal.getByRole("button", { name: "Undo" }).click();
+    await expect(toast(principal, `${team} is back.`)).toBeVisible();
+    await expectStudents(principal, team, "2 students", ["Noor Salem", "Maryam Saleh"]);
+  } finally {
+    await open(principal, "/groups/settings");
+    if (!(await runners.isChecked())) await runners.click();
+    await expect(runners).toBeChecked();
+    for (const name of [team, circle]) {
+      await openGroups(principal);
+      if (await row(principal, name).count()) await deleteGroup(principal, name);
+    }
+  }
+});
+
+// Issue 964. The group is this test's own, and meets today and tomorrow. Its meeting is on again at
+// the end, so Maryam's Home is left as it was.
+test("the coach calls off today's meeting, its family and student see that, and it is on after all", async ({
+  as,
+}) => {
+  const group = own("archery");
+  const reason = own("rain");
+  const principal = await as("staff-principal");
+  await openGroups(principal);
+  const form = await newGroup(principal);
+  await form.getByLabel("Name", { exact: true }).fill(group);
+  await form.getByRole("radio", { name: "Activity", exact: true }).check();
+  await form.getByLabel("Owner").selectOption("staff-homeroom-3");
+  await form.getByRole("checkbox", { name: "Wed", exact: true }).check();
+  await form.getByRole("checkbox", { name: "Thu", exact: true }).check();
+  await form.getByLabel("Starts", { exact: true }).fill("15:30");
+  await form.getByLabel("Ends", { exact: true }).fill("16:30");
+  await make(principal, form, group);
+  await addStudents(principal, group, ["Maryam Saleh"]);
+
+  // The coach: what is typed stays when the pop-up closes.
+  const coach = await as("staff-homeroom-3"); // Asma Qureshi
+  await openGroup(coach, group);
+  const callOff = coach.getByRole("button", { name: "Call off this meeting" });
+  const dialog = coach.getByRole("dialog", { name: `Call off a meeting of ${group}` });
+  await callOff.click();
+  await expect(
+    dialog.getByText(
+      "The students, 1 family and anyone else who runs the group get a message now.",
+    ),
+  ).toBeVisible();
+  await dialog.getByLabel("Why? (optional)").fill(reason);
+  await coach.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(callOff).toBeFocused();
+  await callOff.click();
+  await expect(dialog.getByLabel("Why? (optional)")).toHaveValue(reason);
+  await dialog.getByRole("button", { name: "Call it off" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(coach.getByText("Called off. Messages are on their way.")).toBeVisible();
+  const offList = (page: Page) => page.getByRole("list", { name: "Called-off meetings" });
+  await expect(offList(coach)).toContainText("Not meeting today");
+  await expect(offList(coach)).toContainText(reason);
+  await expect(main(coach).getByRole("region", { name: "Next meeting" })).toContainText("Tomorrow");
+
+  // Her parent: Home says so, the group and the calendar too, with nothing to press.
+  const parent = await as("guardian-14", { phone: true });
+  await open(parent, "/");
+  const news = parent.getByRole("listitem").filter({ hasText: `${group} is off today` });
+  await expect(news).toContainText(reason);
+  await news.getByRole("link", { name: "Open group" }).tap();
+  await expect(offList(parent)).toContainText("Not meeting today");
+  await expect(parent.getByRole("button", { name: /Call off|on after all/ })).toHaveCount(0);
+  await open(parent, "/calendar?date=2026-12-09");
+  await parent.getByRole("button", { name: "Agenda", exact: true }).tap();
+  const meeting = parent.getByRole("main").getByRole("button", { name: new RegExp(group) });
+  await expect(meeting.first()).toContainText("Called off");
+
+  // The student, on an Arabic phone.
+  const student = await as("student-15", { phone: true, language: "ar" }); // Maryam Saleh
+  await open(student, "/");
+  await expect(student.getByText(`لا لقاء لـ\u2068${group}\u2069 اليوم`)).toBeVisible();
+
+  // The office sees it is off, and can't put it back.
+  const office = await as("staff-office");
+  await openGroup(office, group);
+  await expect(offList(office)).toContainText(reason);
+  await expect(office.getByRole("button", { name: /Call off|on after all/ })).toHaveCount(0);
+
+  // Whoever manages groups puts it back, and the news leaves Home.
+  await openGroup(principal, group);
+  await offList(principal)
+    .getByRole("button", { name: /^It is on after all/ })
+    .click();
+  await expect(principal.getByText(/^It is on after all\. Those who were told/)).toBeVisible();
+  await expect(offList(principal)).toHaveCount(0);
+  await open(parent, "/");
+  await expect(parent.getByRole("heading", { name: "Needs your attention" })).toBeVisible();
+  await expect(parent.getByText(`${group} is off today`)).toHaveCount(0);
+
   await deleteGroup(principal, group);
 });

@@ -52,7 +52,8 @@ export type AnnouncementCard = z.infer<typeof AnnouncementCard>;
 
 const Reader = Person.pick({ id: true, givenName: true, familyName: true, arabicName: true });
 
-const AnnouncementInput = z.object({
+/** What a poster writes; `create` adds the audience and `update` the id. */
+export const AnnouncementInput = z.object({
   title: z.string().trim().min(1).max(120),
   body: z.string().trim().min(1).max(5000),
   urgent: z.boolean().default(false),
