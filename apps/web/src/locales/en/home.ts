@@ -30,7 +30,8 @@ export const home = {
     read: "Read",
     missingWork_one: "{{name}} has {{count}} missing assignment",
     missingWork_other: "{{name}} has {{count}} missing assignments",
-    missingWorkDetail: "Missing work counts as zero until it is turned in.",
+    missingWorkDetail:
+      "Missing work counts as zero until it is turned in, or graded if its quarter has closed.",
     seeGrades: "See grades",
   },
   student: {

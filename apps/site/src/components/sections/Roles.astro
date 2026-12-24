@@ -9,10 +9,6 @@ const edge = "px-[max(1.25rem,calc((100%-72rem)/2+2rem))] scroll-px-[max(1.25rem
 ---
 
 <Section id="roles" title="What each person sees" class="pt-4 pb-6 sm:pt-2 sm:pb-12 md:pt-10">
-  <div class="md:flex md:items-end md:justify-between md:gap-8">
-  <p class="mt-4 md:mt-2 max-w-[36rem] text-lg text-muted-foreground">
-    Real screens from the alpha, on a made-up school.
-  </p>
   <nav aria-label="Roles" class="role-chips -mx-5 mt-4 flex py-1 sm:py-0 gap-1.5 overflow-x-auto px-5 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:gap-2">
     {
       roles.map((role) => (
@@ -25,7 +21,6 @@ const edge = "px-[max(1.25rem,calc((100%-72rem)/2+2rem))] scroll-px-[max(1.25rem
       ))
     }
   </nav>
-  </div>
   <div
     slot="bleed"
     role="region"

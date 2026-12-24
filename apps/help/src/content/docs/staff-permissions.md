@@ -26,7 +26,7 @@ A **role** is a list of things someone can do. A school starts with these roles:
 
 Being in a staff group lets someone read its notices, not post them. Who may post to all staff, post to their own groups, or make new staff channels are permissions you tick on a role.
 
-Teachers always have their own classes, and parents always have their own children. They need a role only for something more.
+Teachers always have their own classes, and parents always have their own children. They need a role only for something more, such as **Correct grades in closed quarters**: see [school settings](/school-settings/).
 
 ## Give a role to a group
 

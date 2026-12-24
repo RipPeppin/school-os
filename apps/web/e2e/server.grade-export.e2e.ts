@@ -3,9 +3,10 @@ import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import { signIn } from "./sign-in.ts";
 
-// The grade file a teacher hands to School Pro holds the quarter they picked (issue 367), on the real
+// The grade file handed to School Pro holds the quarter they picked (issue 367), on the real
 // stack (the `server` project in playwright.config.ts).
-const TEACHER = "staff-math"; // Sara Mansour, teaches Math 7
+// Quarter 1 is closed, so only the people the school picks add work and scores there (issue 893).
+const PRINCIPAL = "staff-principal";
 const SECTION = "section-36"; // Math 7
 const STUDENT = "student-demo-7";
 const STUDENT_NAME = "Abdur-Rahman Haddad-Al-Rashidi";
@@ -14,7 +15,7 @@ const TITLE = "Quarter 1 number line check";
 test("the grade CSV holds the chosen quarter's work and nothing from the quarter before", async ({
   page,
 }) => {
-  await signIn(page, TEACHER);
+  await signIn(page, PRINCIPAL);
 
   // All seeded work is in Quarter 2, the school's current quarter, so give Quarter 1 a column.
   await page.goto(`/classes/${SECTION}/assignments`);

@@ -464,6 +464,25 @@ export function useSetTeachersChangeCategories() {
   );
 }
 
+/** What may still change after a grading period closes (issue 893). */
+export function useClosedGradesSetting() {
+  const api = useApi();
+  return useQuery(api.gradebook.closedGrades.queryOptions());
+}
+
+export function useSetClosedGrades() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation(
+    api.gradebook.setClosedGrades.mutationOptions({
+      onSuccess: (saved) => {
+        queryClient.setQueryData(api.gradebook.closedGrades.queryKey(), saved);
+        return queryClient.invalidateQueries({ queryKey: api.gradebook.key() });
+      },
+    }),
+  );
+}
+
 /** Shows emergency alerts to staff, or not, from the next alert on (issue 734). */
 export function useSetStaffAlerts() {
   const api = useApi();

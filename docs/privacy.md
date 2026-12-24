@@ -15,6 +15,7 @@ Status: draft. "Enforced now" means the server (`apps/server`, rules in `src/acc
 | Custody and pick-up limits | All | All | No | Class: a flag, with the office as contact | Own | No |
 | Attendance | All | All | No | Class | Own | Own |
 | Assignments, grades, feedback | All | All, **read-only** (#26) | No | Class | Own | Own |
+| Changing grades once their quarter has closed ([#893](https://github.com/Today20092/school-os/issues/893)): scores, final grades, and the points, category and dates of the work. Staff who read a class's gradebook see the names of who may; families don't | Yes, unless the school lets no one | No, unless a role gives `changeClosedGrades` | No | No, unless a role gives it or the school lets teachers, in their own classes | No | No |
 | Report cards and transcripts | All | All | No | Class, current term | Own | Own |
 | Health notes and allergies | All | All | No | Class: alert flag and care steps only | Own | Own (read) |
 | Quiz accommodations, such as 504 or IEP extra time (#201) | All | All, read-only | No | Class | Own, as their own time, attempts and due date | Same as Parent |
@@ -79,6 +80,7 @@ From then on, one rule (`atSchool` in `apps/server/src/access.ts`) applies to ev
 | An unknown viewer gets nothing | `apps/server/src/contract-suite.test.ts`: "refuses no session and an unknown viewer" |
 | A staff role limited to grades or classes reaches only those; an ability for the whole school (`SCHOOL_ABILITIES`) does nothing through a limited role | `apps/server/src/security.test.ts`, `packages/contract/src/abilities.test.ts` |
 | A teaching assistant (the ready-made role) sees the class list, attendance and assignments of their own classes, and no grades, students' work or family messages | `apps/server/src/security.test.ts`, `apps/web/e2e/server.e2e.ts` |
+| A grade in a closed quarter changes only for the people the school chose, whichever way the change comes in; a hand-in after the close is kept and moves no grade; a save or an import that waits while the choice or a role changes follows the new one; each correction and each change of the setting is logged | `apps/server/src/closed-periods.test.ts` |
 | Being in a staff group gives its roles and leaving ends them on the next request; full access never comes from a group, and a role that manages roles only from one filled by hand | `apps/server/src/security.test.ts`: the groups tests (issue 382) |
 | Someone who manages roles can't import themselves as a class's teacher, or move a class they teach to another grade; full access can | `apps/server/src/security.test.ts`: the import test (issue 407) |
 | A role past the table above needs a confirmation and is logged; someone who only manages roles can't change their own access or give full access; someone always keeps full access | `apps/server/src/security.test.ts` |
@@ -110,7 +112,7 @@ From then on, one rule (`atSchool` in `apps/server/src/access.ts`) applies to ev
 | Class discussions: students in the class and those who grade its work post; the Office reads only, like the rest of the class's work (#875) | `apps/server/src/security.test.ts`: "every served procedure answers each person as the table says (issue 875)" |
 | Assignments: students and parents see scores and comments only once the teacher posts them; a stored file downloads only through the assignment or submission that links it, for people who may see that record | `apps/server/src/server.test.ts` (assignments) |
 | Assignments: work a teacher schedules for a later day stays hidden from students and parents (their assignment page, to-do list, units and grades) until that day; a copy to another class takes none of the original's students' own due dates | `apps/server/src/server.test.ts` (issue 198) |
-| Gradebook: a held score reaches the class's teachers but never the student's or parent's grades; a changed score is audit-logged | `apps/server/src/server.test.ts`: "families see a grade only once posted, and every score change is audited (issue 129)" |
+| Gradebook: a held score reaches the class's teachers but never the student's or parent's grades, nor the score an import first brought; a changed score is audit-logged | `apps/server/src/server.test.ts`: "families see a grade only once posted, and every score change is audited (issue 129)"; `apps/server/src/closed-periods.test.ts`: "families never get the score a file brought, held or posted after a correction" |
 | Attendance: only the class's teachers, a covering substitute and the office take it; the office corrects a past day only with a reason, audit-logged; only people who keep the register export it | `apps/server/src/attendance.test.ts`: "only the class's teachers, a substitute covering today, and the office may take it", "the office corrects a past day with a reason, audited, and exports the register" |
 | Cover (#121, #732): a substitute gets the class list and the register on the covered days only, never the gradebook. Whoever may arrange cover sees who covers what, names only, and can take it back; the substitute's next request is refused, for days already covered too, and attendance already saved stays. Names already loaded stay on the substitute's device until the page asks the server again. Giving and taking back are both audit-logged with the person, the class and the days | `apps/server/src/contract-suite.test.ts`: "takes cover back: the substitute is refused at once, and a second grant for the class stays (issue 732)" |
 | Groups (#483): a private kind's group shows each student only to its staff, people who manage groups, and people who already see that student; an open kind's group shows whole to teachers and people who see every student, and to everyone else (Billing, families) only the students they already see; only manageGroups changes groups or kinds, each change audit-logged | `apps/server/src/groups.test.ts` |
@@ -200,7 +202,7 @@ Defaults from ADR 0007. A school can shorten any period and lengthen it within l
 | Accounts of people who left | Disabled at once; personal data deleted after 1 year, except permanent-record fields |
 | Surveys, who was asked, and the answers | 2 years after the survey's last day; the server's five-minute sweep deletes them (issue 517) |
 | Saved answers to resent changes (`idempotent_request`: who sent which change, and the reply; never a read's, a survey answer's, a new webhook's or a feed link's) | 30 days; the server deletes older ones whenever a change comes in |
-| Admin command runs with `--idempotency-key` (`admin_run` in the control database: the command, a hash of each option value keyed with the server's secret, and the result, which names no person) | 30 days; the command line deletes older ones whenever a key is claimed. Read commands (`doctor`, `feedback`, `incidents`) keep nothing |
+| Admin command runs with `--idempotency-key` (`admin_run` in the control database: the command, a hash of each option value keyed with the server's secret, and the result, which names no person) | 30 days; the command line deletes older ones whenever a key is claimed. Read commands (`doctor`, `backup-status`, `feedback`, `incidents`) keep nothing |
 | Unexpected errors (`incident`: code, time, route with IDs masked, error name, stack frames; never a person, an error message or a query value) | 90 days; the server deletes older ones whenever a new one is saved |
 | Feedback notes (who sent it, the note, the page without its query, and the error code, version, language and screen size) | 90 days; the server deletes older ones whenever a new one is saved |
 | Uploaded import files (CSV) | At most 30 days after the import (owner, 2026-12-10); a school can shorten it. Today the server keeps none: it reads the CSV from the request and keeps only the imported records, where each came from (`import_ref`: source and source ID), and the audit entry (who, when, source, file name, counts) |
@@ -210,7 +212,7 @@ The public website is separate from any school's data. A founding school applica
 How deletion works:
 
 - Principals get a notice 30 days before a purge, with an "Export first" button.
-- Deletion has two steps: hidden at once, purged 30 days later. Backups age out on their own cycle (proposed: 35 days).
+- Deletion has two steps: hidden at once, purged 30 days later. Backups age out on their own cycle: `BACKUP_KEEP_DAYS` (14) on the server, and about twice that in [the off-server copy](deploy.md#backups-off-the-server).
 - Nothing is purged during a legal hold or while an access request is open.
 - When a parent asks for deletion, everything goes except permanent-record fields and required logs, and the parent is told what was kept and why.
 
@@ -234,6 +236,7 @@ Every outside service that receives family data is listed on the school's parent
 | --- | --- | --- |
 | SMS: Twilio, when the host sets its keys | Guardian mobile numbers and the alert text | Emergency alerts (#23, #124) |
 | Email: the host's SMTP server (`SMTP_URL`) | Names, email addresses, notice text, one-time sign-in links | Notices, sign-in links, messages, announcements (#124) |
+| Backup storage: the S3-compatible company the host chooses, when set up | Every record and uploaded file, encrypted before it leaves the server; the company has no password for it | [Backups off the server](deploy.md#backups-off-the-server) (#879) |
 | Web Push: the browser maker's push service (Google, Apple, Mozilla) for each device a person installs the app on | The notice title and text, and the device's push address | Notices (#124) |
 | Rostering tools via Clever or ClassLink (#35) | Names, usernames, class lists, roles; email and parents only if switched on | OneRoster export |
 | Calendar apps (Google, Apple, Outlook) | Event titles and times, due-date titles with a child's first name | Calendar feed (#36) |
@@ -259,7 +262,7 @@ Draft runbook. The named contacts are open questions for the owner.
 ## Open questions
 
 - Photo consent: three states, unknown counts as School only? And the wording parents see.
-- Backups ageing out after 35 days?
+- Backups ageing out after 14 days on the server and about 28 days off it?
 - Who is named in the breach runbook?
 - Not checked yet: whether a nonprofit private school counts as a "commercial entity" under Florida breach law; whether a self-hosting school is a COPPA operator; HIPAA for nurse notes; billing retention.
 - Who arranges the attorney review before the pilot?

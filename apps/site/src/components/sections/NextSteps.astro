@@ -9,14 +9,14 @@ const steps: Step[] = [
   { title: "Short call", text: "You ask questions, and we learn what you need.", icon: Phone },
   { title: "Agreement", text: "You read it and sign it.", icon: FileSignature },
   { title: "Invoice", text: "One invoice for the year.", icon: ReceiptText },
-  { title: "Live", text: "Within a few days.", icon: School },
+  { title: "Setup", text: "We import your data and train your staff.", icon: School },
 ];
 ---
 
 <Section id="next" title="What happens next">
-  <Steps steps={steps} class="mt-10" />
-  <p class="mt-10 max-w-[36rem] text-muted-foreground">
-    Today we do the first two steps only. The agreement and the invoice come when school-os is ready
-    for real student data.
+  <p class="mt-4 max-w-[36rem] text-lg text-muted-foreground">
+    During alpha, we only take applications and arrange short calls. The remaining steps are for
+    schools that choose hosting once it's available.
   </p>
+  <Steps steps={steps} class="mt-10" />
 </Section>

@@ -101,6 +101,7 @@ export const permissions = {
     viewAssignments: "See assignments, units and the syllabus",
     viewWork: "See students' work and grades",
     changeGrades: "Set work and change grades",
+    changeClosedGrades: "Correct grades in closed quarters",
     sendAnnouncements: "Send announcements to families",
     postAllStaff: "Post notices to all staff and any staff group",
     postStaffChannel: "Post notices to their own staff groups and channels",

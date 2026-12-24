@@ -827,6 +827,26 @@ export async function discussionAccess(v: Viewing) {
     return undefined;
   };
 }
+/**
+ * Held to the end of a transaction by everything staff do to grades, and alone by a change to who may correct
+ * closed ones: the school's choice (gradebook.ts) or anyone's roles (staff-roles.ts). So a save that waited
+ * for such a change reads what it left (issue 893). Always the first lock taken, but for a quiz taker's own
+ * and the import's. Students handing in don't take it: they correct nothing, and a class of them must
+ * not hold up the change.
+ */
+const lockName = sql`893, 1`;
+export const closedAccessLock = sql`pg_advisory_xact_lock_shared(${lockName})`;
+export const lockClosedAccess = (tx: SchoolDb) => tx.execute(sql`select ${closedAccessLock}`);
+export const lockClosedAccessToChange = (tx: SchoolDb) =>
+  tx.execute(sql`select pg_advisory_xact_lock(${lockName})`);
+
+/** The viewer with the roles they have now, read again in `tx`: the request's may be older than its locks. */
+export async function viewingNow(tx: SchoolDb, { viewer, today }: Viewing): Promise<Viewing> {
+  const [row] = await tx.select().from(t.person).where(eq(t.person.id, viewer.id));
+  const [now] = await withAccess(tx, [mustExist(row)], { today });
+  return { db: tx, viewer: mustExist(now), today };
+}
+
 export const can = {
   /** A student's classes: the student, their guardians, their teachers, Principal and Office. Billing can't (issue 26). */
   seeStudent: async (v: Viewing, studentId: PersonId) => allow(await canSeeStudent(v, studentId)),
@@ -917,6 +937,19 @@ export const can = {
   mayChangeCategories: async (v: Viewing, sectionId: SectionId) =>
     holds(v.viewer, "changeGrades", sectionId) ||
     ((await schoolRow(v.db)).teachersChangeCategories && (await teachesToday(v, sectionId))),
+  /**
+   * In which classes this person may change grades once their grading period has closed (issue 893):
+   * no one's, those a role lets them correct, or also those they teach, as the school chose. The one
+   * rule for every way a grade can change; gradebook.ts refuses the rest.
+   */
+  mayChangeClosedGrades: async (v: Viewing) => {
+    const { scores } = (await schoolRow(v.db)).closedGrades;
+    const { teaches } = await factsOf(v);
+    return (sectionId: SectionId) =>
+      scores !== "noOne" &&
+      (holds(v.viewer, "changeClosedGrades", sectionId) ||
+        (scores === "teachers" && teaches.has(sectionId)));
+  },
   /** Showing section events from other grades in the teacher's calendar. */
   seeOtherCalendarSections: (viewing: PersonRow) => allow(hasRole(viewing, "teacher")),
   /** Handing in work online: students from grade 6 enrolled in the class today (issue 128). */

@@ -500,6 +500,8 @@ for (const size of [100, 200]) {
     await page.setViewportSize({ width: 320, height: 640 });
     await open(page, principal, "/staff-hub", "en");
     await page.addStyleTag({ content: `html { font-size: ${size}% }` });
+    // The list's last row must come clear of the button docked over the page (issue 937).
+    await page.getByRole("button", { name: "See all conversations" }).click({ trial: true });
     await page.getByRole("button", { name: "Browse channels" }).click();
     const name = page.getByRole("dialog").locator("button .truncate").first();
     await expect(name).toBeVisible();

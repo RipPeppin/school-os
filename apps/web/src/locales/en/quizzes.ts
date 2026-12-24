@@ -99,6 +99,8 @@ export const quizzes = {
   marksFailed: "The points weren't saved. Try again.",
   typedScoreKept:
     "You typed {{score}} in the gradebook. Marking and new attempts don't change it; change it there.",
+  scoredAfterClose:
+    "The quiz marked this {{score}}. It was turned in after {{period}} closed, so it isn't in the grade.",
   removedQuestion: "A question since removed from the quiz.",
   blank_one: "You left {{count}} question blank. It will count as wrong.",
   blank_other: "You left {{count}} questions blank. They will count as wrong.",
