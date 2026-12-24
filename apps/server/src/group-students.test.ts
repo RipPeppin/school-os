@@ -27,9 +27,10 @@ describePostgres("changing a group's students on PostgreSQL", () => {
   let clock = NOW;
 
   beforeAll(async () => {
+    // Before any import that loads the config: clock.ts does.
+    process.env["CONTROL_DATABASE_URL"] = dbs.url("control");
     ({ setNow } = await import("./clock.ts"));
     setNow(new Date(NOW));
-    process.env["CONTROL_DATABASE_URL"] = dbs.url("control");
     index = await import("./db/index.ts");
     const appModule = await import("./app.ts");
     app = appModule.app;
@@ -292,6 +293,70 @@ describePostgres("changing a group's students on PostgreSQL", () => {
     await sweep(5);
     expect(await noticesTo(parents, soccer.id)).toHaveLength(sent.length);
     await as(DEMO.principal).groups.save({ id, name, kindId, ownerId, staffIds, schedule });
+  });
+
+  it("waits again for a student removed before the message and added back days later", async () => {
+    const [student = ""] = await newcomers();
+    await change(coach, soccer.id, [student]).done;
+    await change(coach, soccer.id, [], [student]).done;
+    await sweep(3 * 24 * 60);
+    await change(coach, soccer.id, [student]).done;
+    await sweep(0);
+    expect(await noticesTo(parentsOf(student), soccer.id)).toEqual([]);
+    await sweep();
+    expect(await noticesTo(parentsOf(student), soccer.id)).not.toEqual([]);
+  });
+
+  it("says the message went when Undo lands while it is being sent", async () => {
+    const [student = ""] = await newcomers();
+    const { changeId, done } = change(coach, soccer.id, [student]);
+    await done;
+    let undo: Promise<{ messageSent: boolean }> | undefined;
+    clock += 3 * 60_000;
+    setNow(new Date(clock));
+    await groupsModule.sendGroupMessages(school, {
+      enqueue: notifications.enqueue,
+      store: async (...args) => {
+        undo = as(coach).groups.undoStudents({ id: soccer.id, changeId });
+        // Long enough for the Undo to reach the row the sweep holds.
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        return notifications.store(...args);
+      },
+    });
+    expect((await undo)?.messageSent).toBe(true);
+  });
+
+  it("answers someone who can't see a private group as if it didn't exist", async () => {
+    const calls = (who: string, id: string) => [
+      as(who).groups.candidates({ id }),
+      change(who, id).done,
+      as(who).groups.undoStudents({ id, changeId: "change-none-xxxx" }),
+    ];
+    // The coach sees none of the private reading group; its owner sees it but may not change it.
+    for (const id of [reading.id, "group-none"])
+      expect(await Promise.all(calls(coach, id).map(code))).toEqual(Array(3).fill("NOT_FOUND"));
+    expect(await Promise.all(calls(reading.ownerId, reading.id).map(code))).toEqual(
+      Array(3).fill("FORBIDDEN"),
+    );
+  });
+
+  it("won't bring back a group whose kind has been removed", async () => {
+    const office = as(DEMO.principal).groups;
+    const { kinds } = await office.list();
+    const kind = { id: "kind-temp", name: "Temporary", private: false };
+    await office.saveKinds({ kinds: [...kinds, kind] });
+    const { id } = await office.save({
+      newId: "kind-gone-xxxx",
+      name: "Gone kind",
+      kindId: kind.id,
+      ownerId: PersonId.parse(coach),
+      staffIds: [],
+      schedule: null,
+    });
+    await office.delete({ id });
+    await office.saveKinds({ kinds });
+    expect(await code(office.restore({ id }))).toBe("groupKindUnknown");
+    expect((await office.list()).groups.map((g) => g.id)).not.toContain(id);
   });
 
   it("sends nothing when Undo comes first, and says so when it comes too late", async () => {

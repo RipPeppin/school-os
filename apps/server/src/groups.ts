@@ -319,6 +319,7 @@ async function recordChange(
   added: PersonId[],
   removed: PersonId[],
 ) {
+  const at = now().toISOString();
   const due = new Date(now().getTime() + MESSAGE_WAIT_MS).toISOString();
   const row = (studentId: PersonId, notifyAt: string | null) => ({
     groupId,
@@ -335,7 +336,8 @@ async function recordChange(
         target: [c.groupId, c.studentId],
         set: {
           changeId,
-          notifyAt: sql`case when ${c.toldAt} is null and ${c.notifyAt} is not null then ${c.notifyAt} else excluded.notify_at end`,
+          // Only a time still ahead: a student removed before it keeps a past one, which would send at once.
+          notifyAt: sql`case when ${c.toldAt} is null and ${c.notifyAt} > ${at} then ${c.notifyAt} else excluded.notify_at end`,
           toldAt: null,
         },
       });
@@ -344,6 +346,12 @@ async function recordChange(
       .insert(c)
       .values(removed.map((id) => row(id, null)))
       .onConflictDoUpdate({ target: [c.groupId, c.studentId], set: { changeId } });
+}
+
+/** Someone who can't see the group gets the same answer as for one that doesn't exist. */
+async function cannotChange(context: SignedIn, id: string) {
+  const { visible } = await visibleGroups(context, eq(g.id, id));
+  return new ORPCError(visible.length ? "FORBIDDEN" : "NOT_FOUND");
 }
 
 /**
@@ -357,7 +365,7 @@ async function changeable(context: SignedIn, tx: SchoolDb, id: string) {
   const group = toGroup(row);
   const kind = kinds.find((k) => k.id === group.kindId);
   if (!mayChangeStudents(context.viewer, group, kind, runnersChange))
-    throw new ORPCError("FORBIDDEN");
+    throw await cannotChange({ ...context, db: tx }, id);
   return group;
 }
 
@@ -565,6 +573,9 @@ export const groups = {
         if (!back) throw new ORPCError("NOT_FOUND");
         return { result: { ok: true }, audit: null };
       }
+      const { kinds } = await settingsOf(tx, schoolId, true);
+      if (!kinds.some((k) => k.id === kept.group.kindId))
+        throw refuse("groupKindUnknown", "That kind of group has been removed.");
       await tx.insert(g).values(kept.group);
       if (kept.aliases.length)
         // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the rows this server kept
@@ -590,7 +601,8 @@ export const groups = {
     const group = toGroup(row);
     const { kinds, runnersChange } = await settingsOf(db, schoolId);
     const kind = kinds.find((k) => k.id === group.kindId);
-    if (!mayChangeStudents(viewer, group, kind, runnersChange)) throw new ORPCError("FORBIDDEN");
+    if (!mayChangeStudents(viewer, group, kind, runnersChange))
+      throw await cannotChange(context, group.id);
     const allowed = await choosable(context);
     const students = allowed.size
       ? await db
@@ -645,10 +657,12 @@ export const groups = {
       const group = await changeable(context, tx, input.id);
       // "undone:" keeps a repeated Undo answering the same; no sender can name it (ChangeId).
       const done = `undone:${input.changeId}`;
+      // Locked, so a sweep sending right now finishes first and messageSent is true.
       const rows = await tx
         .select()
         .from(c)
-        .where(and(eq(c.groupId, group.id), inArray(c.changeId, [input.changeId, done])));
+        .where(and(eq(c.groupId, group.id), inArray(c.changeId, [input.changeId, done])))
+        .for("update");
       const mine = rows.filter((r) => r.changeId === input.changeId).map((r) => r.studentId);
       const had = new Set(group.studentIds);
       const removed = mine.filter((id) => had.has(id));

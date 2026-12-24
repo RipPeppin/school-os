@@ -118,6 +118,8 @@ export const groups = {
   undone: "Undone.",
   undoneSent: "Undone. The families had already got the message.",
   deletedUndo: "{{name}} is deleted.",
+  restoreKindGone:
+    "This group can't be brought back: its kind of group has been removed. Make a new group.",
   restored: "{{name}} is back.",
   runnersTitle: "Let people who run an open group change its students",
   runnersHelp:

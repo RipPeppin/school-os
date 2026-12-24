@@ -132,6 +132,7 @@ export const groups = {
   undone: "تم التراجع.",
   undoneSent: "تم التراجع. كانت الرسالة قد وصلت إلى العائلات.",
   deletedUndo: "حُذفت \u2068{{name}}\u2069.",
+  restoreKindGone: "لا يمكن استرجاع هذه المجموعة: أُزيل نوعها. أنشئ مجموعة جديدة.",
   restored: "عادت \u2068{{name}}\u2069.",
   runnersTitle: "السماح لمن يديرون مجموعة مفتوحة بتغيير طلابها",
   runnersHelp:

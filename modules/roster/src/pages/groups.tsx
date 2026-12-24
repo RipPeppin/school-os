@@ -260,7 +260,13 @@ export function GroupsPage() {
           }
         />
       )}
-      {restore.isError && <ErrorText>{t(`errors.${errorKind(restore.error)}`)}</ErrorText>}
+      {restore.isError && (
+        <ErrorText>
+          {errorKind(restore.error) === "groupKindUnknown"
+            ? t("groups.restoreKindGone")
+            : t(`errors.${errorKind(restore.error)}`)}
+        </ErrorText>
+      )}
       {!data ? (
         groups.isError ? (
           <QueryError kind={errorKind(groups.error)} onRetry={groups.refetch} />

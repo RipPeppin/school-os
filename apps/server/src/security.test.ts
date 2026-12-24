@@ -1634,6 +1634,13 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     noRole: "no",
   };
   const officeOnly: Answers = { ...nobody, office: "yes" };
+  /** Changing the private reading group's students: whoever can't see it is told it doesn't exist. */
+  const unseenGroup: Answers = {
+    ...nobody,
+    teacher: "hidden",
+    billing: "hidden",
+    student: "hidden",
+  };
   const staff: Answers = { ...officeOnly, teacher: "yes", billing: "yes" };
   /** For what only ever acts on the viewer's own records. Staff with no role yet still get nothing. */
   const everyone: Answers = { ...staff, parent: "yes", student: "yes" };
@@ -2349,9 +2356,9 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     ],
     // A group's students (issue 963): a private group's, only who manages groups.
     "groups.restore": [nobody, (c) => c.groups.restore({ id: "group-reading" })],
-    "groups.candidates": [nobody, (c) => c.groups.candidates({ id: "group-reading" })],
+    "groups.candidates": [unseenGroup, (c) => c.groups.candidates({ id: "group-reading" })],
     "groups.changeStudents": [
-      nobody,
+      unseenGroup,
       (c) =>
         c.groups.changeStudents({
           id: "group-reading",
@@ -2361,7 +2368,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
         }),
     ],
     "groups.undoStudents": [
-      nobody,
+      unseenGroup,
       (c) => c.groups.undoStudents({ id: "group-reading", changeId: "change-table-1" }),
     ],
     "groups.allowRunners": [nobody, (c) => c.groups.allowRunners({ allowed: true })],
