@@ -22,6 +22,7 @@ export function NewDiscussion({
   const labels = useEditorLabels();
   const create = useCreateDiscussion();
   const promptLabel = useId();
+  const promptError = useId();
   const form = useSchoolForm({
     values: {
       title: "",
@@ -74,9 +75,10 @@ export function NewDiscussion({
                     placeholder={t("discussions.form.promptPlaceholder")}
                     aria-labelledby={promptLabel}
                     aria-invalid={!!error}
+                    {...(error && { "aria-describedby": promptError })}
                     onChange={(prompt) => form.set("prompt", prompt)}
                   />
-                  {error && <Mistake>{error}</Mistake>}
+                  {error && <Mistake id={promptError}>{error}</Mistake>}
                 </Field>
               )}
             </form.Control>

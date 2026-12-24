@@ -196,9 +196,12 @@ function GroupDialog({
       };
     },
     onSubmit: (checked) =>
-      save.mutateAsync(checked).then(() => {
-        toast.add({ title: t("permissions.roleSaved", { role: checked.name }), type: "success" });
-        onClose();
+      // As the mutation's option, so it doesn't close a dialog opened after this one.
+      save.mutateAsync(checked, {
+        onSuccess: () => {
+          toast.add({ title: t("permissions.roleSaved", { role: checked.name }), type: "success" });
+          onClose();
+        },
       }),
   });
   const { kind, personIds, gradeLevels, scopes } = form.values;

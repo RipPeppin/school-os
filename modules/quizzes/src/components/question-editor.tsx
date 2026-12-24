@@ -68,7 +68,10 @@ export function QuestionEditor({
                   if (kind) onChange({ kind });
                 }}
               >
-                <SelectTrigger id={`${id}-kind`}>
+                <SelectTrigger
+                  id={`${id}-kind`}
+                  aria-describedby={invalid ? `${id}-error` : undefined}
+                >
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -100,7 +103,11 @@ export function QuestionEditor({
               value={draft.prompt}
               // So focus goes to the empty prompt, not to the box above it.
               aria-invalid={(invalid && !draft.prompt.trim()) || undefined}
-              aria-describedby={draft.kind === "blank" ? `${id}-prompt-help` : undefined}
+              aria-describedby={
+                [draft.kind === "blank" && `${id}-prompt-help`, invalid && `${id}-error`]
+                  .filter(Boolean)
+                  .join(" ") || undefined
+              }
               onChange={(e) => onChange({ prompt: e.target.value })}
             />
             {draft.kind === "blank" && (
@@ -261,7 +268,9 @@ export function QuestionEditor({
               )}
             </fieldset>
           )}
-          {invalid && <FieldError>{t(`quizzes.unfinished.${draft.kind}`)}</FieldError>}
+          {invalid && (
+            <FieldError id={`${id}-error`}>{t(`quizzes.unfinished.${draft.kind}`)}</FieldError>
+          )}
         </FieldGroup>
       </CardContent>
     </Card>

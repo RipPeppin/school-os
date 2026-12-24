@@ -23,6 +23,11 @@ const described = (field: HTMLElement) =>
     .map((id) => document.getElementById(id)?.textContent)
     .join(" ");
 
+const describedFocus = () => {
+  const at = document.activeElement;
+  return at instanceof HTMLElement ? described(at) : "";
+};
+
 type App = Awaited<ReturnType<typeof renderApp>>;
 const saves = ({ queryClient }: App) => queryClient.getMutationCache().getAll().length;
 const submit = (box: HTMLElement, times = 1) =>
@@ -101,6 +106,7 @@ describeServer("a new discussion", () => {
     await submit(title);
     expect(described(title)).toBe("Give the discussion a title.");
     await findText("Write the prompt students will answer.");
+    expect(described(prompt)).toBe("Write the prompt students will answer.");
     expect(document.activeElement).toBe(title);
 
     await type(title, "Shapes at home");
@@ -188,6 +194,7 @@ describeServer("a staff group", () => {
     const focusedList = () =>
       document.activeElement?.closest("fieldset")?.querySelector("legend")?.textContent;
     await waitFor(() => focusedList() === "Grades", "focus on a grade");
+    expect(describedFocus()).toBe("Choose at least one grade.");
     await clickFocused();
 
     const roles = [...document.querySelectorAll("fieldset")].at(-1)!;
@@ -200,5 +207,26 @@ describeServer("a staff group", () => {
     await submit(name, 2);
     await findText("Saved Forms test group.");
     expect(saves(app)).toBe(1);
+  });
+
+  it("leaves a dialog opened since alone when a slow save lands", async () => {
+    const school = fakeSchool(DEMO.principal);
+    const app = await renderApp("/permissions", school);
+    await click(await findButton("New group"));
+    await type(await findField("Group name"), "Slow group");
+    let answer = () => {};
+    school.network.heldOnly = "core/saveGroup";
+    school.network.held = new Promise((resolve) => (answer = resolve));
+    await submit(await findField("Group name"));
+    await click(await findButton("Cancel"));
+    await click(await findButton("New group"));
+    await type(await findField("Group name"), "Typed since");
+    school.network.held = undefined;
+    await act(async () => answer());
+    await waitFor(
+      () => app.queryClient.getMutationCache().getAll()[0]?.state.status === "success",
+      "the first save",
+    );
+    expect((await findField("Group name")).value).toBe("Typed since");
   });
 });

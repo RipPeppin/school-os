@@ -151,6 +151,7 @@ export function Choices<T extends string | number>({
   mistake?: string | undefined;
   onChange: (chosen: T[]) => void;
 }) {
+  const mistakeId = useId();
   return (
     <FieldSet>
       <FieldLegend variant="label">{legend}</FieldLegend>
@@ -161,6 +162,7 @@ export function Choices<T extends string | number>({
               type="checkbox"
               className="mt-0.5 size-4 shrink-0 accent-primary"
               checked={chosen.includes(value)}
+              aria-describedby={mistake ? mistakeId : undefined}
               onChange={(e) =>
                 onChange(e.target.checked ? [...chosen, value] : chosen.filter((c) => c !== value))
               }
@@ -172,7 +174,7 @@ export function Choices<T extends string | number>({
           </label>
         ))}
       </div>
-      {mistake && <Mistake>{mistake}</Mistake>}
+      {mistake && <Mistake id={mistakeId}>{mistake}</Mistake>}
     </FieldSet>
   );
 }
