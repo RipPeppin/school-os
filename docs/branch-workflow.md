@@ -33,7 +33,7 @@ Write multi-line issue, comment and pull request bodies to a file and pass `--bo
 
 ### Cleaning up worktrees
 
-`pnpm worktrees` (or `pnpm worktrees status`) lists every worktree with its branch, the state of that branch's newest pull request, its count of uncommitted files and whether it has `node_modules`, then says whether it can be pruned. `pnpm worktrees prune` previews the cleanup and changes nothing; `pnpm worktrees prune --apply` does it. Prune removes a worktree, its branch and its `pnpm dev` databases only when the worktree is clean and its pull request merged at the commit it has checked out. A worktree that a failed removal emptied of every file counts as clean. It keeps the main checkout, the worktree you run it from, and any worktree that is dirty, detached, has an open, closed or no pull request, or was reused for new commits after its pull request merged. It also deletes local branches whose remote branch is gone when their pull request merged at the branch's tip, and forgets worktrees whose folder no longer exists. Another thread may still be working in a merged worktree, so read the preview before you apply it.
+`pnpm worktrees` (or `pnpm worktrees status`) lists every worktree with its branch, the state of that branch's newest pull request, its count of uncommitted files and whether it has `node_modules`, then says whether it can be pruned. `pnpm worktrees prune` previews the cleanup and changes nothing; `pnpm worktrees prune --apply` does it. Prune removes a worktree, its branch and its `pnpm dev` databases only when the worktree is clean and its pull request merged at the commit it has checked out. A worktree that a failed removal emptied of every file counts as clean. It keeps the main checkout, the worktree you run it from, and any worktree that is dirty, detached, has an open, closed or no pull request, or was reused for new commits after its pull request merged. It also deletes local branches whose remote branch is gone when their pull request merged at the branch's tip, and forgets worktrees whose folder no longer exists. It drops every `pnpm dev` database (`school_os_dev_<hash>` and its `_control`) whose worktree no longer exists, such as one T3 or `git worktree remove` deleted; a separate clone of the repo on the same PostgreSQL counts as gone, and `pnpm dev` seeds its database again. Another thread may still be working in a merged worktree, so read the preview before you apply it.
 
 ## Delegated work
 
@@ -63,7 +63,7 @@ Agents review these; the owner doesn't read code. A pull request that changes on
 ## What a merge runs
 
 - CI (`.github/workflows/ci.yml`) runs `pnpm check` and `pnpm build` on every pull request and on every push to `main`.
-- Nothing deploys yet, and there are no tags or releases. For version numbers, stages and releases, see [the versioning policy](releasing.md).
+- A push to `main` also deploys the website (`deploy-site.yml`) and [the public demo](development.md#the-public-demo) (`deploy-demo.yml`). No school's server deploys from here, and there are no tags or releases. For version numbers, stages and releases, see [the versioning policy](releasing.md).
 
 ## Weekly look back
 

@@ -1,15 +1,17 @@
 import * as z from "zod";
 import { apiErrors } from "../errors.ts";
-import { BySection, ByStudent, api } from "../procedure.ts";
+import { BySection, ByStudent, api, postRead } from "../procedure.ts";
 import { AuditEntry } from "../audit-entry.ts";
 import { RoleGrant, RoleScope, StaffGroup, StaffRole } from "../staff-roles.ts";
 import { Ability } from "../abilities.ts";
+import { Id, IsoDate } from "../record.ts";
 import {
   CoverGrant,
   Language,
   Notice,
   Person,
   PersonId,
+  PrintSettings,
   PushSubscription,
   School,
   Section,
@@ -23,7 +25,10 @@ export const ClassColor = z.enum(["blue", "teal", "green", "amber", "rose", "vio
  * A student on a class roster. `custody` tells staff to ask the office before releasing the child
  * or sharing details; the custody notes themselves stay with the office (docs/privacy.md).
  */
-export const RosterEntry = Person.extend({ custody: z.literal("askOffice").optional() });
+export const RosterEntry = Person.extend({
+  custody: z.literal("askOffice").optional(),
+  leaves: z.string().optional().describe("Last day, for a student whose leaving date is ahead."),
+});
 
 /** A palette search result and where it opens (issue 476). Names only: nothing else about a person. */
 const SearchResult = z.discriminatedUnion("kind", [
@@ -40,10 +45,161 @@ const SearchResult = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("class"), id: SectionId, name: z.string(), href: z.string() }),
 ]);
 
+/** Cover running today or still to come (issue 732). Names only: nothing else about either person. */
+const CoverEntry = z.object({
+  id: Id,
+  sectionId: SectionId,
+  courseName: z.string(),
+  room: z.string(),
+  teacher: Person.pick({ id: true, givenName: true, familyName: true, arabicName: true }),
+  startsOn: IsoDate,
+  endsOn: IsoDate,
+  grantedBy: Person.pick({ givenName: true, familyName: true, arabicName: true }),
+});
+
+export type CoverEntry = z.infer<typeof CoverEntry>;
 export type ClassColor = z.infer<typeof ClassColor>;
 export type RosterEntry = z.infer<typeof RosterEntry>;
 
+export const nameTarget = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("person"), id: PersonId }),
+  z.object({ kind: z.literal("section"), id: SectionId }),
+  z.object({ kind: z.literal("studentGroup"), id: Id }),
+  z.object({ kind: z.literal("staffGroup"), id: Id }),
+]);
+export type NameTarget = z.infer<typeof nameTarget>;
+export const nickname = z
+  .string()
+  .trim()
+  .min(2)
+  .max(80)
+  .regex(/^[\p{Script=Arabic}\p{Script=Latin}\p{M}0-9 .'’-]+$/u)
+  .refine((text) => (text.match(/\p{L}/gu)?.length ?? 0) >= 2);
+const nameChange = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("add"), target: nameTarget, name: nickname }),
+  z.object({ kind: z.literal("suggest"), target: nameTarget, name: nickname }),
+  z.object({ kind: z.literal("approve"), id: Id }),
+  z.object({ kind: z.literal("revoke"), id: Id }),
+]);
+
+// Remember identifiers only. A new search always decides whether the viewer may see a name.
+export const recentRecord = z.object({
+  kind: z.enum([
+    "student",
+    "staff",
+    "class",
+    "group",
+    "staffGroup",
+    "message",
+    "thread",
+    "document",
+    "note",
+    "announcement",
+    "channel",
+    "event",
+    "project",
+    "survey",
+    "discussion",
+    "meal",
+    "decision",
+  ]),
+  id: Id.max(160),
+});
+export type RecentRecord = z.infer<typeof recentRecord>;
+
+const searchQuery = z.object({
+  query: z
+    .string()
+    .trim()
+    .max(160)
+    .regex(/^[^\p{Cc}]*$/u),
+  sectionId: SectionId.optional(),
+  recent: z.array(recentRecord).max(10).optional(),
+  includeMap: z
+    .boolean()
+    .optional()
+    .describe("Return a small School map for the records in this answer."),
+});
+const source = z.object({ title: z.string(), href: z.string() });
+const meeting = z.object({
+  days: z.array(z.int()),
+  startsAt: z.int(),
+  endsAt: z.int(),
+  room: z.string().optional(),
+});
+const decision = z.object({
+  summary: z.string().nullable(),
+  resolver: z.string().nullable(),
+  at: z.string(),
+  reopenedAt: z.string().nullable(),
+  sources: z.array(source),
+});
+const hit = source.extend({
+  id: Id,
+  kind: recentRecord.shape.kind,
+  detail: z.string().optional(),
+  nameTarget: nameTarget
+    .optional()
+    .describe("Present only if the caller may review nicknames for this result."),
+  arabicName: z.string().optional(),
+  gradeLevel: z.int().optional(),
+  answer: z
+    .discriminatedUnion("kind", [
+      z.object({ kind: z.literal("teachers"), names: z.array(z.string()) }),
+      z.object({ kind: z.literal("meeting"), meeting }),
+      z.object({ kind: z.literal("decision"), decisions: z.array(decision) }),
+    ])
+    .optional(),
+});
+export type SchoolHit = z.infer<typeof hit>;
+const map = z
+  .array(
+    z.object({
+      kind: z.string(),
+      terms: z.array(z.string()),
+      meaning: z.string(),
+      fields: z.record(z.string(), z.string()),
+      links: z.array(z.object({ via: z.string(), to: z.string() })),
+      guard: z.string(),
+      names: z.array(z.string()),
+    }),
+  )
+  .max(3)
+  .optional();
+const schoolResults = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("FOUND"), map, items: z.array(hit) }),
+  z.object({ kind: z.literal("AMBIGUOUS"), map, items: z.array(hit), next: z.literal("choose") }),
+  z.object({ kind: z.literal("NOT_FOUND"), items: z.tuple([]), next: z.literal("refine") }),
+  z.object({ kind: z.literal("INVALID_FILTER"), items: z.tuple([]), next: z.literal("edit") }),
+]);
+export type SchoolResults = z.infer<typeof schoolResults>;
+
 export const coreProcedures = {
+  // POST keeps names and search terms out of URLs and access logs.
+  find: postRead
+    .route({ method: "POST", path: "/me/find", summary: "Find records I may open" })
+    .input(searchQuery)
+    .output(schoolResults),
+  answer: postRead
+    .route({
+      method: "POST",
+      path: "/me/answer",
+      summary: "Answer a question with readable school records",
+    })
+    .input(searchQuery)
+    .output(schoolResults),
+  names: postRead
+    .route({ method: "POST", path: "/me/names", summary: "Review nicknames for a record" })
+    .input(nameTarget)
+    .output(z.array(z.object({ id: Id, name: z.string(), approved: z.boolean() }))),
+  changeName: api
+    .route({
+      method: "POST",
+      path: "/me/names/change",
+      summary: "Add, approve or withdraw a nickname",
+    })
+    .input(nameChange)
+    .output(z.object({ id: Id })),
   me: api
     .route({
       method: "GET",
@@ -52,14 +208,20 @@ export const coreProcedures = {
     })
     .output(
       z.object({
-        person: Person,
+        /** `runsGroup`: they run a group and their roles alone don't show Groups, for the menu. */
+        person: Person.extend({ runsGroup: z.literal(true).optional() }),
         school: School,
         /** A parent's children, or the student themself. Empty for staff. */
-        students: z.array(Person),
+        /** `left`: the student no longer attends; past records stay, class pages are closed. */
+        students: z.array(
+          Person.extend({ left: z.literal(true).optional(), lastDay: z.string().optional() }),
+        ),
         /** The day the school is on, YYYY-MM-DD. Screens treat it as today. */
         today: z.string(),
         /** Whether `?` and the `g` sequences work for this person (WCAG 2.1.4, issue 475). */
         singleKeyShortcuts: z.boolean(),
+        /** Whether Enter alone sends in Messages and Staff Hub, on a physical keyboard (issue 747). */
+        enterToSend: z.boolean(),
       }),
     ),
   viewers: api
@@ -88,6 +250,35 @@ export const coreProcedures = {
     })
     .input(z.object({ on: z.boolean() }))
     .output(z.object({ ok: z.boolean() })),
+  setEnterToSend: api
+    .route({
+      method: "PUT",
+      path: "/me/enter-to-send",
+      summary: "Choose whether Enter alone sends the signed-in person's messages (issue 747)",
+    })
+    .input(z.object({ on: z.boolean() }))
+    .output(z.object({ ok: z.boolean() })),
+  setPrintSettings: api
+    .route({
+      method: "PUT",
+      path: "/school/print-settings",
+      summary:
+        "The school's paper size and whether printouts with student details say so (issue 672)",
+    })
+    .errors({ FORBIDDEN: {} })
+    // Only the settings that changed, so two people saving at once don't undo each other.
+    .input(PrintSettings.partial())
+    .output(z.void()),
+  setStaffAlerts: api
+    .route({
+      method: "PUT",
+      path: "/school/staff-alerts",
+      summary:
+        "Whether staff see emergency alerts in the app, from the next alert on (issue 734). Needs changeSchoolSettings",
+    })
+    .errors({ FORBIDDEN: {} })
+    .input(z.object({ on: z.boolean() }))
+    .output(z.void()),
   permissions: api
     .route({
       method: "GET",
@@ -101,7 +292,10 @@ export const coreProcedures = {
         roles: z.array(StaffRole),
         grants: z.array(RoleGrant),
         /** Staff groups, with who is in each today. */
-        groups: z.array(StaffGroup.extend({ memberIds: z.array(PersonId) })),
+        /** `version` only on the groups the viewer may change: send it with a save. */
+        groups: z.array(
+          StaffGroup.extend({ memberIds: z.array(PersonId), version: z.string().optional() }),
+        ),
         /** Every class, to limit a role to some of them. */
         sections: z.array(
           Section.pick({ id: true, courseName: true, gradeLevel: true, room: true }),
@@ -157,7 +351,7 @@ export const coreProcedures = {
         "Make a staff group, or change one by its id: who is in it and the roles they get. Needs manageRoles; logged (issue 382)",
     })
     .errors({ FORBIDDEN: {}, NOT_FOUND: {}, BAD_REQUEST: apiErrors.BAD_REQUEST })
-    .input(StaffGroup.partial({ id: true }))
+    .input(StaffGroup.partial({ id: true }).extend({ version: z.string().optional() }))
     .output(StaffGroup),
   deleteGroup: api
     .route({
@@ -207,6 +401,16 @@ export const coreProcedures = {
     .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
     .input(BySection)
     .output(z.array(RosterEntry)),
+  departed: api
+    .route({
+      method: "GET",
+      path: "/sections/{sectionId}/departed",
+      summary:
+        "Students who were in a class until they left the school, for who may see its roster",
+    })
+    .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
+    .input(BySection)
+    .output(z.array(Person.extend({ lastDay: z.string().optional() }))),
   grantCover: api
     .route({
       method: "POST",
@@ -226,6 +430,30 @@ export const coreProcedures = {
         .refine((r) => r.startsOn <= r.endsOn, "startsOn must not be after endsOn"),
     )
     .output(CoverGrant),
+  covers: api
+    .route({
+      method: "GET",
+      path: "/cover",
+      summary: "Cover running today or still to come, soonest first. Principal and office",
+    })
+    .errors({ FORBIDDEN: {} })
+    .output(z.array(CoverEntry)),
+  takeCoverBack: api
+    .route({
+      method: "DELETE",
+      path: "/cover/{id}",
+      summary:
+        "Take cover back: the substitute loses the class from the next request. Principal and office; logged (issue 732)",
+    })
+    .errors({ FORBIDDEN: {} })
+    .input(z.object({ id: Id }))
+    .output(
+      z.object({
+        takenBack: z
+          .boolean()
+          .describe("False when it had already ended or been taken back: nothing changed."),
+      }),
+    ),
   teachers: api
     .route({
       method: "GET",
@@ -249,7 +477,7 @@ export const coreProcedures = {
     })
     .input(PushSubscription)
     .output(z.object({ ok: z.boolean() })),
-  search: api
+  search: postRead
     .route({
       // POST, so the search text stays out of URLs and the logs that keep them (docs/privacy.md).
       method: "POST",

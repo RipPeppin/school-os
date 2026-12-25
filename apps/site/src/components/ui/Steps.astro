@@ -24,8 +24,8 @@ const marker = {
 };
 ---
 
-{/* Ordered steps: across the page from md, down it on phones. */}
-<Timeline className={cn("[--timeline-indicator:--spacing(12)] md:flex-row md:gap-4", className)}>
+{/* Ordered steps: across the page from 48rem, down it on phones. */}
+<Timeline className={cn("[--timeline-indicator:--spacing(12)] wrap-anywhere @max-[20rem]/page:[--timeline-indicator:--spacing(7)] @3xl/page:flex-row @3xl/page:gap-4", className)}>
   {
     steps.map((step, i) => {
       const Icon = step.state === "done" ? Check : step.icon;
@@ -33,9 +33,9 @@ const marker = {
         <TimelineItem
           aria-current={step.state === "now" ? "step" : undefined}
           className={cn(
-            "gap-4 pb-8 md:flex-1 md:flex-col md:gap-3 md:pb-0",
-            "md:before:start-[calc(var(--timeline-indicator)+--spacing(2))] md:before:end-0 md:before:top-[calc(var(--timeline-indicator)/2)] md:before:bottom-auto md:before:h-px md:before:w-auto",
-            step.state === "done" && steps[i + 1] && "before:w-0.5 before:bg-primary md:before:h-0.5",
+            "gap-4 pb-8 @3xl/page:flex-1 @3xl/page:flex-col @3xl/page:gap-3 @3xl/page:pb-0",
+            "@3xl/page:before:start-[calc(var(--timeline-indicator)+--spacing(2))] @3xl/page:before:end-0 @3xl/page:before:top-[calc(var(--timeline-indicator)/2)] @3xl/page:before:bottom-auto @3xl/page:before:h-px @3xl/page:before:w-auto",
+            step.state === "done" && steps[i + 1] && "before:w-0.5 before:bg-primary @3xl/page:before:h-0.5",
           )}
         >
           <TimelineIndicator
@@ -43,11 +43,11 @@ const marker = {
           >
             <Icon aria-hidden="true" />
           </TimelineIndicator>
-          <TimelineContent className="pt-1 md:pt-0">
+          <TimelineContent className="pt-1 @3xl/page:pt-0">
             {step.when && (
               <span class="text-sm font-semibold tracking-wide text-primary uppercase">{step.when}</span>
             )}
-            <TimelineTitle className="flex items-center gap-2 font-heading text-xl">
+            <TimelineTitle className="flex flex-wrap items-center gap-2 font-heading text-xl">
               {step.title}
               {step.state === "done" && <span class="sr-only">(done)</span>}
               {step.state === "now" && (

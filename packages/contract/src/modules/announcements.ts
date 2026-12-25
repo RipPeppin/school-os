@@ -1,5 +1,6 @@
 import * as z from "zod";
-import { ByStudent, api, id } from "../procedure.ts";
+import { apiErrors } from "../errors.ts";
+import { ByStudent, api, id, postRead } from "../procedure.ts";
 import { IsoDateTime, SchoolScoped } from "../record.ts";
 import { Audience, Person, PersonId } from "../schemas.ts";
 
@@ -8,16 +9,23 @@ import { Audience, Person, PersonId } from "../schemas.ts";
  * school's own staff groups (issue 492), or a group that isn't a class: its families or the staff who
  * run it (issue 509). Staff audiences never reach families or students.
  */
+/** A group that isn't a class: its families or the staff who run it. Memo items use it too. */
+export const GroupAudience = z.object({
+  scope: z.literal("group"),
+  groupId: z.string(),
+  to: z.enum(["families", "staff"]),
+});
+
 export const AnnouncementAudience = z.discriminatedUnion("scope", [
   ...Audience.options,
   z.object({ scope: z.literal("staff") }),
   z.object({ scope: z.literal("staffGroup"), groupId: z.string() }),
-  z.object({
-    scope: z.literal("group"),
-    groupId: z.string(),
-    to: z.enum(["families", "staff"]),
-  }),
+  GroupAudience,
 ]);
+
+/** Who an emergency alert's notice in the app is for: the school's setting at the moment it was sent. */
+export const AlertTo = z.enum(["families", "familiesAndStaff"]);
+export type AlertTo = z.infer<typeof AlertTo>;
 
 export const Announcement = SchoolScoped.extend({
   authorId: PersonId,
@@ -28,6 +36,8 @@ export const Announcement = SchoolScoped.extend({
   /** Set when the author changed it after posting, so readers know the text moved. */
   editedAt: IsoDateTime.optional(),
   urgent: z.boolean(),
+  /** Set only on an emergency alert's notice (issue 734): who it was for when it was sent. */
+  alertTo: AlertTo.optional(),
 });
 
 /** An announcement as readers see it: who sent it, and which class for a class notice. */
@@ -38,6 +48,8 @@ export const AnnouncementCard = Announcement.extend({
   courseName: z.string().optional(),
   /** The staff group's or group's name for a group notice; unset once the group is deleted. */
   groupName: z.string().optional(),
+  /** Only for who may change it: send it with an edit, so newer changes aren't replaced unasked. */
+  version: z.string().optional(),
 });
 
 export type AnnouncementAudience = z.infer<typeof AnnouncementAudience>;
@@ -46,7 +58,8 @@ export type AnnouncementCard = z.infer<typeof AnnouncementCard>;
 
 const Reader = Person.pick({ id: true, givenName: true, familyName: true, arabicName: true });
 
-const AnnouncementInput = z.object({
+/** What a poster writes; `create` adds the audience and `update` the id. */
+export const AnnouncementInput = z.object({
   title: z.string().trim().min(1).max(120),
   body: z.string().trim().min(1).max(5000),
   urgent: z.boolean().default(false),
@@ -61,10 +74,10 @@ export const announcementsProcedures = {
         "Announcements the signed-in person, or one of their students, receives, newest first",
     })
     .errors({ FORBIDDEN: {} })
-    .input(ByStudent.partial())
+    .input(ByStudent.partial().extend({ announcementId: id.optional() }))
     .output(z.array(AnnouncementCard)),
   /** How many families, or staff for a staff audience, a post would reach, shown beside Post. */
-  reach: api
+  reach: postRead
     .route({
       method: "POST",
       path: "/announcements/reach",
@@ -107,8 +120,8 @@ export const announcementsProcedures = {
   /** The author changes the text; the audience stays. */
   update: api
     .route({ method: "PATCH", path: "/announcements/{id}", summary: "Edit an announcement" })
-    .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
-    .input(AnnouncementInput.extend({ id }))
+    .errors({ FORBIDDEN: {}, NOT_FOUND: {}, BAD_REQUEST: apiErrors.BAD_REQUEST })
+    .input(AnnouncementInput.extend({ id, version: z.string().optional() }))
     .output(AnnouncementCard),
   /** A staff member opened a staff notice meant for them (issue 470). Family notices keep no read marks. */
   markRead: api

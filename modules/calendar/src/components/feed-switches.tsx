@@ -6,6 +6,7 @@ import { Checkbox } from "@school-os/ui/components/checkbox";
 import { ErrorText } from "@school-os/ui/components/error-text";
 import { PageSection } from "@school-os/ui/components/page";
 import { Skeleton } from "@school-os/ui/components/skeleton";
+import { statusIcon } from "@school-os/ui/lib/icons";
 import { useFeedSettings, useSetFeedSettings } from "../hooks.ts";
 
 const FEED_ROLES = ["parent", "student", "teacher"] as const satisfies Role[];
@@ -19,12 +20,12 @@ export function FeedSwitches() {
       title={t("calendar.feedSettings.title")}
       description={t("calendar.feedSettings.description")}
     >
-      {current.isPending ? (
-        <Skeleton className="h-24" />
+      {current.data ? (
+        <FeedSwitchesForm saved={current.data} />
       ) : current.isError ? (
         <ErrorText>{t("calendar.feedSettings.loadFailed")}</ErrorText>
       ) : (
-        <FeedSwitchesForm saved={current.data} />
+        <Skeleton className="h-24" />
       )}
     </PageSection>
   );
@@ -84,7 +85,12 @@ function FeedSwitchesForm({ saved }: { saved: FeedSettings }) {
         </div>
       )}
       <div aria-live="polite" className="empty:hidden">
-        {done && !changed && <p>{t("calendar.feedSettings.saved")}</p>}
+        {done && !changed && (
+          <p>
+            <statusIcon.done className="me-1 inline size-4 text-muted-foreground" aria-hidden />
+            {t("calendar.feedSettings.saved")}
+          </p>
+        )}
         {save.isError && <ErrorText>{t("calendar.feedSettings.saveFailed")}</ErrorText>}
       </div>
     </div>

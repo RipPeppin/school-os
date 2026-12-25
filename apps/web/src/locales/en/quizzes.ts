@@ -51,7 +51,8 @@ export const quizzes = {
     essay: "Write the question and give it points.",
   },
   attempts: "Attempts allowed",
-  attemptsBad: "Allow from 1 to 10 attempts.",
+  mineNote:
+    "Students' attempts already handed in keep the questions and scores they have. The assignment's points become your questions' total.",
   pointsNote:
     "Saving sets the assignment's points to the questions' total. The best attempt counts.",
   notReady: "The teacher hasn't added the questions yet.",
@@ -99,6 +100,8 @@ export const quizzes = {
   marksFailed: "The points weren't saved. Try again.",
   typedScoreKept:
     "You typed {{score}} in the gradebook. Marking and new attempts don't change it; change it there.",
+  scoredAfterClose:
+    "The quiz marked this {{score}}. It was turned in after {{period}} closed, so it isn't in the grade.",
   removedQuestion: "A question since removed from the quiz.",
   blank_one: "You left {{count}} question blank. It will count as wrong.",
   blank_other: "You left {{count}} questions blank. They will count as wrong.",
@@ -107,7 +110,6 @@ export const quizzes = {
   final: "You can't change your answers after you hand in.",
   timeLimit: "Time limit in minutes",
   timeLimitHelp: "Leave it empty for no limit. When time runs out, the quiz hands itself in.",
-  timeLimitBad: "Enter whole minutes from 1 to 600, or leave it empty.",
   accessCode: "Access code",
   accessCodeHelp: "Leave it empty for none. Students need it to start, so give it out in class.",
   shuffle: "Shuffle the questions and their options for each attempt",
@@ -135,7 +137,8 @@ export const quizzes = {
   accommodationAdd: "Add a student",
   accommodationPick: "Pick a student",
   accommodationRemove: "Remove accommodations for {{name}}",
-  accommodationBad: "Enter whole numbers: 0 to 600 extra minutes and 0 to 10 extra attempts.",
+  accommodationBad:
+    "Enter whole numbers: 0 to {{minutes}} extra minutes and 0 to {{attempts}} extra attempts.",
   extraMinutes: "Extra minutes",
   extraAttempts: "Extra attempts",
   ownDueAt: "Own due date",

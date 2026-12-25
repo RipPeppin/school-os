@@ -6,7 +6,7 @@ import {
   Outlet,
   type RouterHistory,
 } from "@tanstack/react-router";
-import { AlertTemplate, SectionId } from "@school-os/contract";
+import { AlertTemplate, PersonId, SectionId } from "@school-os/contract";
 import { ListSkeleton } from "@school-os/ui/components/list-skeleton";
 import type { ApiCache } from "@school-os/contract/react";
 import { preloadAttendance } from "@school-os/module-attendance";
@@ -17,13 +17,23 @@ import { z } from "zod";
 import { AppError, NotFound, ScreenError } from "./components/app-error.tsx";
 import { SignIn } from "./components/sign-in.tsx";
 import { isSignedOut } from "./lib/api-client.ts";
+import { manifests } from "./menu.ts";
 import { Shell } from "./shell.tsx";
 
 // Every page is its own download, fetched when its route opens or a link to it is hovered, focused
 // or touched (issue 444), so the first load carries the shell and not every module. Import pages
 // only this way: a static import here puts the page back in the first download.
+const ProjectsPage = lazy(
+  () => import("@school-os/module-projects/pages/projects.tsx"),
+  "ProjectsPage",
+);
+const MemoPage = lazy(() => import("@school-os/module-home/pages/memo.tsx"), "MemoPage");
 const HomePage = lazy(() => import("@school-os/module-home/pages/home.tsx"), "HomePage");
 const WorkPage = lazy(() => import("@school-os/module-home/pages/work.tsx"), "WorkPage");
+const FamilyClassPage = lazy(
+  () => import("@school-os/module-gradebook/pages/family-class.tsx"),
+  "FamilyClassPage",
+);
 const GradesPage = lazy(() => import("@school-os/module-gradebook/pages/grades.tsx"), "GradesPage");
 const FamilyUnitsPage = lazy(
   () => import("@school-os/module-units/pages/family-units.tsx"),
@@ -37,7 +47,16 @@ const CalendarPage = lazy(
   () => import("@school-os/module-calendar/pages/calendar.tsx"),
   "CalendarPage",
 );
+const StudentsPage = lazy(
+  () => import("@school-os/module-roster/pages/students.tsx"),
+  "StudentsPage",
+);
+const StudentPage = lazy(() => import("@school-os/module-roster/pages/student.tsx"), "StudentPage");
 const InboxPage = lazy(() => import("@school-os/module-messages/pages/inbox.tsx"), "InboxPage");
+const StaffHubPage = lazy(
+  () => import("@school-os/module-staff-hub/pages/staff-hub.tsx"),
+  "StaffHubPage",
+);
 const ImportPage = lazy(() => import("@school-os/module-admin/pages/import.tsx"), "ImportPage");
 const EmergencyAlertsPage = lazy(
   () => import("@school-os/module-admin/pages/alerts.tsx"),
@@ -88,10 +107,10 @@ const homeRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/",
   // ?student= is the child a parent picked, so Back and shared links keep it.
-  validateSearch: z.object({ student: id }),
+  validateSearch: z.object({ student: id, announcement: id }),
   component: showing(HomePage, function Home() {
-    const { student } = homeRoute.useSearch();
-    return <HomePage studentId={student} />;
+    const { student, announcement } = homeRoute.useSearch();
+    return <HomePage manifests={manifests} studentId={student} announcementId={announcement} />;
   }),
 });
 
@@ -112,13 +131,46 @@ const workRoute = createRoute({
 const memoRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/memo",
-  component: lazy(() => import("@school-os/module-home/pages/memo.tsx"), "MemoPage"),
+  validateSearch: z.object({ week: z.iso.date().optional().catch(undefined) }),
+  component: showing(MemoPage, function Memo() {
+    const { week } = memoRoute.useSearch();
+    return <MemoPage key={week} initialWeek={week} />;
+  }),
+});
+
+// The places a phone's bottom menu has no room for (issue 840).
+const moreRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/more",
+  component: lazy(() => import("./components/more-page.tsx"), "MorePage"),
 });
 
 const classesRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/classes",
   component: lazy(() => import("@school-os/module-roster/pages/classes.tsx"), "ClassesPage"),
+});
+
+// Everyone at school, and one student's page (issue 946). The search stays out of the address.
+const studentsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/students",
+  validateSearch: z.object({ view: z.literal("left").optional().catch(undefined) }),
+  component: showing(StudentsPage, function Students() {
+    return <StudentsPage view={studentsRoute.useSearch().view} />;
+  }),
+});
+
+const studentRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/students/$studentId",
+  params: {
+    parse: (raw) => ({ studentId: PersonId.parse(raw["studentId"]) }),
+    stringify: ({ studentId }) => ({ studentId }),
+  },
+  component: showing(StudentPage, function Student() {
+    return <StudentPage studentId={studentRoute.useParams().studentId} />;
+  }),
 });
 
 const gradesRoute = createRoute({
@@ -129,6 +181,16 @@ const gradesRoute = createRoute({
   component: showing(GradesPage, function Grades() {
     const search = gradesRoute.useSearch();
     return <GradesPage studentId={search.student} classId={search.class} />;
+  }),
+});
+
+// One student's page for one class (issue 799), beside the staff's pages inside a class.
+const familyClassRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/classes/$sectionId/student/$studentId",
+  component: showing(FamilyClassPage, function FamilyClass() {
+    const { sectionId, studentId } = familyClassRoute.useParams();
+    return <FamilyClassPage sectionId={sectionId} studentId={studentId} />;
   }),
 });
 
@@ -190,10 +252,43 @@ const inboxRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/inbox",
   // ?c= is the open conversation, ?compose a new message, so phone Back and links work.
-  validateSearch: z.object({ c: id, compose: z.literal(true).optional().catch(undefined) }),
+  validateSearch: z.object({
+    c: id,
+    message: id,
+    compose: z.literal(true).optional().catch(undefined),
+    // The family a new message starts with, from a student's page (issue 946).
+    section: id,
+    student: id,
+    // Or a group whose families it goes to, from the group's page (issue 962).
+    group: id,
+  }),
   component: showing(InboxPage, function Inbox() {
-    const { c, compose } = inboxRoute.useSearch();
-    return <InboxPage threadId={c} compose={compose} />;
+    const { c, compose, message, section, student, group } = inboxRoute.useSearch();
+    return (
+      <InboxPage
+        threadId={c}
+        anchor={message}
+        compose={compose}
+        family={section && student ? { section, student } : undefined}
+        groupId={group}
+      />
+    );
+  }),
+});
+
+const staffHubRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/staff-hub",
+  validateSearch: z.object({
+    topic: id,
+    person: id,
+    message: id,
+    channel: id,
+    // "activity" was a tab until issue 748: an old link lands on the front page.
+    view: z.enum(["activity", "all", "mentions", "alerts"]).optional().catch(undefined),
+  }),
+  component: showing(StaffHubPage, function Hub() {
+    return <StaffHubPage {...staffHubRoute.useSearch()} />;
   }),
 });
 
@@ -201,6 +296,22 @@ const groupsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/groups",
   component: lazy(() => import("@school-os/module-roster/pages/groups.tsx"), "GroupsPage"),
+});
+
+const groupSettingsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/groups/settings",
+  component: lazy(() => import("@school-os/module-roster/pages/groups.tsx"), "GroupSettingsPage"),
+});
+
+const GroupPage = lazy(() => import("@school-os/module-roster/pages/groups.tsx"), "GroupPage");
+const groupRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/groups/$groupId",
+  component: showing(GroupPage, function Group() {
+    const { groupId } = groupRoute.useParams();
+    return <GroupPage key={groupId} groupId={groupId} />;
+  }),
 });
 
 const groupAttendanceRoute = createRoute({
@@ -214,7 +325,11 @@ const groupAttendanceRoute = createRoute({
 const projectsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/projects",
-  component: lazy(() => import("@school-os/module-projects/pages/projects.tsx"), "ProjectsPage"),
+  validateSearch: z.object({ open: id }),
+  component: showing(ProjectsPage, function Projects() {
+    const { open } = projectsRoute.useSearch();
+    return <ProjectsPage key={open} initialProject={open} />;
+  }),
 });
 
 const surveysRoute = createRoute({
@@ -268,6 +383,21 @@ const drillsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/drills",
   component: lazy(() => import("@school-os/module-admin/pages/drills.tsx"), "DrillsPage"),
+});
+
+const standardsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/standards",
+  component: lazy(() => import("@school-os/module-admin/pages/standards.tsx"), "StandardsPage"),
+});
+
+const schoolSettingsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/school-settings",
+  component: lazy(
+    () => import("@school-os/module-admin/pages/school-settings.tsx"),
+    "SchoolSettingsPage",
+  ),
 });
 
 const alertsRoute = createRoute({
@@ -362,17 +492,24 @@ const routeTree = rootRoute.addChildren([
   homeRoute,
   workRoute,
   memoRoute,
+  moreRoute,
   classesRoute,
+  studentsRoute,
+  studentRoute,
   calendarRoute,
   conferencesRoute,
   lunchRoute,
   lunchManageRoute,
   inboxRoute,
+  staffHubRoute,
   projectsRoute,
   groupsRoute,
+  groupSettingsRoute,
+  groupRoute,
   surveysRoute,
   groupAttendanceRoute,
   gradesRoute,
+  familyClassRoute,
   unitsRoute,
   studentDiscussionsRoute,
   importRoute,
@@ -382,6 +519,8 @@ const routeTree = rootRoute.addChildren([
   webhooksRoute,
   feedbackRoute,
   drillsRoute,
+  standardsRoute,
+  schoolSettingsRoute,
   alertsRoute,
   classRoute.addChildren([
     classTab(
@@ -399,6 +538,10 @@ const routeTree = rootRoute.addChildren([
     classTab(
       "/units",
       lazy(() => import("@school-os/module-units/pages/class-units.tsx"), "ClassUnitsPage"),
+    ),
+    classTab(
+      "/units/coverage",
+      lazy(() => import("@school-os/module-standards/pages/coverage.tsx"), "ClassCoveragePage"),
     ),
     classTab(
       "/assignments",

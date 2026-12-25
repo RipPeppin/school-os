@@ -9,6 +9,7 @@ import {
   branchVerdicts,
   isEmptied,
   latestPrs,
+  orphanDevDatabases,
   worktreeVerdict,
   type Branch,
   type Worktree,
@@ -169,6 +170,8 @@ try {
   console.log("PostgreSQL didn't answer, so dev databases stay.");
 }
 
+// Worked out before removing anything, so a worktree removed below is not listed twice.
+const kept = new Set(list.filter((w) => existsSync(w.path)).map((w) => devDatabase(w.path)));
 let stale = false;
 for (const w of facts) {
   if (worktreeVerdict(w, prs).kind !== "remove") continue;
@@ -193,6 +196,10 @@ for (const w of facts) {
   });
 }
 if (stale && apply) run("git", ["worktree", "prune"]);
+for (const db of orphanDevDatabases(databases, kept))
+  attempt(`drop dev database ${db}: its worktree is gone`, () =>
+    docker("dropdb", "-U", "postgres", "--if-exists", db),
+  );
 for (const { branch, verdict } of branchVerdicts(branches(), list, prs)) {
   if (verdict.kind === "remove")
     attempt(`delete gone branch ${branch.name}`, () => run("git", ["branch", "-D", branch.name]));

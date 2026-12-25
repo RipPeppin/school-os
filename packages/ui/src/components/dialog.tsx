@@ -4,6 +4,7 @@ import { cn } from "@school-os/ui/lib/utils";
 
 import { Button } from "@school-os/ui/components/button";
 import { XIcon } from "lucide-react";
+import { useTranslation } from "react-i18next";
 
 function Dialog({ ...props }: React.ComponentProps<typeof DialogPrimitive.Dialog>) {
   return <DialogPrimitive.Dialog {...props} />;
@@ -41,12 +42,14 @@ function DialogContent({
   children?: React.ReactNode;
   showCloseButton?: boolean;
 }) {
+  const { t } = useTranslation();
   return (
     <>
       <DialogOverlay />
       <DialogPrimitive.DialogContent
+        data-slot="dialog-content"
         className={cn(
-          "fixed top-1/2 start-1/2 grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 rtl:translate-x-1/2 -translate-y-1/2 gap-4 rounded-xl bg-popover p-4 text-sm text-popover-foreground ring-1 ring-foreground/10 duration-100 outline-none sm:max-w-sm data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:fill-mode-forwards data-closed:zoom-out-95",
+          "fixed top-1/2 start-1/2 grid max-h-[calc(100dvh-2rem)] w-full max-w-[calc(100%-2rem)] overflow-y-auto -translate-x-1/2 rtl:translate-x-1/2 -translate-y-1/2 gap-4 rounded-xl bg-popover p-4 text-sm text-popover-foreground ring-1 ring-foreground/10 duration-100 outline-none sm:max-w-sm data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:fill-mode-forwards data-closed:zoom-out-95",
           className,
         )}
         {...props}
@@ -57,7 +60,7 @@ function DialogContent({
             render={<Button variant="ghost" className="absolute top-2 end-2" size="icon-sm" />}
           >
             <XIcon />
-            <span className="sr-only">Close</span>
+            <span className="sr-only">{t("common.close")}</span>
           </DialogPrimitive.DialogClose>
         )}
       </DialogPrimitive.DialogContent>
@@ -79,6 +82,7 @@ function DialogFooter({
 }: React.ComponentProps<"div"> & {
   showCloseButton?: boolean;
 }) {
+  const { t } = useTranslation();
   return (
     <div
       data-slot="dialog-footer"
@@ -91,7 +95,7 @@ function DialogFooter({
       {children}
       {showCloseButton && (
         <DialogPrimitive.DialogClose render={<Button variant="outline" />}>
-          Close
+          {t("common.close")}
         </DialogPrimitive.DialogClose>
       )}
     </div>

@@ -30,13 +30,24 @@ type Act = ReturnType<typeof counter>;
 const walked = new Set<string>();
 
 /** Opens home as `viewer`, runs the flow, and holds it to its row in the table. */
-function flow(name: string, viewer: string, walk: (page: Page, act: Act) => Promise<void>) {
+function flow(
+  name: string,
+  viewer: string | { desktop: string; phone: string },
+  walk: (page: Page, act: Act) => Promise<void>,
+) {
   walked.add(name);
   test(name, async ({ page }, info) => {
     const budget = budgets.get(name);
     expect(budget, `no row for \`${name}\` in docs/usability.md`).toBeDefined();
     if (!budget) return;
-    await signIn(page, viewer);
+    await signIn(
+      page,
+      typeof viewer === "string"
+        ? viewer
+        : info.project.name === "phone"
+          ? viewer.phone
+          : viewer.desktop,
+    );
     const act = counter();
     const start = Date.now();
     await page.goto("/");
@@ -55,8 +66,28 @@ function flow(name: string, viewer: string, walk: (page: Page, act: Act) => Prom
   });
 }
 
-flow("attendance", "staff-math", async (page, act) => {
-  await act.click(page.getByRole("link", { name: "Take attendance" }).first());
+flow("staff-cover", "staff-math", async (page, act) => {
+  await act.click(page.getByRole("button", { name: "New staff message" }));
+  const message = page.getByRole("dialog", { name: "New staff message" });
+  await act.fill(message.getByRole("searchbox", { name: "To", exact: true }), "Grade 6");
+  await act.click(message.getByRole("button", { name: /^Grade 6 team/ }));
+  await act.click(message.locator("summary").filter({ hasText: "6 people" }));
+  await expect(message.getByText("Imran Siddiqui", { exact: true })).toBeVisible();
+  await act.fill(
+    message.getByRole("textbox", { name: "Message", exact: true }),
+    "Who can cover lunch at the west gate?",
+  );
+  await act.click(message.getByRole("button", { name: "Send", exact: true }));
+  await expect(
+    page.getByRole("region", { name: "Notifications" }).getByText("Sent", { exact: true }),
+  ).toBeVisible();
+  await expect(message).toHaveCount(0);
+  expect(new URL(page.url()).pathname).toBe("/");
+});
+
+// Each size has its own teacher: a class on now has one register to take.
+flow("attendance", { desktop: "staff-math", phone: "staff-science" }, async (page, act) => {
+  await act.click(page.getByRole("link", { name: /^Take attendance: / }));
   await act.click(page.getByRole("button", { name: "Absent" }).first());
   await act.click(page.getByRole("button", { name: "Save: 1 not present" }));
   await expect(
@@ -83,7 +114,12 @@ flow("student-todo", "student-demo-7", async (page, act) => {
 });
 
 flow("message-reply", "staff-math", async (page, act) => {
-  await act.click(page.getByRole("region", { name: "New messages" }).getByRole("link").first());
+  await act.click(
+    page
+      .getByRole("region", { name: "Needs you" })
+      .getByRole("link", { name: /Parent/ })
+      .first(),
+  );
   const text = "Yes, he can retake it on Monday.";
   await act.fill(page.getByRole("textbox", { name: "Reply" }), text);
   await act.click(page.getByRole("button", { name: "Send" }));
@@ -94,11 +130,13 @@ flow("message-reply", "staff-math", async (page, act) => {
 });
 
 flow("grading", "staff-math", async (page, act) => {
-  await act.click(
-    page.getByRole("region", { name: "Today's classes" }).getByRole("link", { name: "Math 6" }),
-  );
-  await act.click(page.getByRole("link", { name: "Assignments" }));
-  await act.click(page.getByRole("link", { name: "Linear equations" }).first());
+  // Home's grading row opens the oldest piece of work: Math 6's Linear equations quiz.
+  // The row is behind "Show all" while more than five things wait, which earlier flows change.
+  const row = page.getByRole("link", { name: /pieces of work to grade/ });
+  const more = page.getByRole("button", { name: /^Show all/ });
+  await expect(row.or(more)).toBeVisible();
+  if (await more.isVisible()) await act.click(more);
+  await act.click(row);
   const progress = page.getByText(/\d+ of \d+ graded/);
   await expect(progress).toBeVisible();
   const [, graded, total] = (/(\d+) of (\d+)/.exec((await progress.textContent()) ?? "") ?? []).map(

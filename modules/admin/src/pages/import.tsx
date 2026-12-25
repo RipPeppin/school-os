@@ -52,6 +52,9 @@ const choices: Record<ImportPreview["uncertain"][number]["kind"], Decision[]> = 
   sameSurnameNoContact: ["join", "separate"],
   sharedPhoneDifferentSurnames: ["join", "skip"],
   possibleDuplicate: ["same", "add", "skip"],
+  // Two students can't share an ID, so a wrong one is corrected in the file.
+  sameIdDifferentDetails: ["same", "skip"],
+  sameNameNoId: ["same", "add", "skip"],
   guardianOtherChildren: ["add", "skip"],
 };
 
@@ -138,6 +141,8 @@ function StudentsImport() {
   // A second preview, with the decisions: what the import will create, update and skip.
   const plan = useImportPreview();
   const commit = useImportCommit();
+  // The last check's answer: someone may have changed the school since the file was read, so it can ask more.
+  const [checked, setChecked] = useState<ImportPreview>();
   const [csv, setCsv] = useState("");
   const [fileName, setFileName] = useState<string>();
   const [mapping, setMapping] = useState<Mapping>({});
@@ -163,6 +168,7 @@ function StudentsImport() {
     setResumed(0);
     commit.reset();
     plan.reset();
+    setChecked(undefined);
     preview.mutate(
       { csv: text, mapping: columns },
       {
@@ -191,6 +197,7 @@ function StudentsImport() {
     setCsv("");
     preview.reset();
     plan.reset();
+    setChecked(undefined);
     commit.reset();
   };
 
@@ -207,9 +214,9 @@ function StudentsImport() {
           onDone={(columns) => start(toMap.text, toMap.name, columns)}
           onBack={reset}
         />
-      ) : preview.data && csv ? (
+      ) : preview.data ? (
         <Review
-          data={preview.data}
+          data={checked ?? preview.data}
           decisions={decisions}
           resumed={resumed}
           onDecide={(id, d) => {
@@ -219,10 +226,12 @@ function StudentsImport() {
             plan.reset();
           }}
           onBack={reset}
-          onCheck={() => plan.mutate({ csv, decisions, mapping })}
+          onCheck={() => plan.mutate({ csv, decisions, mapping }, { onSuccess: setChecked })}
           checking={plan.isPending}
           checkFailed={plan.isError}
-          changes={plan.data?.changes}
+          changes={
+            plan.data?.uncertain.every((u) => decisions[u.id]) ? plan.data.changes : undefined
+          }
           onImport={() =>
             commit.mutate(
               { csv, decisions, mapping, ...(fileName ? { fileName } : {}) },
@@ -299,6 +308,18 @@ function Review({
     const r = row(line);
     return r ? `${r.student.givenName} ${r.student.familyName}` : "";
   };
+  /** A row of a question about one student or two, with what tells them apart: the grade and the parent. */
+  const child = (line: number) => {
+    const r = row(line);
+    if (!r) return "";
+    const name = `\u2068${who(line)} (${gradeName(r.student.gradeLevel)})\u2069`;
+    const parent = `${r.guardian.givenName} ${r.guardian.familyName}`.trim();
+    return parent
+      ? t("import.linkWho", { line, name: `\u2068${parent}\u2069`, child: name })
+      : t("import.lineWho", { line, name });
+  };
+  // The import plans again when it runs, by the same rules, so this is all it has to do.
+  const toImport = changes?.filter((c) => c.action !== "skip").length;
   const fileError = errors.find((e) => e.line === 1);
 
   if (fileError)
@@ -337,22 +358,35 @@ function Review({
                     detail:
                       u.kind === "possibleDuplicate"
                         ? who(u.lines[0] ?? 0)
-                        : u.kind === "guardianOtherChildren"
+                        : u.kind === "guardianOtherChildren" || u.kind === "sameIdDifferentDetails"
                           ? `\u2068${u.detail}\u2069`
                           : showContact(u.detail),
                   })}
                 </p>
                 <p className="text-sm text-muted-foreground">
-                  {u.lines.map((l) => t("import.lineWho", { line: l, name: who(l) })).join(" · ")}
+                  {u.lines
+                    .map((l) =>
+                      u.kind === "sameIdDifferentDetails" || u.kind === "sameNameNoId"
+                        ? child(l)
+                        : t("import.lineWho", { line: l, name: who(l) }),
+                    )
+                    .join(" · ")}
                 </p>
                 <ToggleGroup
-                  aria-label={t("import.decision")}
+                  aria-label={
+                    u.kind === "sameIdDifferentDetails" || u.kind === "sameNameNoId"
+                      ? t("import.decisionAbout", {
+                          name: `\u2068${[...new Set(u.lines.map(who))].join(" · ")}\u2069`,
+                        })
+                      : t("import.decision")
+                  }
                   value={[decisions[u.id]].filter((d) => d !== undefined)}
                   onValueChange={(v: string[]) => {
                     const choice = choices[u.kind].find((c) => c === v[0]);
                     if (choice) onDecide(u.id, choice);
                   }}
                   variant="outline"
+                  className="flex-wrap"
                 >
                   {choices[u.kind].map((c) => (
                     <ToggleGroupItem key={c} value={c}>
@@ -411,18 +445,18 @@ function Review({
         </ul>
       </PageSection>
 
-      {changes && <PlanTable changes={changes} records={["student", "guardian", "family"]} />}
+      {changes && (
+        <PlanTable changes={changes} records={["student", "guardian", "family", "link"]} />
+      )}
 
-      <div className="sticky bottom-0 flex flex-col gap-3 border-t bg-background py-4">
+      <div className="sticky bottom-[var(--phone-bar,0px)] flex flex-col gap-3 border-t bg-background py-4">
         <p className="text-sm text-muted-foreground">{t("import.noMessages")}</p>
         {failed && <ErrorText>{t("import.failed")}</ErrorText>}
         {checkFailed && <ErrorText>{t("import.checkFailed")}</ErrorText>}
         <div className="flex flex-wrap items-center gap-3">
           {changes ? (
-            <Button onClick={onImport} disabled={importing || data.rows.length === 0}>
-              {importing
-                ? t("import.importing")
-                : t("import.importButton", { count: data.rows.length })}
+            <Button onClick={onImport} disabled={importing || toImport === 0}>
+              {importing ? t("import.importing") : t("import.importButton", { count: toImport })}
             </Button>
           ) : (
             <Button onClick={onCheck} disabled={left > 0 || checking || data.rows.length === 0}>
@@ -432,7 +466,12 @@ function Review({
           <Button variant="ghost" onClick={onBack}>
             {t("import.chooseAnother")}
           </Button>
-          {left > 0 && <output className="text-sm">{t("import.left", { count: left })}</output>}
+          {/* Always here, so a screen reader hears the reason when it appears. */}
+          <output className="text-sm">
+            {left > 0
+              ? t("import.left", { count: left })
+              : toImport === 0 && t("import.nothingToImport")}
+          </output>
         </div>
       </div>
     </div>
@@ -472,7 +511,7 @@ function Done({
   return (
     <div className="flex flex-col gap-4 rounded-xl border bg-card p-6" aria-live="polite">
       <h2 className="flex items-center gap-2 font-heading text-lg font-bold">
-        <statusIcon.success className="size-5 text-success" aria-hidden />
+        <statusIcon.done className="size-5 text-muted-foreground" aria-hidden />
         {t("import.doneTitle")}
       </h2>
       <ul className="flex flex-col gap-1">
@@ -482,6 +521,7 @@ function Done({
         )}
         <li>{t("import.doneGuardians", { count: report.guardiansAdded })}</li>
         <li>{t("import.doneFamilies", { count: report.familiesAdded })}</li>
+        {report.linksAdded > 0 && <li>{t("import.doneLinks", { count: report.linksAdded })}</li>}
         {report.rowsSkipped.length > 0 && (
           <li>
             {t("import.doneSkipped", {

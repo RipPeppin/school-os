@@ -106,9 +106,11 @@ async function look(context, base, route, person) {
   const actual = await signedInAs;
   if (actual !== person) errors.push(`signed in as ${actual ?? "no one"}, not ${person}`);
 
-  if ((await main.count()) > 0 && (await main.first().evaluate(nothingBelowHeader))) {
-    errors.push("empty: nothing below the page's header");
-  }
+  const empty = async () =>
+    (await main.count()) > 0 && (await main.first().evaluate(nothingBelowHeader));
+  // A screen can ask for its data just after the network went quiet: give it 5 seconds to fill.
+  for (let i = 0; i < 20 && (await empty()); i++) await page.waitForTimeout(250);
+  if (await empty()) errors.push("empty: nothing below the page's header");
 
   const out = resolve(root, "test-results/verify-screen");
   mkdirSync(out, { recursive: true });

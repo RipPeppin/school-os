@@ -2,7 +2,7 @@
 // for parents without Google (issue 10), and in development a picker of the fake people, like View as.
 // Each school's accounts and sessions live in its own database (ADR 0004), so each school has its
 // own Better Auth instance. A sign-in account always maps to one existing person: nobody signs up.
-import { randomBytes } from "node:crypto";
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { betterAuth, type BetterAuthPlugin } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { APIError, createAuthEndpoint } from "better-auth/api";
@@ -10,10 +10,10 @@ import { setSessionCookie } from "better-auth/cookies";
 import { symmetricDecrypt, symmetricEncrypt } from "better-auth/crypto";
 import { magicLink } from "better-auth/plugins/magic-link";
 import { CLASSROOM_SCOPES, PersonId } from "@school-os/contract";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import * as z from "zod";
 import { config } from "./config.ts";
-import { devPrint } from "./log.ts";
+import { devPrint, errorKind, log } from "./log.ts";
 import { configuredEmail } from "./notifications.ts";
 import {
   controlDb,
@@ -22,6 +22,7 @@ import {
   type SchoolConnection,
   type SchoolDb,
 } from "./db/index.ts";
+import { batched, byId, shared } from "./db/share.ts";
 import { publicOrigin } from "./origin.ts";
 
 const secret =
@@ -47,12 +48,14 @@ export const devOutbox: { email: string; url: string }[] = [];
  */
 async function sendMagicLink(db: SchoolDb, { email, url }: { email: string; url: string }) {
   if (!(await personWithEmail(db, email))) return;
-  if (configuredEmail)
-    return configuredEmail({
+  if (configuredEmail) {
+    await configuredEmail({
       to: email,
       subject: "Your sign-in link",
       text: `Open this link to sign in. It works once, for a few minutes.\n\n${url}\n`,
     });
+    return;
+  }
   if (!config.dev)
     throw new APIError("NOT_IMPLEMENTED", { message: "Email sign-in is not set up." });
   devOutbox.push({ email, url });
@@ -157,6 +160,16 @@ export function createAuth(school: SchoolConnection, { rateLimit = !config.dev }
     trustedOrigins:
       listSetting(config.TRUSTED_ORIGINS) ?? (baseURL ? [baseURL] : ["http://localhost:5173"]),
     rateLimit: { enabled: rateLimit },
+    // Better Auth prints a failed query whole, with its parameters such as the session token.
+    logger: {
+      log: (level, message, ...details) => {
+        if (level !== "error" && level !== "warn") return;
+        log[level]("sign-in", {
+          note: message.split("Failed query")[0],
+          errors: details.filter((d) => d instanceof Error).map(errorKind),
+        });
+      },
+    },
     // Caddy forwards each family's own address in X-Forwarded-For; without trusting it, every request
     // would share one rate-limit bucket and one busy morning would lock the whole school out.
     advanced: {
@@ -224,20 +237,114 @@ export function authFor(school: SchoolConnection): Auth {
   return auth;
 }
 
-/** The person signed in on this request, or undefined. */
-export async function signedInPerson(school: SchoolConnection, headers: Headers) {
-  const session = await authFor(school).api.getSession({ headers });
-  if (!session) return undefined;
-  // `school-os revoke-sessions` invalidates every session created before it ran.
-  const [row] = await controlDb
+/** When `school-os revoke-sessions` last ran for this school: sessions created before then are over. */
+async function sessionsRevokedAt(schoolId: string) {
+  const [row] = await revocations(controlDb, schoolId);
+  return row?.revokedAt ? new Date(row.revokedAt) : undefined;
+}
+
+const revocations = shared((db: typeof controlDb, schoolId: string) =>
+  db
     .select({ revokedAt: controlSchema.school.sessionsRevokedAt })
     .from(controlSchema.school)
-    .where(eq(controlSchema.school.id, school.schoolId));
-  if (row?.revokedAt && new Date(session.session.createdAt) <= new Date(row.revokedAt))
-    return undefined;
+    .where(eq(controlSchema.school.id, schoolId)),
+);
+
+/** The first value of a cookie, read as better-call reads it. */
+function readCookie(header: string, name: string) {
+  for (const part of header.split(";")) {
+    const at = part.indexOf("=");
+    if (at === -1 || part.slice(0, at).trim() !== name) continue;
+    let value = part.slice(at + 1).trim();
+    if (value.startsWith('"')) value = value.slice(1, -1);
+    try {
+      return value.includes("%") ? decodeURIComponent(value) : value;
+    } catch {
+      return value;
+    }
+  }
+  return undefined;
+}
+
+/** A Better Auth signed cookie's value, false when the signature is wrong (better-call's getSignedCookie). */
+function signed(value: string | undefined, key: string) {
+  if (!value) return undefined;
+  const at = value.lastIndexOf(".");
+  if (at < 1) return undefined;
+  const token = value.slice(0, at);
+  const signature = Buffer.from(value.slice(at + 1));
+  // Compared as text: a lenient base64 decode would accept signatures better-call refuses.
+  const expected = Buffer.from(createHmac("sha256", key).update(token).digest("base64"));
+  return signature.length === expected.length && timingSafeEqual(signature, expected)
+    ? token
+    : false;
+}
+
+/** The slow path: Better Auth reads, and when due extends, the session itself. */
+async function viaBetterAuth(school: SchoolConnection, headers: Headers) {
+  const [session, revokedAt] = await Promise.all([
+    authFor(school).api.getSession({ headers }),
+    sessionsRevokedAt(school.schoolId),
+  ]);
+  if (!session) return undefined;
+  if (revokedAt && new Date(session.session.createdAt) <= revokedAt) return undefined;
   // A person disabled after signing in is out on their next request.
   if (await accountDisabled(school.db, session.user.id)) return undefined;
-  return PersonId.parse(session.user.personId);
+  return { personId: PersonId.parse(session.user.personId), person: undefined };
+}
+
+/** The sessions with these tokens, each with its person, for every request that arrives at once. */
+const sessionRows = batched(async (db: SchoolDb, tokens: string[]) => {
+  const s = t.authSession;
+  const rows = await db
+    .select({ token: s.token, expiresAt: s.expiresAt, createdAt: s.createdAt, person: t.person })
+    .from(s)
+    .innerJoin(t.authUser, eq(t.authUser.id, s.userId))
+    .innerJoin(t.person, eq(t.person.id, t.authUser.personId))
+    .where(inArray(s.token, tokens));
+  return byId(rows, (r) => r.token);
+});
+
+/**
+ * The person signed in on this request with their row, or undefined. Every request asks, so a
+ * session that needs nothing from Better Auth is checked here in one query beside the control
+ * database's: the cookie's signature, the session, its account and person. A session due to be
+ * extended, or a configuration this does not mirror, goes through Better Auth.
+ */
+export async function signedInViewer(school: SchoolConnection, headers: Headers) {
+  const auth = authFor(school);
+  const ctx = await auth.$context;
+  const header = headers.get("cookie");
+  // createAuth sets no cookie cache, secondary storage or refresh option. Mirror any it gains.
+  const token = signed(
+    header ? readCookie(header, ctx.authCookies.sessionToken.name) : undefined,
+    ctx.secret,
+  );
+  if (!token) return undefined;
+  const [[row], revokedAt] = await Promise.all([
+    sessionRows(school.db, token),
+    sessionsRevokedAt(school.schoolId),
+  ]);
+  if (!row) return undefined;
+  const { expiresIn, updateAge } = ctx.sessionConfig;
+  const remember = !signed(
+    header ? readCookie(header, ctx.authCookies.dontRememberToken.name) : undefined,
+    ctx.secret,
+  );
+  const due =
+    remember && row.expiresAt.valueOf() - expiresIn * 1000 + updateAge * 1000 <= Date.now();
+  // Better Auth deletes an expired session and extends one that is due.
+  if (row.expiresAt < new Date() || due) return viaBetterAuth(school, headers);
+  // `school-os revoke-sessions` invalidates every session created before it ran.
+  if (revokedAt && row.createdAt <= revokedAt) return undefined;
+  // A person disabled after signing in is out on their next request.
+  if (row.person.disabled) return undefined;
+  return { personId: PersonId.parse(row.person.id), person: row.person };
+}
+
+/** The person signed in on this request, or undefined. */
+export async function signedInPerson(school: SchoolConnection, headers: Headers) {
+  return (await signedInViewer(school, headers))?.personId;
 }
 
 /** How long an email link works, as Better Auth's magic-link default. */

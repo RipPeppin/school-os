@@ -2,6 +2,9 @@
 // Pick from here before importing an icon from lucide-react directly, so a shape never means two things.
 import {
   BackpackIcon,
+  BriefcaseIcon,
+  GraduationCapIcon,
+  MessageSquareHeartIcon,
   BookOpenIcon,
   CalculatorIcon,
   FlaskConicalIcon,
@@ -14,14 +17,13 @@ import {
   SparklesIcon,
   UserCheckIcon,
   BusIcon,
-  BellIcon,
-  LibraryIcon,
-  NewspaperIcon,
-  TrophyIcon,
   CalendarDaysIcon,
   CheckIcon,
   CircleAlertIcon,
   CircleCheckIcon,
+  CircleDashedIcon,
+  CircleDotIcon,
+  CircleIcon,
   ClipboardCheckIcon,
   ClockIcon,
   FileTextIcon,
@@ -44,11 +46,11 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
-/** Status: always paired with its colour token, so colour is never the only cue. */
+/** Status: always with words, so colour is never the only cue. done and info are gray. */
 export const statusIcon = {
   destructive: CircleAlertIcon,
   warning: TriangleAlertIcon,
-  success: CircleCheckIcon,
+  done: CircleCheckIcon,
   info: InfoIcon,
 } as const satisfies Record<string, LucideIcon>;
 
@@ -60,7 +62,7 @@ export const workKindIcon = {
   classwork: PencilLineIcon,
 } as const satisfies Record<string, LucideIcon>;
 
-/** Attendance marks. Colours: present success, absent destructive, tardy warning, excused info. */
+/** Attendance marks. Only absent (destructive) and tardy (warning) add a colour. */
 export const attendanceIcon = {
   present: CheckIcon,
   absent: XIcon,
@@ -114,11 +116,20 @@ export const messageIcon = {
   message: MessageSquareIcon,
 } as const satisfies Record<string, LucideIcon>;
 
-/** Weekly memo categories (MemoCategory in the contract). Neutral, like every category. */
-export const memoCategoryIcon = {
-  general: NewspaperIcon,
-  academics: LibraryIcon,
-  events: CalendarDaysIcon,
-  athletics: TrophyIcon,
-  reminders: BellIcon,
+/** Who wrote, beside the word for it. A family's message takes the message shape, and
+ * `staff` is Staff Hub's icon too. */
+export const senderIcon = {
+  student: GraduationCapIcon,
+  staff: BriefcaseIcon,
+} as const satisfies Record<string, LucideIcon>;
+
+/** Feedback about the app: the button that sends it and the page that reads it. */
+export const feedbackIcon = MessageSquareHeartIcon;
+
+/** How far a class is with a curriculum standard (CoverageState in the contract): the circle fills up. */
+export const coverageIcon = {
+  assessed: CircleCheckIcon,
+  taught: CircleDotIcon,
+  planned: CircleDashedIcon,
+  notCovered: CircleIcon,
 } as const satisfies Record<string, LucideIcon>;

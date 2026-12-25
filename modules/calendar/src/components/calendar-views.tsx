@@ -47,14 +47,14 @@ function OtherTeachersButton({
 const kindIcon = (e: CalendarEvent) =>
   e.workKind ? workKindIcon[e.workKind] : eventKindIcon[e.kind];
 
-/** The event's kind as a tile. Exams are tests, so they get the strong tile like tests elsewhere. */
+/** The event's kind as a tile. Exams are tests, so they get the same tile as tests elsewhere. */
 export function KindTile({ event, size }: { event: CalendarEvent; size?: "sm" | "md" }) {
   return event.workKind ? (
     <WorkKindIcon kind={event.workKind} size={size} />
   ) : (
     <IconTile
       icon={eventKindIcon[event.kind]}
-      tone={event.kind === "exam" ? "strong" : "quiet"}
+      tone={event.kind === "exam" ? "medium" : "quiet"}
       size={size}
     />
   );
@@ -68,6 +68,7 @@ function Chip({
 }: Omit<ViewProps, "today" | "start" | "end" | "onDay" | "onOpenOtherTeachers"> & {
   event: CalendarEvent;
 }) {
+  const { t } = useTranslation();
   return (
     <button
       type="button"
@@ -86,8 +87,10 @@ function Chip({
           {fmt.time.format(parseLocal(event.startsAt))}
         </span>
       )}
+      {/* A narrow chip has no room for the words; the line through says it to the eye. */}
+      {event.calledOff && <span className="sr-only">{t("calendar.calledOff")}: </span>}
       {/* Own direction, so an English title in Arabic (or the reverse) cuts off at its end, not its start. */}
-      <span dir="auto" className="min-w-0 truncate">
+      <span dir="auto" className={cn("min-w-0 truncate", event.calledOff && "line-through")}>
         {event.title}
       </span>
     </button>
@@ -109,8 +112,13 @@ export function MonthView({
   const { t } = useTranslation();
   const weekdays = days(startOfWeek(today), addDays(startOfWeek(today), 7));
   return (
-    <div className="overflow-hidden rounded-xl border bg-card">
-      <div aria-hidden="true" className="grid grid-cols-7 border-b bg-muted/50">
+    // At large text seven columns can't fit a phone, so the grid scrolls inside itself (issue 894);
+    // an `em` container query grows with the text size. Its day buttons make it reachable by keyboard.
+    <div className="@container overflow-x-auto rounded-xl border bg-card">
+      <div
+        aria-hidden="true"
+        className="grid grid-cols-7 border-b bg-muted/50 large-text:@max-[13em]:min-w-[26rem]"
+      >
         {weekdays.map((d) => (
           <div
             key={d.getDay()}
@@ -120,7 +128,7 @@ export function MonthView({
           </div>
         ))}
       </div>
-      <ol className="grid grid-cols-7">
+      <ol className="grid grid-cols-7 large-text:@max-[13em]:min-w-[26rem]">
         {days(start, end).map((d) => {
           const list = onDay(d);
           const items = calendarItems(list, calOf);
@@ -143,7 +151,7 @@ export function MonthView({
                 aria-label={`${fmt.day.format(d)}, ${t("calendar.events", { count: list.length })}`}
                 aria-current={isToday ? "date" : undefined}
                 className={cn(
-                  "grid size-7 place-items-center self-end rounded-full text-sm tabular-nums hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none sm:self-start",
+                  "grid size-7 place-items-center large-text:max-w-full self-end rounded-full text-sm tabular-nums hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none sm:self-start",
                   outside && "text-muted-foreground",
                   isToday && "bg-primary font-semibold text-primary-foreground hover:bg-primary/90",
                 )}
@@ -221,7 +229,7 @@ export function WeekView({
               <span
                 aria-current={isToday ? "date" : undefined}
                 className={cn(
-                  "inline-grid size-7 place-items-center rounded-full tabular-nums",
+                  "inline-grid size-7 place-items-center large-text:max-w-full rounded-full tabular-nums",
                   isToday && "bg-primary text-primary-foreground",
                 )}
               >
@@ -327,7 +335,7 @@ export function EventList({
               type="button"
               onClick={() => onSelect(item.event)}
               className={cn(
-                "flex w-full items-center gap-3 border-s-4 p-3 text-start hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset",
+                "flex w-full items-center gap-3 border-s-4 p-3 text-start large-text:flex-wrap hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset",
                 calOf(item.event).border,
               )}
             >
@@ -335,15 +343,22 @@ export function EventList({
                 {timeLabel(item.event)}
               </span>
               <KindTile event={item.event} />
-              <span className="flex min-w-0 flex-1 flex-col">
-                <span dir="auto" className="font-medium">
+              <span className="flex min-w-0 flex-1 flex-col large-text:basis-full large-text:break-words">
+                <span
+                  dir="auto"
+                  className={cn("font-medium", item.event.calledOff && "line-through")}
+                >
                   {item.event.title}
                 </span>
-                <span className="truncate text-sm text-muted-foreground">
+                <span className="truncate text-sm text-muted-foreground large-text:whitespace-normal">
                   <bdi>{calOf(item.event).label}</bdi>
                 </span>
               </span>
-              <Badge variant="secondary">{t(`calendar.kind.${item.event.kind}`)}</Badge>
+              {item.event.calledOff ? (
+                <Badge variant="warning">{t("calendar.calledOff")}</Badge>
+              ) : (
+                <Badge variant="secondary">{t(`calendar.kind.${item.event.kind}`)}</Badge>
+              )}
             </button>
           )}
         </li>

@@ -1,0 +1,12 @@
+{
+  "date": "2026-12-24",
+  "kind": "improved",
+  "en": {
+    "title": "A warning before you save over someone's change",
+    "detail": "Staff editing a quiz, rubric, lunch week or student group are now told if it changed after they opened it. They choose whether to keep their own version or load the other one."
+  },
+  "ar": {
+    "title": "تنبيه قبل الحفظ فوق تغيير أجراه غيرك",
+    "detail": "يُنبَّه الآن الموظفون الذين يعدّلون اختبارًا قصيرًا أو معيار تقييم أو أسبوع غداء أو مجموعة طلاب إذا تغيّر بعد فتحه، فيختارون إبقاء نسختهم أو تحميل النسخة الأخرى."
+  }
+}

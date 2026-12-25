@@ -3,6 +3,7 @@ export const discussions = {
   none: "لا نقاشات بعد",
   noneDetail: "ابدأ نقاشًا بسؤال يجيب عنه الصف.",
   all: "كل النقاشات",
+  student: "طالب",
   notFound: "هذا النقاش غير متاح. ربما حُذف.",
   replies_zero: "لا ردود",
   replies_one: "رد واحد",
@@ -49,6 +50,8 @@ export const discussions = {
   removeFile: "إزالة {{name}}",
   title: "النقاشات",
   classes: "الصفوف",
+  left: "انتهى قيدك في المدرسة، لذلك أُغلقت النقاشات. ما زالت درجاتك وأعمالك السابقة هنا.",
+  seeGrades: "عرض الدرجات",
   noClasses: "لا صفوف لعرضها.",
   graded: "عليه درجة",
   postFirstBadge: "انشر لترى الردود",
@@ -72,6 +75,5 @@ export const discussions = {
     category: "الفئة",
     points: "النقاط",
     due: "موعد التسليم",
-    gradedBad: "اختر فئة، وأعطه نقاطًا، وحدّد موعد التسليم.",
   },
 };

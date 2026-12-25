@@ -9,9 +9,44 @@ export const ErrorReason = z.enum([
   "privateEndpoint",
   /** Attendance taken outside the day it was for (an offline register sent too late). */
   "takeWindowClosed",
+  /** A reason for a child who isn't marked absent or late any more (issue 769). */
+  "notMarkedAway",
+  /** A reason for a day that is over by the school's clock (issue 769). */
+  "absenceDayOver",
+  /** A draft references a file that can no longer be attached. */
+  "attachmentUnavailable",
+  /** A queued reply still points to an earlier conversation. */
+  "topicMerged",
+  /** The record changed after its editor opened (issue 739). `version` is what it holds now. */
+  "recordChanged",
+  /** A standard just ticked is retired, in a set that is off, or a heading (issue 607). `ids` says which. */
+  "standardUnavailable",
+  /** A grade category to remove still has assignments (issue 861). `ids` says which. */
+  "categoryInUse",
+  /** Work due in a closed grading period, in a category added after it closed, would count for nothing (issue 897). */
+  "categoryNotInPeriod",
+  /** Grades in a closed grading period, which the school doesn't let this person change (issue 893). */
+  "periodClosed",
+  /** An alert refused before any text: the host has set up no SMS provider. */
+  "smsNotSetUp",
+  /** Why a change to a group was refused (issue 963). */
+  "groupKindUnknown",
+  "groupStudentsOnly",
+  "groupStaffOnly",
+  "groupKindInUse",
+  "groupKindNames",
+  "groupAttendanceOff",
+  "groupStudentNotYours",
+  /** No meeting to call off or put back on that day: none, over, or the school is closed (issue 964). */
+  "groupNotMeeting",
 ]);
 export type ErrorReason = z.infer<typeof ErrorReason>;
-export const ErrorData = z.object({ reason: ErrorReason });
+export const ErrorData = z.object({
+  reason: ErrorReason,
+  version: z.string().optional(),
+  /** The records it is about, when the screen can point at them. */
+  ids: z.array(z.string()).optional(),
+});
 export type ErrorData = z.infer<typeof ErrorData>;
 
 /**
@@ -20,7 +55,7 @@ export type ErrorData = z.infer<typeof ErrorData>;
  */
 export const apiErrors = {
   UNAUTHORIZED: {},
-  FORBIDDEN: {},
+  FORBIDDEN: { data: ErrorData.optional() },
   NOT_FOUND: {},
   CONFLICT: {},
   BAD_REQUEST: { data: ErrorData.optional() },
@@ -67,6 +102,21 @@ export function errorKind(error: unknown): ErrorKind {
     default:
       return "badRequest";
   }
+}
+
+const errorData = (error: unknown) =>
+  error instanceof ORPCError ? ErrorData.safeParse(error.data).data : undefined;
+
+/** The standards a save was refused for: retired, or their set turned off, after the editor opened. */
+export function unavailableStandards(error: unknown): readonly string[] {
+  const data = errorData(error);
+  return data?.reason === "standardUnavailable" ? (data.ids ?? []) : [];
+}
+
+/** What a record holds now, from the server's refusal to save an older editor's form over it. */
+export function changedVersion(error: unknown): string | undefined {
+  const data = errorData(error);
+  return data?.reason === "recordChanged" ? data.version : undefined;
 }
 
 /**

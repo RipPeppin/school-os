@@ -1,7 +1,15 @@
 // The only file in this module that talks to the API (ADR 0002).
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
-import { useApi, type ApiCache } from "@school-os/contract/react";
-import { periodOn, type ApiClient } from "@school-os/contract";
+import { useApi, type ApiCache, readNow } from "@school-os/contract/react";
+import {
+  changedVersion,
+  type ErrorKind,
+  errorKind,
+  periodOn,
+  type ApiClient,
+} from "@school-os/contract";
+
+export { useClosedGrades } from "@school-os/contract/react";
 
 type SetResultInput = Parameters<ApiClient["gradebook"]["setResult"]>[0];
 
@@ -37,6 +45,11 @@ export function useStudentGrades(studentId: string) {
   return useQuery(api.gradebook.studentGrades.queryOptions({ input: { studentId } }));
 }
 
+export function useClassPage(studentId: string, sectionId: string) {
+  const api = useApi();
+  return useQuery(api.gradebook.classPage.queryOptions({ input: { studentId, sectionId } }));
+}
+
 export function useGradeTrend(studentId: string) {
   const api = useApi();
   return useQuery(api.gradebook.trend.queryOptions({ input: { studentId } }));
@@ -47,13 +60,17 @@ export function useTodo(studentId: string) {
   return useQuery(api.assignments.todo.queryOptions({ input: { studentId } }));
 }
 
-/** Saves one score, then refreshes the averages and the class overview. `onError` gets the score sent. */
-export function useSetResult({ onError }: { onError: (input: SetResultInput) => void }) {
+/** Saves one score, then refreshes the averages and the class overview. `onError` gets why, and the score sent. */
+export function useSetResult({
+  onError,
+}: {
+  onError: (kind: ErrorKind, input: SetResultInput) => void;
+}) {
   const api = useApi();
   const queryClient = useQueryClient();
   return useMutation(
     api.gradebook.setResult.mutationOptions({
-      onError: (_error, input) => onError(input),
+      onError: (error, input) => onError(errorKind(error), input),
       // A queued score resolves to undefined: refreshing now would show the server without it.
       onSuccess: (result) =>
         result &&
@@ -66,24 +83,51 @@ export function useSetResult({ onError }: { onError: (input: SetResultInput) => 
 }
 
 /** Sets or clears a student's final grade, then refreshes the gradebook. */
-export function useSetFinalGrade({ onError }: { onError: () => void }) {
+export function useSetFinalGrade({ onError }: { onError: (kind: ErrorKind) => void }) {
   const api = useApi();
   const queryClient = useQueryClient();
   return useMutation(
     api.gradebook.setFinalGrade.mutationOptions({
-      onError,
+      onError: (error) => onError(errorKind(error)),
       onSuccess: () => queryClient.invalidateQueries({ queryKey: api.gradebook.key() }),
     }),
   );
 }
 
-/** Saves a class's late and missing rules and drop-lowest counts, then refreshes every grade. */
+/** A class's grading rules, to change them. Asked afresh each time the editor opens. */
+export function useGradingRules(sectionId: string) {
+  const api = useApi();
+  return useQuery({
+    ...api.gradebook.gradingRules.queryOptions({ input: { sectionId } }),
+    gcTime: 0,
+  });
+}
+
+/** Saves a class's categories and rules, then refreshes every grade and the lists that offer the categories. */
 export function useSetGradingRules() {
   const api = useApi();
   const queryClient = useQueryClient();
   return useMutation(
     api.gradebook.setGradingRules.mutationOptions({
-      onSuccess: () => queryClient.invalidateQueries({ queryKey: api.gradebook.key() }),
+      // Before the refusal shows: what a save does to closed quarters may be what changed (issue 893).
+      onError: (error, { sectionId }) =>
+        changedVersion(error) === undefined
+          ? undefined
+          : queryClient.invalidateQueries({
+              queryKey: api.gradebook.gradingRules.key({ input: { sectionId } }),
+            }),
+      onSuccess: () => {
+        void queryClient.invalidateQueries({ queryKey: api.gradebook.key() });
+        void queryClient.invalidateQueries({ queryKey: api.assignments.key() });
+      },
     }),
   );
+}
+
+/** The class's rules as stored now. */
+export function useLoadGradingRules(sectionId: string) {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return () =>
+    readNow(queryClient, api.gradebook.gradingRules.queryOptions({ input: { sectionId } }));
 }

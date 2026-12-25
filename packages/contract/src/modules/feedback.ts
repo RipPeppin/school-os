@@ -1,5 +1,5 @@
 import * as z from "zod";
-import { api } from "../procedure.ts";
+import { api, postRead } from "../procedure.ts";
 import { IsoDateTime, SchoolScoped } from "../record.ts";
 import { Language, PersonId } from "../schemas.ts";
 import { ErrorRef } from "./incidents.ts";
@@ -48,7 +48,7 @@ export const feedbackProcedures = {
         .refine((f) => f.category !== "idea" || f.note.trim() !== "", { path: ["note"] }),
     )
     .output(z.object({ id: z.string() })),
-  list: api
+  list: postRead
     .route({
       method: "POST",
       path: "/feedback/list",

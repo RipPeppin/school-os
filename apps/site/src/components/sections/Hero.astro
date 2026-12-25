@@ -4,32 +4,34 @@ import { MeadowPetals } from "@school-os/ui/components/meadow";
 import { cn } from "@school-os/ui/lib/utils";
 import { site } from "@/data/site";
 
-const action = "h-11 px-5 text-base";
+const action = "min-h-11 h-auto max-w-full px-5 py-2 text-center text-base whitespace-normal";
 ---
 
-<section aria-labelledby="hero-title" class="relative isolate overflow-hidden">
+<section aria-labelledby="hero-title" class="relative isolate overflow-hidden wrap-anywhere">
   {/* Brand petals may bleed off an edge (brand/README.md). */}
   <MeadowPetals className="-end-28 -top-28 size-72 opacity-15 sm:-end-16 sm:opacity-10 sm:-top-20 sm:size-[28rem]" />
   <div class="mx-auto max-w-6xl px-5 pt-6 pb-6 sm:px-8 sm:pt-12 lg:pt-8 lg:pb-4">
     <h1
       id="hero-title"
-      class="max-w-4xl text-[2.75rem] leading-[1.02] tracking-[-0.035em] sm:text-7xl lg:text-8xl"
+      class="max-w-4xl text-[clamp(2.125rem,0.375rem+8.75vw,6rem)] leading-[1.02] tracking-[-0.035em]"
     >
-      One place, not five tools.
+      One place for the <span class="text-primary">whole school day.</span>
     </h1>
-    <p class="mt-5 max-w-[36rem] text-lg text-muted-foreground sm:mt-6 sm:text-xl">
-      Grades, attendance and messages for teachers, families and the office. Built for Islamic
-      schools too: English and Arabic, with Hifdh progress planned. Free,
-      open source and in alpha.
+    <p class="mt-5 max-w-[36rem] text-lg text-pretty text-muted-foreground sm:mt-6 sm:text-xl">
+      One login from morning attendance to checking grades after dinner. Free to run yourself
+      and designed for low-cost Chromebooks, phones and slow Wi-Fi.
     </p>
-    <div class="mt-7 flex flex-col gap-3 sm:flex-row">
-      <a href="#roles" class={cn(buttonVariants({ size: "lg" }), action)}>See how it works</a>
+    <div class="mt-7 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
+      <a href={site.demoUrl} class={cn(buttonVariants({ size: "lg" }), action)}>Try the demo</a>
       <a
-        href={site.helpUrl}
+        href="/how-it-works/"
         class={cn(buttonVariants({ variant: "outline", size: "lg" }), action, "bg-transparent")}
       >
-        Read the help
+        Walk through a school day
       </a>
     </div>
+    <p class="mt-3 text-sm text-muted-foreground">
+      Try the alpha with a made-up school. No sign-up. Nothing is sent.
+    </p>
   </div>
 </section>

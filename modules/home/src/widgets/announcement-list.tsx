@@ -1,10 +1,11 @@
+import { Link } from "@tanstack/react-router";
 import {
   type AnnouncementCard,
   canChangeAnnouncement,
   isStaffNotice,
   holds,
 } from "@school-os/contract";
-import { useState } from "react";
+import { useState, useId } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@school-os/ui/components/button";
 import {
@@ -19,6 +20,7 @@ import { ErrorText } from "@school-os/ui/components/error-text";
 import { toast } from "@school-os/ui/components/toast";
 import { gradeName, personName, relativeDay } from "@school-os/ui/lib/format";
 import { messageIcon } from "@school-os/ui/lib/icons";
+import { cn } from "@school-os/ui/lib/utils";
 
 import {
   useAnnouncementReaders,
@@ -27,8 +29,12 @@ import {
   useMe,
   useRemindAnnouncement,
   useStaffGroups,
+  useSavingAnnouncement,
 } from "../hooks.ts";
 import { AnnouncementDialog } from "./announcement-form.tsx";
+
+/** The staff notices marked read in this tab, so opening one again doesn't ask the server. */
+const marked = new Set<string>();
 
 /**
  * Newest first, cut to two lines. Each opens in full in a dialog, where its author can edit or
@@ -39,13 +45,21 @@ export function AnnouncementList({
   items,
   today,
   limit = 3,
+  full = false,
   showAudience = true,
+  quiet = false,
+  none,
 }: {
   items: AnnouncementCard[];
   today: string;
   limit?: number;
+  full?: boolean;
   /** Off inside a class, where every card is for that class. */
   showAudience?: boolean;
+  /** No card around each, for where other things come first. */
+  quiet?: boolean;
+  /** What to say when there are none, if not the usual words. */
+  none?: string;
 }) {
   const { t } = useTranslation();
   const me = useMe();
@@ -55,6 +69,8 @@ export function AnnouncementList({
   const [editing, setEditing] = useState<AnnouncementCard | null>(null);
   const [confirming, setConfirming] = useState(false);
   const open = items.find((a) => a.id === openId) ?? null;
+  const saving = useSavingAnnouncement(open?.id);
+  const savingId = useId();
   const groups = useStaffGroups(
     open?.audience.scope === "staffGroup" &&
       holds(me.person, "postStaffChannel") &&
@@ -105,18 +121,33 @@ export function AnnouncementList({
     const shown = items.find((a) => a.id === id);
     // Opening a staff notice tells its sender this person has seen it (issue 470).
     // shortcut: reading it in the inbox or email marks nothing; mark from the inbox once it links here.
-    if (shown && isStaffNotice(shown.audience) && shown.authorId !== me.person.id)
-      markRead.mutate({ id: shown.id });
+    if (shown && isStaffNotice(shown.audience) && shown.authorId !== me.person.id) {
+      // Once per person and version: an edit clears read marks, so it is marked again (issue 613).
+      const mark = `${me.person.id} ${shown.id} ${shown.editedAt ?? ""}`;
+      if (!marked.has(mark)) {
+        marked.add(mark);
+        // mutateAsync, not mutate's onError, which is dropped once another notice is opened.
+        markRead.mutateAsync({ id: shown.id }).catch(() => marked.delete(mark));
+      }
+    }
     setOpenId(id);
     setConfirming(false);
     remove.reset();
   };
 
-  if (items.length === 0)
-    return <p className="text-sm text-muted-foreground">{t("announcements.none")}</p>;
+  // Never an early return: an open editor stays, with its text, when the last notice is deleted.
   return (
     <>
-      <ul className="flex flex-col gap-3">
+      {items.length === 0 && (
+        <p className="text-sm text-muted-foreground">{none ?? t("announcements.none")}</p>
+      )}
+      <ul
+        className={cn(
+          "flex flex-col",
+          quiet ? "divide-y border-y" : "gap-3",
+          items.length === 0 && "hidden",
+        )}
+      >
         {items.slice(0, limit).map((a) => {
           const Icon = a.urgent ? messageIcon.urgent : messageIcon.announcement;
           return (
@@ -124,7 +155,10 @@ export function AnnouncementList({
               <button
                 type="button"
                 onClick={() => show(a.id)}
-                className="flex w-full gap-3 rounded-xl border bg-card p-3 text-start outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring"
+                className={cn(
+                  "flex w-full gap-3 py-3 text-start outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring",
+                  quiet ? "px-1" : "rounded-xl border bg-card px-3",
+                )}
               >
                 <Icon
                   className={
@@ -139,7 +173,14 @@ export function AnnouncementList({
                     {a.urgent && <span className="sr-only">{t("announcements.urgent")}: </span>}
                     <bdi>{a.title}</bdi>
                   </span>
-                  <span dir="auto" className="line-clamp-2 text-sm text-muted-foreground">
+                  <span
+                    dir="auto"
+                    className={
+                      full
+                        ? "whitespace-pre-line text-sm"
+                        : "line-clamp-2 text-sm text-muted-foreground"
+                    }
+                  >
                     {a.body}
                   </span>
                   <bdi className="text-xs text-muted-foreground">{meta(a)}</bdi>
@@ -163,6 +204,15 @@ export function AnnouncementList({
               <p dir="auto" className="whitespace-pre-line">
                 {open.body}
               </p>
+              {open.audience.scope === "group" && open.groupName && (
+                <Link
+                  to="/groups/$groupId"
+                  params={{ groupId: open.audience.groupId }}
+                  className="self-start font-medium underline underline-offset-4"
+                >
+                  {t("announcements.openGroup", { group: open.groupName })}
+                </Link>
+              )}
               {isStaffNotice(open.audience) && mayChange && <ReadMarks id={open.id} />}
               {mayChange &&
                 (confirming ? (
@@ -195,8 +245,18 @@ export function AnnouncementList({
                     <Button variant="ghost" onClick={() => setConfirming(true)}>
                       {t("announcements.delete")}
                     </Button>
+                    {saving && (
+                      <p id={savingId} className="self-center text-sm text-muted-foreground">
+                        {t("announcements.saving")}
+                      </p>
+                    )}
+                    {/* Focusable while off, so it can be found and says why. */}
                     <Button
                       variant="outline"
+                      aria-describedby={saving ? savingId : undefined}
+                      disabled={saving}
+                      focusableWhenDisabled
+                      className="aria-disabled:opacity-50"
                       onClick={() => {
                         setEditing(open);
                         show(null);

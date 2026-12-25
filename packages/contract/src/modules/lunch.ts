@@ -30,6 +30,8 @@ export const LunchWeek = z.object({
   options: z.array(LunchOption),
   /** Orders can be placed or changed now. */
   open: z.boolean(),
+  /** Only for people who manage lunch. Saving takes the one opened; `""` for a week not there yet. */
+  version: z.string().optional(),
 });
 
 export const SaveLunchWeek = LunchWeek.omit({ open: true, options: true }).extend({
@@ -41,11 +43,21 @@ export const SaveLunchWeek = LunchWeek.omit({ open: true, options: true }).exten
 export const LunchOrder = z.object({ personId: PersonId, date: z.iso.date(), optionId: Id });
 
 /** Someone the viewer orders for: themself as staff, or their child. */
-export const LunchEater = z.object({ personId: PersonId, name: z.string() });
+export const LunchEater = z.object({
+  personId: PersonId,
+  name: z.string(),
+  /** A child who is leaving: no lunch is ordered after this day. */
+  lastDay: z.iso.date().optional(),
+});
 
 /** An order with who it's for, for the office's totals and hand-out lists. */
 export const LunchListRow = LunchOrder.extend({
   name: z.string(),
+  /** The meal and its caterer as saved now, so a list never leans on an older menu copy. */
+  meal: z.string(),
+  caterer: z.string(),
+  /** The school's Arabic spelling, when it has one (ADR 0011). */
+  arabicName: z.string().optional(),
   /** Absent for staff. */
   gradeLevel: z.number().int().optional(),
 });
@@ -89,7 +101,7 @@ export const lunchProcedures = {
       method: "PUT",
       path: "/lunch/weeks",
       summary:
-        "Add or change a week's menu, deadline and late-order time. People who manage lunch only; CONFLICT when it overlaps another week or removes an option someone ordered",
+        "Add or change a week's menu, deadline and late-order time. People who manage lunch only; CONFLICT when it overlaps another week or removes an option someone ordered. With `version`, a save over newer changes is refused (recordChanged)",
     })
     .errors({ FORBIDDEN: {}, BAD_REQUEST: apiErrors.BAD_REQUEST, CONFLICT: {} })
     .input(SaveLunchWeek)

@@ -28,12 +28,9 @@ import { GroupsSection } from "./groups.tsx";
 import { RolesSection } from "./role-editor.tsx";
 import { AccessDetails, GiveRoleButton, StaffCard, type School } from "./staff-access.tsx";
 
-type PermissionEntry = Exclude<
-  Extract<AuditEntry, { action: (typeof PERMISSION_LOG_ACTIONS)[number] }>,
-  { action: "cover.granted" }
->;
+type PermissionEntry = Extract<AuditEntry, { action: (typeof PERMISSION_LOG_ACTIONS)[number] }>;
 const isPermissionEntry = (e: AuditEntry): e is PermissionEntry =>
-  e.action !== "cover.granted" && PERMISSION_LOG_ACTIONS.some((a) => a === e.action);
+  PERMISSION_LOG_ACTIONS.some((a) => a === e.action);
 
 /** Who holds which staff role (issue 380), and who is a teacher (issue 284). */
 export function PermissionsPage() {
@@ -200,7 +197,7 @@ function LogRow({
   school: School;
 }) {
   const { t } = useTranslation();
-  const { shortDate, time } = useFormat();
+  const { shortDate, coverDays, time } = useFormat();
   const { abilities, scope } = useRoleText();
   const list = (sets: AdminPermission[]) =>
     sets.length ? sets.map((s) => t(`roles.${s}`)).join(", ") : t("permissions.noSets");
@@ -243,6 +240,21 @@ function LogRow({
         return t("permissions.logDeletedGroup", { actor, group: entry.before.name });
       case "staffRole.deleted":
         return t("permissions.logDeletedRole", { actor, role: entry.roleName });
+      case "cover.granted":
+      case "cover.takenBack":
+        return t(
+          entry.action === "cover.granted"
+            ? "permissions.logGaveCover"
+            : "permissions.logTookCover",
+          {
+            actor,
+            subject,
+            course:
+              school.sections.find((s) => s.id === entry.sectionId)?.courseName ??
+              t("permissions.unknownClass"),
+            days: coverDays(entry),
+          },
+        );
       default:
         return entry satisfies never;
     }

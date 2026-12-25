@@ -115,7 +115,7 @@ test("a message is sent and comes back after a reload", async ({ page }) => {
   await compose.getByLabel("Message").fill(body);
   await compose.getByRole("button", { name: "Send" }).click();
   await expect(
-    page.getByRole("region", { name: "Notifications" }).getByText("Sent to 1 family"),
+    page.getByRole("region", { name: "Notifications" }).getByText("Sent in 1 conversation"),
   ).toBeVisible();
   await expect(page).toHaveURL(/[?&]c=/);
 
@@ -349,4 +349,17 @@ test("a teaching assistant takes attendance in their class and gets no grades or
   allowed.push(/Failed to load resource: the server responded with a status of 403/);
   await page.goto("/classes/section-37/attendance");
   await expect(main.getByRole("heading", { name: "Class not found" })).toBeVisible();
+});
+
+// A notice email links to one conversation (issue 790). Signing in again keeps it.
+test("signing in from a conversation link asks to come back to that conversation", async ({
+  page,
+}) => {
+  allowed.push(SIGNED_OUT_401);
+  await page.goto("/inbox?c=thread-journey&error=INVALID_TOKEN");
+  await page.getByLabel("Email address").fill("nobody@example.test");
+  const sent = page.waitForRequest("**/auth/sign-in/magic-link");
+  await page.getByRole("button", { name: "Email me a sign-in link" }).click();
+  expect((await sent).postDataJSON()).toMatchObject({ callbackURL: "/inbox?c=thread-journey" });
+  await expect(page.getByText("Check your email")).toBeVisible();
 });

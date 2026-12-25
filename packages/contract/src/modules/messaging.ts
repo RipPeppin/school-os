@@ -1,5 +1,5 @@
 import * as z from "zod";
-import { api, id } from "../procedure.ts";
+import { api, id, postRead } from "../procedure.ts";
 import { Id, IsoDateTime, SchoolScoped } from "../record.ts";
 import { Person, PersonId, Section, SectionId } from "../schemas.ts";
 
@@ -18,7 +18,7 @@ export const Thread = SchoolScoped.extend({
   /** The class it is about, if any. */
   sectionId: SectionId.optional(),
   messages: z.array(Message),
-  /** Last time each participant opened the thread. "" means they marked it unread. */
+  /** Last time each participant opened the thread; the fake school's data marks unread with "". */
   readAt: z.record(Id, IsoDateTime),
   /** Each person's own star and archive; nobody else sees them. */
   starredBy: z.array(Id).default([]),
@@ -32,24 +32,79 @@ const MessageBody = z.string().trim().min(1).max(5000);
 
 /** A thread as the signed-in person sees it: everyone in it, and their own read, star and archive. */
 export const ThreadWithPeople = Thread.omit({ starredBy: true, archivedBy: true }).extend({
+  /** Everyone ever in it, so earlier messages keep their writer; `participantIds` is who gets it now. */
   participants: z.array(Person),
+  /** The student the thread is about, and which participants are their guardians. */
+  about: Person.pick({ givenName: true, familyName: true, arabicName: true })
+    .extend({ guardianIds: z.array(PersonId) })
+    .optional(),
   /** The class's name, when the thread is about one. */
   sectionName: z.string().optional(),
   unread: z.boolean(),
   starred: z.boolean(),
   archived: z.boolean(),
+  hasOlder: z.boolean().optional(),
 });
 
 /** A class the signed-in person may write about. Families are reached through their child. */
 export const RecipientClass = z.object({
   section: Section.pick({ id: true, courseName: true }),
-  students: z.array(z.object({ student: Person, guardians: z.array(Person) })),
+  students: z.array(
+    z.object({
+      student: Person,
+      guardians: z.array(Person),
+      /** The student's other guardians, whom a message can't reach. Never why: they may have left. */
+      unreachable: z.array(
+        Person.pick({ id: true, givenName: true, familyName: true, arabicName: true }),
+      ),
+    }),
+  ),
 });
 
 export type ThreadWithPeople = z.infer<typeof ThreadWithPeople>;
+/** The inbox gets the latest message and a count for the whole thread. */
+const InboxThread = ThreadWithPeople.extend({ messageCount: z.int().positive() });
+export type InboxThread = z.infer<typeof InboxThread>;
 export type RecipientClass = z.infer<typeof RecipientClass>;
 
+const cursor = z.object({ id, sentAt: IsoDateTime });
+const inboxCursor = cursor.extend({ starred: z.boolean().optional() });
+export type MessageCursor = z.infer<typeof inboxCursor>;
+export const messageFolders = ["inbox", "unread", "starred", "sent", "archived"] as const;
+const inboxFilter = z.object({
+  before: inboxCursor.optional(),
+  phrase: z.string().trim().max(200).optional(),
+  folder: z.enum(messageFolders).optional(),
+  sectionId: SectionId.optional(),
+});
+export type MessageFilter = z.infer<typeof inboxFilter>;
+
 export const messagingProcedures = {
+  inbox: postRead
+    .route({
+      method: "POST",
+      path: "/me/threads/inbox",
+      summary:
+        "One page of my household conversations. Search the full history, including older messages.",
+    })
+    .input(inboxFilter)
+    .output(
+      z.object({
+        items: z.array(InboxThread),
+        next: inboxCursor.nullable(),
+        unread: z.int(),
+        classes: z.array(z.object({ id: SectionId, name: z.string() })),
+      }),
+    ),
+  history: postRead
+    .route({
+      method: "POST",
+      path: "/me/threads/{threadId}/history",
+      summary: "One page of messages in a household conversation I belong to.",
+    })
+    .errors({ NOT_FOUND: {} })
+    .input(z.object({ threadId: id, before: cursor.optional(), anchor: id.optional() }))
+    .output(ThreadWithPeople),
   threads: api
     .route({
       method: "GET",
@@ -64,20 +119,34 @@ export const messagingProcedures = {
       summary: "The classes the signed-in person may write about, each with its families",
     })
     .output(z.array(RecipientClass)),
+  groupRecipients: api
+    .route({
+      method: "GET",
+      path: "/groups/{groupId}/recipients",
+      summary:
+        "A group's families, for the person who runs it or manages groups and may write to every one of them; otherwise none, with `some` when a family is out of their reach (issue 962)",
+    })
+    .errors({ NOT_FOUND: {} })
+    .input(z.object({ groupId: id }))
+    .output(z.object({ students: RecipientClass.shape.students, some: z.boolean() })),
   start: api
     .route({
       method: "POST",
       path: "/threads",
       summary: "Start conversations: one per family, so families never see each other",
     })
-    .errors({ FORBIDDEN: {} })
+    .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
     .input(
-      z.object({
-        sectionId: SectionId,
-        studentIds: z.array(PersonId).min(1).max(100),
-        subject: z.string().trim().min(1).max(200),
-        body: MessageBody,
-      }),
+      z
+        .object({
+          /** The class written about, or instead the group whose families these are. */
+          sectionId: SectionId.optional(),
+          groupId: id.optional(),
+          studentIds: z.array(PersonId).min(1).max(100),
+          subject: z.string().trim().min(1).max(200),
+          body: MessageBody,
+        })
+        .refine((i) => !i.sectionId !== !i.groupId, "Name a class or a group."),
     )
     .output(z.array(ThreadWithPeople)),
   send: api
@@ -102,13 +171,19 @@ export const messagingProcedures = {
     )
     .output(ThreadWithPeople),
   /** Principal and Office open a thread they are not in, with a recorded reason (docs/privacy.md). */
-  oversee: api
+  oversee: postRead
     .route({
       method: "POST",
       path: "/threads/{threadId}/oversee",
       summary: "Open someone else's thread with a reason, which the audit log records",
     })
     .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
-    .input(z.object({ threadId: id, reason: z.string().trim().min(3).max(500) }))
+    .input(
+      z.object({
+        threadId: id,
+        reason: z.string().trim().min(3).max(500),
+        before: cursor.optional(),
+      }),
+    )
     .output(ThreadWithPeople),
 };

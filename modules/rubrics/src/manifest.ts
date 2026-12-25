@@ -9,11 +9,12 @@ export const manifest = {
   pages: [
     {
       path: "/classes/$sectionId/assignments/$assignmentId/rubric",
-      title: "Rubric",
       helpSlug: "rubrics",
     },
   ],
   nav: [],
+  commands: [],
+  records: {},
   permissions: ["rubrics.read", "rubrics.write"],
   events: { sends: [], receives: [] },
 } as const satisfies ModuleManifest;

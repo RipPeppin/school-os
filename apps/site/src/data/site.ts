@@ -8,8 +8,10 @@ export const site = {
     "school-os puts classes, grades, attendance, messages and the calendar in one place for teachers, families and the office. Free and open source.",
   repoUrl,
   discussionsUrl: `${repoUrl}/discussions`,
-  pilotUrl: `${repoUrl}/discussions/58`,
+  sponsorUrl: "https://github.com/sponsors/Today20092",
   helpUrl: "https://school-os-help.ayoub-abedrabbo.workers.dev/",
+  // The demo opens as the person in ?as= (apps/demo/src/host.ts); without one, as the teacher.
+  demoUrl: "https://school-os-demo.ayoub-abedrabbo.workers.dev/",
   licenseUrl: `${repoUrl}/blob/main/LICENSE`,
   roadmapUrl: `${docsUrl}/roadmap.md`,
   // The owner chose to publish this address (2026-12-15); the contact section shows it.
@@ -17,9 +19,9 @@ export const site = {
 } as const;
 
 export const nav = [
+  { label: "How it works", href: "/how-it-works/" },
   { label: "Features", href: "/features/" },
-  { label: "What's new", href: "/changes/" },
-  { label: "Privacy", href: "/privacy/" },
-  { label: "About", href: "/about/" },
+  { label: "Integrations", href: "/integrations/" },
+  { label: "Plans", href: "/plans/" },
   { label: "Help", href: site.helpUrl },
 ] as const;

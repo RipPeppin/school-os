@@ -32,7 +32,7 @@ describe("gradesCsv", () => {
     const csv = gradesCsv(
       {
         lineItems: [item],
-        students: [person("a", "Ann"), person("b", "Bo"), person("c", "Cy")],
+        students: [person("a", "Ann"), person("b", "Bo"), person("c", "Cy"), person("d", "Di")],
         results: [
           {
             ...base,
@@ -50,6 +50,16 @@ describe("gradesCsv", () => {
             status: "missing",
             score: null,
           },
+          // Came in after the quarter closed: it still counts as missing, and the file says so.
+          {
+            ...base,
+            id: "3",
+            lineItemId: "w1",
+            studentId: PersonId.parse("d"),
+            status: "missing",
+            handedInSince: true,
+            score: null,
+          },
         ],
         averages: { a: 90, b: 0, c: null },
         overrides: { b: 95 },
@@ -63,6 +73,7 @@ describe("gradesCsv", () => {
       '"a","Test","Ann","9","90","A"',
       '"b","Test","Bo","missing","95","A"',
       '"c","Test","Cy","","",""',
+      '"d","Test","Di","missing","",""',
     ]);
   });
 
@@ -130,5 +141,22 @@ describe("gradesCsv", () => {
       '"b","\'-2","\'+1","","",""',
       `"c","${long}","يُوسُفُ","","",""`,
     ]);
+  });
+
+  it("writes a row for those who left during the running quarter too", () => {
+    const csv = gradesCsv(
+      {
+        lineItems: [],
+        students: [person("a", "Amal")],
+        left: [person("b", "Badr")],
+        results: [],
+        averages: { a: 90, b: 80 },
+        overrides: {},
+        rules: { latePercentPerDay: 0, missingPercent: 0 },
+        dueDates: [],
+      },
+      () => null,
+    );
+    expect(csv).toContain("Badr");
   });
 });

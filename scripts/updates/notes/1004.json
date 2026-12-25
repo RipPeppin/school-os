@@ -1,0 +1,12 @@
+{
+  "date": "2026-12-24",
+  "kind": "improved",
+  "en": {
+    "title": "A warning before you save over an announcement or staff group",
+    "detail": "Staff editing an announcement or a staff group are now told if it changed after they opened it. They choose whether to keep their own version or load the other one."
+  },
+  "ar": {
+    "title": "تنبيه قبل الحفظ فوق إعلان أو مجموعة موظفين",
+    "detail": "يُنبَّه الآن الموظفون الذين يعدّلون إعلانًا أو مجموعة موظفين إذا تغيّر بعد فتحه، فيختارون إبقاء نسختهم أو تحميل النسخة الأخرى."
+  }
+}

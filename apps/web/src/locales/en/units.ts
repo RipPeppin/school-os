@@ -43,10 +43,16 @@ export const units = {
   pageBody: "Page",
   loading: "Loading…",
   saveFailed: "The unit wasn't saved. Try again.",
+  mineShows: "Yours isn't hidden, so students and parents will see this unit if you save yours.",
   delete: "Delete unit",
   confirmDelete: "Delete for good",
   cancel: "Cancel",
   save: "Save unit",
+  leftChild:
+    "{{name}} has left the school, so units are closed. Past grades and work are still here.",
+  leftSelf:
+    "You have left the school, so units are closed. Your past grades and work are still here.",
+  seeGrades: "See grades",
   syllabus: {
     title: "Syllabus",
     howTo:

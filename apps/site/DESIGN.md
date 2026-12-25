@@ -145,7 +145,7 @@ A warm, almost monochrome page: ink and paper, with one apricot accent. All valu
 
 ### Named Rules
 
-**The One Accent Rule.** Apricot is the only colour on the page. Use it for actions, links and at most one line per section. Status colours (red, amber, green, blue) mean status in the app; the site has no status, so it does not use them.
+**The One Accent Rule.** Apricot is the only colour on the page. Use it for actions, links and at most one line per section. Status colours (red, amber, green, blue) mean status in the app; the site has no status, so it does not use them. The one exception is an error in a form, which uses `destructive` with a message in words.
 
 **The Paper Rule.** The page is `bg-paper text-paper-foreground` on `body`. Sections never get their own background colour.
 
@@ -158,7 +158,7 @@ A warm, almost monochrome page: ink and paper, with one apricot accent. All valu
 
 ### Hierarchy
 
-- **Display** (700, 2.75rem on phones, 4.5rem from 40rem, 6rem from 64rem, line-height 1.02): the hero headline only. One per page.
+- **Display** (700, fluid from 2.125rem to 6rem, line-height 1.02) sets the hero headline. The second phrase uses apricot.
 - **Headline** (700, 1.875rem, 3rem from 40rem, line-height 1.25): each section's `h2`. Also the closing line of the problem section (1.875rem, 3rem from 40rem, in `primary`).
 - **Title** (700, 1.5rem): the role name under each screenshot. Rubik at 1.25–1.5rem, without tracking, also sets the crossed-out tool names and the stage names.
 - **Lead** (400, 1.125rem; 1.25rem in the hero from 40rem): the sentence under a heading, in muted ink, at most 36rem wide.
@@ -177,7 +177,7 @@ One centred column, 72rem wide at most, with 1.25rem gutters on phones and 2rem 
 
 The role screens break out of the column. They sit in a full-width row that scrolls sideways, with its first screen lined up with the column's edge. Each screen snaps into place. Under 48rem each screen is a phone shot about 17rem wide; from 48rem it is a desktop shot up to 60rem wide, so the next screen peeks in from the edge.
 
-Breakpoints are Tailwind's: 40rem, 48rem and 64rem. The main nav shows from 48rem; below that a native disclosure menu replaces it. All directions are logical (`ms-`, `pe-`, `start-`, `end-`), so the page can flip for Arabic later.
+The main nav needs 44rem inside the header. Below that a native disclosure menu replaces it. The homepage uses the width of `@container/page` in rem for diagrams, steps and the feature table so that enlarged text gets the narrow layout too. Below 22rem the diagrams show their text summaries. All directions are logical (`ms-`, `pe-`, `start-`, `end-`), so the page can flip for Arabic later.
 
 ## Elevation & Depth
 
@@ -217,9 +217,13 @@ All buttons and the theme switch are the app's own components from `@school-os/u
 
 ### Navigation
 
-- **Header:** the Meadow logo (light and dark files, never recoloured), the nav links from 48rem, and the theme switch. Nav links are 44px tall, 0.875rem at 500, with a hover wash.
-- **Phone:** a `<details>` menu button opens a floating panel with a hairline border, the menu lift shadow and full-width links. No JavaScript.
-- **Footer:** a hairline top rule, the licence sentence in muted ink, and 44px links that turn to ink on hover.
+- **Header:** the Meadow logo (light and dark files, never recoloured), the nav links and the theme switch. Nav links are 44px tall, 0.875rem at 500, with a hover wash.
+- **Phone:** a native `<details>` menu opens a scrollable panel below the header. It works without JavaScript. A small script closes it on Escape or when focus moves to another control.
+- **Footer:** a hairline top rule, the licence sentence in muted ink, and 44px links grouped for schools, project information and open source. Both menus underline the current page.
+
+### Form fields
+
+The app's `Input`, `Label` and `Textarea`, 44px tall, with the label above and a `muted-foreground` border, so the edge shows on paper. An error sits under its field. Plan prices use the ruled list, not cards.
 
 ### Ruled list
 

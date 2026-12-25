@@ -15,10 +15,27 @@ import {
   NoSuchKey,
   PutObjectCommand,
   S3Client,
+  S3ServiceException,
 } from "@aws-sdk/client-s3";
 
 type FileBody = { type: string; body: ReadableStream<Uint8Array> };
-type StoredFile = FileBody & { size: number };
+type StoredFile = FileBody & { size: number; contentRange?: string };
+type ByteRange = { first: string; last: string };
+
+/** Players seek with a single byte range. Ignore malformed or multipart requests. */
+export function requestedBytes(header: string | undefined): ByteRange | undefined {
+  const match = /^bytes=(\d{0,15})-(\d{0,15})$/i.exec(header ?? "");
+  return match && (match[1] || match[2])
+    ? { first: match[1] ?? "", last: match[2] ?? "" }
+    : undefined;
+}
+export class OutsideFile extends Error {
+  readonly size: number | undefined;
+  constructor(size?: number) {
+    super("Range outside file");
+    this.size = size;
+  }
+}
 
 export interface FileStorage {
   /**
@@ -27,7 +44,7 @@ export interface FileStorage {
    */
   put(schoolId: string, file: FileBody): Promise<{ key: string }>;
   /** The file, or undefined if this school has no file with this key (or the key is invalid). */
-  get(schoolId: string, key: string): Promise<StoredFile | undefined>;
+  get(schoolId: string, key: string, range?: ByteRange): Promise<StoredFile | undefined>;
   /** Every key this school has, for backup manifests; with `olderThan`, only files stored before it. */
   list(schoolId: string, olderThan?: Date): Promise<string[]>;
   /** Puts a backed-up file back under its own key (backups and restores only). */
@@ -46,10 +63,18 @@ const EXTENSIONS = new Map([
   ["image/png", ".png"],
   ["image/jpeg", ".jpg"],
   ["image/webp", ".webp"],
+  ["audio/webm", ".weba"],
+  ["audio/ogg", ".ogg"],
+  ["audio/mp4", ".m4a"],
+  ["audio/wav", ".wav"],
+  ["video/webm", ".webm"],
+  ["video/mp4", ".mp4"],
   ["text/csv", ".csv"],
   ["text/plain", ".txt"],
 ]);
 export const ALLOWED_TYPES: ReadonlySet<string> = new Set(EXTENSIONS.keys());
+export const matchesUploadType = (key: string, type: string) =>
+  EXTENSIONS.has(type) && key.endsWith(EXTENSIONS.get(type) ?? "");
 
 const bytes = (ascii: string) => Array.from(new TextEncoder().encode(ascii));
 const startsWith = (head: Uint8Array, signature: number[], at = 0) =>
@@ -63,6 +88,20 @@ export function sniff(head: Uint8Array, declared: string): string | undefined {
   if (startsWith(head, [0x89, ...bytes("PNG\r\n\x1a\n")])) return "image/png";
   if (startsWith(head, [0xff, 0xd8, 0xff])) return "image/jpeg";
   if (startsWith(head, bytes("RIFF")) && startsWith(head, bytes("WEBP"), 8)) return "image/webp";
+  if (startsWith(head, bytes("RIFF")) && startsWith(head, bytes("WAVE"), 8)) return "audio/wav";
+  if (startsWith(head, bytes("OggS")) && declared === "audio/ogg") return declared;
+  if (
+    (declared === "audio/webm" || declared === "video/webm") &&
+    startsWith(head, [0x1a, 0x45, 0xdf, 0xa3]) &&
+    new TextDecoder().decode(head.subarray(0, 64)).includes("webm")
+  )
+    return declared;
+  if (
+    (declared === "audio/mp4" || declared === "video/mp4") &&
+    head.length >= 16 &&
+    startsWith(head, bytes("ftyp"), 4)
+  )
+    return declared;
   // Text has no signature: take it as declared unless it holds binary (NUL) or markup.
   const text = declared === "text/csv" || declared === "text/plain";
   if (text && !head.includes(0) && !MARKUP.test(new TextDecoder().decode(head))) return declared;
@@ -103,7 +142,10 @@ async function verify(file: FileBody): Promise<FileBody> {
       },
       pull: async (c) => {
         const r = await reader.read();
-        if (r.done) return c.close();
+        if (r.done) {
+          c.close();
+          return;
+        }
         size += r.value.byteLength;
         if (size > MAX_FILE_BYTES) throw refuse("File is too large");
         if (text && r.value.includes(0)) throw refuse(`File content is not a ${file.type} file`);
@@ -125,12 +167,18 @@ function path(schoolId: string, key: string) {
 }
 
 /** A file read in chunks, as a web stream. */
-function fileStream(target: string): ReadableStream<Uint8Array> {
-  const chunks = createReadStream(target)[Symbol.asyncIterator]();
+function fileStream(
+  target: string,
+  range?: { start: number; end: number },
+): ReadableStream<Uint8Array> {
+  const chunks = createReadStream(target, range)[Symbol.asyncIterator]();
   return new ReadableStream<Uint8Array>({
     pull: async (c) => {
       const r = await chunks.next();
-      if (r.done) return c.close();
+      if (r.done) {
+        c.close();
+        return;
+      }
       if (r.value instanceof Uint8Array) c.enqueue(r.value);
     },
     cancel: async () => {
@@ -185,12 +233,22 @@ function diskStorage(root: string): FileStorage {
       await write(schoolId, key, checked);
       return { key };
     },
-    async get(schoolId, key) {
+    async get(schoolId, key, range) {
       if (!isKey(schoolId, key)) return undefined;
       const target = join(root, path(schoolId, key));
       try {
         const [info, type] = await Promise.all([stat(target), readFile(`${target}.type`, "utf8")]);
-        return { type, size: info.size, body: fileStream(target) };
+        const { size } = info;
+        if (!range) return { type, size, body: fileStream(target) };
+        const start = range.first ? Number(range.first) : Math.max(0, size - Number(range.last));
+        const end = range.first && range.last ? Math.min(size - 1, Number(range.last)) : size - 1;
+        if (start > end) throw new OutsideFile(size);
+        return {
+          type,
+          size: end - start + 1,
+          contentRange: `bytes ${start}-${end}/${size}`,
+          body: fileStream(target, { start, end }),
+        };
       } catch (error) {
         if (missing(error)) return undefined;
         throw error;
@@ -245,19 +303,26 @@ function s3Storage(bucket: string, client: S3Client): FileStorage {
       }
       return { key };
     },
-    async get(schoolId, key) {
+    async get(schoolId, key, range) {
       if (!isKey(schoolId, key)) return undefined;
       try {
         const out = await client.send(
-          new GetObjectCommand({ Bucket: bucket, Key: path(schoolId, key) }),
+          new GetObjectCommand({
+            Bucket: bucket,
+            Key: path(schoolId, key),
+            ...(range && { Range: `bytes=${range.first}-${range.last}` }),
+          }),
         );
         return {
           type: out.ContentType ?? "application/octet-stream",
           size: out.ContentLength ?? 0,
+          ...(out.ContentRange && { contentRange: out.ContentRange }),
           body: out.Body ? out.Body.transformToWebStream() : new ReadableStream(),
         };
       } catch (error) {
         if (error instanceof NoSuchKey) return undefined;
+        if (range && error instanceof S3ServiceException && error.$metadata.httpStatusCode === 416)
+          throw new OutsideFile();
         throw error;
       }
     },

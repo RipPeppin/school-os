@@ -49,12 +49,37 @@ Each school makes its own rules, and school-os follows them. These rules are sch
 - deadlines and times
 - which grades or roles take part
 - which kinds of things exist, such as drill kinds, group kinds and categories
+- what happens to past records, such as grades in a closed quarter (School settings, "Closed quarters")
 
 school-os comes with sensible defaults, so a new school can start without changing a setting. An admin can change each default later.
 
 Only rules for law, privacy and safety are fixed in the code. For example, a parent sees only their own children's records, and students under 13 cannot message other students ([Privacy rules](privacy.md)). When a rule is fixed, the docs say why.
 
-Before you write a rule into the code, ask: "Is this the school's choice?" If it is, add a setting or a permission with a default. Do not ask the project owner to decide it for every school.
+Before you write a rule into the code, ask: "Is this the school's choice?" If it is, add a setting or a permission with a default. Do not ask the project owner to decide it for every school, and do not stop to wait for an answer: pick a sensible default, build the setting, and tell the owner which default you chose. Ask the owner only when no default is sensible.
+
+### When schools work differently
+
+Ask these questions in order and stop at the first yes:
+
+1. **Is it about law, privacy or safety?** It is the same for every school.
+2. **Does the school not do this at all?** It turns that part off, and the part is gone for everyone there ([#836](https://github.com/Today20092/school-os/issues/836)).
+3. **Is it the same job with a different answer?** Make it a setting with a good default.
+4. **Is it the same goal with a different way of working?** Offer a few ready-made ways to choose from. Build a way only when a real school needs it.
+5. **Does only one school need it?** Keep it out of the main app. That school connects its own tool, or we wait until a second school asks.
+
+Lunch shows how this works. A school that orders from a caterer picks "Order ahead" and sets when ordering closes. A school with its own cafeteria picks "Menu only". A school without lunch turns Lunch off ([#830](https://github.com/Today20092/school-os/issues/830)).
+
+## Good defaults, then each person's own choice
+
+We can't know what every teacher, parent, student or office needs to see. So each screen that sums things up, such as Home, starts from a good default and can then be changed:
+
+1. school-os picks a sensible start.
+2. The school can change that start for each role, and can say what must always show.
+3. Each person can add, hide and move the parts for themselves, and go back to the school's start.
+
+People choose what a screen shows and in what order. How it looks and works stays the same everywhere ([When to use what](design-system.md)), so it stays easy to learn. Emergency alerts always show.
+
+Build such a screen from separate parts that each module supplies ([ADR 0005](adr/0005-small-core-everything-else-a-module.md)), so adding or removing one never means rebuilding the screen.
 
 ## Help everyone stay on track
 

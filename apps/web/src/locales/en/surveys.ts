@@ -1,10 +1,10 @@
 export const surveys = {
   title: "Surveys",
   description:
-    "Surveys from the school. Answers are anonymous: the school sees only totals, never who answered what.",
+    "Surveys from the school. Each one says whether it is anonymous or shows your name with your answers.",
   new: "New survey",
   newNote:
-    "Everyone you ask gets it in their inbox, by email and on their phone. Answers are anonymous, and results show once it closes.",
+    "Everyone you ask gets it in their inbox, by email and on their phone. Results show once it closes.",
   toAnswer: "For you to answer",
   noneToAnswer: "No surveys for you right now.",
   sent: "Surveys sent",
@@ -26,18 +26,45 @@ export const surveys = {
   keepOpen: "Keep it open",
   results: "Results",
   notSaved: "That wasn't saved. Please try again.",
-  anonymous:
-    "Your answers are anonymous: they are saved without your name, and the school sees only totals. Skip any question you like.",
+  names: "Names on answers",
+  anonymous: "Anonymous",
+  named: "Named",
+  yourNameShows: "Shows your name",
+  anonymousHelp:
+    "Answers are saved without names. You see totals and written answers, never who gave them.",
+  namedHelp:
+    "Results show each person's answers by name. People are told this before they answer. You can't change it once the survey is sent.",
+  noNamedStudents:
+    "The school keeps student surveys anonymous. The principal can change this in the school rules for surveys.",
+  namedNote:
+    "This survey is not anonymous: staff who read the results see your name with your answers. Skip any question you like.",
+  anonymousNote:
+    "Your answers are anonymous: staff see totals and written answers, never your name. Skip any question you like.",
   send: "Send answers",
   thanks: "Thank you. Your answers were sent.",
   already: "You have already answered this survey.",
+  outdated: "This page is out of date. Reload it, then answer again.",
   notSent: "Your answers weren't sent. Please try again.",
   resultsNote:
     "Counts from everyone who answered. A question fewer than {{min}} people answered is hidden, so nobody can be picked out.",
+  resultsNamed: "Everyone's answers by name. People were told their name would show.",
+  byName: "Answers by name",
+  nobody: "No one answered.",
+  printNamed: "Counts from everyone who answered. Names and written answers aren't printed.",
   stillOpen: "Results show once the survey closes.",
   tooFew: "Only {{answered}} answered. Results show when at least {{min}} people answer.",
   hidden: "Hidden: fewer than {{min}} people answered this question.",
   countPercent: "{{count}} · {{percent}}%",
+  downloadCsv: "Download CSV",
+  keptUntil: "Kept until {{date}}, then deleted. Download the counts to keep them.",
+  csvWritten: "Written answers aren't exported",
+  csvHidden: "Hidden: too few answered",
+  printAnswer: "Answer",
+  printCount: "People",
+  printPercent: "Share",
+  percent: "{{percent}}%",
+  printWritten_one: "{{count}} person wrote an answer. Written answers aren't printed.",
+  printWritten_other: "{{count}} people wrote an answer. Written answers aren't printed.",
   agree: {
     stronglyDisagree: "Strongly disagree",
     disagree: "Disagree",
@@ -71,4 +98,22 @@ export const surveys = {
   sentTo_other: "Sent to {{count}} people",
   checkForm:
     "Check the survey: the last day can't have passed, each choice question needs two choices, and someone must be in the group you picked.",
+  rules: {
+    title: "School rules for surveys",
+    description:
+      "These apply to every survey the school sends. Only the principal can change them.",
+    youngest: "Youngest grade students can be asked in",
+    anyGrade: "Any grade",
+    youngestHelp:
+      "Students in younger grades aren't asked. Their families still can be. A student with no grade isn't asked while this is set.",
+    youngestNote: "The school asks students from {{grade}} up.",
+    minGroup: "Smallest group results show for",
+    minGroupHelp:
+      "Results with fewer answers than this stay hidden. It can't be less than {{min}}. Surveys already sent keep the size they were sent with.",
+    namedStudents: "Allow named surveys of students",
+    namedStudentsHelp:
+      "While this is off, every student survey is anonymous. Surveys already sent don't change.",
+    save: "Save rules",
+    saved: "Rules saved.",
+  },
 };

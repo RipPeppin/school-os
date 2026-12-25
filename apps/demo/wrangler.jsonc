@@ -1,0 +1,8 @@
+// Static files only: no Worker script and no database. The demo runs in the visitor's browser.
+// Deploy with `pnpm --filter @school-os/demo run deploy`.
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "school-os-demo",
+  "compatibility_date": "2026-12-15",
+  "assets": { "directory": "./dist", "not_found_handling": "single-page-application" },
+}

@@ -58,7 +58,7 @@ pnpm server       # the server on port 3000
 pnpm --filter @school-os/web dev   # the app alone, passing API calls on to port 3000
 ```
 
-- `pnpm db:up` needs Docker. It is safe to run again: it starts the container if it is stopped and waits until it accepts connections. Every worktree and agent thread shares this one container; don't create your own on another port. Any PostgreSQL 16+ also works through `CONTROL_DATABASE_URL`.
+- `pnpm db:up` needs Docker. It is safe to run again: it starts the container if it is stopped and waits until it accepts connections. Every worktree and agent thread shares this one container; don't create your own on another port. It runs the image `compose.yaml` pins (PostgreSQL 19). If it says the container runs an older major version, remove it as it tells you and run it again; it holds only generated data. Another PostgreSQL 19 server also works through `CONTROL_DATABASE_URL`.
 - `pnpm db:migrate` creates the control database if it is missing, migrates it, then migrates every school database it lists. It is the one command for a clean database. `pnpm db:seed` runs the same migrations first.
 - Set `CONTROL_DATABASE_URL` for another database (default `postgres://postgres:postgres@localhost:5432/school_os_control`). The fake school's database is `school_os_fake` on the same server. Vite passes `/rpc`, `/auth`, `/files`, `/sign-in-methods`, `/api`, `/health` and the `/calendar/….ics` feeds on to `SERVER_URL` (default `http://localhost:3000`).
 - Settings come from environment variables, read once in `apps/server/src/config.ts`; add a new one there. The server counts as production unless `NODE_ENV` is `development` or `test`, so a forgotten variable fails closed. `pnpm server` sets `NODE_ENV=development` (from `apps/server/dev.env`), and Vitest sets `test`. In development `CLOCK_START` (an ISO time) starts the server's clock at that moment, so the fake school's records stay current; production ignores it. Development also skips the per-person request limit, since one person clicking around the fake school is all its traffic. Production refuses to start without `BETTER_AUTH_SECRET` (32 characters or more) and `SMTP_URL`.
@@ -68,13 +68,16 @@ pnpm --filter @school-os/web dev   # the app alone, passing API calls on to port
 - `apps/server/src/server.test.ts` and `communication.test.ts` pin what each person sees through snapshots in `apps/server/src/__snapshots__/`, recorded when the server still matched the old in-browser fake school. When a change to the seed or a procedure changes them on purpose, re-record with `pnpm vitest run <file> --update` and read the diff. Server suites that need PostgreSQL use `describePostgres` from `apps/server/src/testing.ts`: they run against `CONTROL_DATABASE_URL`, or against the `pnpm db:up` server when that is unset. If it doesn't answer, the whole run fails and asks you to run `pnpm db:up`. Without Docker, set `SKIP_DB_TESTS=1` to run only the other tests, and say so in your pull request; CI never skips them. Local runs use 4 test workers and longer time limits than CI, because other threads share the PC and its PostgreSQL. The control database is created if it is missing.
 - The screen tests in `apps/web/src/screens/` run the real server in the same process (`apps/web/src/testing/app.tsx`, on the `happy-dom-server` test environment that keeps Node's `fetch`), so they also need PostgreSQL and follow the same rule (`describeServer`).
 
-Every browser check runs on the real stack (`apps/web/playwright.config.ts`): it builds the app, seeds its own `school_os_e2e` and `school_os_e2e_control` databases (so it never wipes your dev school), and serves the build from `apps/server` on port 4291 with the clock at the fake school's day. Specs sign in with `apps/web/e2e/sign-in.ts`. Its projects are `desktop` and `phone` (`pnpm check:speed`), `layout` (`pnpm check:layout`), `journeys`, and `server` (`pnpm check:e2e:server`, `server*.e2e.ts`, which fail on any console error). It needs `pnpm db:up`; CI gives each e2e job its own PostgreSQL service.
+Every browser check runs on the real stack (`apps/web/playwright.config.ts`): it builds the app, seeds its own `school_os_e2e` and `school_os_e2e_control` databases (so it never wipes your dev school), adds a second school on `127.0.0.1` with only a Principal in it (`school_os_e2e_new`, for `journeys.new-school.e2e.ts`), and serves the build from `apps/server` on port 4291 with the clock at the fake school's day. Specs sign in with `apps/web/e2e/sign-in.ts`; `apps/web/e2e/people.ts` opens the app as several people at once, each on their own device. Its projects are `desktop` and `phone` (`pnpm check:speed`), `layout` (`pnpm check:layout`), `journeys` (`pnpm check:journeys`, `journeys*.e2e.ts`; a journey that changes who is on staff is tagged `@staffing` and runs after the rest in `journeys-staffing` (the run fails if an untagged one does), add `--no-deps` to run one alone), and `server` (`pnpm check:e2e:server`, `server*.e2e.ts`, which fail on any console error). It needs `pnpm db:up`; CI gives each e2e job its own PostgreSQL service.
 
 ## Load tests
+
+`pnpm check` runs the timed PostgreSQL suites one at a time after the rest of the tests. Database setup in a parallel suite can otherwise erase the timing signal for search and the 5,000-job burst. Run `pnpm exec vitest run --project timing` to repeat both with the same limits.
 
 `pnpm load` (`apps/server/load.ts`, issue 443) measures how one server holds up in a school day's busiest moments. It needs `pnpm db:up` and takes a few minutes. It seeds the fake school into its own `school_os_load` and `school_os_load_control` databases, adds four copies of each student to the same classes (290 students, so a class holds 30), then runs each scenario on a freshly started server in development mode:
 
 - **Classroom burst**: 30 signed-in students of one class open their home screen and the same assignment at the same moment.
+- **Palette search** sends 30 simultaneous name lookups, document searches and linked questions in Arabic and English. Staff and students share one school. This includes cold startup and queueing. The separate CI search quality test checks the 150 ms p95 budget for individual calls against the generated school and reports a warm eight-request burst.
 - **Morning rush**: 250 staff and students sign in over 30 seconds, and each opens their home screen.
 - **Outage reconnect**: every teacher's device comes back online at once and sends its queue in order (each class's attendance, a score for each student on one assignment, and a reply in a thread), with idempotency keys as the offline queue sends them. Then every change is sent again at once, as if every answer was lost. Each change must be saved once: no student marked twice, no result saved twice, one message per reply. Marks and scores replace themselves (a fixed mark ID, a unique result), so the message count is what tests the idempotency keys; the other two guard those constraints.
 
@@ -102,6 +105,39 @@ After issue 449, 2026-12-16, same PC, run back to back with the baseline code (b
 
 No call failed, and peak memory didn't change (server about 280 MiB). A CPU profile of the burst showed the server busy 60 to 90% of the time, building queries and parsing results, so a pool above 8 did no better: fewer queries per request is what helps next.
 
+After issue 696, requests that arrive together share their reads (`apps/server/src/db/share.ts`). Identical reads run once, and reads of one person's rows run as one query for everyone waiting. Nothing is cached: a query starts only after every caller it answers has asked, so nobody gets data older than their request. The burst went from about 2,250 queries to about 210, where one student's six calls alone take about 78. `query-count.test.ts` fails when either number grows.
+
+Measured 2026-12-20 on the same Windows PC, `pnpm load` run before, after, before, after (read p50 / p95; writes for the outage):
+
+| Scenario | Before | After |
+| --- | --- | --- |
+| Classroom burst (reads) | 903 / 969 ms, 946 / 1030 ms | 327 / 372 ms, 323 / 372 ms |
+| Morning rush (reads) | 21 / 29 ms, 22 / 30 ms | 21 / 30 ms, 21 / 30 ms |
+| Palette search (reads) | 169 / 330 ms, 149 / 300 ms | 122 / 278 ms, 122 / 278 ms |
+| Outage reconnect (writes) | 190 / 1802 ms, 150 / 895 ms | 118 / 671 ms, 130 / 750 ms |
+
+Most of what is left is the freshly started server itself: the same burst repeated on a warm server answered in 140 to 190 ms (p50), and 180 requests that touch no database took 200 ms on a cold server. When you add a read to a screen many people open at once, use `shared` or `batched`; the query must depend on nothing but their arguments.
+
+### Staff Hub load and access checks
+
+Run `pnpm db:up` and `pnpm load:staff`. The command seeds separate disposable databases, calls the authenticated procedures, and drops its databases on exit. Use `--small` for the first stage or `--roster` to exercise the largest directory with 10,000 posts. The full run adds 100, 1,000 and 5,000 learners to the demo school in stages. It includes three school years, 400 messages per topic, a mix of common and rare phrases, and one generated PDF reference per 250 messages. One fifth of the topics are outside the reader’s history window.
+
+Each stage checks that eight attempts to send the same post produce one copy, eight voters produce eight votes, older links enforce the history cutoff, and searching a caption finds its file while searching a storage key finds nothing. A second page of common results must move backwards without exposing a prior school year.
+
+On an idle host, `pnpm load:staff --budget` enforces local regression limits of 500 ms p95 per request, 1,500 ms p95 per eight-person burst and 128 KiB mean JSON per sample for this fixture. All runs check the process against 2 GiB. These limits allow headroom over the following Windows development run on 18 December 2026 with local PostgreSQL. They measure authenticated server work including JSON, without network transit, client rendering or file bytes.
+
+| Staff | Messages | Inbox | First unread | Old link | Rare search | Common search | Files | Send | 8 reconnects | 8 votes |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 27 | 10,000 | 29 | 29 | 29 | 26 | 31 | 25 | 33 | 83 | 104 |
+| 117 | 200,000 | 37 | 32 | 30 | 48 | 48 | 26 | 40 | 63 | 124 |
+| 517 | 2,000,000 | 43 | 33 | 34 | 87 | 76 | 31 | 48 | 137 | 231 |
+
+Values are milliseconds at p95. There are 16 samples for individual reads and sends, eight for searches, file listings and badges, four reconnect bursts and three vote bursts. With this few samples, p95 is the slowest observation. The largest directory averaged 96,012 bytes. Process RSS peaked at 239 MiB excluding PostgreSQL. Read badges took 100 ms at p95 at the largest size.
+
+The load check also measures eight requests to recheck a full page of 250 queued replies after the quoted posts have disappeared. Every request must flag all 250 missing sources without reporting a delivery. The same latency and response size limits apply.
+
+With two million messages, collecting every matching ID before limiting the page took 7,728 ms for the common phrase (four samples) and 694 ms for the rare phrase (eight). Limiting each authorised source before combining the results and indexing messages with files or polls removed that full result sort. Compare the same phrases and data sizes on the same host when changing the query.
+
 ## The fake school
 
 `packages/fake-data` builds Cedar Hill Academy, a small K–12 school, from a fixed seed, so every run has the same people. `pnpm db:seed`, `pnpm dev` and the tests load it into PostgreSQL; the app never imports it. The school's "today" is **Wednesday, December 9, 2026**, in quarter 2.
@@ -117,8 +153,8 @@ No call failed, and peak memory didn't change (server about 280 MiB). A CPU prof
 | Daniel Toure            | `staff-homeroom-4` | 4th grade teacher with a child in 4th grade                                  |
 | Khadija Abdullah-Rahman | `staff-principal`  | Principal                                                                    |
 | Dina Kamal              | `staff-office`     | Office                                                                       |
-| Samir Latif             | `staff-billing`    | Billing: no messages                                                         |
-| Huda Karim              | `staff-assistant`  | Teaching assistant in Math 7 only: no grades, no messages                    |
+| Samir Latif             | `staff-billing`    | Billing, Staff Hub access, no household messages                             |
+| Huda Karim              | `staff-assistant`  | Math 7 assistant, Staff Hub access, no grades or household messages          |
 
 To open the app as someone without the menu, add `?as=<id>` to the address, for example `http://localhost:5173/?as=staff-principal`. It does what choosing them in View as does, and the choice stays after you remove it. It works only in development; a real school's build ignores it.
 
@@ -127,6 +163,21 @@ Cedar Hill offers English and Arabic. Each school sets its `languages` and `defa
 The data has the hard cases: Arabic names, long names, a family with four children and a child with parents in two homes. Changes you make last until you restart `pnpm dev`.
 
 **Port in progress.** The data is moving to a new model (`packages/contract/src/schemas.ts`, `packages/fake-data/src/generate.ts`). Today every screen (home, messages, calendar, the class pages, gradebook, attendance, Grades and projects) follows the viewer through it.
+
+## The public demo
+
+`apps/demo` is the demo at <https://school-os-demo.ayoub-abedrabbo.workers.dev> ([#717](https://github.com/Today20092/school-os/issues/717)). Each visitor gets their own fake school, and all of it runs in their browser: no server, no cost per visitor, and nothing they type leaves their device.
+
+- The page (`src/demo.tsx`) shows the demo bar and the app, `apps/web`, in a frame. The frame's `fetch` goes to a worker (`src/worker.ts`) that runs `apps/server` as it is, on [PGlite](https://pglite.dev), PostgreSQL compiled for browsers. `src/server/` holds the browser stand-ins for `pg` and the Node modules the server imports. When the server starts to use another one, the demo's build or tests fail; add the stand-in there, not in the server.
+- `pnpm --filter @school-os/demo seed` makes the starting database, already migrated and seeded, so a visitor waits for a download of about 7 MB and no migration.
+- The clock always opens at the fake school's day. Changes are saved in the browser (IndexedDB) until "Start over", or until a deploy changes the migrations or the fake school.
+- Several tabs share one school: one tab runs it, and another takes over when that tab closes. They also share one signed-in person: picking another role in one tab reopens the others as that person.
+- `VITE_DEMO` marks the build. The app reads it only to hide its feedback buttons, whose notes nobody would read, and Sign out, because there is no sign-in page.
+- Links pick a person: `?as=<personId>` on any route.
+
+`pnpm --filter @school-os/demo test` builds it and runs its browser tests: a visitor's tasks in Chromium, a phone, Firefox and WebKit, and every route in the feature map in Chromium. They live in `apps/demo/e2e`, not in `apps/web/e2e`, because they need the demo's build. `.github/workflows/deploy-demo.yml` deploys it after every push to `main`.
+
+What doesn't work there: file uploads (refused with a message), opening attached files and calendar feed links, importing curriculum standards from a link (a file works), and live updates, which arrive by the app's regular refresh instead. Messages, emails and notifications are saved but never sent.
 
 ## How a screen gets its data
 

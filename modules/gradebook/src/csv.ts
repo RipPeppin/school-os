@@ -6,11 +6,13 @@ import {
   type Person,
   type Result,
 } from "@school-os/contract";
-import { toCsv } from "@school-os/ui/lib/csv";
+import { toCsv } from "@school-os/contract";
 
 type ClassGrades = {
   lineItems: LineItem[];
   students: Person[];
+  /** Left during the running period: they have grades to copy too (issue 947). */
+  left?: Person[] | undefined;
   results: Result[];
   averages: Record<string, number | null>;
   overrides: Record<string, number>;
@@ -42,7 +44,7 @@ export function gradesCsv(grades: ClassGrades, letter: (percent: number | null) 
       "percent",
       "letter",
     ],
-    ...grades.students.map((s) => {
+    ...[...grades.students, ...(grades.left ?? [])].map((s) => {
       const average = grades.overrides[s.id] ?? grades.averages[s.id] ?? null;
       return [
         s.id,

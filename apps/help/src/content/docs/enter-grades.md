@@ -18,9 +18,39 @@ The gradebook shows only work that is already due, with the newest first.
 
 ## Let students and parents see the scores
 
-Students and parents can't see the scores of a new assignment until you post them.
+Students and parents can't see the scores of a new assignment until you post them. Until then, its column in the gradebook says **Held from families**.
 
-1. In the grading view of the assignment, choose **Post scores**.
-2. To hide the scores again, choose **Hold scores**.
+1. In the gradebook, choose **Post scores** at the top of the column. It opens the assignment. You can also open it from **Assignments**.
+2. Check the scores, then choose **Post scores** there.
+3. To hide the scores again, choose **Hold scores**.
 
 You can still change a score after you post it.
+
+## Change the categories of a class
+
+A new class starts with the school's categories and weights, such as **Homework** and **Tests**.
+
+1. In the class, open **Gradebook** and choose **Grading rules**.
+2. Change a name or a weight, or choose **Add category**. The weights don't have to add up to 100%: each category counts for its share of the total.
+3. To remove a category, choose the bin beside it. If it has assignments, first edit each one and pick another category.
+4. Choose **Save rules**.
+
+A new weight can change your students' averages at once in the open quarter. Final grades you typed stay the same.
+
+If you can't change the categories, your school has turned this off. Ask the principal.
+
+## Grades in a closed quarter
+
+A quarter closes when its last day has passed. Finish its grades before then: enter the last scores, and post the ones you hold.
+
+After that, its scores and final grades are locked. The gradebook shows a lock on each one, and says who can correct it. At first that is the principal, and anyone the school picks. Ask them to:
+
+- correct a score, or mark it missing or excused
+- post scores you held
+- change the points, category or due date of the work, or add work to the quarter
+
+You can still change the title, instructions and files of the work. Your school can also let teachers correct their own closed quarters, or let no one: see [school settings](/school-settings/).
+
+A closed quarter also keeps the grading rules it had when it closed, unless your school chose otherwise. If its rules differ from today's, the gradebook shows them above the scores when you choose that quarter. A corrected score counts by those rules. New work can go only in a category the class had then.
+
+A student can still hand in work or take a quiz after the quarter closes. You see it with the time it came in, but the grade doesn't change until someone who can correct it enters a score.

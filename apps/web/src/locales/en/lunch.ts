@@ -12,6 +12,7 @@ export const lunch = {
   closedNow: "Ordering has closed for this week, so that change wasn't saved.",
   failed: "That didn't work. Try again.",
   noLunch: "No lunch",
+  lastDay: "Last day is {{day}}",
   weekTotal: "Week total: {{total}}",
   manage: {
     title: "Lunch menus and orders",
@@ -37,6 +38,8 @@ export const lunch = {
     addWeek: "Add week",
     save: "Save menu",
     saved: "Menu saved.",
+    mineNote:
+      "Lunches already ordered stay ordered. If yours removes or moves a meal someone ordered, it isn't saved.",
     conflict:
       "Not saved: this week shares a day with another week, or you removed or moved a meal someone already ordered.",
     badDay: "Not saved: every meal's day must be in this week.",
@@ -45,6 +48,10 @@ export const lunch = {
     noOrders: "No orders yet.",
     count: "Orders",
     handOut: "Hand-out list",
+    printTitle: "Lunch hand-out list",
+    printLoading: "Lunch orders are still loading. Wait a moment, then print again.",
+    printFailed:
+      "Some lunch orders didn't load, so nothing was printed. Try again on the page, then print.",
     group: "Grade",
     name: "Name",
     staff: "Staff",

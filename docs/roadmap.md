@@ -47,7 +47,7 @@ The last step of alpha. Agents check every task, not the owner: each feature has
 | 4 | `messaging`, `announcements` | Household conversations with audited, authorised oversight; notices to a class, grade or school, by email and push | Notices split between email and WhatsApp |
 | 5 | `calendar` | School and class calendars; a to-do list of due work; a calendar feed for Google Calendar | Nobody knows where to check for assignments and events |
 
-Also in the pilot: emergency text alerts to every parent; the privacy rules (who can see what, retention and deletion, photo consent, breach plan, no student data to AI vendors without a contract); translation-ready text and right-to-left layouts; the feedback button on every screen, the pilot school's logo and colours, the installable web app, mixed Arabic and English text, backups before each upgrade, and full data export.
+Also in the pilot: a small lesson plan on each class's Today tab ([#794](https://github.com/Today20092/school-os/issues/794)); emergency text alerts to every parent; the privacy rules (who can see what, retention and deletion, photo consent, breach plan, no student data to AI vendors without a contract); translation-ready text and right-to-left layouts; the feedback button on every screen, the pilot school's logo and colours, the installable web app, mixed Arabic and English text, backups before each upgrade, and full data export.
 
 **Rollout:** short workshops for pilot teachers and for pilot parents, covering sign-in, adding the app to the home screen and turning on alerts.
 
@@ -117,6 +117,7 @@ Also in 1.0: agent-ready actions through an MCP server, "ask about my class", bu
 
 - **Learning tools:** more LTI 1.3 tools, course and quiz import and export, question banks, discussions, standards-based grading, group assignments.
 - **Google and Microsoft:** Google Classroom sync, Google Calendar push, the `microsoft-365` module, other sign-in providers.
+- **Editing files in the app:** possibly, free open-source editors for documents, sheets and slides (the ArtCraft apps), if a trial passes ([#1014](https://github.com/Today20092/school-os/issues/1014)).
 - **Messages:** the `sms-whatsapp` module for ordinary texts and WhatsApp, and an optional Zulip connector. [Staff Hub](communications/README.md) is the planned built-in staff workspace.
 - **Attendance:** pickup and early dismissal notices, if the school wants them.
 - **Staff work:** the `projects` board, if it is decided (it may come in beta instead).

@@ -16,15 +16,17 @@ export type RoleSection = Pick<Section, "id" | "courseName" | "gradeLevel" | "ro
 export const ABILITY_AREAS = {
   students: ["viewStudents", "managePeople", "manageGroups", "grantCover"],
   attendance: ["takeAttendance", "keepRegister"],
-  work: ["viewAssignments", "viewWork", "changeGrades", "importGrades"],
+  work: ["viewAssignments", "viewWork", "changeGrades", "changeClosedGrades", "importGrades"],
   messages: [
     "startConversations",
     "overseeMessages",
+    "setNoContact",
     "readNotices",
     "sendAnnouncements",
     "postAllStaff",
     "postStaffChannel",
     "createStaffChannels",
+    "moderateStaffChat",
     "changeAnnouncements",
     "contributeToMemo",
     "reviewMemo",
@@ -43,6 +45,8 @@ export const ABILITY_AREAS = {
     "manageWebhooks",
     "manageLunch",
     "recordDrills",
+    "changeSchoolSettings",
+    "manageStandards",
   ],
 } as const satisfies Record<string, readonly Ability[]>;
 

@@ -1,0 +1,55 @@
+---
+import Section from "@/components/ui/Section.astro";
+import { dollars, plans } from "@/data/plans";
+
+// Hosted terms from #876. The current export has different limits (apps/server/src/exports.ts).
+const questions = [
+  {
+    question: "How do we switch from our current system?",
+    answer: "On the call, tell us what you use and what it can export. For example, school-os can import student lists from CSV files. Please leave student data out of your application.",
+  },
+  {
+    question: "What will we pay for hosting?",
+    answer: `We'll bill you yearly at ${dollars(plans.perStudentMonth)} per student per month, with a minimum of ${dollars(plans.minimumMonth)} a month. The price includes updates, backups and support.`,
+  },
+  {
+    question: "Will you train our staff?",
+    answer: `Yes. The one-time ${dollars(plans.setup)} fee covers setup, data import and staff training. We'll waive that fee for founding schools.`,
+  },
+  {
+    question: "How will we get help?",
+    answer: "Email us on school days and we'll reply within one business day. Call only if the whole school can't sign in.",
+  },
+  {
+    question: "Can we use our own web address?",
+    answer: "Yes. We'll give your school an address on our domain, or you can use your own.",
+  },
+  {
+    question: "Who will back up our data?",
+    answer: "We'll handle backups for schools we host. Each school will have its own database on a shared server in the US. If you run school-os yourself, you manage your own backups.",
+  },
+  {
+    question: "What can we export today?",
+    answer: "Staff with permission can download records such as class lists, grades and attendance. The download excludes uploaded files and sign-in keys. To include private messages, staff must give a reason.",
+  },
+  {
+    question: "What if we leave the hosting plan?",
+    answer: "You can leave at any time and take all your data. We won't refund the current year unless you leave in the first 60 days. We'll delete your data 60 days after you leave.",
+  },
+];
+---
+
+<Section id="faq" title="Questions about hosting" class="pt-0 sm:pt-0">
+  <div class="mt-8 divide-y border-y-2 border-paper-foreground">
+    {
+      questions.map(({ question, answer }) => (
+        <details>
+          <summary class="cursor-pointer py-4 font-heading text-lg font-bold focus-visible:outline-2 focus-visible:outline-ring sm:text-xl">
+            {question}
+          </summary>
+          <p class="max-w-[36rem] pb-5">{answer}</p>
+        </details>
+      ))
+    }
+  </div>
+</Section>

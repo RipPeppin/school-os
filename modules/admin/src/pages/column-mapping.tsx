@@ -58,7 +58,9 @@ export function guessMapping(kind: string, fields: TemplateField[], headers: str
     const column = find(last[f.name] ?? "") ?? find(f.name);
     if (column !== undefined) mapping[f.name] = column;
   }
-  return { mapping, complete: fields.every((f) => !f.required || f.name in mapping) };
+  // An empty file has no columns to match: it goes on, and the preview says that it is empty.
+  const complete = !headers.length || fields.every((f) => !f.required || f.name in mapping);
+  return { mapping, complete };
 }
 
 /** Step 3 of #22: say which column holds each field. The choice is remembered for next time. */

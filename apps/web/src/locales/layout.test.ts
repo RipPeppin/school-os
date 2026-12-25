@@ -12,6 +12,7 @@ import { shell as enShell } from "./en/shell.ts";
 const SHELL = [
   "common",
   "nav",
+  "navHint",
   "roles",
   "noAccess",
   "theme",
@@ -23,6 +24,7 @@ const SHELL = [
   "appError",
   "screenError",
   "queryError",
+  "print",
   "toast",
   "newVersion",
   "notFound",

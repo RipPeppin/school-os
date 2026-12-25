@@ -139,7 +139,7 @@ function ClassRow({
   return (
     <li
       className={cn(
-        "group/row relative flex items-center gap-3 p-3 transition-colors hover:bg-muted/50 sm:gap-4 sm:px-4",
+        "group/row relative flex items-center gap-3 p-3 transition-colors hover:bg-muted/50 sm:gap-4 sm:px-4 large-text:flex-wrap",
         marker === "now" && "bg-muted/40",
       )}
     >
@@ -157,8 +157,8 @@ function ClassRow({
           className: cn("size-4.5", tint[colour].text),
         })}
       </span>
-      <div className="flex min-w-0 flex-1 flex-col">
-        <div className="flex min-w-0 items-center gap-2">
+      <div className="flex min-w-0 flex-1 flex-col large-text:min-w-24">
+        <div className="flex min-w-0 items-center gap-2 large-text:flex-wrap">
           {!grades ? (
             <Link to="/classes/$sectionId" params={params} className={nameLink}>
               {s.courseName}
@@ -182,13 +182,13 @@ function ClassRow({
             </Badge>
           )}
         </div>
-        <span className="truncate text-sm text-muted-foreground">
+        <span className="truncate text-sm text-muted-foreground large-text:whitespace-normal">
           {gradeName(s.gradeLevel)} · {s.room} ·{" "}
           {t("classes.students", { count: s.studentIds.length })}
         </span>
       </div>
       {/* `relative` lifts the actions above the row's stretched link so they stay clickable. */}
-      <div className="relative flex shrink-0 items-center gap-1">
+      <div className="relative flex shrink-0 items-center gap-1 large-text:ms-auto">
         {register && takeNow ? (
           <Button size="sm" render={<Link to="/classes/$sectionId/attendance" params={params} />}>
             <classToolIcon.attendance data-icon="inline-start" aria-hidden="true" />
@@ -198,7 +198,7 @@ function ClassRow({
         ) : (
           taken && (
             <span className="me-1 hidden items-center gap-1 text-xs text-muted-foreground md:flex">
-              <statusIcon.success aria-hidden="true" className="size-3.5 text-success" />
+              <statusIcon.done aria-hidden="true" className="size-3.5 text-muted-foreground" />
               {t("classes.attendanceTaken")}
             </span>
           )
@@ -309,12 +309,12 @@ function ClassPreview({ section: s, colour }: { section: Section; colour: ClassC
                       className={cn(
                         "h-full",
                         [
-                          "bg-foreground",
-                          "bg-foreground/70",
-                          "bg-foreground/45",
-                          "bg-foreground/25",
-                          "bg-foreground/15",
-                        ][i] ?? "bg-foreground/10",
+                          "bg-muted-foreground",
+                          "bg-muted-foreground/70",
+                          "bg-muted-foreground/45",
+                          "bg-muted-foreground/25",
+                          "bg-muted-foreground/15",
+                        ][i] ?? "bg-muted-foreground/10",
                       )}
                       style={{ width: `${(d.count / total) * 100}%` }}
                     />

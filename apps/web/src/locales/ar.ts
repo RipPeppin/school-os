@@ -12,6 +12,7 @@ import { attendance } from "./ar/attendance.ts";
 import { announcements } from "./ar/announcements.ts";
 import { memo } from "./ar/memo.ts";
 import { messages } from "./ar/messages.ts";
+import { staffHub } from "./ar/staffHub.ts";
 import { projects } from "./ar/projects.ts";
 import { groups } from "./ar/groups.ts";
 import { importStrings } from "./ar/import.ts";
@@ -19,17 +20,22 @@ import { exports } from "./ar/exports.ts";
 import { cover } from "./ar/cover.ts";
 import { permissions } from "./ar/permissions.ts";
 import { feedbackList } from "./ar/feedbackList.ts";
+import { schoolSettings } from "./ar/schoolSettings.ts";
+import { standards } from "./ar/standards.ts";
 import { drills } from "./ar/drills.ts";
+import { form } from "./ar/form.ts";
 import { webhooks } from "./ar/webhooks.ts";
 import { alerts } from "./ar/alerts.ts";
 import { conferences } from "./ar/conferences.ts";
 import { editor } from "./ar/editor.ts";
 import { discussions } from "./ar/discussions.ts";
+import { saveProblem } from "./ar/saveProblem.ts";
 import { units } from "./ar/units.ts";
 import { rubrics } from "./ar/rubrics.ts";
 import { quizzes } from "./ar/quizzes.ts";
 import { surveys } from "./ar/surveys.ts";
 import { lunch } from "./ar/lunch.ts";
+import { students } from "./ar/students.ts";
 
 export const ar = {
   ...shell,
@@ -43,6 +49,7 @@ export const ar = {
   announcements,
   memo,
   messages,
+  staffHub,
   projects,
   groups,
   import: importStrings,
@@ -51,14 +58,19 @@ export const ar = {
   permissions,
   webhooks,
   feedbackList,
+  schoolSettings,
+  standards,
   drills,
+  form,
   alerts,
   conferences,
   editor,
   discussions,
+  saveProblem,
   units,
   rubrics,
   quizzes,
   surveys,
   lunch,
+  students,
 };

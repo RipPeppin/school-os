@@ -132,6 +132,10 @@ describePostgres("lunch orders on PostgreSQL", () => {
     const kid = list.find((r) => r.personId === DEMO.studentK5 && r.date === monday);
     expect(kid?.gradeLevel).toEqual(expect.any(Number));
     expect(list.find((r) => r.personId === DEMO.teacher)?.gradeLevel).toBeUndefined();
+    // Each row carries its meal as saved now, so a printout never names it from an older menu.
+    const [menu] = (await office.lunch.menus()).weeks;
+    const ordered = menu!.options.find((o) => o.id === kid!.optionId);
+    expect(kid).toMatchObject({ meal: ordered!.name, caterer: ordered!.caterer });
 
     const [week] = (await office.lunch.menus()).weeks;
     const withoutOrdered = { ...week!, options: week!.options.filter((o) => o.id !== "lunch-1-2") };
@@ -190,4 +194,12 @@ describePostgres("lunch orders on PostgreSQL", () => {
       await office.lunch.saveSettings({ orderers: ["families", "staff"] });
     }
   });
+
+  it("finishes more orders at once than the pool has connections (issue 745)", async () => {
+    const parent = as(DEMO.parent);
+    const orders = Array.from({ length: index.POOL_LIMITS.max + 4 }, () =>
+      code(parent.lunch.order({ personId: DEMO.studentK5, date: monday, optionId: "lunch-1-1" })),
+    );
+    expect(await Promise.all(orders)).toEqual(orders.map(() => "ok"));
+  }, 60_000);
 });

@@ -27,6 +27,7 @@ export function ClassSyllabusPage({ sectionId }: { sectionId: SectionId }) {
   const [editing, setEditing] = useState(false);
   return (
     <PageSection
+      mainAction
       title={t("classes.tabs.syllabus")}
       description={edits && t("units.syllabus.howTo")}
       className="max-w-3xl"

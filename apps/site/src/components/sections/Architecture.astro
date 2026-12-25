@@ -1,0 +1,78 @@
+---
+import { Database, Laptop, Server } from "lucide-react";
+import { inlineLink } from "@/components/ui/link";
+import Section from "@/components/ui/Section.astro";
+import Steps from "@/components/ui/Steps.astro";
+import { site } from "@/data/site";
+
+const moduleCount = Object.keys(import.meta.glob("../../../../../modules/*/package.json")).length;
+const attendance = [
+  {
+    title: "In the browser",
+    text: "A teacher marks one student absent and saves. The React app sends the class and its attendance marks to the server.",
+    icon: Laptop,
+  },
+  {
+    title: "On the server",
+    text: "The server checks the teacher’s role and whether they can take attendance for this class. A parent can only see their own children’s records.",
+    icon: Server,
+  },
+  {
+    title: "In the school’s database",
+    text: "The attendance module saves the register in PostgreSQL. Each school has its own database, even when several share a server.",
+    icon: Database,
+  },
+];
+const heading = "text-xl tracking-[-0.02em] sm:text-2xl";
+---
+
+<Section id="architecture" title="Where an attendance mark goes" class="pt-4 pb-0 sm:pt-4 sm:pb-0">
+  <figure class="mt-8">
+    <figcaption class="sr-only">
+      A teacher’s browser sends the register to the server, which checks access before writing
+      to that school’s database.
+    </figcaption>
+    <Steps steps={attendance} />
+  </figure>
+
+  <div class="mt-12 grid gap-x-10 gap-y-8 border-t-2 border-paper-foreground pt-6 md:grid-cols-2">
+    <div>
+      <h3 class={heading}>One core, separate modules</h3>
+      <p class="mt-2 max-w-xl">
+        Sign-in, people, roles and the audit log belong to the shared core. Attendance, grades
+        and messages are among the <a class={inlineLink} href={`${site.repoUrl}/tree/main/modules`}>{moduleCount} module packages</a>.
+        The menu shows what each person can use.
+        We plan to let schools switch individual modules on and off.
+      </p>
+    </div>
+    <div>
+      <h3 class={heading}>One API for the app and server</h3>
+      <p class="mt-2 max-w-xl">
+        The React app and the Node.js server both use TypeScript. That helps developers catch
+        mismatched fields before release.
+        The same <a class={inlineLink} href={`${site.repoUrl}/tree/main/packages/contract`}>API contract</a> defines
+        the app’s oRPC calls and the REST API. Contributors can generate an OpenAPI
+        description with <code>pnpm openapi</code>. Access keys for outside tools are planned.
+      </p>
+    </div>
+    <div>
+      <h3 class={heading}>The school owns its records</h3>
+      <p class="mt-2 max-w-xl">
+        The principal can export class lists in OneRoster 1.2 format. Teachers can download
+        grades as a separate CSV file from the class gradebook.
+        The <a class={inlineLink} href={`${site.repoUrl}/blob/main/docs/admin-cli.md`}>admin tools</a> can
+        export a whole school, back up records and uploads, and restore them. The upgrade
+        command takes a backup first.
+      </p>
+    </div>
+    <div>
+      <h3 class={heading}>Open source under AGPL-3.0</h3>
+      <p class="mt-2 max-w-xl">
+        You can <a class={inlineLink} href={site.repoUrl}>inspect the source</a>, change it and
+        host it yourself for free under the <a class={inlineLink} href={site.licenseUrl}>AGPL-3.0 licence</a>.
+        The <a class={inlineLink} href={`${site.repoUrl}/tree/main/docs/adr`}>architecture decisions</a> explain
+        why the project works this way.
+      </p>
+    </div>
+  </div>
+</Section>

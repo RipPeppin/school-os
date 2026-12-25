@@ -1,6 +1,7 @@
 name: CI
 
 on:
+  workflow_dispatch:
   pull_request:
   push:
     branches: [main]
@@ -13,22 +14,25 @@ concurrency:
   group: ci-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# A hang (a stalled download) fails at a job's timeout-minutes, not after GitHub's six hours (issue 900).
 jobs:
   # The required check: passes only when the test, browser and site jobs passed, so they can run side by side.
   # The image job stays outside it, as before this split.
   check:
     if: always()
-    needs: [test, e2e, e2e-server, screens, site]
+    needs: [test, e2e, e2e-server, screens, site, demo]
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped')
         run: exit 1
 
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     services:
       postgres:
-        image: postgres:18-alpine
+        image: postgres:19.0-alpine@sha256:6b82e2d3451fb17269ec8993e3aaad8e02f8d729c8c207a0a3cb83a3e938b6b8
         env:
           POSTGRES_PASSWORD: postgres
           # The server suites connect here to create their own databases, in any order.
@@ -46,7 +50,14 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm check
+      # Keep both sets of metrics in the log as well as the run summary. Vitest
+      # can hide successful test output, and a missing suite must fail this job.
+      - name: Check and report search quality
+        run: |
+          pnpm check
+          grep '^{"questions":' "$GITHUB_STEP_SUMMARY"
+          grep '^School search {' "$GITHUB_STEP_SUMMARY"
+          grep '^Concurrent school search ' "$GITHUB_STEP_SUMMARY"
       # Drift guards (#225): migration journals and pending migrations, the OpenAPI export, the help site's types.
       - run: pnpm check:db
       - run: pnpm openapi
@@ -57,13 +68,14 @@ jobs:
   # PostgreSQL seeded with the fake school (apps/web/playwright.config.ts).
   e2e:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         shard: [1, 2]
     services:
       postgres:
-        image: postgres:18-alpine
+        image: postgres:19.0-alpine@sha256:6b82e2d3451fb17269ec8993e3aaad8e02f8d729c8c207a0a3cb83a3e938b6b8
         env:
           POSTGRES_PASSWORD: postgres
           POSTGRES_DB: school_os_control
@@ -112,9 +124,10 @@ jobs:
   # files, feeds, sign-out.
   e2e-server:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     services:
       postgres:
-        image: postgres:18-alpine
+        image: postgres:19.0-alpine@sha256:6b82e2d3451fb17269ec8993e3aaad8e02f8d729c8c207a0a3cb83a3e938b6b8
         env:
           POSTGRES_PASSWORD: postgres
           POSTGRES_DB: school_os_control
@@ -147,9 +160,10 @@ jobs:
   # crash, a 5xx, the wrong person signed in, or a page with nothing below its header.
   screens:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     services:
       postgres:
-        image: postgres:18-alpine
+        image: postgres:19.0-alpine@sha256:6b82e2d3451fb17269ec8993e3aaad8e02f8d729c8c207a0a3cb83a3e938b6b8
         env:
           POSTGRES_PASSWORD: postgres
           POSTGRES_DB: school_os_control
@@ -183,6 +197,7 @@ jobs:
   # can stay in the required `check` without a paths filter (which would leave it pending).
   site:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
         with:
@@ -219,9 +234,49 @@ jobs:
       - if: steps.changes.outputs.site == 'true'
         run: pnpm --filter @school-os/site test
 
+  # The public demo (apps/demo): the whole app and server in the browser, in Chromium, Firefox and WebKit,
+  # and every feature-map route in Chromium. Always runs, because any app, server or module change is in it.
+  demo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - id: playwright
+        run: echo "version=$(pnpm --filter @school-os/demo exec playwright --version)" >> "$GITHUB_OUTPUT"
+      # Its own cache: the other jobs' holds only Chromium.
+      - uses: actions/cache@v6
+        id: browsers
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-demo-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+      - if: steps.browsers.outputs.cache-hit != 'true'
+        run: pnpm --filter @school-os/demo exec playwright install --with-deps chromium-headless-shell firefox webkit
+      - if: steps.browsers.outputs.cache-hit == 'true'
+        run: pnpm --filter @school-os/demo exec playwright install-deps chromium firefox webkit
+      - run: pnpm --filter @school-os/demo build
+      - run: pnpm --filter @school-os/demo exec playwright test --shard ${{ matrix.shard }}/3
+      # Traces of failed tests; the school is fake, so they hold no real data.
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: demo-test-results-${{ matrix.shard }}
+          path: apps/demo/test-results
+          retention-days: 7
+
   # Builds the Docker image and checks a full install end to end (docs/deploy.md).
   image:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
       - uses: docker/setup-buildx-action@v4

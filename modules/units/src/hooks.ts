@@ -1,7 +1,7 @@
 // The only file in this module that talks to the API (ADR 0002).
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { mayInClass } from "@school-os/contract";
-import { useApi } from "@school-os/contract/react";
+import { useApi, readNow } from "@school-os/contract/react";
 
 /** The viewer, the students they see (themself or their children) and the school's today. */
 export function useMe() {
@@ -49,7 +49,24 @@ function useRefresh() {
 
 export function useSaveUnit() {
   const api = useApi();
-  return useMutation(api.units.save.mutationOptions({ onSuccess: useRefresh() }));
+  const refresh = useRefresh();
+  // Refused, the unit may have changed or gone; unanswered, it may be saved. The list catches up.
+  return useMutation(
+    api.units.save.mutationOptions({ onSuccess: refresh, onError: () => void refresh() }),
+  );
+}
+
+/** The unit as it is now, for an editor whose save was refused; null once it is deleted. */
+export function useLoadUnit(sectionId: string) {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return async (id: string) => {
+    // It may link work this screen hasn't heard of.
+    void queryClient.invalidateQueries({ queryKey: api.assignments.list.key() });
+    void queryClient.invalidateQueries({ queryKey: api.discussions.list.key() });
+    const units = await readNow(queryClient, api.units.list.queryOptions({ input: { sectionId } }));
+    return units.find((u) => u.id === id) ?? null;
+  };
 }
 
 export function useMoveUnit() {

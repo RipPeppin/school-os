@@ -17,6 +17,7 @@ import {
   setFreshness,
 } from "@school-os/contract/react";
 import { Toaster, toast } from "@school-os/ui/components/toast";
+import { watchLargeText } from "@school-os/ui/lib/large-text";
 import { isChunkLoadError, RootErrorBoundary } from "./components/app-error.tsx";
 import { forgetViewerId, storedViewerId, storeViewerId, viewerFromUrl } from "./core/hooks.ts";
 import { offerReport, reportCrash } from "./lib/error-report.ts";
@@ -24,6 +25,7 @@ import { errorKind, retryQuery } from "@school-os/contract";
 import { changedBy, createServerClient, isSignedOut } from "./lib/api-client.ts";
 import { pendingChanges, sessionEnded, shownOnScreens, startOfflineQueue } from "./lib/device.ts";
 import { browserStorage } from "./lib/offline-queue.ts";
+import { queryCache } from "./lib/query-cache.ts";
 import i18n from "./lib/i18n.ts";
 import { createAppRouter } from "./router.tsx";
 
@@ -36,6 +38,7 @@ if (viewAs) storeViewerId(viewAs);
 // The Vite dev server opens as the fake school's demo teacher (DEMO.teacher) until View as picks another.
 const viewer = () => storedViewerId() ?? (import.meta.env.DEV ? "staff-math" : undefined);
 const queryClient = new QueryClient({
+  queryCache: queryCache(),
   mutationCache: new MutationCache({
     onError: (error, _input, _context, mutation) => offerReport(error, mutation.meta),
   }),
@@ -73,12 +76,16 @@ startOfflineQueue(queue);
 const router = createAppRouter({ api: createApiUtils(client), queryClient });
 // The server's file storage.
 const files = {
-  upload: async (file: File) => {
+  upload: async (file: File, options?: { staffHub: boolean; signal: AbortSignal }) => {
     // The body is the file itself, so the server can stream it instead of parsing a form.
     const res = await fetch("/files", {
       method: "POST",
       body: file,
-      headers: { "content-type": file.type || "application/octet-stream" },
+      headers: {
+        "content-type": file.type || "application/octet-stream",
+        ...(options?.staffHub && { "x-staff-hub": "1" }),
+      },
+      signal: options?.signal ?? null,
       credentials: "include",
     });
     const json: unknown = await res.json();
@@ -109,6 +116,8 @@ if (import.meta.env.PROD && "serviceWorker" in navigator)
     navigator.serviceWorker.register("/sw.js").catch(reportError);
   });
 
+watchLargeText();
+
 const root = document.getElementById("root");
 if (!root) throw new Error("index.html is missing #root");
 
@@ -126,7 +135,8 @@ createRoot(root, {
       <RootErrorBoundary>
         <ApiProvider client={client} files={files} pending={pendingChanges}>
           <QueryClientProvider client={queryClient}>
-            <Toaster>
+            {/* Leave room for the chat's reply controls without subscribing the app root to navigation. */}
+            <Toaster className="bottom-[min(calc(var(--phone-bar,0px)+var(--phone-dock,0px)+var(--reply-box,0px)+1rem),calc(100dvh-var(--toast-front-height,0px)-0.5rem))] [body:has([data-staff-hub])_&]:bottom-[calc(min(21rem,45dvh)+var(--phone-bar,0px))]">
               <RouterProvider router={router} />
             </Toaster>
           </QueryClientProvider>

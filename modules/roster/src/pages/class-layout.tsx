@@ -1,6 +1,6 @@
 import { errorKind, mayInClass, type SectionId } from "@school-os/contract";
 import { Link, Navigate, useMatches } from "@tanstack/react-router";
-import type { ReactNode } from "react";
+import { useCallback, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import {
   Breadcrumb,
@@ -48,6 +48,22 @@ export function ClassLayout({
   // The roster is refused to anyone who can't open this class, so it doubles as the access check.
   const roster = useRoster(sectionId);
   const section = sections.data?.find((s) => s.id === sectionId);
+  // "/classes/<id>/assignments/<item>" → assignments.
+  const [page = "home", item] = path.split("/").slice(3).filter(Boolean);
+  // On a phone the current tab can be off the end of the row. Scrolls only the row, at once, so the
+  // page stays put and nothing animates.
+  const showTab = useCallback(
+    (row: HTMLUListElement | null) => {
+      const tab = row?.querySelector(`[data-tab="${page}"]`)?.getBoundingClientRect();
+      if (!row || !tab) return;
+      const frame = row.getBoundingClientRect();
+      row.scrollBy({
+        left: tab.x + tab.width / 2 - frame.x - frame.width / 2,
+        behavior: "instant",
+      });
+    },
+    [page],
+  );
 
   if (sections.isPending || roster.isPending) {
     return (
@@ -58,11 +74,12 @@ export function ClassLayout({
     );
   }
   // A refusal means this class isn't the viewer's to open; an outage gets a retry, not "not found".
-  const outage = [sections, roster].find(
-    (q) => q.isError && !["notFound", "forbidden"].includes(errorKind(q.error)),
-  );
+  const refused = (q: typeof sections | typeof roster) =>
+    q.isError && ["notFound", "forbidden"].includes(errorKind(q.error));
+  // With the class already on screen, a failed refresh leaves its pages open, with what was typed.
+  const outage = [sections, roster].find((q) => q.isError && !q.data && !refused(q));
   if (outage) return <QueryError kind={errorKind(outage.error)} onRetry={outage.refetch} />;
-  if (!section || roster.isError) {
+  if (!section || refused(roster)) {
     return (
       <section aria-labelledby="class-missing" className="flex flex-col gap-2">
         <h1 id="class-missing" className="font-heading text-2xl font-bold">
@@ -78,8 +95,7 @@ export function ClassLayout({
 
   const params = { sectionId };
   const tabs = TABS.filter((tab) => mayInClass(me.person, section, tab.needs));
-  // "/classes/<id>/assignments/<item>" → assignments; one assignment's page shows students' work.
-  const [page = "home", item] = path.split("/").slice(3).filter(Boolean);
+  // One assignment's page shows students' work.
   const open =
     tabs.some((tab) => tab.key === page) && (!item || mayInClass(me.person, section, "viewWork"));
   // The class home shows grades, so without them the class opens on its people.
@@ -110,9 +126,12 @@ export function ClassLayout({
       />
       <nav aria-label={t("classes.sections", { course: section.courseName })}>
         {/* One row that scrolls sideways on phones. */}
-        <ul className="-mx-4 flex gap-1 overflow-x-auto border-b px-4 sm:mx-0 sm:px-0">
+        <ul
+          ref={showTab}
+          className="-mx-(--gutter,--spacing(4)) flex gap-1 overflow-x-auto border-b px-(--gutter,--spacing(4)) sm:mx-0 sm:px-0"
+        >
           {tabs.map((tab) => (
-            <li key={tab.key}>
+            <li key={tab.key} data-tab={tab.key}>
               <Link
                 to={tab.to}
                 params={params}

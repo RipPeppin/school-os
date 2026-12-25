@@ -20,9 +20,9 @@ export const rubricsProcedures = {
       method: "PUT",
       path: "/assignments/{assignmentId}/rubric",
       summary:
-        "Set an assignment's rubric; no criteria removes it. The assignment's points become the rubric's total",
+        "Set an assignment's rubric; no criteria removes it. The assignment's points become the rubric's total. With `version`, a save over newer changes is refused (recordChanged)",
     })
-    .errors({ FORBIDDEN: {}, NOT_FOUND: {}, BAD_REQUEST: apiErrors.BAD_REQUEST })
+    .errors({ FORBIDDEN: apiErrors.FORBIDDEN, NOT_FOUND: {}, BAD_REQUEST: apiErrors.BAD_REQUEST })
     .input(RubricDraft)
     .output(Rubric.nullable()),
   assess: api
@@ -31,7 +31,7 @@ export const rubricsProcedures = {
       path: "/assignments/{assignmentId}/rubric/{studentId}",
       summary: "Pick a student's level on each criterion. The score is set apart, by grading",
     })
-    .errors({ FORBIDDEN: {}, NOT_FOUND: {}, BAD_REQUEST: apiErrors.BAD_REQUEST })
+    .errors({ FORBIDDEN: apiErrors.FORBIDDEN, NOT_FOUND: {}, BAD_REQUEST: apiErrors.BAD_REQUEST })
     .input(z.object({ assignmentId: id, studentId: PersonId, picks: RubricPicks }))
     .output(RubricPicks),
 };

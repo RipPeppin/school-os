@@ -3,10 +3,23 @@
 // through the CSV import first; this file only enrols them. Re-running the same file changes nothing, and
 // a file with any problem writes nothing.
 import { randomUUID } from "node:crypto";
-import { AdminPermission, PersonId, SectionId, STARTER_ROLES } from "@school-os/contract";
+import {
+  AdminPermission,
+  CategoryShare,
+  PersonId,
+  sameCategoryName,
+  SectionId,
+  STARTER_ROLES,
+} from "@school-os/contract";
 import { eq } from "drizzle-orm";
 import * as z from "zod";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
+import {
+  addStandardCategories,
+  dropReopenedRules,
+  settleClosedRules,
+  lockedRules,
+} from "./gradebook.ts";
 
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "a date like 2026-09-01");
 const time = z
@@ -58,7 +71,12 @@ const SchoolSetup = z.strictObject({
         teachers: z.array(email).min(1),
         /** Weights are percentages of the grade and add up to 100; stored as fractions (0–1). */
         categories: z
-          .array(z.strictObject({ name, weight: z.number().positive().max(100) }))
+          .array(
+            z.strictObject({
+              name: CategoryShare.shape.name,
+              weight: z.number().positive().max(100),
+            }),
+          )
           .default([]),
         /** Students already in school-os (from the CSV import), matched by name and grade. */
         students: z
@@ -81,11 +99,6 @@ export class SetupProblems extends Error {
   }
 }
 
-const slug = (v: string) =>
-  v
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-|-$/g, "");
 const lower = (v: string) => v.trim().toLowerCase();
 
 /** Applies the file. Additive: people, classes and enrolments missing from the file stay as they are. */
@@ -120,6 +133,11 @@ export async function setupSchool(db: SchoolDb, schoolId: string, raw: unknown) 
         problems.push(
           `sections.${s.id}: category weights add up to ${total}; they must add up to 100.`,
         );
+      for (const [i, c] of s.categories.entries())
+        if (s.categories.findIndex((o) => sameCategoryName(o.name, c.name)) !== i)
+          problems.push(
+            `sections.${s.id}: category ${c.name} is listed more than once; capital letters don't make a different name.`,
+          );
       for (const e of s.teachers)
         if (
           !file.staff.some((x) => x.email === e && x.roles.includes("teacher")) &&
@@ -161,6 +179,7 @@ export async function setupSchool(db: SchoolDb, schoolId: string, raw: unknown) 
           target: t.gradingPeriod.id,
           set: { name: g.name, startsOn: g.startsOn, endsOn: g.endsOn },
         });
+    if (file.timeZone || file.gradingPeriods.length) await dropReopenedRules(tx);
 
     // The file names the starter roles; they need the admin role, and a role someone has stays as it is.
     const giveRoles = async (
@@ -204,7 +223,9 @@ export async function setupSchool(db: SchoolDb, schoolId: string, raw: unknown) 
           legacyPermissions: [],
           language: null,
           singleKeyShortcuts: true,
+          enterToSend: true,
           disabled: false,
+          leftOn: null,
           updatedAt: null,
           importedAt: null,
         });
@@ -238,6 +259,9 @@ export async function setupSchool(db: SchoolDb, schoolId: string, raw: unknown) 
       if (!existing) {
         await tx.insert(t.section).values({ id, schoolId, ...fields });
         report.sectionsAdded++;
+        // The school's standard categories, unless the file names the class's own.
+        if (s.categories.length === 0)
+          report.categoriesAdded += await addStandardCategories(tx, schoolId, [id]);
       } else if (
         JSON.stringify(fields) !==
         JSON.stringify({
@@ -285,16 +309,22 @@ export async function setupSchool(db: SchoolDb, schoolId: string, raw: unknown) 
         report.teachersAssigned += added.filter((m) => m.kind === "teacher").length;
         report.studentsEnrolled += added.filter((m) => m.kind === "student").length;
       }
-      const categories = await tx.select().from(t.category).where(eq(t.category.sectionId, id));
-      for (const c of s.categories) {
-        const known = categories.find((k) => lower(k.name) === lower(c.name));
+      if (s.categories.length === 0) continue;
+      const rules = await lockedRules(tx, id);
+      const { categories } = rules;
+      const knownAs = (wanted: string) => categories.find((k) => lower(k.name) === lower(wanted));
+      if (s.categories.some((c) => knownAs(c.name)?.weight !== c.weight / 100))
+        await settleClosedRules(tx, schoolId, id, rules);
+      for (const [i, c] of s.categories.entries()) {
+        const known = knownAs(c.name);
         if (!known) {
           await tx.insert(t.category).values({
-            id: `${s.id}-cat-${slug(c.name)}`,
+            id: `category-${randomUUID()}`,
             schoolId,
             sectionId: id,
             name: c.name,
             weight: c.weight / 100,
+            position: categories.length + i,
           });
           report.categoriesAdded++;
         } else if (known.weight !== c.weight / 100)

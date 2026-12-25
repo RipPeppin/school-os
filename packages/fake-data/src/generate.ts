@@ -42,12 +42,15 @@ import { SCHOOL_ID, TODAY, DEMO, Q2, addDays, schoolDays, at, school } from "./d
 import { buildEvents } from "./data/calendar.ts";
 import { buildConferenceSlots, type ConferenceSlotRecord } from "./data/conferences.ts";
 import { buildLunch, type LunchRecords } from "./data/lunch.ts";
+import { buildMemo, type MemoRecord } from "./data/memo.ts";
 import { buildDiscussions } from "./data/discussions.ts";
 import { resultFor } from "./data/gradebook.ts";
 import { buildThreads } from "./data/messaging.ts";
 import { projects } from "./data/projects.ts";
 import { staffLinks } from "./data/links.ts";
+import { buildStandards, buildStandardTags } from "./data/standards.ts";
 import { buildGroups } from "./data/groups.ts";
+import { buildStaffHub, type StaffHubRecords } from "./data/staff-hub.ts";
 import { buildQuiz } from "./data/quizzes.ts";
 import { buildRubrics } from "./data/rubrics.ts";
 import { buildSyllabi, buildUnits } from "./data/units.ts";
@@ -632,22 +635,32 @@ export function generateDataset(seed = 20261209): Dataset {
     [students[22]!.id, "absent", "Parent called: family trip"],
     [students[30]!.id, "tardy", undefined],
   ];
-  for (const s of students) {
-    const today = absentToday.find(([id]) => id === s.id);
-    attendance.push({
-      id: `att-${s.id}-${TODAY}`,
+  // Today has a row only where someone marked: the five above, and the demo teacher's first two
+  // classes, which she has taken.
+  const markToday = (studentId: PersonId) => {
+    const marked = absentToday.find(([id]) => id === studentId);
+    const record: AttendanceRecord = {
+      id: `att-${studentId}-${TODAY}`,
       schoolId: SCHOOL_ID,
-      studentId: s.id,
+      studentId,
       date: TODAY,
       sectionId: null,
-      status: today?.[1] ?? "present",
-      reason: today?.[2],
-    });
-  }
-  // The demo teacher has taken attendance in her first two classes today.
-  for (const section of sections.filter((s) => s.teacherIds.includes(DEMO.teacher)).slice(0, 2)) {
-    for (const studentId of section.studentIds) {
-      const daily = attendance.find((a) => a.studentId === studentId && a.date === TODAY)!;
+      status: marked?.[1] ?? "present",
+      reason: marked?.[2],
+    };
+    attendance.push(record);
+    return record;
+  };
+  for (const [studentId] of absentToday) markToday(PersonId.parse(studentId));
+  const taken = sections.filter((s) => s.teacherIds.includes(DEMO.teacher)).slice(0, 2);
+  for (const section of taken) {
+    // Not the student who moved away (below): they aren't on the first class's register any more.
+    for (const studentId of section === taken[0]
+      ? section.studentIds.slice(0, -1)
+      : section.studentIds) {
+      const daily =
+        attendance.find((a) => a.studentId === studentId && a.date === TODAY && !a.sectionId) ??
+        markToday(studentId);
       attendance.push({
         ...daily,
         id: `att-${studentId}-${section.id}-${TODAY}`,
@@ -699,6 +712,7 @@ export function generateDataset(seed = 20261209): Dataset {
     });
   const quiz = buildQuiz(sections, categories);
   lineItems.push(quiz.lineItem);
+  const units = buildUnits(sections, lineItems);
   const staffProjects = projects();
   const events = buildEvents(sections, lineItems, staffProjects);
 
@@ -745,16 +759,20 @@ export function generateDataset(seed = 20261209): Dataset {
     announcements,
     discussions,
     discussionReplies,
-    units: buildUnits(sections, lineItems),
+    units,
     syllabi: buildSyllabi(sections),
     quizzes: [quiz.quiz],
     rubrics: buildRubrics(sections),
     events,
     conferenceSlots: buildConferenceSlots(),
     lunch: buildLunch(),
+    memo: buildMemo(),
     projects: staffProjects,
     staffLinks: staffLinks(),
+    standardSets: buildStandards(),
+    standardTags: buildStandardTags(units),
     groups: buildGroups(people),
+    staffHub: buildStaffHub(),
     auditLog: [],
     finalGrades: [],
     gradingRules: {},
@@ -801,11 +819,17 @@ export type Dataset = {
   conferenceSlots: ConferenceSlotRecord[];
   /** Lunch menus and orders (issue 487). */
   lunch: LunchRecords;
+  /** The weekly memo's items (issue 857). */
+  memo: MemoRecord[];
   projects: Project[];
   /** Links on the staff home page (issue 486). */
   staffLinks: ReturnType<typeof staffLinks>;
+  standardSets: ReturnType<typeof buildStandards>;
+  /** The standards on a unit or an assignment, by its ID (issue 607). */
+  standardTags: ReturnType<typeof buildStandardTags>;
   /** Groups that aren't classes (issue 483). */
   groups: StudentGroup[];
+  staffHub: StaffHubRecords;
   /** Append-only (ADR 0007). */
   auditLog: AuditEntry[];
   /** A teacher's final grade for one student, class and grading period (issue 203). */

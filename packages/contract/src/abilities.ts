@@ -15,6 +15,8 @@ export const CLASS_ABILITIES = [
   "viewWork",
   /** Set and grade work. */
   "changeGrades",
+  /** Correct grades in a grading period that has closed, unless the school lets no one (issue 893). */
+  "changeClosedGrades",
   /** Post notices to families: a class, a grade or the school; school-wide holders may mark them urgent. */
   "sendAnnouncements",
   /** Start conversations with families. */
@@ -36,6 +38,8 @@ export const SCHOOL_ABILITIES = [
   "postStaffChannel",
   /** Make new Staff Hub channels. */
   "createStaffChannels",
+  /** Moderate joined channels and redact a reported message when also an independent reviewer. */
+  "moderateStaffChat",
   /** Change or remove notices other people posted. */
   "changeAnnouncements",
   /** Add items to the weekly memo, for review (issue 481). */
@@ -44,6 +48,8 @@ export const SCHOOL_ABILITIES = [
   "reviewMemo",
   /** Open other people's threads, with a recorded reason. */
   "overseeMessages",
+  /** Turn "No school contact" on or off for one guardian and one child (issue 789). */
+  "setNoContact",
   "grantCover",
   /** Add and import students, families, staff, classes and class lists. */
   "managePeople",
@@ -64,12 +70,16 @@ export const SCHOOL_ABILITIES = [
   "sendAlerts",
   /** Add and remove the links on the staff home page (issue 486). */
   "shareLinks",
-  /** Send anonymous surveys and read their counts (issue 484). */
+  /** Send surveys and read their results, with names for a named one (issues 484, 594). */
   "runSurveys",
   /** Lunch menus, deadlines, who may order, and the order lists (issue 487). */
   "manageLunch",
   /** Record safety drills and staff training, and read the log (issue 485). */
   "recordDrills",
+  /** The school's own settings, such as paper size and the confidentiality line on printouts (issue 672). */
+  "changeSchoolSettings",
+  /** Import curriculum standard sets, and turn them on or off (issue 606). */
+  "manageStandards",
 ] as const;
 
 export const Ability = z.enum([...CLASS_ABILITIES, ...SCHOOL_ABILITIES]);
@@ -95,6 +105,7 @@ export const STARTER_ROLES = {
       "postAllStaff",
       "keepRegister",
       "overseeMessages",
+      "setNoContact",
       "grantCover",
       "managePeople",
       "manageCalendar",
@@ -123,10 +134,13 @@ const NEEDS: Partial<Record<Ability, Ability>> = {
   viewAssignments: "viewStudents",
   viewWork: "viewAssignments",
   changeGrades: "viewWork",
+  changeClosedGrades: "changeGrades",
   startConversations: "viewStudents",
   keepRegister: "viewStudents",
   grantCover: "viewStudents",
   manageGroups: "viewStudents",
+  // It is set on the student's page, which only they open.
+  setNoContact: "managePeople",
 };
 
 /** These abilities and everything they need. */

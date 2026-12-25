@@ -12,6 +12,7 @@ import { Page, PageHeader } from "@school-os/ui/components/page";
 import { Skeleton } from "@school-os/ui/components/skeleton";
 import { ToggleGroup, ToggleGroupItem } from "@school-os/ui/components/toggle-group";
 import { tint } from "@school-os/ui/lib/tint";
+import { useScreenCommand } from "@school-os/ui/lib/shortcuts";
 import { cn } from "@school-os/ui/lib/utils";
 import {
   calendarKeys,
@@ -43,6 +44,7 @@ import {
   useCalendarSections,
   useMe,
 } from "../hooks.ts";
+import { newEventCommand } from "../manifest.ts";
 
 const TINTS: ClassColor[] = ["blue", "teal", "green", "amber", "rose", "violet"];
 
@@ -112,7 +114,8 @@ export function CalendarPage({
   };
   const cals: Cal[] = [
     ...(byChild
-      ? me.students.map((s) => ({ key: `student:${s.id}`, label: given(s) }))
+      ? // A child who left has no days coming (issue 947).
+        me.students.filter((s) => !s.left).map((s) => ({ key: `student:${s.id}`, label: given(s) }))
       : (sections.data ?? []).map((s) => ({ key: `section:${s.id}`, label: s.courseName }))
     ).map((c, i) => ({ ...c, bg: tinted(i).bg, border: tinted(i).border })),
     schoolCal,
@@ -129,8 +132,9 @@ export function CalendarPage({
     {
       key: "personal",
       label: t("calendar.calendars.personal"),
-      bg: "bg-foreground",
-      border: "border-foreground",
+      // Gray like the school's events, so its shape tells them apart: a hollow dot, a dashed edge.
+      bg: "border-2 border-muted-foreground bg-transparent",
+      border: "border-dashed border-muted-foreground",
     },
   ];
   const calByKey = new Map(cals.map((c) => [c.key, c]));
@@ -186,6 +190,8 @@ export function CalendarPage({
     onSelect: setSelected,
     onOpenOtherTeachers: setOpenOtherTeacherEvents,
   };
+
+  useScreenCommand(newEventCommand, () => setAdding(true));
 
   return (
     <Page>

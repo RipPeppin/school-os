@@ -14,7 +14,13 @@ import {
   schoolById,
 } from "./db/index.ts";
 import { tellHost } from "./feedback.ts";
+import { sendGroupMessages } from "./groups.ts";
+import { deliverDue } from "./staff-hub/scheduled.ts";
+import { indexAttachments } from "./attachment-text.ts";
+import { runMemo } from "./memo-schedule.ts";
+import { createStorage } from "./storage.ts";
 import { startJobs, type Jobs } from "./jobs.ts";
+import { purgeOldSurveys } from "./surveys.ts";
 import { devPrint, errorKind, log } from "./log.ts";
 import {
   type DeliveryJob,
@@ -80,8 +86,8 @@ const notifications = createNotifications({
           from: config.TWILIO_FROM,
         })
       : undefined,
-  signInLink: async (school, email) =>
-    signInLinkFor(school, email, publicOrigin((await schoolById(school.schoolId)).hostname)),
+  signInLink: async (school, email, path) =>
+    signInLinkFor(school, email, publicOrigin((await schoolById(school.schoolId)).hostname), path),
 });
 
 setNotifications(notifications, async (schoolId) => {
@@ -97,18 +103,26 @@ jobs = await startJobs(CONTROL_DATABASE_URL, {
 });
 
 // The outbox sweep: queues notices a crash or a queue outage left stored but unqueued, at start
-// and every five minutes.
+// and every five minutes. It also deletes surveys past their retention period.
 const RECOVER_EVERY_MS = 5 * 60_000;
+const fileStorage = createStorage();
+async function sweepSchool(id: string) {
+  const school = await schoolById(id);
+  const queued = await notifications.recover(school);
+  if (queued) log.warn("recovered unqueued notices", { schoolId: id, queued });
+  const purged = await purgeOldSurveys(school.db);
+  if (purged) log.info("deleted old surveys", { schoolId: id, purged });
+  await indexAttachments(fileStorage, school);
+}
 async function recoverNotices() {
   for (const { id } of await controlDb
     .select({ id: controlSchema.school.id })
     .from(controlSchema.school)) {
     try {
       // oxlint-disable-next-line no-await-in-loop -- one school at a time, so recovery doesn't open every pool at once
-      const queued = await notifications.recover(await schoolById(id));
-      if (queued) log.warn("recovered unqueued notices", { schoolId: id, queued });
+      await sweepSchool(id);
     } catch (error) {
-      log.error("notice recovery failed", { schoolId: id, error: errorKind(error) });
+      log.error("school sweep failed", { schoolId: id, error: errorKind(error) });
     }
   }
 }
@@ -118,6 +132,41 @@ const sweep = () =>
   );
 sweep();
 setInterval(sweep, RECOVER_EVERY_MS).unref();
+
+// A due send is claimed in the school database. Limit concurrent pools on multi-school hosts.
+async function deliverStaffMessages() {
+  for (const { id } of await controlDb
+    .select({ id: controlSchema.school.id })
+    .from(controlSchema.school)) {
+    try {
+      // oxlint-disable-next-line no-await-in-loop -- open only one school's pool at a time
+      await deliverDue(await schoolById(id));
+    } catch (error) {
+      log.error("scheduled message delivery failed", { schoolId: id, error: errorKind(error) });
+    }
+    try {
+      // The weekly memo goes out on the minute it is due, so it shares this short sweep.
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      await runMemo(await schoolById(id), notifications);
+    } catch (error) {
+      log.error("weekly memo sweep failed", { schoolId: id, error: errorKind(error) });
+    }
+    try {
+      // A new group member's family hears a couple of minutes after they were added.
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      await sendGroupMessages(await schoolById(id), notifications);
+    } catch (error) {
+      log.error("group message sweep failed", { schoolId: id, error: errorKind(error) });
+    }
+  }
+}
+const sweepStaff = () =>
+  void deliverStaffMessages().catch((error: unknown) =>
+    log.error("scheduled message sweep failed", { error: errorKind(error) }),
+  );
+sweepStaff();
+const staffTimer = setInterval(sweepStaff, 30_000);
+staffTimer.unref();
 // The built web app (the Docker image sets WEB_ROOT). Hashed assets cache for a year; every other
 // path that isn't a file gets index.html, so deep links load the app.
 if (config.WEB_ROOT) {
@@ -132,7 +181,7 @@ if (config.WEB_ROOT) {
   );
   app.use("*", serveStatic({ root }));
   app.get("*", (c, next) =>
-    /^\/(rpc|api|auth|files|calendar)\//.test(c.req.path)
+    /^\/((rpc|api|auth|files|calendar)\/|staff-hub\/events$)/.test(c.req.path)
       ? next()
       : serveStatic({
           root,
@@ -160,6 +209,7 @@ let stopping = false;
 async function shutdown(signal: string) {
   if (stopping) return;
   stopping = true;
+  clearInterval(staffTimer);
   log.info("school-os server stopping", { signal });
   startDraining();
   setTimeout(() => {

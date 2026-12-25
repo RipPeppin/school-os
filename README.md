@@ -1,4 +1,4 @@
-<h1 align="center"><img src="brand/media/readme.svg" width="1200" alt="school-os"></h1>
+<h1 align="center"><a href="https://school-os-site.ayoub-abedrabbo.workers.dev"><img src="brand/media/readme.svg" width="1200" alt="school-os"></a></h1>
 
 <p align="center"><strong>Classes, grades, attendance and family messages in one place.</strong><br>Free, open source and built for schools to run on their own servers.</p>
 
@@ -10,9 +10,12 @@
 
 <p align="center">
   <a href="https://github.com/Today20092/school-os/discussions/58"><b>Join the pilot</b></a> ·
+  <a href="https://school-os-demo.ayoub-abedrabbo.workers.dev"><b>Try the demo</b></a> ·
+  <a href="https://school-os-site.ayoub-abedrabbo.workers.dev">Website</a> ·
   <a href="https://github.com/Today20092/school-os/discussions/categories/ideas">Suggest a feature</a> ·
   <a href="docs/roadmap.md">Roadmap</a> ·
-  <a href="docs/features.md">Features</a> ·
+  <a href="https://school-os-site.ayoub-abedrabbo.workers.dev/features/">Features</a> ·
+  <a href="https://school-os-site.ayoub-abedrabbo.workers.dev/changes/">What's new</a> ·
   <a href="https://github.com/Today20092/school-os/issues/1">Decision map</a> ·
   <a href="brand/README.md">Brand kit</a>
 </p>
@@ -78,7 +81,7 @@ We started school-os because our local school uses outdated software, and the on
   <a href="docs/images/why-school-os.svg"><img src="docs/images/why-school-os.svg" width="1200" height="600" alt="Today, parents, students, teachers and the office each check up to four tools: School Pro, Google Classroom, Word and Excel files, email and WhatsApp. The goal is for everyone to sign in to one platform with a gradebook, attendance, messages, calendar, Hifdh tracking, report cards, billing and admissions."></a>
 </p>
 
-The paid platforms that do the whole job charge every year, per student or per staff member. school-os will be free.
+The paid platforms that do the whole job charge every year, per student or per staff member. school-os is free to run yourself, with every feature. If you want us to host it, the [Plans page](https://school-os-site.ayoub-abedrabbo.workers.dev/plans/) shows the price.
 
 ## What school-os will be
 

@@ -14,7 +14,7 @@ let owner = "";
 export function setDraftOwner(personId: string) {
   owner = personId;
 }
-const stored = (key: string) => `${PREFIX}${owner}:${key}`;
+const stored = (key: string, by = owner) => `${PREFIX}${by}:${key}`;
 
 // Storage can throw on any call (a full quota, a private window, blocked site data); a draft then
 // lives only in memory instead of breaking the keystroke.
@@ -30,9 +30,32 @@ function safely<T>(run: () => T): T | undefined {
 export const readDraft = (storage: DraftStorage | undefined, key: string) =>
   (owner && storage && safely(() => storage.getItem(stored(key)))) || "";
 
-export function saveDraft(storage: DraftStorage | undefined, key: string, text: string) {
-  if (!owner || !storage) return;
-  safely(() => (text ? storage.setItem(stored(key), text) : storage.removeItem(stored(key))));
+/** `by` names whose draft it is when an answer may arrive after View as has switched the person. */
+export function saveDraft(
+  storage: DraftStorage | undefined,
+  key: string,
+  text: string,
+  by = owner,
+) {
+  if (!by || !storage) return;
+  const name = stored(key, by);
+  safely(() => (text ? storage.setItem(name, text) : storage.removeItem(name)));
+}
+
+/** Return only keys belonging to the current person, without exposing another account's text. */
+export function draftKeys(storage: DraftStorage | undefined, prefix: string): string[] {
+  if (!owner || !storage) return [];
+  return (
+    safely(() => {
+      const result: string[] = [];
+      const start = stored(prefix);
+      for (let i = 0; i < storage.length; i++) {
+        const key = storage.key(i);
+        if (key?.startsWith(start)) result.push(key.slice(start.length - prefix.length));
+      }
+      return result;
+    }) ?? []
+  );
 }
 
 export function clearDrafts(storage: DraftStorage) {
@@ -68,4 +91,25 @@ export function useDraft(key: string, initial = "") {
   };
   const forget = () => saveDraft(deviceStorage(), key, "");
   return [text, set, forget] as const;
+}
+
+/**
+ * A form's draft as one value, so its parts are written and dropped together. `keep` also takes a
+ * function of what is stored now, for an answer that arrives after the form has closed.
+ */
+export function useKept<T extends object>(key: string, schema: { parse: (stored: unknown) => T }) {
+  const [text, setText] = useDraft(key);
+  const read = (json: string) => {
+    try {
+      return schema.parse(JSON.parse(json));
+    } catch {
+      return undefined;
+    }
+  };
+  const keep = (next: T | undefined | ((saved: T | undefined) => T | undefined)) =>
+    setText((saved) => {
+      const value = typeof next === "function" ? next(read(saved)) : next;
+      return value === undefined ? "" : JSON.stringify(value);
+    });
+  return [read(text), keep] as const;
 }

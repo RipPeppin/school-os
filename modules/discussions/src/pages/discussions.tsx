@@ -6,7 +6,7 @@ import { QueryError } from "@school-os/ui/components/query-error";
 import { PageHeader, PageSection } from "@school-os/ui/components/page";
 import { DiscussionList } from "../components/discussion-list.tsx";
 import { DiscussionThread } from "../components/discussion-thread.tsx";
-import { useMySections } from "../hooks.ts";
+import { useMe, useMySections } from "../hooks.ts";
 
 /** The class's Discussions tab: the list, or one discussion when `open` is set. */
 export function DiscussionsPage({
@@ -33,6 +33,19 @@ export function StudentDiscussionsPage({
 }) {
   const { t } = useTranslation();
   const sections = useMySections();
+  // Discussions are closed to a student who left, so say that instead of listing classes (issue 925).
+  if (useMe().data?.students[0]?.left)
+    return (
+      <div className="flex flex-col gap-8">
+        <PageHeader title={t("discussions.title")} />
+        <p className="text-muted-foreground">
+          {t("discussions.left")}{" "}
+          <Link to="/grades" className="underline underline-offset-4">
+            {t("discussions.seeGrades")}
+          </Link>
+        </p>
+      </div>
+    );
   if (!sections.data)
     return sections.isError ? (
       <QueryError kind={errorKind(sections.error)} onRetry={sections.refetch} />

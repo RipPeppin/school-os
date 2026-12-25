@@ -1,7 +1,16 @@
 // The only file in this module that talks to the API (ADR 0002).
-import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import {
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+  useSuspenseQuery,
+} from "@tanstack/react-query";
+import type { MessageCursor, MessageFilter } from "@school-os/contract";
 import { useApi, usePendingChanges } from "@school-os/contract/react";
 import { z } from "zod";
+
+export { useSetEnterToSend } from "@school-os/contract/react";
 
 /** Who is signed in. The shell has loaded it before any screen renders. */
 export function useMe() {
@@ -9,31 +18,67 @@ export function useMe() {
   return useSuspenseQuery(api.core.me.queryOptions()).data;
 }
 
-export function useThreads() {
-  const api = useApi();
-  return useQuery(api.messaging.threads.queryOptions());
-}
-
-/** Unread threads outside Archived: the number beside Messages in the menu. */
-export function useUnreadCount() {
-  const api = useApi();
-  return useQuery({
-    ...api.messaging.threads.queryOptions(),
-    select: (threads) => ({ count: threads.filter((t) => t.unread && !t.archived).length }),
+export function useThreads({
+  folder = "inbox",
+  phrase = "",
+  sectionId,
+}: Omit<MessageFilter, "before"> = {}) {
+  const api = useApi().messaging.inbox;
+  return useInfiniteQuery({
+    queryKey: [...api.key(), { folder, phrase, sectionId }],
+    initialPageParam: null as MessageCursor | null,
+    queryFn: ({ pageParam, signal }) =>
+      api.call({ folder, phrase, sectionId, before: pageParam ?? undefined }, { signal }),
+    getNextPageParam: (page) => page.next,
+    gcTime: 0,
   });
 }
 
-/** The classes the viewer may write about. Empty for parents, who reply only. */
+export function useThread(threadId?: string, anchor?: string) {
+  const api = useApi().messaging.history;
+  return useQuery({
+    ...api.queryOptions({ input: { threadId: threadId ?? "", ...(anchor && { anchor }) } }),
+    enabled: !!threadId,
+    retry: false,
+    gcTime: 0,
+  });
+}
+
+/** Each older exceptional read needs the same authorization and its own audit entry. */
+export function useEarlier(threadId: string, reason?: string) {
+  const api = useApi().messaging;
+  return useMutation({
+    mutationFn: (before: MessageCursor) =>
+      reason
+        ? api.oversee.call({ threadId, reason, before })
+        : api.history.call({ threadId, before }),
+  });
+}
+
+export function useUnreadCount() {
+  const q = useThreads();
+  const first = q.data?.pages[0];
+  return { ...q, data: first ? { count: first.unread } : undefined };
+}
+
 export function useRecipients() {
   const api = useApi();
   return useQuery(api.messaging.recipients.queryOptions());
+}
+
+/** A group's name and the families the viewer may write to from its page (issue 962). */
+export function useGroupFamilies(groupId: string) {
+  const api = useApi();
+  const group = useQuery(api.groups.get.queryOptions({ input: { id: groupId } }));
+  const families = useQuery(api.messaging.groupRecipients.queryOptions({ input: { groupId } }));
+  return { name: group.data?.groups[0]?.name, group, families };
 }
 
 /** Every change refreshes the thread list, so the menu count follows at once. */
 function useRefresh() {
   const api = useApi();
   const queryClient = useQueryClient();
-  return () => queryClient.invalidateQueries({ queryKey: api.messaging.threads.key() });
+  return () => queryClient.invalidateQueries({ queryKey: api.messaging.key() });
 }
 
 export function useStart() {
@@ -59,6 +104,10 @@ export function useSend({ onError }: { onError: (body: string) => void }) {
         // The saved thread shows at once, so the reply never vanishes while the list refreshes.
         queryClient.setQueryData(api.messaging.threads.queryKey(), (threads) =>
           threads?.map((t) => (t.id === thread.id ? thread : t)),
+        );
+        queryClient.setQueryData(
+          api.messaging.history.queryKey({ input: { threadId: thread.id } }),
+          thread,
         );
         await refresh();
       },

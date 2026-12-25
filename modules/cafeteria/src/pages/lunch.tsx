@@ -1,3 +1,4 @@
+import { useSourceTarget } from "@school-os/ui/lib/source-target";
 import { Link } from "@tanstack/react-router";
 import {
   errorKind,
@@ -13,6 +14,7 @@ import { ErrorText } from "@school-os/ui/components/error-text";
 import { Page, PageHeader, PageSection } from "@school-os/ui/components/page";
 import { QueryError } from "@school-os/ui/components/query-error";
 import { Skeleton } from "@school-os/ui/components/skeleton";
+import { longDate } from "@school-os/ui/lib/format";
 import { useLunch, useMe, useOrderLunch } from "../hooks.ts";
 import { byDay, useLunchFormat } from "../format.ts";
 
@@ -83,6 +85,7 @@ function WeekSection({
   const { t } = useTranslation();
   const fmt = useLunchFormat();
   const order = useOrderLunch();
+  const target = useSourceTarget();
   const days = [...byDay(week.options)].filter(([date]) => date >= today);
   const status = week.open
     ? week.reopenUntil && week.deadline < week.reopenUntil
@@ -91,7 +94,7 @@ function WeekSection({
     : t("lunch.closed");
 
   return (
-    <PageSection title={t("lunch.weekOf", { day: fmt.day(week.startsOn) })} description={status}>
+    <PageSection title={t("lunch.weekOf", { day: longDate(week.startsOn) })} description={status}>
       {order.isError && (
         <ErrorText>
           {t(errorKind(order.error) === "conflict" ? "lunch.closedNow" : "lunch.failed")}
@@ -100,6 +103,8 @@ function WeekSection({
       <div className="flex flex-col gap-6">
         {orderFor.map((eater) => {
           const mine = orders.filter((o) => o.personId === eater.personId);
+          const until = eater.lastDay;
+          const theirs = until ? days.filter(([date]) => date <= until) : days;
           const total = mine.reduce(
             (sum, o) => sum + (week.options.find((x) => x.id === o.optionId)?.priceCents ?? 0),
             0,
@@ -111,11 +116,13 @@ function WeekSection({
                   <bdi>{eater.name}</bdi>
                 </h3>
                 <p className="text-sm text-muted-foreground tabular-nums">
-                  {t("lunch.weekTotal", { total: fmt.price(total) })}
+                  {until && !theirs.length
+                    ? t("lunch.lastDay", { day: longDate(until) })
+                    : t("lunch.weekTotal", { total: fmt.price(total) })}
                 </p>
               </div>
               <div className="mt-3 flex flex-col gap-4">
-                {days.map(([date, options]) => {
+                {theirs.map(([date, options]) => {
                   const chosen = mine.find((o) => o.date === date)?.optionId ?? "";
                   const name = `lunch-${eater.personId}-${date}`;
                   const choices = [
@@ -127,7 +134,14 @@ function WeekSection({
                   ];
                   return (
                     <fieldset key={date} disabled={!week.open || order.isPending}>
-                      <legend className="text-sm font-medium">{fmt.day(date)}</legend>
+                      <legend
+                        // The first who still eats that day, so a search result has where to land.
+                        {...(eater === orderFor.find((e) => !e.lastDay || date <= e.lastDay) &&
+                          target("meal-" + date))}
+                        className="text-sm font-medium"
+                      >
+                        {longDate(date)}
+                      </legend>
                       <div className="mt-2 flex flex-wrap gap-x-5 gap-y-2">
                         {choices.map((c) => (
                           <label key={c.id} className="flex min-h-11 items-center gap-2 sm:min-h-0">

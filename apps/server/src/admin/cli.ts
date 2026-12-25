@@ -4,10 +4,11 @@ import { createHmac } from "node:crypto";
 import { parseArgs } from "node:util";
 import { eq, lt, sql } from "drizzle-orm";
 import { config } from "../config.ts";
-import { CONTROL_DATABASE_URL, controlDb, controlSchema } from "../db/index.ts";
+import { controlDb, controlSchema } from "../db/index.ts";
 import * as z from "zod";
 import { backup, restore } from "./backup.ts";
-import { AdminError, errorText } from "./context.ts";
+import { backupRun, backupStatus, restoreOffsite } from "./backup-routine.ts";
+import { AdminError, defaultDatabaseUrl, errorText } from "./context.ts";
 import {
   addSchool,
   doctor,
@@ -20,7 +21,7 @@ import {
   setup,
   upgrade,
 } from "./lifecycle.ts";
-import { addPrincipal, grantPrincipal, setPersonDisabled } from "./people.ts";
+import { addPrincipal, grantPrincipal, setLeavingDate, setPersonDisabled } from "./people.ts";
 
 type Values = Record<string, string | boolean | undefined>;
 const str = (v: Values, flag: string) => (typeof v[flag] === "string" ? v[flag] : undefined);
@@ -80,6 +81,32 @@ const COMMANDS: Record<
     summary: "Dump each school's data and file manifest to JSON.",
     example: "school-os backup --school oak --dir backups",
     run: (v) => backup({ school: str(v, "school"), dir: str(v, "dir") ?? "backups" }),
+  },
+  "backup-run": {
+    usage: "[--dir backups]",
+    summary:
+      "Do what backups need now: back up, copy off the server, test a restore, and email the host about problems.",
+    example: "school-os backup-run --dir /backups --json",
+    run: (v) => backupRun({ dir: str(v, "dir") ?? "backups" }),
+  },
+  "backup-status": {
+    usage: "[--dir backups]",
+    summary: "Say when backups last worked, and fail if anything is wrong with them.",
+    example: "school-os backup-status --dir /backups --json",
+    run: (v) => backupStatus({ dir: str(v, "dir") ?? "backups" }),
+    read: true,
+  },
+  "restore-offsite": {
+    usage: "[--school] [--snapshot latest] [--dir backups] --yes",
+    summary: "Bring schools back from the off-server copy, onto an empty server too.",
+    example: "school-os restore-offsite --dir /backups --yes",
+    run: (v) =>
+      restoreOffsite({
+        dir: str(v, "dir") ?? "backups",
+        school: str(v, "school"),
+        snapshot: str(v, "snapshot"),
+        yes: v["yes"] === true,
+      }),
   },
   export: {
     usage: "--school [--dir exports]",
@@ -172,9 +199,22 @@ const COMMANDS: Record<
         disabled: true,
       }),
   },
+  "admin set-leaving-date": {
+    usage: "--school --person --on --reason",
+    summary: "The day a student leaves: no news to them or through them from then (logged).",
+    example:
+      'school-os admin set-leaving-date --school oak --person p-1 --on 2027-06-30 --reason "moving"',
+    run: (v) =>
+      setLeavingDate({
+        school: need(v, "school"),
+        person: need(v, "person"),
+        on: need(v, "on"),
+        reason: need(v, "reason"),
+      }),
+  },
   "admin enable-person": {
     usage: "--school --person --reason",
-    summary: "Let a disabled person sign in again (logged).",
+    summary: "Let a person back: sign-in works again and a leaving date is cleared (logged).",
     example: 'school-os admin enable-person --school oak --person p-1 --reason "returned"',
     run: (v) =>
       setPersonDisabled({
@@ -199,13 +239,6 @@ ${Object.entries(COMMANDS)
 Every command finishes before it returns, so --wait is accepted and changes nothing.
 --idempotency-key: a retry with the same key prints the first run's result and runs nothing.
 Exit codes: 0 done, 1 failed (see reason), 2 bad usage.`;
-
-/** A school's own database on the control database's server, named after its ID. */
-function defaultDatabaseUrl(id: string) {
-  const url = new URL(CONTROL_DATABASE_URL);
-  url.pathname = `/school_os_${id.replaceAll("-", "_")}`;
-  return url.toString();
-}
 
 const StoredResult = z.looseObject({ message: z.string() });
 type Result = z.infer<typeof StoredResult>;
@@ -295,11 +328,13 @@ export async function main(argv: string[], print: (line: string) => void = conso
         school: { type: "string" },
         dir: { type: "string" },
         file: { type: "string" },
+        snapshot: { type: "string" },
         id: { type: "string" },
         hostname: { type: "string" },
         name: { type: "string" },
         "database-url": { type: "string" },
         person: { type: "string" },
+        on: { type: "string" },
         email: { type: "string" },
         "given-name": { type: "string" },
         "family-name": { type: "string" },

@@ -6,10 +6,10 @@ import {
   type Person,
   type PersonId,
 } from "@school-os/contract";
-import { and, desc, eq, inArray } from "drizzle-orm";
-import { can } from "./access.ts";
+import { and, desc, eq, inArray, ne, or, sql } from "drizzle-orm";
+import { can, closedByOffice, knowsAbsenceReason, knowsNoContact } from "./access.ts";
 import { inBatches, type SchoolDb } from "./db/index.ts";
-import { auditEntry } from "./db/school-schema.ts";
+import { auditEntry, messageThread } from "./db/school-schema.ts";
 
 type DistributiveOmit<T, K extends keyof never> = T extends unknown ? Omit<T, K> : never;
 export type NewAuditEntry = DistributiveOmit<AuditEntry, "id" | "at">;
@@ -62,10 +62,33 @@ export async function read(
 ): Promise<AuditEntry[]> {
   const scope = can.readAudit(viewer);
   if (scope === "none") return [];
-  return newest(db, scope === "all" ? undefined : viewer.id, actions);
+  return newest(db, scope === "all" ? undefined : viewer.id, actions, viewer);
 }
 
-async function newest(db: SchoolDb, actorId?: PersonId, actions?: readonly AuditEntry["action"][]) {
+/**
+ * SQL: the entries this person may know of (issue 789): "No school contact" only as access.ts allows,
+ * no other guardian's reason for the viewer's own child being away (issue 769), and none about opening a conversation it closes to them, whose reason can quote it.
+ */
+export const mayKnow = (viewer: AuditViewer) =>
+  and(
+    or(ne(auditEntry.action, "student.noContact"), knowsNoContact(viewer, auditEntry.subjectId)),
+    or(
+      ne(auditEntry.action, "absenceReason.given"),
+      knowsAbsenceReason(viewer.id, auditEntry.actorId, auditEntry.subjectId),
+    ),
+    or(
+      ne(auditEntry.action, "thread.opened"),
+      sql`not exists (select 1 from ${messageThread}
+        where ${messageThread.id} = ${auditEntry.subjectId} and ${closedByOffice(viewer.id)})`,
+    ),
+  );
+
+async function newest(
+  db: SchoolDb,
+  actorId?: PersonId,
+  actions?: readonly AuditEntry["action"][],
+  viewer?: AuditViewer,
+) {
   const rows = await db
     .select()
     .from(auditEntry)
@@ -73,6 +96,7 @@ async function newest(db: SchoolDb, actorId?: PersonId, actions?: readonly Audit
       and(
         actorId && eq(auditEntry.actorId, actorId),
         actions ? inArray(auditEntry.action, [...actions]) : undefined,
+        viewer && mayKnow(viewer),
       ),
     )
     .orderBy(desc(auditEntry.at), desc(auditEntry.id))
