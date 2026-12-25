@@ -6,11 +6,22 @@ Climb these steps in order. Each one is only useful when the one before it is a 
 
 ## Before you start
 
-`AGENTS.md` asks every agent to use a skill called `ux-intent` for anything people see. Install it once:
+A skill is a set of instructions that an agent loads when a task needs it. Install these once. The installer asks which agent you use.
 
 ```sh
-npx skills add Today20092/skills --skill ux-intent --global
+npx skills add Today20092/skills --skill ux-intent --skill web-ui-accessibility --global
+npx skills add t3dotgg/tstack --skill babysit-pr --skill modernize --skill leaving-pr-comments --global
 ```
+
+| Skill | Use it for |
+| --- | --- |
+| `ux-intent` | Anything people see. `AGENTS.md` asks every agent to use it. |
+| `web-ui-accessibility` | Screens that work with a keyboard, a phone and a screen reader. |
+| `modernize` | A pull request that fell behind `main`: should it still exist, and how do you update it? |
+| `babysit-pr` | Following a pull request until its checks pass and every review finding is answered. |
+| `leaving-pr-comments` | Comments your agent posts for you. The two skills above use it. |
+
+The rules in this repo win when a skill says something different.
 
 ## 1. Give it a clear task
 
