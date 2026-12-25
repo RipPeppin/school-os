@@ -583,7 +583,8 @@ export const Message = memo(function Message({
               </div>
             )}
             {!pending && !m.deleted && m.canReact && d.preferences.favorites.length > 0 && (
-              <fieldset
+              <div
+                role="group"
                 aria-label={t("favorites")}
                 className={cn(
                   "invisible absolute bottom-full z-10 flex w-max max-w-[min(15rem,65vw)] flex-wrap rounded-lg bg-popover p-0.5 text-popover-foreground shadow-md ring-1 ring-foreground/10 focus-within:visible [@media(hover:hover)]:group-hover/message:visible",
@@ -604,7 +605,7 @@ export const Message = memo(function Message({
                     {emoji}
                   </Button>
                 ))}
-              </fieldset>
+              </div>
             )}
           </div>
           <div
