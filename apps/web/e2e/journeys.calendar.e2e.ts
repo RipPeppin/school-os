@@ -337,13 +337,13 @@ test("an event's buttons and long words stay inside the pop-up, at any size", as
   await open(page, "/calendar");
   const mine = Sections.parse(await call(page, "calendar/sections"))[0];
   const long = "Journey-" + "unbroken".repeat(14);
-  const test = { kind: "exam", audience: { scope: "section", sectionId: mine?.id } };
+  const exam = { kind: "exam", audience: { scope: "section", sectionId: mine?.id } };
   const night = await shared(office, `${long}-night`, "2027-02-12", {
-    ...test,
+    ...exam,
     startsAt: "2027-02-12T20:00:00",
     endsAt: "2027-02-13T06:00:00",
   });
-  await shared(office, long, "2027-02-12", test);
+  await shared(office, long, "2027-02-12", exam);
   for (const [who, language] of [
     ["staff-office", "en"],
     ["staff-office", "ar"],
