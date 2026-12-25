@@ -10,7 +10,7 @@ import { QueryError } from "@school-os/ui/components/query-error";
 import { Skeleton } from "@school-os/ui/components/skeleton";
 import { Textarea } from "@school-os/ui/components/textarea";
 import { toast } from "@school-os/ui/components/toast";
-import { useDraft } from "@school-os/ui/lib/drafts";
+import { saveWithDraft, useDraft, useDraftReceipt } from "@school-os/ui/lib/drafts";
 import { isSendKey } from "@school-os/ui/lib/send-keys";
 import { statusIcon } from "@school-os/ui/lib/icons";
 import { useGroupFamilies, useStart } from "../hooks.ts";
@@ -58,6 +58,10 @@ export function Compose({
   const [filter, setFilter] = useState("");
   const [subject, setSubject] = useDraft("compose:subject");
   const [body, setBody] = useDraft("compose:body");
+  useDraftReceipt("compose:subject", () => {
+    setSubject("");
+    setBody("");
+  });
   const [errors, setErrors] = useState<Errors>({});
   const students =
     group?.students ?? classes.find((c) => c.section.id === sectionId)?.students ?? [];
@@ -89,22 +93,23 @@ export function Compose({
       document.getElementById(`compose-${firstError}`)?.focus();
       return;
     }
-    start.mutate(
-      {
-        ...(group ? { groupId: group.id } : { sectionId }),
-        studentIds: [...to],
-        subject,
-        body,
-      },
-      {
-        onSuccess: (threads) => {
-          setSubject("");
-          setBody("");
-          toast.add({ title: t("messages.started", { count: threads.length }) });
-          void navigate({ to: "/inbox", search: threads[0] ? { c: threads[0].id } : {} });
+    // The form shows a failed send from `start.isError`.
+    saveWithDraft({ "compose:subject": subject, "compose:body": body }, () =>
+      start.mutateAsync(
+        {
+          ...(group ? { groupId: group.id } : { sectionId }),
+          studentIds: [...to],
+          subject,
+          body,
         },
-      },
-    );
+        {
+          onSuccess: (threads) => {
+            toast.add({ title: t("messages.started", { count: threads.length }) });
+            void navigate({ to: "/inbox", search: threads[0] ? { c: threads[0].id } : {} });
+          },
+        },
+      ),
+    ).catch(() => {});
   };
 
   const terms = searchKey(filter).split(" ");

@@ -14,7 +14,7 @@ import { Textarea } from "@school-os/ui/components/textarea";
 import { toast } from "@school-os/ui/components/toast";
 import { AttachmentList, AttachmentsField } from "@school-os/ui/components/work-attachments";
 import { shortDate } from "@school-os/ui/lib/format";
-import { useDraft } from "@school-os/ui/lib/drafts";
+import { saveWithDraft, useDraft, useDraftReceipt } from "@school-os/ui/lib/drafts";
 
 import { QuizWork } from "@school-os/module-quizzes";
 import { RubricView } from "@school-os/module-rubrics";
@@ -167,7 +167,9 @@ function HandIn({ assignmentId, again }: { assignmentId: string; again: boolean 
   const submit = useSubmitWork();
   const files = useFiles();
   const id = useId();
-  const [text, setText] = useDraft(`hand-in:${assignmentId}`);
+  const draftKey = `hand-in:${assignmentId}`;
+  const [text, setText] = useDraft(draftKey);
+  useDraftReceipt(draftKey, () => setText(""));
   const [attachments, setAttachments] = useState<WorkAttachment[]>([]);
   const [empty, setEmpty] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -180,15 +182,21 @@ function HandIn({ assignmentId, again }: { assignmentId: string; again: boolean 
       return;
     }
     setEmpty(false);
-    submit.mutate(
-      { assignmentId, text, attachments },
-      {
-        onSuccess: () => {
-          toast.add({ title: t("work.sent"), type: "success" });
-          setText("");
-          setAttachments([]);
+    // The form shows a failed hand-in from `submit.isError`.
+    saveWithDraft({ [draftKey]: text }, () =>
+      submit.mutateAsync(
+        { assignmentId, text, attachments },
+        {
+          onSuccess: () => {
+            toast.add({ title: t("work.sent"), type: "success" });
+            // A file or link added while it was sending stays for the next hand-in.
+            setAttachments((now) => now.filter((a) => !attachments.includes(a)));
+          },
         },
-      },
+      ),
+    ).then(
+      ({ draftUnchanged }) => draftUnchanged && setText(""),
+      () => {},
     );
   };
 

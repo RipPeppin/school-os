@@ -1,0 +1,12 @@
+{
+  "date": "2026-12-24",
+  "kind": "fixed",
+  "en": {
+    "title": "Sent messages and work no longer come back as drafts",
+    "detail": "On a slow connection, you can leave a new message, handed-in work, a grade comment, a project comment or an import while it saves. Once it is saved, it no longer comes back as a draft, so it isn't sent twice. If a save fails, your text or choices stay."
+  },
+  "ar": {
+    "title": "لم تعد الرسائل والأعمال المرسلة تظهر كمسودات",
+    "detail": "عند بطء الاتصال، يمكنك مغادرة رسالة جديدة أو عمل تسلّمه أو تعليق على درجة أو تعليق على مشروع أو عملية استيراد أثناء الحفظ. وبعد الحفظ لا يعود كمسودة، فلا يُرسل مرتين. وإذا تعذّر الحفظ، يبقى نصك أو اختياراتك."
+  }
+}

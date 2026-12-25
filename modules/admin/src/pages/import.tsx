@@ -15,7 +15,7 @@ import { Button } from "@school-os/ui/components/button";
 import { Page, PageHeader, PageSection } from "@school-os/ui/components/page";
 import { QueryError } from "@school-os/ui/components/query-error";
 import { ToggleGroup, ToggleGroupItem } from "@school-os/ui/components/toggle-group";
-import { useDraft } from "@school-os/ui/lib/drafts";
+import { saveWithDraft, useDraft, useDraftReceipt } from "@school-os/ui/lib/drafts";
 import { statusIcon } from "@school-os/ui/lib/icons";
 import { DownloadIcon } from "lucide-react";
 
@@ -155,9 +155,16 @@ function StudentsImport() {
   }>();
   const [decisions, setDecisions] = useState<Record<string, Decision>>({});
   // The choices so far, kept on the device so an interrupted import can be resumed (#22).
-  const [saved, setSaved, forgetSaved] = useDraft("import-review");
+  const [saved, setSaved] = useDraft("import-review");
   const [file, setFile] = useState("");
   const [resumed, setResumed] = useState(0);
+  // Reopened while the import runs: its choices are used up, and what they would do has changed.
+  useDraftReceipt("import-review", () => {
+    setSaved("");
+    setDecisions({});
+    setResumed(0);
+    plan.reset();
+  });
 
   const start = (text: string, name?: string, columns: Mapping = {}) => {
     setToMap(undefined);
@@ -233,9 +240,12 @@ function StudentsImport() {
             plan.data?.uncertain.every((u) => decisions[u.id]) ? plan.data.changes : undefined
           }
           onImport={() =>
-            commit.mutate(
-              { csv, decisions, mapping, ...(fileName ? { fileName } : {}) },
-              { onSuccess: forgetSaved },
+            // The review shows a failed import from `commit.isError`.
+            void saveWithDraft({ "import-review": saved }, () =>
+              commit.mutateAsync({ csv, decisions, mapping, ...(fileName ? { fileName } : {}) }),
+            ).then(
+              ({ draftUnchanged }) => draftUnchanged && setSaved(""),
+              () => {},
             )
           }
           importing={commit.isPending}
