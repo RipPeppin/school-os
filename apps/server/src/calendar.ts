@@ -510,6 +510,46 @@ const personalTimes = ({
   allDay: !time,
 });
 
+/**
+ * A new event's ID, from the browser's ID and what it sends: the same again is the same event, and
+ * anything else a new one, so creating never changes an event that is there (issue 820).
+ */
+async function createdId(prefix: string, newId: string | undefined, content: readonly unknown[]) {
+  if (!newId) return `${prefix}-${crypto.randomUUID()}`;
+  const bytes = new TextEncoder().encode(JSON.stringify([newId, ...content]));
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+  const hex = Array.from(digest.slice(0, 12), (b) => b.toString(16).padStart(2, "0")).join("");
+  return `${prefix}-${hex}`;
+}
+
+/** A save sent again after its event was deleted must not bring it back, or pass for saved. */
+async function refuseDeleted(tx: SchoolDb, id: string) {
+  const gone = t.deletedCalendarEvent;
+  const [kept] = await tx.select({ id: gone.id }).from(gone).where(eq(gone.id, id));
+  if (kept) throw new ORPCError("BAD_REQUEST", { data: { reason: "deletedSince" } });
+}
+
+/** An end a change leaves out stays: as many days, and the same end time if it had one. */
+function keepEnd(
+  change: {
+    date: string;
+    time?: string | undefined;
+    endDate?: string | undefined;
+    endTime?: string | undefined;
+  },
+  before: EventRow,
+) {
+  const days = Date.parse(before.endsAt.slice(0, 10)) - Date.parse(before.startsAt.slice(0, 10));
+  const endDate =
+    change.endDate ?? new Date(Date.parse(change.date) + days).toISOString().slice(0, 10);
+  const had = !before.allDay && before.endsAt !== before.startsAt;
+  const endTime = change.endTime ?? (had ? before.endsAt.slice(11, 16) : undefined);
+  // A start moved past the old end time ends where it starts.
+  const passed =
+    change.time && endTime && `${endDate}T${endTime}` < `${change.date}T${change.time}`;
+  return { ...change, endDate, endTime: passed ? change.time : endTime };
+}
+
 export const calendar = {
   events: os.calendar.events.handler(async ({ context, input }) => {
     if (input.otherSectionIds?.length) {
@@ -556,7 +596,6 @@ export const calendar = {
     };
   }),
   updatePersonal: os.calendar.updatePersonal.handler(async ({ context, input }) => {
-    const values = { title: input.title, ...personalTimes(input) };
     return context.db.transaction(async (tx) => {
       const [before] = await tx
         .select()
@@ -564,6 +603,7 @@ export const calendar = {
         .where(eq(t.calendarEvent.id, input.id))
         .for("update");
       if (!before?.ownerId || !mayChange(context.viewer, before)) throw new ORPCError("NOT_FOUND");
+      const values = { title: input.title, ...personalTimes(keepEnd(input, before)) };
       refuseStaleEvent(before, { ...before, ...values }, input.version);
       const [row] = await tx
         .update(t.calendarEvent)
@@ -574,27 +614,36 @@ export const calendar = {
     });
   }),
   createPersonal: os.calendar.createPersonal.handler(async ({ context, input }) => {
-    const id = `event-personal-${input.newId ?? crypto.randomUUID()}`;
     const values = { title: input.title, ...personalTimes(input) };
-    const [row] = await context.db
-      .insert(t.calendarEvent)
-      .values({
-        id,
-        schoolId: context.schoolId,
-        ...values,
-        audience: { scope: "school" },
-        kind: "personal",
-        ownerId: context.viewer.id,
-      })
-      // Sent again: the same event, with what is typed now. Never someone else's.
-      .onConflictDoUpdate({
-        target: t.calendarEvent.id,
-        set: values,
-        setWhere: eq(t.calendarEvent.ownerId, context.viewer.id),
-      })
-      .returning();
-    if (!row) throw new ORPCError("NOT_FOUND");
-    return toEvent(row);
+    const owner = context.viewer.id;
+    const id = await createdId("event-personal", input.newId, [
+      owner,
+      values.title,
+      values.startsAt,
+      values.endsAt,
+      values.allDay,
+    ]);
+    return context.db.transaction(async (tx) => {
+      const [added] = await tx
+        .insert(t.calendarEvent)
+        .values({
+          id,
+          schoolId: context.schoolId,
+          ...values,
+          audience: { scope: "school" },
+          kind: "personal",
+          ownerId: owner,
+        })
+        .onConflictDoNothing()
+        .returning();
+      if (added) {
+        await refuseDeleted(tx, id);
+        return toEvent(added);
+      }
+      // Sent before: what is stored stays, also if it was changed since.
+      const [row] = await tx.select().from(t.calendarEvent).where(eq(t.calendarEvent.id, id));
+      return toEvent(mustExist(row));
+    });
   }),
   saveSchoolEvent: os.calendar.saveSchoolEvent.handler(async ({ context, input }) => {
     can.manageCalendar(context.viewer);
@@ -617,8 +666,19 @@ export const calendar = {
       // School-wide events go on the public feed, which shows only when the principal turns it on (#36).
       public: audience.scope === "school",
     };
+    const newEventId = await createdId("event", newId, [
+      values.title,
+      values.kind,
+      values.startsAt,
+      values.endsAt,
+      values.allDay,
+      audience.scope,
+      audience.scope === "grade" ? audience.gradeLevel : null,
+      audience.scope === "section" ? audience.sectionId : null,
+      values.place ?? null,
+      values.note ?? null,
+    ]);
     return audit.change(context.db, async (tx) => {
-      const newEventId = `event-${newId ?? crypto.randomUUID()}`;
       // Nothing comes back when this save was sent before, also when the first is still running.
       const [added] = id
         ? []
@@ -627,7 +687,10 @@ export const calendar = {
             .values({ ...values, id: newEventId, schoolId: context.schoolId })
             .onConflictDoNothing()
             .returning();
-      const before = added ? null : await schoolEventOf(tx, id ?? newEventId);
+      if (added) await refuseDeleted(tx, newEventId);
+      // What is stored stays, also if it was changed since it was first sent.
+      else if (!id) return { result: toEvent(await schoolEventOf(tx, newEventId)), audit: null };
+      const before = id ? await schoolEventOf(tx, id) : null;
       if (before) refuseStaleEvent(before, { ...before, ...values }, version);
       const [row] = before
         ? await tx

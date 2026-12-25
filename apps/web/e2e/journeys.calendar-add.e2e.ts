@@ -31,6 +31,18 @@ test("the office picks who an event is for, sees who that reaches, and adds it",
   await expect(sees).toHaveText(
     /^Everyone at school will see this: families, staff and \d+ students\./,
   );
+  // Who sees it and the buttons are on screen without scrolling; a field moved to stays above them.
+  const save = popup(page).getByRole("button", { name: "Add to calendar" });
+  await expect(sees).toBeInViewport({ ratio: 1 });
+  await expect(save).toBeInViewport({ ratio: 1 });
+  await popup(page).getByLabel("Note (optional)").focus();
+  await expect
+    .poll(async () => {
+      const note = await popup(page).getByLabel("Note (optional)").boundingBox();
+      const footer = await popup(page).locator('[data-slot="dialog-footer"]').boundingBox();
+      return (note?.y ?? 0) + (note?.height ?? 0) - (footer?.y ?? 0);
+    })
+    .toBeLessThanOrEqual(1);
   await popup(page).getByLabel("Name").fill("Journey: science fair");
   await pressed(page, "One grade").click();
   await expect(sees).toHaveText("Choose a grade to see who it reaches.");
@@ -123,6 +135,25 @@ test("a parent adds an event on a day, told what is already on it", async ({ as 
   await popup(page).getByRole("button", { name: "Add to calendar" }).click();
   await expect(popup(page)).toBeHidden();
   await expect(page.getByRole("button", { name: /Journey: dentist/ })).toBeVisible();
+
+  // Several days name what is on any of them, three by name and the rest counted.
+  for (const [n, on] of ["24", "24", "25", "26"].entries())
+    await call(office, "calendar/saveSchoolEvent", {
+      title: `Journey: range ${n + 1}`,
+      kind: "event",
+      startsAt: `2027-03-${on}T00:00:00`,
+      endsAt: `2027-03-${on}T23:59:00`,
+      allDay: true,
+      audience: { scope: "school" },
+    });
+  await open(page, "/calendar");
+  await add(page);
+  await popup(page).getByLabel("Day", { exact: true }).fill("2027-03-23");
+  await popup(page).getByRole("button", { name: "More than one day" }).click();
+  await popup(page).getByLabel("Last day").fill("2027-03-26");
+  await expect(
+    popup(page).getByText(/^Also on these days: .*range 1.*, and \d+ more$/),
+  ).toBeVisible();
 });
 
 test("a student adds an overnight event from search, on a phone", async ({ as }) => {
@@ -137,8 +168,11 @@ test("a student adds an overnight event from search, on a phone", async ({ as })
   expect(box).toMatchObject({ x: 0, y: 0, width: 375, height: 700 });
   await popup(page).getByLabel("Name").fill("Journey: sleepover");
   await popup(page).getByLabel("Day", { exact: true }).fill("2027-03-12");
-  await popup(page).getByLabel("Start time (optional)").fill("20:00");
   await popup(page).getByLabel("End time (optional)").fill("08:00");
+  await popup(page).getByRole("button", { name: "Add to calendar" }).click();
+  await expect(popup(page).getByText("Add a start time, or clear the end time.")).toBeVisible();
+  await expect(popup(page).getByLabel("Start time (optional)")).toBeFocused();
+  await popup(page).getByLabel("Start time (optional)").fill("20:00");
   await popup(page).getByRole("button", { name: "Add to calendar" }).click();
   await expect(popup(page).getByText("The event must not end before it starts.")).toBeVisible();
   await popup(page).getByRole("button", { name: "More than one day" }).click();
@@ -168,6 +202,34 @@ test("an add whose answer is lost says so, keeps the words and makes one event",
   await save.click();
   await expect(popup(page)).toBeHidden();
   await expect(page.getByRole("button", { name: /Journey: lost answer/ })).toHaveCount(1);
+});
+
+test("words typed over an unanswered save never replace what it saved", async ({ as }) => {
+  const page = await as("staff-office", { refused: 500 });
+  await open(page, "/calendar");
+  await add(page);
+  await popup(page).getByLabel("Name").fill("Journey: book fair");
+  await popup(page).getByLabel("Day", { exact: true }).fill("2027-03-17");
+  let lost = true;
+  await page.route("**/rpc/calendar/saveSchoolEvent", async (route) => {
+    if (!lost) return route.continue();
+    lost = false;
+    await route.fetch();
+    return route.fulfill({ status: 500, body: "{}" });
+  });
+  await popup(page).getByRole("button", { name: "Add to calendar" }).click();
+  await expect(popup(page).getByText(/^We couldn't tell if this was saved/)).toBeVisible();
+  await page.keyboard.press("Escape");
+  // A reload too: nothing this page remembered is needed.
+  await open(page, "/calendar");
+  await add(page);
+  await expect(popup(page).getByLabel("Name")).toHaveValue("Journey: book fair");
+  await popup(page).getByLabel("Name").fill("Journey: parent night");
+  await popup(page).getByLabel("Day", { exact: true }).fill("2027-03-18");
+  await popup(page).getByRole("button", { name: "Add to calendar" }).click();
+  await expect(popup(page)).toBeHidden();
+  await expect(page.getByRole("button", { name: /Journey: parent night/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Journey: book fair/ })).toBeVisible();
 });
 
 test("an event typed while the last one is still saving is a second event", async ({ as }) => {

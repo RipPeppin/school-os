@@ -81,6 +81,10 @@ export const calendar = {
     attendanceStays:
       "Teachers are still asked for attendance. Only No school for the whole school stops that.",
     also: "Also on {{day}}: {{names}}",
+    alsoDays: "Also on these days: {{names}}",
+    alsoMore_one: "{{count}} more",
+    alsoMore_other: "{{count}} more",
+    needStartTime: "Add a start time, or clear the end time.",
     addOnDay: "Add on this day",
     add: "Add to calendar",
     saving: "Saving…",
@@ -93,6 +97,7 @@ export const calendar = {
       school_other: "Everyone at school will see this: families, staff and {{count}} students.",
       schoolNoCount: "Everyone at school will see this: families, students and staff.",
       public: "It also goes on the school's public calendar link, without the note.",
+      publicUnknown: "It may also be on the school's public calendar link, without the note.",
       grade_one:
         "{{count}} student in {{grade}}, their family and the school office will see this.",
       grade_other:

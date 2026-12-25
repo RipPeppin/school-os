@@ -43,7 +43,7 @@ import { ToggleGroup, ToggleGroupItem } from "@school-os/ui/components/toggle-gr
 import { gradeName } from "@school-os/ui/lib/format";
 import { deviceStorage, readDraft, saveWithDraft, useDraftReceipt } from "@school-os/ui/lib/drafts";
 import { cn } from "@school-os/ui/lib/utils";
-import { eventTimes, isoDate, parseLocal } from "../dates.ts";
+import { addDays, eventTimes, isoDate, parseLocal } from "../dates.ts";
 import { useFormats } from "../formats.ts";
 import {
   useAddPersonalEvent,
@@ -60,7 +60,7 @@ import { eventDraftKey, useEventDraft } from "./event-draft.ts";
 const KINDS = ["event", "holiday", "trip", "meeting", "exam"] as const;
 const WHO = ["school", "grade", "class", "me"] as const;
 type Who = (typeof WHO)[number];
-type Problem = "title" | "date" | "order" | "grade" | "class";
+type Problem = "title" | "date" | "start" | "order" | "grade" | "class";
 
 /** An ID this browser makes, so a save sent again is known. crypto.randomUUID needs HTTPS. */
 const newEventId = () =>
@@ -104,7 +104,7 @@ export function AddEventDialog({
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
       <DialogContent
-        className={cn("grid-cols-[minmax(0,1fr)] wrap-anywhere sm:max-w-lg", PHONE_FULL)}
+        className={cn("flex flex-col wrap-anywhere *:shrink-0 sm:max-w-lg", PHONE_FULL)}
         initialFocus={() => title.current}
         finalFocus={finalFocus}
       >
@@ -147,8 +147,40 @@ export function ChangeEventForm({
 
 const focus = (el: HTMLElement | null) => el?.focus();
 
-/** New event IDs on their way to the server. */
-const sending = new Set<string>();
+/** Keeps a focused field from hiding behind the footer while the footer stays in view. */
+function clearOfFooter(footer: HTMLElement | null) {
+  const box = footer?.closest<HTMLElement>('[data-slot="dialog-content"]');
+  if (!footer || !box) return undefined;
+  const fit = () => {
+    const stays = getComputedStyle(footer).position === "sticky";
+    box.style.scrollPaddingBottom = stays ? `${footer.offsetHeight}px` : "";
+  };
+  const watch = new ResizeObserver(fit);
+  watch.observe(footer);
+  watch.observe(box);
+  // Focus alone leaves a field that is partly in view where it is, behind the footer.
+  const show = ({ target }: FocusEvent) => {
+    if (
+      target instanceof HTMLElement &&
+      !footer.contains(target) &&
+      target.matches(":focus-visible")
+    )
+      target.scrollIntoView({ block: "nearest" });
+  };
+  box.addEventListener("focusin", show);
+  return () => {
+    box.removeEventListener("focusin", show);
+    watch.disconnect();
+    box.style.scrollPaddingBottom = "";
+  };
+}
+
+/**
+ * The footer stays while the fields scroll, but not at large text or in a short window, where it
+ * would cover them.
+ */
+const stays =
+  "-bottom-4 z-10 bg-muted [@media(min-height:32rem)]:[html:not([data-large-text])_&]:sticky";
 
 function EventForm({
   detail,
@@ -208,8 +240,7 @@ function EventForm({
     ...(event && { version: draft?.version ?? detail.version }),
   });
   const type = (change: Partial<typeof form>) => {
-    // Changed while the first one is still being saved: a second event, never written over it.
-    const next = { ...form, ...change, ...(sending.has(form.newId) && { newId: newEventId() }) };
+    const next = { ...form, ...change };
     setForm(next);
     keep(kept(next));
   };
@@ -236,7 +267,11 @@ function EventForm({
   const sections = useSchoolSections(shared);
   const reaches = useEventAudience(shared ? audience : undefined);
   const validDay = /^\d{4}-\d{2}-\d{2}$/.test(form.startDate);
-  const sameDay = useCalendarEvents(form.startDate, form.startDate, false, undefined, validDay);
+  const several = form.multiDay && form.endDate > form.startDate;
+  // The server answers at most 100 days at once.
+  const longest = validDay ? isoDate(addDays(parseLocal(form.startDate), 100)) : "";
+  const lastDay = several ? (form.endDate < longest ? form.endDate : longest) : form.startDate;
+  const sameDay = useCalendarEvents(form.startDate, lastDay, false, undefined, validDay);
 
   const grades = [...new Set(sections.data?.map((s) => s.gradeLevel))]
     .sort((a, b) => a - b)
@@ -280,8 +315,9 @@ function EventForm({
       title,
       date: form.startDate,
       time: form.startTime || undefined,
-      endDate: form.multiDay ? form.endDate : undefined,
-      endTime: (form.startTime && form.endTime) || undefined,
+      endDate: form.multiDay ? form.endDate : form.startDate,
+      // Without one of its own, it ends when it starts.
+      endTime: (form.startTime && (form.endTime || form.startTime)) || undefined,
     };
     const request = personal
       ? event
@@ -300,20 +336,23 @@ function EventForm({
             note: form.note.trim(),
           }));
     if (!request) return;
-    if (!event) sending.add(form.newId);
     // Drops the draft only if nothing was typed since it was sent, even after the pop-up closed.
-    void saveWithDraft({ [draftKey]: readDraft(deviceStorage(), draftKey) }, request)
-      .then(
-        () => {
-          if (alive.current) onDone(parseLocal(at.startsAt));
-          else toast.add({ title: t("calendar.form.savedLate", { title }), type: "success" });
-        },
-        () => {
-          if (!alive.current)
-            toast.add({ title: t("calendar.form.failedLate", { title }), type: "error" });
-        },
-      )
-      .finally(() => sending.delete(form.newId));
+    void saveWithDraft({ [draftKey]: readDraft(deviceStorage(), draftKey) }, request).then(
+      () => {
+        if (alive.current) onDone(parseLocal(at.startsAt));
+        else toast.add({ title: t("calendar.form.savedLate", { title }), type: "success" });
+      },
+      (failure: unknown) => {
+        // Saved once and deleted since: saving again is then a new event.
+        if (errorKind(failure) === "deletedSince") {
+          const newId = newEventId();
+          keep((saved) => saved && { ...saved, newId });
+          setForm((now) => ({ ...now, newId }));
+        }
+        if (!alive.current)
+          toast.add({ title: t("calendar.form.failedLate", { title }), type: "error" });
+      },
+    );
   };
 
   const versioned = useVersionedSave({
@@ -352,9 +391,11 @@ function EventForm({
             ? "title"
             : !form.startDate || (form.multiDay && !form.endDate)
               ? "date"
-              : !times()
-                ? "order"
-                : undefined;
+              : !holiday && form.endTime && !form.startTime
+                ? "start"
+                : !times()
+                  ? "order"
+                  : undefined;
     setProblem(field && { field });
     if (field) return;
     // Kept before it is sent, so sending it again after a lost answer sends the same ID.
@@ -367,6 +408,9 @@ function EventForm({
   const also = sameDay.isPlaceholderData
     ? undefined
     : sameDay.data?.filter((e) => e.id !== event?.id && e.kind !== "due");
+  // A meeting that repeats is named once.
+  const names = [...new Set(also?.map((e) => e.title))];
+  const shown = names.slice(0, 3);
   // Each name keeps its own direction inside the sentence.
   const isolated = (name: string) => `\u2068${name}\u2069`;
   const count = reaches.data?.students;
@@ -390,7 +434,9 @@ function EventForm({
           : t("calendar.form.sees.chooseClass")
         : [
             t(`calendar.form.sees.school${counted}`, values),
-            reaches.data?.public && t("calendar.form.sees.public"),
+            reaches.data
+              ? reaches.data.public && t("calendar.form.sees.public")
+              : t("calendar.form.sees.publicUnknown"),
           ]
             .filter(Boolean)
             .join(" ");
@@ -573,7 +619,9 @@ function EventForm({
                   type="time"
                   value={form.startTime}
                   onChange={(e) => type({ startTime: e.target.value })}
+                  aria-invalid={wrong("start")}
                 />
+                {wrong("start") && <ErrorText>{t("calendar.form.needStartTime")}</ErrorText>}
               </Field>
               <Field>
                 <FieldLabel htmlFor="event-end-time">{t("calendar.form.endTime")}</FieldLabel>
@@ -624,19 +672,29 @@ function EventForm({
             )}
           </p>
         )}
-        {/* Two lines are held for it, so it moves nothing when it arrives. */}
-        <p className="line-clamp-2 min-h-[2lh] text-muted-foreground">
-          {also &&
-            also.length > 0 &&
-            t("calendar.form.also", {
-              day: fmt.day.format(parseLocal(form.startDate)),
-              names: new Intl.ListFormat(i18n.language).format(also.map((e) => isolated(e.title))),
+        {/* Two lines are held for it, so a short one moves nothing when it arrives. */}
+        <p className="min-h-[2lh] text-muted-foreground">
+          {names.length > 0 &&
+            t(several ? "calendar.form.alsoDays" : "calendar.form.also", {
+              day: validDay ? fmt.day.format(parseLocal(form.startDate)) : "",
+              names: new Intl.ListFormat(i18n.language).format([
+                ...shown.map(isolated),
+                ...(names.length > shown.length
+                  ? [t("calendar.form.alsoMore", { count: names.length - shown.length })]
+                  : []),
+              ]),
             })}
         </p>
       </FieldGroup>
       <SaveProblem of={versioned} refused={t(`errors.${errorKind(error)}`)} resendSafe />
       {/* Buttons wrap, and their words too: they don't fit one line in every language or size. */}
-      <DialogFooter className="sm:flex-wrap max-sm:[&>button]:min-h-11 [&>button]:h-auto [&>button]:min-h-8 [&>button]:py-1 [&>button]:whitespace-normal">
+      <DialogFooter
+        ref={clearOfFooter}
+        className={cn(
+          stays,
+          "flex-row flex-wrap justify-end max-sm:[&>button]:min-h-11 max-sm:[&>button]:flex-1 [&>button]:h-auto [&>button]:min-h-8 [&>button]:py-1 [&>button]:whitespace-normal",
+        )}
+      >
         <Button
           type="button"
           variant="ghost"
@@ -652,8 +710,8 @@ function EventForm({
             ? t("calendar.form.saving")
             : t(event ? "calendar.popup.save" : "calendar.form.add")}
         </Button>
-        {/* Last, so a phone shows it above the buttons. */}
-        <output id="event-sees" className="min-h-[2lh] font-medium sm:order-first sm:basis-full">
+        {/* Read after the button that names it, shown above the buttons. */}
+        <output id="event-sees" className="order-first min-h-[2lh] basis-full font-medium">
           {sees}
         </output>
       </DialogFooter>

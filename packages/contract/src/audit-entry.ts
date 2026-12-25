@@ -32,6 +32,8 @@ const ClosedWork = z.object({
 /** A shared event as the audit log keeps it. */
 const SchoolEventRecord = z.object({
   title: z.string(),
+  place: z.string().optional(),
+  note: z.string().optional(),
   kind: SchoolEventKind,
   startsAt: z.string(),
   endsAt: z.string(),

@@ -68,7 +68,7 @@ export function EventPopup({
     <Dialog open={at !== undefined} onOpenChange={(open) => !open && onClose()}>
       {/* A long word wraps rather than widening the pop-up. */}
       <DialogContent
-        className={cn("grid-cols-[minmax(0,1fr)] wrap-anywhere sm:max-w-lg", PHONE_FULL)}
+        className={cn("flex flex-col wrap-anywhere *:shrink-0 sm:max-w-lg", PHONE_FULL)}
         finalFocus={finalFocus}
       >
         {at && <Opened key={at.id} at={at} fmt={fmt} staff={staff} onSaved={onSaved} {...remove} />}

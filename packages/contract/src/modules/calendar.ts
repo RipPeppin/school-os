@@ -104,18 +104,24 @@ const PersonalFields = z.object({
 const inOrder = (e: z.infer<typeof PersonalFields>) =>
   `${e.endDate ?? e.date}T${e.time ? (e.endTime ?? e.time) : ""}` >= `${e.date}T${e.time ?? ""}`;
 const ENDS_FIRST = "The event must not end before it starts";
+const hasStart = (e: z.infer<typeof PersonalFields>) => !!e.time || !e.endTime;
+const NEEDS_START = "An end time needs a start time";
 
 /** A personal event: no time means all day. */
-export const NewPersonalEvent = PersonalFields.extend({ newId: NewEventId.optional() }).refine(
-  inOrder,
-  ENDS_FIRST,
-);
+export const NewPersonalEvent = PersonalFields.extend({ newId: NewEventId.optional() })
+  .refine(hasStart, NEEDS_START)
+  .refine(inOrder, ENDS_FIRST);
 
-/** A change to the person's own event; `version` as `CalendarEventDetail` gave it. */
+/**
+ * A change to the person's own event; `version` as `CalendarEventDetail` gave it. An `endDate` or
+ * `endTime` left out keeps the event's own.
+ */
 export const PersonalEventChange = PersonalFields.extend({
   id: z.string(),
   version: z.string().optional(),
-}).refine(inOrder, ENDS_FIRST);
+})
+  .refine(hasStart, NEEDS_START)
+  .refine(inOrder, ENDS_FIRST);
 
 /** A private iCal feed link (#36). A secret: anyone with the link can read the feed. */
 export const CalendarFeedLink = z.object({ schoolId: id, url: z.url() });

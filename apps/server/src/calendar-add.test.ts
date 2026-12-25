@@ -1,7 +1,7 @@
 // Needs PostgreSQL: set CONTROL_DATABASE_URL (CI does). Issue 820: one Add event pop-up. Who an
 // event reaches, its place and note, a save sent again, and what No school asks of attendance.
 import { ORPCError } from "@orpc/client";
-import { PersonId, type SchoolEventInput, type SectionId } from "@school-os/contract";
+import { ErrorData, PersonId, type SchoolEventInput, type SectionId } from "@school-os/contract";
 import { DEMO } from "@school-os/fake-data";
 import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -181,28 +181,97 @@ describePostgres("adding a calendar event on PostgreSQL", () => {
     }
   });
 
-  it("makes one event from a save sent twice, even at once", async () => {
+  const reason = async (p: Promise<unknown>) => {
+    const error = await p.then(
+      () => undefined,
+      (e: unknown) => e,
+    );
+    return error instanceof ORPCError ? ErrorData.safeParse(error.data).data?.reason : "ok";
+  };
+
+  it("makes one shared event from the same save, and never writes over one", async () => {
     const newId = "0123456789abcdef01234567";
-    const sent = () => add({ title: "Once", newId });
+    const sent = (title = "Book fair") => add({ title, newId });
     const [first, second] = await Promise.all([sent(), sent()]);
     expect(second.id).toBe(first.id);
-    const changed = await add({ title: "Once, later", newId });
-    expect(changed.id).toBe(first.id);
-    expect((await titles(DEMO.parent)).filter((x) => x.startsWith("Once"))).toEqual([
-      "Once, later",
-    ]);
 
-    const own = () =>
-      as(DEMO.parent).calendar.createPersonal({ title: "Mine", date: "2026-12-18", newId });
-    const [one, two] = await Promise.all([own(), own()]);
+    // The principal changes it; the same save sent again leaves the change.
+    await as(DEMO.principal).calendar.saveSchoolEvent({
+      ...event,
+      id: first.id,
+      title: "Book fair, gym",
+    });
+    expect(await sent()).toMatchObject({ id: first.id, title: "Book fair, gym" });
+
+    // Different words under the same ID are a second event.
+    const other = await sent("Parent night");
+    expect(other.id).not.toBe(first.id);
+    expect(await titles(DEMO.parent)).toEqual(
+      expect.arrayContaining(["Book fair, gym", "Parent night"]),
+    );
+
+    // Deleted meanwhile: it neither comes back nor passes for saved.
+    await as(DEMO.principal).calendar.deleteEvent({ id: first.id });
+    expect(await reason(sent())).toBe("deletedSince");
+    expect(await titles(DEMO.parent)).not.toContain("Book fair");
+    // Under a new ID it is added again.
+    const back = await add({ title: "Book fair", newId: "fedcba9876543210fedcba98" });
+    expect(await titles(DEMO.parent)).toContain(back.title);
+  });
+
+  it("makes one own event from the same save, and never writes over one", async () => {
+    const newId = "0123456789abcdef76543210";
+    const own = (who: PersonId, title = "Mine") =>
+      as(who).calendar.createPersonal({ title, date: "2026-12-18", newId });
+    const [one, two] = await Promise.all([own(DEMO.parent), own(DEMO.parent)]);
     expect(two.id).toBe(one.id);
+
+    await as(DEMO.parent).calendar.updatePersonal({
+      id: one.id,
+      title: "Mine, changed",
+      date: "2026-12-18",
+    });
+    expect(await own(DEMO.parent)).toMatchObject({ id: one.id, title: "Mine, changed" });
+    expect((await own(DEMO.parent, "Other")).id).not.toBe(one.id);
     // Someone else's ID neither reads nor changes it.
+    const theirs = await own(DEMO.office);
+    expect(theirs).toMatchObject({ title: "Mine" });
+    expect(theirs.id).not.toBe(one.id);
+    expect(await titles(DEMO.parent)).toEqual(expect.arrayContaining(["Mine, changed", "Other"]));
+
+    await as(DEMO.parent).calendar.deleteEvent({ id: one.id });
+    expect(await reason(own(DEMO.parent))).toBe("deletedSince");
+    expect(await titles(DEMO.parent)).not.toContain("Mine");
+  });
+
+  it("keeps the end a change leaves out, and lets one sent shorten it", async () => {
+    const mine = as(DEMO.parent).calendar;
+    const made = await mine.createPersonal({
+      title: "Camp",
+      date: "2026-12-18",
+      time: "09:00",
+      endDate: "2026-12-19",
+      endTime: "15:00",
+    });
+    // An app opened before this change sends no end.
+    const change = { id: made.id, title: "Camp", date: "2026-12-21", time: "10:00" };
+    expect(await mine.updatePersonal(change)).toMatchObject({
+      startsAt: "2026-12-21T10:00:00",
+      endsAt: "2026-12-22T15:00:00",
+    });
     expect(
-      await code(
-        as(DEMO.office).calendar.createPersonal({ title: "Taken", date: "2026-12-18", newId }),
-      ),
-    ).toBe("NOT_FOUND");
-    expect(await titles(DEMO.parent)).toContain("Mine");
+      await mine.updatePersonal({ ...change, endDate: "2026-12-21", endTime: "10:00" }),
+    ).toMatchObject({ endsAt: "2026-12-21T10:00:00" });
+  });
+
+  it("keeps the place and note in the audit log", async () => {
+    const made = await add({ title: "Logged", place: "Gym", note: "Bring shoes" });
+    const { auditEntry } = index.schoolSchema;
+    const db = index.schoolDb(dbs.url("school"));
+    const [row] = await db.select().from(auditEntry).where(eq(auditEntry.subjectId, made.id));
+    // As every reader of the log gets it.
+    const { toEntry } = await import("./audit.ts");
+    expect(toEntry(row!)).toMatchObject({ after: { place: "Gym", note: "Bring shoes" } });
   });
 
   it("refuses an end before the start, and words over the limit", async () => {
@@ -212,6 +281,7 @@ describePostgres("adding a calendar event on PostgreSQL", () => {
       { ...day, endDate: "2026-12-17" },
       { ...day, time: "10:00", endTime: "09:00" },
       { ...day, time: "10:00", endDate: "2026-12-17" },
+      { ...day, endTime: "10:00" },
     ])
       expect(await code(mine.createPersonal(wrong))).toBe("BAD_REQUEST");
     // Overnight is in order.
