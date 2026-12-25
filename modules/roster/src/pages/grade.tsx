@@ -36,7 +36,7 @@ import {
 } from "@school-os/ui/components/select";
 import { Textarea } from "@school-os/ui/components/textarea";
 import { AttachmentList } from "@school-os/ui/components/work-attachments";
-import { useDraft } from "@school-os/ui/lib/drafts";
+import { saveWithDraft, useDraft } from "@school-os/ui/lib/drafts";
 import { personName, shortDate } from "@school-os/ui/lib/format";
 import { useScreenCommand } from "@school-os/ui/lib/shortcuts";
 import { gradeCommands } from "../manifest.ts";
@@ -429,10 +429,8 @@ function GradeForm({
   const { student, submission, result } = entry;
   const marking = useMarkingQuiz();
   const [score, setScore] = useState(result?.score == null ? "" : String(result.score));
-  const [comment, setComment, forgetComment] = useDraft(
-    `grade-comment:${assignmentId}:${student.id}`,
-    result?.comment,
-  );
+  const draftKey = `grade-comment:${assignmentId}:${student.id}`;
+  const [comment, setComment] = useDraft(draftKey, result?.comment);
   // Missing work that came in since is waiting for its score, so that score decides.
   const [mark, setMark] = useState(() =>
     markOf(result && result.score === null ? workStatus(result) : result?.status),
@@ -457,24 +455,31 @@ function GradeForm({
     const value = score.trim() === "" ? null : Number(score);
     if (value !== null && !(value >= 0)) return;
     onSaved(undefined);
-    grade.mutate(
-      {
-        assignmentId,
-        studentId: student.id,
-        score: value,
-        comment,
-        ...(mark !== "auto" && { status: mark }),
-      },
-      {
-        // No toast: it sat over "Save and next" (found by pnpm check:speed). An inline status
-        // confirms instead, also when re-grading or saving the last student (no count change).
-        onSuccess: () => {
-          if (picked.current === mark) picked.current = undefined;
-          forgetComment();
-          onSaved(name);
-          onNext?.();
+    let mounted = false;
+    saveWithDraft({ [draftKey]: comment }, () =>
+      grade.mutateAsync(
+        {
+          assignmentId,
+          studentId: student.id,
+          score: value,
+          comment,
+          ...(mark !== "auto" && { status: mark }),
         },
-      },
+        {
+          // No toast: it sat over "Save and next" (found by pnpm check:speed). An inline status
+          // confirms instead, also when re-grading or saving the last student (no count change).
+          onSuccess: () => {
+            mounted = true;
+            if (picked.current === mark) picked.current = undefined;
+            onSaved(name);
+          },
+        },
+      ),
+    ).then(
+      // A comment changed since the press stays open, so it can be saved too.
+      ({ draftUnchanged }) => mounted && draftUnchanged && onNext?.(),
+      // The form shows a failed save from `grade.isError`.
+      () => {},
     );
   };
 
