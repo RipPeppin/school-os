@@ -1,9 +1,7 @@
-import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import type { FormEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { groupOfEvent, type CalendarEvent } from "@school-os/contract";
-import { Badge } from "@school-os/ui/components/badge";
+import type { CalendarEvent } from "@school-os/contract";
 import { Button } from "@school-os/ui/components/button";
 import {
   Dialog,
@@ -17,118 +15,11 @@ import {
 import { ErrorText } from "@school-os/ui/components/error-text";
 import { Field, FieldGroup, FieldLabel } from "@school-os/ui/components/field";
 import { Input } from "@school-os/ui/components/input";
-import { cn } from "@school-os/ui/lib/utils";
-import { endDay, OTHER_TEACHERS_CAL_KEY, startDay, type Cal } from "../calendar-model.ts";
+import type { Cal } from "../calendar-model.ts";
 import { isoDate, parseLocal } from "../dates.ts";
-import { useTimeLabel, type Formats } from "../formats.ts";
+import type { Formats } from "../formats.ts";
 import { useAddPersonalEvent } from "../hooks.ts";
-import { EventList, KindTile } from "./calendar-views.tsx";
-
-/** One event's details, with a way to its class for staff or to grades for families. */
-export function EventDialog({
-  event,
-  calOf,
-  fmt,
-  staff,
-  onClose,
-  onEdit,
-}: {
-  event: CalendarEvent | null;
-  calOf: (e: CalendarEvent) => Cal;
-  fmt: Formats;
-  staff: boolean;
-  onClose: () => void;
-  /** Set when the viewer may change this shared event (issue 360). */
-  onEdit?: (() => void) | undefined;
-}) {
-  const { t } = useTranslation();
-  const timeLabel = useTimeLabel(fmt);
-  const when = (e: CalendarEvent) =>
-    startDay(e) !== endDay(e)
-      ? fmt.range.formatRange(parseLocal(startDay(e)), parseLocal(endDay(e)))
-      : `${fmt.day.format(parseLocal(e.startsAt))}, ${timeLabel(e)}`;
-  return (
-    <Dialog open={event !== null} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent>
-        {event && (
-          <>
-            <DialogHeader>
-              <DialogTitle dir="auto">{event.title}</DialogTitle>
-              <DialogDescription className="flex items-center gap-2">
-                <KindTile event={event} size="sm" />
-                {t(`calendar.kind.${event.kind}`)}
-                {event.calledOff && <Badge variant="warning">{t("calendar.calledOff")}</Badge>}
-              </DialogDescription>
-            </DialogHeader>
-            <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm large-text:grid-cols-1">
-              <dt className="text-muted-foreground">{t("calendar.detail.when")}</dt>
-              <dd>
-                <time dateTime={event.startsAt}>{when(event)}</time>
-              </dd>
-              {event.calledOff?.reason && (
-                <>
-                  <dt className="text-muted-foreground">{t("calendar.detail.why")}</dt>
-                  <dd dir="auto" className="break-words">
-                    {event.calledOff.reason}
-                  </dd>
-                </>
-              )}
-              <dt className="text-muted-foreground">{t("calendar.detail.calendar")}</dt>
-              <dd className="flex items-center gap-2">
-                <span aria-hidden="true" className={cn("size-3 rounded-full", calOf(event).bg)} />
-                <bdi>{calOf(event).label}</bdi>
-              </dd>
-              {groupOfEvent(event.id) && (
-                <>
-                  <dt className="text-muted-foreground">{t("calendar.detail.group")}</dt>
-                  <dd>
-                    <Link
-                      to="/groups/$groupId"
-                      params={{ groupId: groupOfEvent(event.id) ?? "" }}
-                      className="font-medium underline underline-offset-4"
-                    >
-                      {t("calendar.detail.openGroup")}
-                    </Link>
-                  </dd>
-                </>
-              )}
-              {/* Another teacher's class: no link, since the teacher can't open it. */}
-              {event.audience.scope === "section" &&
-                calOf(event).key !== OTHER_TEACHERS_CAL_KEY && (
-                  <>
-                    <dt className="text-muted-foreground">{t("calendar.detail.class")}</dt>
-                    <dd>
-                      {/* Staff open the class; families see it on their Grades page. */}
-                      {staff ? (
-                        <Link
-                          to="/classes/$sectionId"
-                          params={{ sectionId: event.audience.sectionId }}
-                          className="font-medium underline underline-offset-4"
-                        >
-                          {t("calendar.detail.openClass")}
-                        </Link>
-                      ) : (
-                        <Link to="/grades" className="font-medium underline underline-offset-4">
-                          {t("calendar.detail.seeGrades")}
-                        </Link>
-                      )}
-                    </dd>
-                  </>
-                )}
-            </dl>
-            {onEdit && (
-              <DialogFooter>
-                <Button variant="outline" onClick={onEdit}>
-                  {t("calendar.schoolEvent.edit")}
-                </Button>
-              </DialogFooter>
-            )}
-          </>
-        )}
-      </DialogContent>
-    </Dialog>
-  );
-}
+import { EventList } from "./calendar-views.tsx";
 
 /** Every event on one day, opened from a month cell. */
 export function DayDialog({

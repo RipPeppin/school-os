@@ -283,7 +283,7 @@ describePostgres("changes to a memo that went out, on PostgreSQL", () => {
       editedAt: "2026-12-07T13:00:00",
     });
     at(week, "15:00");
-    await calendar.deleteSchoolEvent({ id: event.id });
+    await calendar.deleteEvent({ id: event.id });
     await settle(week, "16");
     expect(await notices(DEMO.parent, week)).toContain(
       "“Concert” is no longer on Friday, December 11.",
@@ -392,13 +392,13 @@ describePostgres("changes to a memo that went out, on PostgreSQL", () => {
       await as(DEMO.principal).memo.remove({ id });
     },
     "event deleted": async (_: string, eventId: string) => {
-      await calendar().deleteSchoolEvent({ id: eventId });
+      await calendar().deleteEvent({ id: eventId });
     },
     "link removed": async (id: string) => {
       await change(id, "Exam note");
     },
     "event deleted, then taken out": async (id: string, eventId: string) => {
-      await calendar().deleteSchoolEvent({ id: eventId });
+      await calendar().deleteEvent({ id: eventId });
       await as(DEMO.principal).memo.remove({ id });
     },
   };
@@ -529,7 +529,7 @@ describePostgres("changes to a memo that went out, on PostgreSQL", () => {
       const made = await event(week, { scope: "school" }, undefined, ["14:00", "15:00"]);
       await sent(week, "Today", link(made.id));
       at(week, deleted);
-      await calendar().deleteSchoolEvent({ id: made.id });
+      await calendar().deleteEvent({ id: made.id });
       at(week, swept);
       await runMemo();
       expect({ week, told: (await notices(DEMO.parent, week)).length }).toEqual({ week, told: 1 });
@@ -638,7 +638,7 @@ describePostgres("changes to a memo that went out, on PostgreSQL", () => {
     expect(await notices(DEMO.parent, week)).toHaveLength(1);
     // Called off while under way: today's part is gone, so it goes at once.
     at("2027-11-24", "14:00");
-    await calendar().deleteSchoolEvent({ id: made.id });
+    await calendar().deleteEvent({ id: made.id });
     at("2027-11-24", "14:03");
     await runMemo();
     expect(await notices(DEMO.parent, week)).toHaveLength(2);
@@ -990,7 +990,7 @@ describePostgres("changes to a memo that went out, on PostgreSQL", () => {
         if (!linked || linked.gone) return;
         tick(1);
         linked.gone = true;
-        await calendar().deleteSchoolEvent({ id: linked.id });
+        await calendar().deleteEvent({ id: linked.id });
         if (part.date && "event" in part.date) now();
       },
       async sweep() {

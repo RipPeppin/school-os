@@ -864,7 +864,7 @@ describePostgres("communication on PostgreSQL", () => {
     expect((await read(DEMO.parent)).when).toMatchObject({ event: moved });
 
     // Deleted: the part stays, without a day; its writer keeps the link and can still change it.
-    await principal.calendar.deleteSchoolEvent({ id: eventId });
+    await principal.calendar.deleteEvent({ id: eventId });
     expect(await read(DEMO.parent)).not.toHaveProperty("when");
     expect((await read(DEMO.principal)).when).toEqual({ kind: "event", eventId });
     const { weekOf: _weekOf, ...change } = part;
@@ -1173,7 +1173,7 @@ describePostgres("communication on PostgreSQL", () => {
     const [row] = await db.select().from(calendarEvent).where(eq(calendarEvent.id, exam.id));
     expect(row?.public).toBe(true);
 
-    await office.calendar.deleteSchoolEvent({ id: exam.id });
+    await office.calendar.deleteEvent({ id: exam.id });
     expect(await ids(DEMO.teacher)).not.toContain(exam.id);
     const logged = await db.select().from(auditEntry).where(eq(auditEntry.subjectId, exam.id));
     expect(logged.map((e) => e.action).toSorted()).toEqual([
@@ -1190,8 +1190,10 @@ describePostgres("communication on PostgreSQL", () => {
     const work = (await as(DEMO.teacher).calendar.events({ from: "2026-12-01", to: "2026-12-31" }))
       .filter((e) => e.workKind)
       .at(0);
-    for (const id of [personal.id, work?.id ?? "event-missing", exam.id])
-      expect(await code(office.calendar.deleteSchoolEvent({ id }))).toBe("NOT_FOUND");
+    // Deleting again, as after a lost answer, is already done rather than an error (issue 819).
+    expect(await code(office.calendar.deleteEvent({ id: exam.id }))).toBe("ok");
+    for (const id of [personal.id, work?.id ?? "event-missing", "event-never"])
+      expect(await code(office.calendar.deleteEvent({ id }))).toBe("NOT_FOUND");
   });
 
   it("gives each class feed its own secret link, with its own reset", async () => {

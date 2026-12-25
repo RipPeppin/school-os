@@ -151,8 +151,11 @@ const HARD_DELETE_ALLOWED = new Set([
   // The same: who may read some conversations, on or off. Its student.noContact audit entries keep
   // who, about which child, when, and the reason for each change (issue 789).
   "noSchoolContact",
-  // A shared event names no one, and its calendarEvent.deleted audit entry keeps all of it (issue 360).
+  // Deleting moves it to deletedCalendarEvent. A shared one names no one, and its
+  // calendarEvent.deleted audit entry keeps all of it (issue 360).
   "calendarEvent",
+  // A deleted event kept for Undo: Undo moves it back, and it is purged after 30 days (issue 819).
+  "deletedCalendarEvent",
   // A group that isn't a class: its audit entry keeps the whole group (issue 483).
   "studentGroup",
   // A deleted group kept for Undo: Undo itself moves it back (issue 963).

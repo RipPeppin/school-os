@@ -855,6 +855,15 @@ export async function reachOf(v: Viewing, studentId?: PersonId) {
  * about a child; project due dates, staff only (#31); the office school and grade events, not every
  * class test; teachers may opt into section events across grades.
  */
+/** Who changes, deletes and brings back a stored event: its owner, or for a shared one, the office. */
+export const mayChangeEvent = (
+  viewer: Viewer,
+  e: { id: string; kind: string; ownerId: PersonId | null; workKind?: string | null },
+) => (e.ownerId ? e.ownerId === viewer.id : isSchoolEvent(e) && holds(viewer, "manageCalendar"));
+
+/** A teacher may see every class's calendar, to plan around it (issue 819: one event, too). */
+export const seesEveryClass = (viewer: Viewer) => hasRole(viewer, "teacher");
+
 export function seesEvent(
   person: Viewer,
   e: {

@@ -30,8 +30,38 @@ export const CalendarEvent = SchoolScoped.extend({
   studentIds: z.array(PersonId).optional(),
   /** A group meeting that is called off (issue 964): the group's name, and why if they said. */
   calledOff: z.object({ group: z.string(), reason: z.string().optional() }).optional(),
+  /** Where it is. Only a group's meeting has one so far. */
+  place: z.string().optional(),
 });
 export type CalendarEvent = z.infer<typeof CalendarEvent>;
+
+/** One event as the signed-in person sees it, for the pop-up over Calendar (issue 819). */
+export const CalendarEventDetail = z.object({
+  event: CalendarEvent,
+  /** They may change and delete it here. */
+  mayChange: z.boolean(),
+  /** With mayChange: send it back with a save, so it can't silently replace a newer change. */
+  version: z.string().optional(),
+  /** A class's event: the class, and whether this person may open its page. */
+  section: z
+    .object({ courseName: z.string(), gradeLevel: z.number(), open: z.boolean() })
+    .optional(),
+  /** Teachers, on a test or homework: the grade's other tests that day. No students, no scores. */
+  sameDay: z
+    .object({
+      gradeLevel: z.number(),
+      tests: z.array(
+        CalendarEvent.pick({ id: true, title: true, startsAt: true, allDay: true }).extend({
+          courseName: z.string().optional(),
+        }),
+      ),
+    })
+    .optional(),
+});
+export type CalendarEventDetail = z.infer<typeof CalendarEventDetail>;
+
+/** An event's address: its ID, and the day it is on, which a booked conference needs. */
+const EventAt = z.object({ id: z.string(), date: z.iso.date().optional() });
 
 const MAX_RANGE_DAYS = 100;
 /** School dates, YYYY-MM-DD, both inclusive. */
@@ -56,6 +86,12 @@ export const NewPersonalEvent = z.object({
   time: z.iso.time({ precision: -1 }).optional(),
 });
 
+/** A change to the person's own event; `version` as `CalendarEventDetail` gave it. */
+export const PersonalEventChange = NewPersonalEvent.extend({
+  id: z.string(),
+  version: z.string().optional(),
+});
+
 /** A private iCal feed link (#36). A secret: anyone with the link can read the feed. */
 export const CalendarFeedLink = z.object({ schoolId: id, url: z.url() });
 /** Which feed link: the person's own (no class) or one class they are in (#36). */
@@ -77,6 +113,8 @@ export const SchoolEventInput = z
     endsAt: WallTime,
     allDay: z.boolean(),
     audience: Audience,
+    /** With `id`: refused with recordChanged if the event changed since `version`. */
+    version: z.string().optional(),
   })
   .refine((e) => e.startsAt <= e.endsAt, "The event must not end before it starts");
 
@@ -145,6 +183,25 @@ export const calendarProcedures = {
     })
     .errors({ FORBIDDEN: {} })
     .output(z.array(Section.pick({ id: true, courseName: true, gradeLevel: true }))),
+  event: api
+    .route({
+      method: "GET",
+      path: "/me/calendar/events/{id}",
+      summary:
+        "One event the signed-in person sees; NOT_FOUND for any other, the same as for one that doesn't exist",
+    })
+    .errors({ NOT_FOUND: {} })
+    .input(EventAt)
+    .output(CalendarEventDetail),
+  updatePersonal: api
+    .route({
+      method: "PUT",
+      path: "/me/calendar/events/{id}",
+      summary: "Change the signed-in person's own event",
+    })
+    .errors({ NOT_FOUND: {} })
+    .input(PersonalEventChange)
+    .output(CalendarEvent),
   createPersonal: api
     .route({
       method: "POST",
@@ -163,26 +220,39 @@ export const calendarProcedures = {
     .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
     .input(SchoolEventInput)
     .output(CalendarEvent),
-  deleteSchoolEvent: api
+  deleteEvent: api
     .route({
       method: "DELETE",
       path: "/calendar/events/{id}",
-      summary: "Delete a shared event. Needs manageCalendar",
+      summary:
+        "Delete the person's own event, or a shared one with manageCalendar. Undo it with restoreEvent",
     })
     .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
     .input(z.object({ id: z.string() }))
     .output(z.object({ id: z.string() })),
+  restoreEvent: api
+    .route({
+      method: "POST",
+      path: "/calendar/events/{id}/restore",
+      summary: "Bring back a deleted event as it was, for whoever may delete it",
+    })
+    .errors({ NOT_FOUND: {} })
+    .input(z.object({ id: z.string() }))
+    .output(z.object({ id: z.string() })),
   /**
    * An iCal (RFC 5545) feed: "me" is everything the viewer sees plus due dates,
-   * "section" is one class, "public" is school-wide events with no student names.
+   * "section" is one class, "public" is school-wide events with no student names,
+   * "event" is the one event `eventId` on `date`, with the same UID as in the person's feed.
    */
   feed: api
     .route({ method: "GET", path: "/me/calendar/feed.ics", summary: "A calendar file to import" })
     .errors({ NOT_FOUND: {}, FORBIDDEN: {} })
     .input(
       z.object({
-        scope: z.enum(["me", "section", "public"]),
+        scope: z.enum(["me", "section", "public", "event"]),
         sectionId: SectionId.optional(),
+        eventId: z.string().optional(),
+        date: z.iso.date().optional(),
       }),
     )
     .output(z.object({ name: z.string(), filename: z.string(), ics: z.string() })),

@@ -6,6 +6,10 @@ import { Button } from "@school-os/ui/components/button";
 import { XIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
+/** For `DialogContent`: full screen on a phone (docs/design-system.md, "Dialog"). */
+const PHONE_FULL =
+  "max-sm:top-0 max-sm:start-0 max-sm:h-dvh max-sm:max-h-dvh max-sm:max-w-full max-sm:translate-x-0 max-sm:rtl:translate-x-0 max-sm:translate-y-0 max-sm:content-start max-sm:rounded-none";
+
 function Dialog({ ...props }: React.ComponentProps<typeof DialogPrimitive.Dialog>) {
   return <DialogPrimitive.Dialog {...props} />;
 }
@@ -139,4 +143,5 @@ export {
   DialogOverlay,
   DialogTitle,
   DialogTrigger,
+  PHONE_FULL,
 };
