@@ -8,15 +8,8 @@ import { FeedSettings, SchoolEventKind } from "./modules/calendar.ts";
 import { SurveyRules } from "./modules/surveys.ts";
 import { ClosedGrades, GradingSettings, ResultStatus } from "./modules/gradebook.ts";
 import { GroupKind, StudentGroup } from "./modules/groups.ts";
-import {
-  AdminPermission,
-  Audience,
-  PersonId,
-  ProjectStage,
-  ProjectVisibility,
-  Role,
-  SectionId,
-} from "./schemas.ts";
+import { ProjectVisibility } from "./projects.ts";
+import { AdminPermission, Audience, PersonId, ProjectStage, Role, SectionId } from "./schemas.ts";
 
 // The core audit log (ADR 0007). It carries records several modules own, so it lives outside
 // schemas.ts, which every module file imports (issue 314).

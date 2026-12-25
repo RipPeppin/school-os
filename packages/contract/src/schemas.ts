@@ -188,7 +188,7 @@ export const CoverGrant = SchoolScoped.extend({
 });
 
 // Module-owned records live in modules/<group>.ts (issue 314), and the audit log in audit-entry.ts.
-// What stays below is shared by more than one module. The two Project enums stay too: modules/projects.ts
+// What stays below is shared by more than one module. ProjectStage stays too: modules/projects.ts
 // carries the audit log, so the log can't import it from there without the two importing each other.
 
 /** What kind of work a line item is, so screens can mark tests apart from homework. */
@@ -202,11 +202,6 @@ export const Audience = z.discriminatedUnion("scope", [
 ]);
 
 export const ProjectStage = z.enum(["idea", "doing", "waiting", "done"]);
-/**
- * Who can open a project (issue 843): all staff, or only the people on it, who are its owner and
- * helpers. The Principal opens every project.
- */
-export const ProjectVisibility = z.enum(["staff", "people"]);
 
 /**
  * Formatted text from the editor: a Tiptap (ProseMirror) JSON document, never HTML.
@@ -221,7 +216,6 @@ export const RichText = z.looseObject({
 export type RichText = z.infer<typeof RichText>;
 export type School = z.infer<typeof School>;
 export type ProjectStage = z.infer<typeof ProjectStage>;
-export type ProjectVisibility = z.infer<typeof ProjectVisibility>;
 export type Role = z.infer<typeof Role>;
 export type AdminPermission = z.infer<typeof AdminPermission>;
 export type Language = z.infer<typeof Language>;

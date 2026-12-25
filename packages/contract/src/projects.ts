@@ -1,5 +1,13 @@
+import * as z from "zod";
 import type { PersonId, ProjectStage } from "./schemas.ts";
 import type { Project } from "./modules/projects.ts";
+
+/**
+ * Who can open a project (issue 843): all staff, or only the people on it, who are its owner and
+ * helpers. The Principal opens every project. Here, as the audit log and modules/projects.ts share it.
+ */
+export const ProjectVisibility = z.enum(["staff", "people"]);
+export type ProjectVisibility = z.infer<typeof ProjectVisibility>;
 
 /** A project nobody has touched for this many days is stale (#31). */
 export const STALE_DAYS = 14;
