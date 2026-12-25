@@ -59,22 +59,23 @@ describePostgres("No school contact (issue 789)", () => {
       await tx.execute(sql.raw(`lock table ${table} in ${mode} mode`));
       return inside();
     });
-  /** Until this many statements wait for a lock. */
-  const waiting = (n: number) =>
-    expect
-      .poll(async () => {
-        const locks = await db().execute<{ n: number }>(
-          sql`select count(distinct pid)::int as n from pg_locks where not granted and pid in (select pid from pg_stat_activity where datname = current_database())`,
-        );
-        return locks.rows[0]!.n;
-      })
-      .toBeGreaterThanOrEqual(n);
-  /** Did it finish within half a second? */
-  const finishes = (p: Promise<unknown>) =>
-    Promise.race([
-      p.then(() => true),
-      new Promise<boolean>((done) => setTimeout(() => done(false), 500)),
-    ]);
+  /** How many statements wait for a lock. */
+  const blocked = async () => {
+    const locks = await db().execute<{ n: number }>(
+      sql`select count(distinct pid)::int as n from pg_locks where not granted and pid in (select pid from pg_stat_activity where datname = current_database())`,
+    );
+    return locks.rows[0]!.n;
+  };
+  // A slow machine gets most of the test's own limit.
+  const waiting = (n: number) => expect.poll(blocked, { timeout: 4_000 }).toBeGreaterThanOrEqual(n);
+  /** Did it finish, or join the one statement already waiting for a lock? Asks the database, not a clock. */
+  const finishes = async (p: Promise<unknown>) => {
+    let done = false;
+    const settled = () => void (done = true);
+    p.then(settled, settled);
+    await expect.poll(async () => done || (await blocked()) > 1, { timeout: 4_000 }).toBe(true);
+    return done;
+  };
   const give = (personId: PersonId, roleId: string) =>
     as(DEMO.principal).core.giveRole({ personId, roleId, scope: { kind: "school" } });
   const start = async (by: PersonId, studentIds: PersonId[], subject: string) => {
@@ -612,7 +613,7 @@ describePostgres("No school contact (issue 789)", () => {
       await waiting(1);
       const replied = reply("Too late");
       const started = start(DEMO.teacher, [layla], "Meanwhile");
-      await finishes(Promise.all([replied, started]));
+      await waiting(3);
       return { closing, replied, started };
     });
     await late.closing;
