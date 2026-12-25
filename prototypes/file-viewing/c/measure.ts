@@ -1,5 +1,5 @@
 // Time and bytes to the first painted page/slide/frame, iPhone 13 profile.
-// "phone" = 10 Mb/s down, 60 ms RTT, 4x slower CPU. Edge, because Playwright's Chromium has no H.264.
+// "phone" = 10 Mb/s down, 60 ms RTT, 4x slower CPU. Playwright's Chromium 1.57 or newer plays H.264.
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { statSync } from "node:fs";
 import { join } from "node:path";
@@ -14,7 +14,7 @@ const shots = join(import.meta.dirname, "shots");
 mkdirSync(shots, { recursive: true });
 
 const { server, origin } = await serve();
-const browser = await chromium.launch({ channel: "msedge" });
+const browser = await chromium.launch();
 const results: Record<string, { bytes: number; ms: number; phoneMs: number; error?: string }> = {};
 for (const [name, stored] of Object.entries(names)) {
   const row = { bytes: 0, ms: 0, phoneMs: 0 } as (typeof results)[string];

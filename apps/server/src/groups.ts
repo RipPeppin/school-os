@@ -2,9 +2,12 @@
 // contract; who may change them is access.ts's. Every change is logged with what it replaced.
 import { ORPCError } from "@orpc/server";
 import {
+  type AnnouncementAudience,
   type CalendarEvent,
+  canAnnounce,
   canSeeStudent,
   type ErrorData,
+  type MemoAudience,
   GROUP_EVENT,
   type CallOff,
   groupFor,
@@ -23,6 +26,7 @@ import {
   arrayContains,
   arrayOverlaps,
   asc,
+  type Column,
   eq,
   gte,
   inArray,
@@ -417,6 +421,74 @@ async function recordChange(
       .insert(c)
       .values(removed.map((id) => row(id, null)))
       .onConflictDoUpdate({ target: [c.groupId, c.studentId], set: { changeId } });
+}
+
+/** The groups whose items someone may be told of, for each half an item can go to. */
+export type SeenGroups = { families: string[]; staff: string[] };
+
+const toldOf = new WeakMap<Viewing, Promise<SeenGroups | undefined>>();
+
+/**
+ * The groups that aren't classes this person may be told of: all of them for those who could post to
+ * one or manage groups, deleted ones too, and otherwise the open ones and those the Groups page shows
+ * them. A private group shown only for their own child gives its families' items alone (docs/privacy.md).
+ * Undefined: all of them. A deleted group is in no list, so it counts as private. Memo items and
+ * announcements both ask here.
+ */
+export function seenGroups(context: Viewing & { schoolId: string }) {
+  let seen = toldOf.get(context);
+  if (!seen) {
+    const all =
+      mayManageGroups(context.viewer) ||
+      (["families", "staff"] as const).some((to) =>
+        canAnnounce(context.viewer, { scope: "group", groupId: "", to }),
+      );
+    seen = all ? Promise.resolve(undefined) : openAndVisible(context);
+    toldOf.set(context, seen);
+  }
+  return seen;
+}
+
+async function openAndVisible(context: Viewing & { schoolId: string }): Promise<SeenGroups> {
+  const { visible, kinds } = await visibleGroups(context);
+  const open = await context.db
+    .select({ id: g.id })
+    .from(g)
+    .where(
+      inArray(
+        g.kindId,
+        kinds.filter((k) => !k.private).map((k) => k.id),
+      ),
+    );
+  const own = new Set((await factsOf(context)).children.map((child) => child.studentId));
+  // Theirs to run, or with a student in it who isn't their own child (issue 119).
+  const asStaff = visible.filter(
+    (x) => runsGroup(context.viewer.id, x) || x.studentIds.some((id) => !own.has(id)),
+  );
+  const ids = (groups: { id: string }[]) => [...open, ...groups].map((x) => x.id);
+  return { families: ids(visible), staff: ids(asStaff) };
+}
+
+/** The rows of an audience column that name no group outside `seen` (`seenGroups`). */
+export const inGroups = (a: Column | SQL, seen: SeenGroups) =>
+  or(
+    sql`${a}->>'scope' is distinct from 'group'`,
+    and(sql`${a}->>'to' = 'families'`, inArray(sql`${a}->>'groupId'`, seen.families)),
+    and(sql`${a}->>'to' = 'staff'`, inArray(sql`${a}->>'groupId'`, seen.staff)),
+  );
+
+/** What this person may be told of: their own, and all but a hidden group's (`seenGroups`). */
+export async function toldAbout<
+  T extends { audience: MemoAudience | AnnouncementAudience; authorId: PersonId },
+>(context: Viewing & { schoolId: string }, items: T[]) {
+  const seen = await seenGroups(context);
+  return items.filter(
+    ({ audience, authorId }) =>
+      !seen ||
+      authorId === context.viewer.id ||
+      audience.scope !== "group" ||
+      seen[audience.to].includes(audience.groupId),
+  );
 }
 
 /** Someone who can't see the group gets the same answer as for one that doesn't exist. */

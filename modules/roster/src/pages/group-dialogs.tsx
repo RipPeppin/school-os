@@ -35,7 +35,7 @@ import { Input } from "@school-os/ui/components/input";
 import { ListSkeleton } from "@school-os/ui/components/list-skeleton";
 import { QueryError } from "@school-os/ui/components/query-error";
 import { SaveProblem, useVersionedSave } from "@school-os/ui/components/save-problem";
-import { useDraft } from "@school-os/ui/lib/drafts";
+import { useKept } from "@school-os/ui/lib/drafts";
 import { gradeName, longDate, personName } from "@school-os/ui/lib/format";
 
 import {
@@ -70,18 +70,6 @@ const unconfirmed = (error: unknown) => {
 };
 
 /** A form's unsaved input, kept on the device until saved or thrown away. */
-function useKept<T>(key: string, schema: z.ZodType<T>) {
-  const [text, setText] = useDraft(key);
-  let value: T | undefined;
-  try {
-    value = schema.parse(JSON.parse(text));
-  } catch {
-    value = undefined;
-  }
-  const keep = (next: T | undefined) => setText(next === undefined ? "" : JSON.stringify(next));
-  return [value, keep] as const;
-}
-
 const Form = z.object({
   name: z.string(),
   kindId: z.string(),
@@ -180,13 +168,16 @@ export function GroupDialog({
   const send = (input: z.infer<typeof Sent>) => {
     const fields = kept?.fields ?? {};
     keep({ fields, version: input.version, sent: input });
-    save.mutateAsync(input).then(
-      (saved) => {
-        keep(undefined);
-        onSaved(saved);
-      },
+    // onSaved as the mutation's option, so it doesn't close a dialog opened after this one.
+    // Only while the draft still holds what this save sent: newer typing is not its to drop.
+    const settle = (next: z.infer<typeof GroupDraft> | undefined) =>
+      keep((saved) =>
+        JSON.stringify(saved?.sent) === JSON.stringify(Sent.parse(input)) ? next : saved,
+      );
+    save.mutateAsync(input, { onSuccess: onSaved }).then(
+      () => settle(undefined),
       (error: unknown) => {
-        if (!unconfirmed(error)) keep({ fields, version: input.version });
+        if (!unconfirmed(error)) settle({ fields, version: input.version });
       },
     );
   };

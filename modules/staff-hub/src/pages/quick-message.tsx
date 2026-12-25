@@ -103,7 +103,7 @@ export function NewMessage({
         : undefined;
   if (!d.policy.enabled) return <p>{t("unavailable")}</p>;
   if (topicId && topics.isPending) return <Loading />;
-  if (topicId && topics.error)
+  if (topicId && topics.error && !topics.data)
     return (
       <>
         {failed}

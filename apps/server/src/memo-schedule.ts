@@ -3,7 +3,7 @@
 // transaction as the parts and their notices, so a restart or a second job can't send it again.
 // Times are compared as wall-clock text, so a skipped or repeated daylight-saving hour never sends
 // early or twice.
-import { canAnnounce, holds, PersonId, type MemoSettings } from "@school-os/contract";
+import { holds, PersonId, type MemoSettings } from "@school-os/contract";
 import {
   and,
   arrayOverlaps,
@@ -17,11 +17,11 @@ import {
   sql,
   type SQL,
 } from "drizzle-orm";
-import { can, withAccess, type Viewing } from "./access.ts";
+import { can, withAccess } from "./access.ts";
 import { record } from "./audit.ts";
 import { addDays, noSchoolDays, schoolNow, wallTimeIn } from "./clock.ts";
 import { schoolSchema as t, type SchoolConnection, type SchoolDb } from "./db/index.ts";
-import { visibleGroups } from "./groups.ts";
+import { toldAbout } from "./groups.ts";
 import { initTold, reachOfParts, tellChanges } from "./memo-changes.ts";
 import type { NewNotice, Notifications } from "./notifications.ts";
 
@@ -217,54 +217,6 @@ export async function readyIn(db: SchoolDb, weekOf: string, s: Settings, at: str
 /** A week's unsent items that nobody has to change: they move on when it closes. */
 export const movable = (db: SchoolDb, weekOf: string, s: Settings, at: string) =>
   unheld(db, and(eq(t.memoItem.weekOf, weekOf), unsent), s, at);
-
-const toldOf = new WeakMap<Viewing, Promise<string[] | undefined>>();
-
-/**
- * The groups that aren't classes this person may be told of: all of them for those who could post to
- * one, and otherwise the open ones and those the Groups page shows them. Undefined: all of them.
- */
-export function seenGroups(context: Viewing & { schoolId: string }) {
-  let ids = toldOf.get(context);
-  if (!ids) {
-    const posts = (["families", "staff"] as const).some((to) =>
-      canAnnounce(context.viewer, { scope: "group", groupId: "", to }),
-    );
-    ids = posts ? Promise.resolve(undefined) : openAndVisible(context);
-    toldOf.set(context, ids);
-  }
-  return ids;
-}
-
-async function openAndVisible(context: Viewing & { schoolId: string }) {
-  const g = t.studentGroup;
-  const { visible, kinds } = await visibleGroups(context);
-  const open = await context.db
-    .select({ id: g.id })
-    .from(g)
-    .where(
-      inArray(
-        g.kindId,
-        kinds.filter((k) => !k.private).map((k) => k.id),
-      ),
-    );
-  return [...open, ...visible].map((group) => group.id);
-}
-
-/** The items this person may be told of: their own, and all but a hidden group's (`seenGroups`). */
-export async function toldAbout<T extends Pick<Row, "audience" | "authorId">>(
-  context: Viewing & { schoolId: string },
-  items: T[],
-) {
-  const ids = await seenGroups(context);
-  return items.filter(
-    ({ audience, authorId }) =>
-      !ids ||
-      authorId === context.viewer.id ||
-      audience.scope !== "group" ||
-      ids.includes(audience.groupId),
-  );
-}
 
 /**
  * Tells the checkers about these items. Each one counts only the items they may be told of, so a

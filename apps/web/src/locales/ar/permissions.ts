@@ -86,6 +86,7 @@ export const permissions = {
   schoolOnly: "للمدرسة كلها فقط",
   beyondTitle: "هذا يتجاوز حدود الخصوصية المعتادة",
   beyondBody: "عادةً يستطيع المدير وحده فعل ذلك. يُسجَّل الحفظ في آخر التغييرات.",
+  saving: "جارٍ الحفظ…",
   saveRole: "حفظ",
   saveBeyond: "احفظ رغم ذلك",
   deleteRole: "احذف الدور",

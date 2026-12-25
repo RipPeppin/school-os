@@ -22,16 +22,17 @@ export function AssignmentsPage({ sectionId }: { sectionId: SectionId }) {
   const edits = !!section && mayInClass(person, section, "changeGrades");
   const opens = !!section && mayInClass(person, section, "viewWork");
   const [creating, setCreating] = useState(false);
-  if (work.isError)
-    return (
+  if (!work.data)
+    return work.isError ? (
       <div className="flex flex-col items-start gap-2">
         <ErrorText>{t("classes.assignments.loadFailed")}</ErrorText>
         <Button variant="outline" onClick={() => void work.refetch()}>
           {t("appError.retry")}
         </Button>
       </div>
+    ) : (
+      <ListSkeleton rows={6} />
     );
-  if (!work.data) return <ListSkeleton rows={6} />;
   const { assignments, categories, students } = work.data;
   return (
     <PageSection

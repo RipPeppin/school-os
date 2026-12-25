@@ -465,7 +465,7 @@ function Outbox({ close }: Close) {
       )}
       {q.isPending ? (
         <Loading />
-      ) : q.error ? (
+      ) : !q.data ? (
         <Failure error={q.error} retry={q.refetch} />
       ) : (
         <ul className="divide-y">

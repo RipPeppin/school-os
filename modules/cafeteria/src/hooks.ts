@@ -11,6 +11,7 @@ import {
   useApi,
   usePrintSettings,
   useRefreshForPrint as useRefreshScopesForPrint,
+  readNow,
 } from "@school-os/contract/react";
 
 /** Who is signed in. The shell has already loaded it. */
@@ -40,10 +41,7 @@ export function useLoadLunchWeek() {
   const api = useApi();
   const queryClient = useQueryClient();
   return async (startsOn: string) => {
-    const { weeks } = await queryClient.fetchQuery({
-      ...api.lunch.menus.queryOptions(),
-      staleTime: 0,
-    });
+    const { weeks } = await readNow(queryClient, api.lunch.menus.queryOptions());
     return weeks.find((w) => w.startsOn === startsOn) ?? null;
   };
 }
