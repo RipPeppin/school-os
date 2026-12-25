@@ -39,6 +39,8 @@ export const ErrorReason = z.enum([
   "groupStudentNotYours",
   /** No meeting to call off or put back on that day: none, over, or the school is closed (issue 964). */
   "groupNotMeeting",
+  /** A new calendar event sent again after it was saved and then deleted (issue 820). */
+  "deletedSince",
 ]);
 export type ErrorReason = z.infer<typeof ErrorReason>;
 export const ErrorData = z.object({

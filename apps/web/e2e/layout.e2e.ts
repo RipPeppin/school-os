@@ -463,7 +463,8 @@ test("large text keeps the date and time readable in the add event form", async 
   await expect(page.locator("html")).toHaveAttribute("data-large-text", "");
   await page.getByRole("button", { name: "Add event" }).click();
   const fields = page.getByRole("dialog").locator("input[type=date], input[type=time]");
-  await expect(fields).toHaveCount(2);
+  // The day, and the start and end times.
+  await expect(fields).toHaveCount(3);
   const seen = await fields.evaluateAll((all) => all.map((el) => el.clientWidth));
   expect(seen.filter((width) => width < 220)).toEqual([]);
 });

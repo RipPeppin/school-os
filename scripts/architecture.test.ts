@@ -435,7 +435,7 @@ const EMPTY_FALLBACK_ALLOWED: Record<string, number> = {
   "modules/admin/src/pages/webhooks.tsx": 2,
   "modules/attendance/src/pages/attendance.tsx": 2,
   "modules/calendar/src/components/add-to-calendar.tsx": 1,
-  "modules/calendar/src/components/school-event-dialog.tsx": 1,
+  "modules/calendar/src/components/event-form.tsx": 1,
   "modules/calendar/src/pages/calendar.tsx": 3,
   "modules/discussions/src/components/new-discussion.tsx": 1,
   "modules/gradebook/src/pages/grades.tsx": 1,

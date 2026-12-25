@@ -288,6 +288,8 @@ export const shell = {
       "Nothing was saved: there is no meeting to change on that day. It may be over, or the group or school calendar changed. Look at the group again.",
     groupStudentNotYours:
       "Nothing was saved: you can't add or remove one of these students. Throw away your changes and choose again.",
+    deletedSince:
+      "Nothing was saved: this event was added before and then deleted. Save again to add it back.",
     recordChanged:
       "This changed after you opened it. Someone else may have changed it, or you in another tab, or your last save may have gone through after all. Nothing was saved just now, and your changes are still here.",
     unauthorized: "You're signed out. Sign in again.",

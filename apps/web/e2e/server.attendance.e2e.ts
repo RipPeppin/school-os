@@ -19,6 +19,38 @@ async function call(page: Page, procedure: string, input: unknown) {
   return json;
 }
 
+// First, while some of today's registers are still to take.
+test("on a No school day no class asks for attendance, and then they do again", async ({ as }) => {
+  const teacher = await as("staff-math");
+  await open(teacher, "/classes");
+  const asks = teacher.getByRole("main").getByRole("link", { name: /^Take attendance/ });
+  const register = await asks.first().getAttribute("href");
+  const office = await as("staff-office");
+  await open(office, "/");
+  const event: { id: string } = await call(office, "calendar/saveSchoolEvent", {
+    title: "Snow day",
+    kind: "holiday",
+    startsAt: `${TODAY}T00:00:00`,
+    endsAt: `${TODAY}T23:59:00`,
+    allDay: true,
+    audience: { scope: "school" },
+  });
+  try {
+    await open(teacher, "/classes");
+    await expect(teacher.getByRole("main").getByRole("link").first()).toBeVisible();
+    await expect(asks).toHaveCount(0);
+    await open(teacher, register ?? "");
+    await expect(
+      teacher.getByText("No school today, so there is no register to take."),
+    ).toBeVisible();
+    await expect(teacher.getByRole("button", { name: /^Save/ })).toHaveCount(0);
+  } finally {
+    await call(office, "calendar/deleteEvent", { id: event.id });
+  }
+  await open(teacher, "/classes");
+  await expect(asks.first()).toBeVisible();
+});
+
 test("the office sees what attendance is missing, then that everyone is here", async ({ as }) => {
   const office = await as("staff-office");
   const home = office.getByRole("main");

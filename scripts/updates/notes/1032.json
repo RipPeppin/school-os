@@ -1,0 +1,12 @@
+{
+  "date": "2026-12-24",
+  "kind": "improved",
+  "en": {
+    "title": "One Add event button that asks who it is for",
+    "detail": "Whoever manages the school calendar chooses the whole school, one grade, one class or only themselves, and sees who the event reaches before saving. Shared events can have a place and a note. Everyone else adds events only they see. Events can last more than one day."
+  },
+  "ar": {
+    "title": "زر واحد «أضف مناسبة» يسأل لمن هي",
+    "detail": "من يدير تقويم المدرسة يختار المدرسة كلها أو مرحلة أو صفًا أو نفسه فقط، ويرى من ستصل إليهم المناسبة قبل الحفظ. ويمكن أن يكون للمناسبة المشتركة مكان وملاحظة. أما غيره فيضيف مناسبات لا يراها سواه. ويمكن أن تستمر المناسبة أكثر من يوم."
+  }
+}

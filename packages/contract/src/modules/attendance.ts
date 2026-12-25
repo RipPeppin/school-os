@@ -66,6 +66,10 @@ export const TAKE_WINDOW_MESSAGE =
 const Register = z.object({
   date: z.string(),
   taken: z.boolean(),
+  /** A class's: today is a no-school day, so nobody is asked to take it. */
+  noSchool: z.boolean().optional(),
+  /** False on a no-school day with no register started: there is nothing to take. */
+  meets: z.boolean().optional(),
   /** The marks this school uses, in the order to offer them. */
   codes: z.array(AttendanceStatus).min(1),
   entries: z.array(

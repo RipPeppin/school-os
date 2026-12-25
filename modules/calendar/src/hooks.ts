@@ -6,7 +6,7 @@ import {
   useQueryClient,
   useSuspenseQuery,
 } from "@tanstack/react-query";
-import type { SectionId } from "@school-os/contract";
+import type { Audience, SectionId } from "@school-os/contract";
 import { useApi } from "@school-os/contract/react";
 
 /** Who is signed in, their children and the school's today. The shell has already loaded it. */
@@ -28,6 +28,7 @@ export function useCalendarEvents(
   includeOtherSections = false,
   /** Undefined means every other teacher's class, so "all" never hits the contract's list cap. */
   otherSectionIds?: readonly SectionId[],
+  enabled = true,
 ) {
   const api = useApi();
   const input = includeOtherSections
@@ -41,6 +42,7 @@ export function useCalendarEvents(
   return useQuery({
     ...api.calendar.events.queryOptions({ input }),
     placeholderData: keepPreviousData,
+    enabled,
   });
 }
 
@@ -52,12 +54,17 @@ export function useCalendarOtherSections(enabled: boolean) {
 
 export function useAddPersonalEvent() {
   const api = useApi();
-  const queryClient = useQueryClient();
-  return useMutation(
-    api.calendar.createPersonal.mutationOptions({
-      onSuccess: () => queryClient.invalidateQueries({ queryKey: api.calendar.events.key() }),
-    }),
-  );
+  return useMutation(api.calendar.createPersonal.mutationOptions({ onSettled: useRefresh() }));
+}
+
+/** Who a shared event for `audience` would reach, or undefined to ask nothing. */
+export function useEventAudience(audience: Audience | undefined) {
+  const api = useApi();
+  return useQuery({
+    ...api.calendar.audience.queryOptions({ input: audience ?? { scope: "school" } }),
+    enabled: audience !== undefined,
+    refetchOnMount: "always",
+  });
 }
 
 /** An iCal file to download: the viewer's dates or the school's public events. */

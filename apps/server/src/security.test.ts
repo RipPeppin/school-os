@@ -367,6 +367,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "calendar.sections": (c) => c.calendar.sections(),
     "calendar.otherSections": (c) => c.calendar.otherSections(),
     "calendar.createPersonal": (c) => c.calendar.createPersonal({ title: "x", date: "2026-12-01" }),
+    "calendar.audience": (c) => c.calendar.audience({ scope: "school" }),
     "calendar.event": (c) => c.calendar.event({ id: "event-science-fair" }),
     "calendar.updatePersonal": (c) =>
       c.calendar.updatePersonal({ id: "event-science-fair", title: "x", date: "2026-12-01" }),
@@ -2076,6 +2077,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "calendar.sections": [everyone],
     "calendar.otherSections": [{ ...nobody, teacher: "yes" }, (c) => c.calendar.otherSections()],
     "calendar.createPersonal": [everyone],
+    "calendar.audience": [officeOnly, (c) => c.calendar.audience({ scope: "school" })],
     "calendar.saveSchoolEvent": [
       officeOnly,
       (c) =>
@@ -2863,6 +2865,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "memo.settings": "read",
     "memo.setSettings": "memoSettings.changed",
     "calendar.events": "read",
+    "calendar.audience": "read",
     "calendar.sections": "read",
     "calendar.otherSections": "read",
     "calendar.createPersonal": "self",

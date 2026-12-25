@@ -1529,6 +1529,9 @@ export const calendarEvent = pgTable(
       .references(() => person.id),
     /** On the public school feed (#36). Never set for class or personal events. */
     public: boolean().notNull().default(false),
+    /** A shared event's place and short note (issue 820). */
+    place: text(),
+    note: text(),
   },
   (t) => [index().on(t.startsAt), check("calendar_event_dates", sql`${t.startsAt} <= ${t.endsAt}`)],
 );
