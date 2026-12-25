@@ -6,11 +6,50 @@ Climb these steps in order. Each one is only useful when the one before it is a 
 
 ## Before you start
 
-`AGENTS.md` asks every agent to use a skill called `ux-intent` for anything people see. Install it once:
+A skill is a set of instructions that an agent loads when a task needs it. Install these once. The installer asks which agent you use.
 
 ```sh
-npx skills add Today20092/skills --skill ux-intent --global
+npx skills add Today20092/skills --skill ux-intent --skill web-ui-accessibility --global
+npx skills add t3dotgg/tstack --skill babysit-pr --skill modernize --skill leaving-pr-comments --global
 ```
+
+| Skill | Use it for |
+| --- | --- |
+| `ux-intent` | Anything people see. `AGENTS.md` asks every agent to use it. |
+| `web-ui-accessibility` | Screens that work with a keyboard, a phone and a screen reader. |
+| `modernize` | A pull request that fell behind `main`: should it still exist, and how do you update it? |
+| `babysit-pr` | Following a pull request until its checks pass and every review finding is answered. |
+| `leaving-pr-comments` | Comments your agent posts for you. The two skills above use it. |
+
+The rules in this repo win when a skill says something different.
+
+## How to prompt
+
+Most of a good prompt is written before you type it. An agent does its best work when the project tells it the rules, the ticket tells it the goal, and one command tells it whether it is right. With those in place, a prompt of 20 words is enough. Without them, a long prompt still gets a guess.
+
+Prepare the workspace first:
+
+- a fresh branch from the latest `main`, with the app and its tests running
+- one ticket with a "Done when" list
+- a new session for a new task, so old mistakes and old plans don't leak in
+
+Then tell the agent:
+
+1. **Who and what.** "A teacher on a phone needs to see who is absent", not "add a component".
+2. **How good.** Name a screen or product that does it well.
+3. **What not to touch**, and what must keep working.
+4. **How it proves the result**: a command, a screenshot or a test.
+5. **When to ask you.** For example: "Decide names and small details yourself. Ask me before you change what people can see or do."
+
+While it works:
+
+- Ask "is there a simpler way?" before you ask for details.
+- Ask it to show you, or to explain it without code words, until you can judge the result yourself.
+- When it reports a scary problem, ask who would really meet it.
+- When it goes wrong twice, stop correcting it. Start a new session with a better task.
+- Ask for one thing at a time. In a list of five requests, one gets lost.
+
+Put the prompt you started with in your pull request description, without private details. Reviewers can then help you with the prompt, not only with the code.
 
 ## 1. Give it a clear task
 
