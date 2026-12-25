@@ -3,7 +3,9 @@
 import { ORPCError } from "@orpc/server";
 import {
   type CalendarEvent,
+  type CalendarEventDetail,
   type FeedEvent,
+  GROUP_EVENT,
   hasNoRole,
   isSchoolEvent,
   onOwnDueDates,
@@ -19,6 +21,9 @@ import {
   type Reach,
   can,
   factsOf,
+  isStaffAdmin,
+  mayChangeEvent as mayChange,
+  seesEveryClass,
   inForceOn,
   mustExist,
   reachOf,
@@ -27,8 +32,9 @@ import {
   withAccess,
 } from "./access.ts";
 import * as audit from "./audit.ts";
-import { addDays, school, schoolNow as stamp, schoolToday } from "./clock.ts";
+import { addDays, now, school, schoolNow as stamp, schoolToday } from "./clock.ts";
 import { conferenceMeetings } from "./conferences.ts";
+import { changedSince, contentsVersion } from "./versions.ts";
 import { noteEventChange } from "./memo-changes.ts";
 import { peopleById, sectionsWhere } from "./core.ts";
 import { studentDueDates } from "./assignments.ts";
@@ -38,6 +44,20 @@ import { groupMeetings } from "./groups.ts";
 
 import { recordMatch, rankedText, type SearchTerms } from "./search-query.ts";
 const os = authed;
+const KEEP_DELETED = 30 * 86_400_000;
+
+/**
+ * Purges events deleted over 30 days ago, far longer than Undo is on screen. The server's sweep
+ * (main.ts) runs it for every school.
+ */
+export async function purgeDeletedEvents(db: SchoolDb) {
+  const old = new Date(now().getTime() - KEEP_DELETED).toISOString();
+  const gone = await db
+    .delete(t.deletedCalendarEvent)
+    .where(lt(t.deletedCalendarEvent.deletedAt, old))
+    .returning({ id: t.deletedCalendarEvent.id });
+  return gone.length;
+}
 type PersonRow = typeof t.person.$inferSelect;
 type EventRow = typeof t.calendarEvent.$inferSelect;
 
@@ -225,16 +245,15 @@ async function buildFeed(db: SchoolDb, name: string, filename: string, events: F
   };
 }
 
-/** Everything the person sees, a year ahead; a parent's class dates name the child. No grades, no notes. */
-async function personalFeed(v: Viewing) {
-  const { db, viewer: person, today } = v;
+/** The person's events as their phone gets them: a parent's class dates name the child. */
+async function feedEvents(v: Viewing, dated: Awaited<ReturnType<typeof datedFor>>) {
+  const { db, viewer: person } = v;
   const { students, sectionIds, forChildren } = await reachOf(v);
   const { teaches } = await factsOf(v);
   const sections = await sectionsWhere(db, [...sectionIds]);
-  const dated = await datedFor(v, addDays(today, -30), addDays(today, 365));
   const own = await school(db);
   const calledOff = CALLED_OFF[person.language ?? own.defaultLanguage];
-  const events = dated.flatMap(({ event: e, studentIds: only }) => {
+  return dated.flatMap(({ event: e, studentIds: only }) => {
     const a = e.audience;
     const section = a.scope === "section" ? sections.find((s) => s.id === a.sectionId) : undefined;
     // A class the parent teaches shows as the teacher sees it, unless the date is their child's own.
@@ -245,12 +264,105 @@ async function personalFeed(v: Viewing) {
       .filter((st) => !only || only.includes(st.id))
       .map((st) => ({ ...toFeed(e, `${st.givenName}: ${e.title}`), id: `${e.id}-${st.id}` }));
   });
+}
+
+/** Everything the person sees, a year ahead. No grades, no notes. */
+async function personalFeed(v: Viewing) {
+  const { db, viewer: person, today } = v;
+  const dated = await datedFor(v, addDays(today, -30), addDays(today, 365));
   return buildFeed(
     db,
-    `${own.shortName}: ${person.givenName} ${person.familyName}`,
+    `${(await school(db)).shortName}: ${person.givenName} ${person.familyName}`,
     "my-school-calendar.ics",
-    events,
+    await feedEvents(v, dated),
   );
+}
+
+/**
+ * The one event with this ID that the person sees, or NOT_FOUND. A teacher may see every class's,
+ * as on Calendar. `date` is the day it is on for them, which only a stored event can do without.
+ */
+async function findEvent(v: Viewing, id: string, date?: string) {
+  const [row] = await v.db.select().from(t.calendarEvent).where(eq(t.calendarEvent.id, id));
+  const days = [
+    date,
+    row?.startsAt.slice(0, 10),
+    id.startsWith(GROUP_EVENT) ? id.slice(-10) : undefined,
+  ];
+  const dated = await Promise.all(
+    [...new Set(days)].map((day) =>
+      day && /^\d{4}-\d{2}-\d{2}$/.test(day)
+        ? datedFor(v, day, day, undefined, seesEveryClass(v.viewer))
+        : Promise.resolve([]),
+    ),
+  );
+  const found = dated.flat().find((d) => d.event.id === id);
+  if (found) return { ...found, row };
+  throw new ORPCError("NOT_FOUND");
+}
+
+/** What an editor saves, so a change made since it opened can be told. */
+const versionOfEvent = (row: EventRow) => {
+  const { title, kind, startsAt, endsAt, allDay, audience } = row;
+  return contentsVersion({ title, kind, startsAt, endsAt, allDay, audience });
+};
+
+/** A save over a newer change is refused, unless it says the same, as a resent save does. */
+function refuseStaleEvent(before: EventRow, after: EventRow, version: string | undefined) {
+  const current = versionOfEvent(before);
+  if (version !== undefined && version !== current && versionOfEvent(after) !== current)
+    throw changedSince(current);
+}
+
+async function eventDetail(v: Viewing, id: string, date?: string): Promise<CalendarEventDetail> {
+  const { event, studentIds, row } = await findEvent(v, id, date);
+  const change = !!row && mayChange(v.viewer, row);
+  const audience = event.audience;
+  const [section] =
+    audience.scope === "section" ? await sectionsWhere(v.db, [audience.sectionId]) : [];
+  const gradeLevel = audience.scope === "grade" ? audience.gradeLevel : section?.gradeLevel;
+  const work = event.kind === "exam" || event.kind === "due";
+  return {
+    event: studentIds ? { ...event, studentIds } : event,
+    mayChange: change,
+    ...(change && { version: versionOfEvent(row) }),
+    ...(section && {
+      section: {
+        courseName: section.courseName,
+        gradeLevel: section.gradeLevel,
+        open: isStaffAdmin(v.viewer) || (await reachOf(v)).sectionIds.has(section.id),
+      },
+    }),
+    ...(work &&
+      gradeLevel !== undefined &&
+      seesEveryClass(v.viewer) && {
+        sameDay: await testsThatDay(v, event, gradeLevel),
+      }),
+  };
+}
+
+/** The grade's other tests on the day `event` starts, for a teacher choosing or checking a date. */
+async function testsThatDay(v: Viewing, event: CalendarEvent, gradeLevel: number) {
+  const day = event.startsAt.slice(0, 10);
+  const exams = (await datedFor(v, day, day, undefined, true))
+    .map((d) => d.event)
+    .filter((e) => e.kind === "exam" && e.id !== event.id);
+  const sections = await sectionsWhere(
+    v.db,
+    exams.flatMap((e) => (e.audience.scope === "section" ? [e.audience.sectionId] : [])),
+  );
+  return {
+    gradeLevel,
+    tests: exams.flatMap((e) => {
+      const a = e.audience;
+      const section =
+        a.scope === "section" ? sections.find((s) => s.id === a.sectionId) : undefined;
+      const grade = a.scope === "grade" ? a.gradeLevel : section?.gradeLevel;
+      if (a.scope !== "school" && grade !== gradeLevel) return [];
+      const { id, title, startsAt, allDay } = e;
+      return [{ id, title, startsAt, allDay, ...(section && { courseName: section.courseName }) }];
+    }),
+  };
 }
 
 /** School events an admin marked public. Never class or personal events, so never a student's name. */
@@ -353,6 +465,11 @@ async function otherSectionsOf(v: Viewing) {
     .filter((section) => !own.has(section.id));
 }
 
+const personalTimes = ({ date, time }: { date: string; time?: string | undefined }) => {
+  const startsAt = `${date}T${time ?? "00:00"}:00`;
+  return { startsAt, endsAt: time ? startsAt : `${date}T23:59:00`, allDay: !time };
+};
+
 export const calendar = {
   events: os.calendar.events.handler(async ({ context, input }) => {
     if (input.otherSectionIds?.length) {
@@ -380,17 +497,35 @@ export const calendar = {
       studentIds: students.filter((st) => s.studentIds.includes(st.id)).map((st) => st.id),
     }));
   }),
+  event: os.calendar.event.handler(({ context, input }) =>
+    eventDetail(context, input.id, input.date),
+  ),
+  updatePersonal: os.calendar.updatePersonal.handler(async ({ context, input }) => {
+    const values = { title: input.title, ...personalTimes(input) };
+    return context.db.transaction(async (tx) => {
+      const [before] = await tx
+        .select()
+        .from(t.calendarEvent)
+        .where(eq(t.calendarEvent.id, input.id))
+        .for("update");
+      if (!before?.ownerId || !mayChange(context.viewer, before)) throw new ORPCError("NOT_FOUND");
+      refuseStaleEvent(before, { ...before, ...values }, input.version);
+      const [row] = await tx
+        .update(t.calendarEvent)
+        .set(values)
+        .where(eq(t.calendarEvent.id, before.id))
+        .returning();
+      return toEvent(mustExist(row));
+    });
+  }),
   createPersonal: os.calendar.createPersonal.handler(async ({ context, input }) => {
-    const startsAt = `${input.date}T${input.time ?? "00:00"}:00`;
     const [row] = await context.db
       .insert(t.calendarEvent)
       .values({
         id: `event-personal-${crypto.randomUUID()}`,
         schoolId: context.schoolId,
         title: input.title,
-        startsAt,
-        endsAt: input.time ? startsAt : `${input.date}T23:59:00`,
-        allDay: !input.time,
+        ...personalTimes(input),
         audience: { scope: "school" },
         kind: "personal",
         ownerId: context.viewer.id,
@@ -400,7 +535,7 @@ export const calendar = {
   }),
   saveSchoolEvent: os.calendar.saveSchoolEvent.handler(async ({ context, input }) => {
     can.manageCalendar(context.viewer);
-    const { id, audience, allDay, ...rest } = input;
+    const { id, version, audience, allDay, ...rest } = input;
     if (audience.scope === "section" && !(await sectionsWhere(context.db, [audience.sectionId]))[0])
       throw new ORPCError("NOT_FOUND");
     const values = {
@@ -417,6 +552,7 @@ export const calendar = {
     };
     return audit.change(context.db, async (tx) => {
       const before = id ? await schoolEventOf(tx, id) : null;
+      if (before) refuseStaleEvent(before, { ...before, ...values }, version);
       const [row] = before
         ? await tx
             .update(t.calendarEvent)
@@ -443,21 +579,75 @@ export const calendar = {
       };
     });
   }),
-  deleteSchoolEvent: os.calendar.deleteSchoolEvent.handler(async ({ context, input }) => {
-    can.manageCalendar(context.viewer);
-    return audit.change(context.db, async (tx) => {
-      const before = await schoolEventOf(tx, input.id);
+  deleteEvent: os.calendar.deleteEvent.handler(async ({ context, input }) => {
+    const { db, schoolId, viewer } = context;
+    const gone = t.deletedCalendarEvent;
+    return audit.change(db, async (tx) => {
+      const [before] = await tx
+        .select()
+        .from(t.calendarEvent)
+        .where(eq(t.calendarEvent.id, input.id))
+        .for("update");
+      if (!before) {
+        // Sent again after a lost answer: it is gone already.
+        const [kept] = await tx.select().from(gone).where(eq(gone.id, input.id));
+        if (!kept || !mayChange(viewer, kept.event)) throw new ORPCError("NOT_FOUND");
+        return { result: { id: kept.id }, audit: null };
+      }
+      if (!mayChange(viewer, before)) {
+        // Someone who can't see it gets the same answer as for one that doesn't exist.
+        await findEvent({ ...context, db: tx }, before.id);
+        throw new ORPCError("FORBIDDEN");
+      }
+      // Hidden now, purged later (purgeDeletedEvents).
+      const kept = { schoolId, event: before, deletedAt: now().toISOString() };
+      await tx
+        .insert(gone)
+        .values({ id: before.id, ...kept })
+        .onConflictDoUpdate({ target: gone.id, set: kept });
       await tx.delete(t.calendarEvent).where(eq(t.calendarEvent.id, before.id));
       await noteEventChange(tx, before.id);
       return {
         result: { id: before.id },
-        audit: {
-          schoolId: context.schoolId,
-          actorId: context.viewer.id,
-          subjectId: before.id,
-          action: "calendarEvent.deleted",
-          before: recordOf(before),
-        },
+        audit: before.ownerId
+          ? null
+          : {
+              schoolId,
+              actorId: viewer.id,
+              subjectId: before.id,
+              action: "calendarEvent.deleted",
+              before: recordOf(before),
+            },
+      };
+    });
+  }),
+  restoreEvent: os.calendar.restoreEvent.handler(async ({ context, input }) => {
+    const { db, schoolId, viewer } = context;
+    const gone = t.deletedCalendarEvent;
+    return audit.change(db, async (tx) => {
+      const [kept] = await tx.select().from(gone).where(eq(gone.id, input.id)).for("update");
+      const [back] = await tx
+        .select()
+        .from(t.calendarEvent)
+        .where(eq(t.calendarEvent.id, input.id));
+      const row = back ?? kept?.event;
+      if (!row || !mayChange(viewer, row)) throw new ORPCError("NOT_FOUND");
+      // Back already (a second press, or a lost answer): whatever it says now stays.
+      if (back) return { result: { id: back.id }, audit: null };
+      await tx.insert(t.calendarEvent).values(row);
+      await tx.delete(gone).where(eq(gone.id, row.id));
+      await noteEventChange(tx, row.id);
+      return {
+        result: { id: row.id },
+        audit: row.ownerId
+          ? null
+          : {
+              schoolId,
+              actorId: viewer.id,
+              subjectId: row.id,
+              action: "calendarEvent.restored",
+              after: recordOf(row),
+            },
       };
     });
   }),
@@ -465,6 +655,16 @@ export const calendar = {
     const { db } = context;
     if (input.scope === "public") return publicFeed(db);
     if (input.scope === "me") return personalFeed(context);
+    if (input.scope === "event") {
+      if (!input.eventId) throw new ORPCError("NOT_FOUND");
+      const found = await findEvent(context, input.eventId, input.date);
+      return buildFeed(
+        context.db,
+        found.event.title,
+        "event.ics",
+        await feedEvents(context, [found]),
+      );
+    }
     if (!input.sectionId) throw new ORPCError("NOT_FOUND");
     return classFeed(db, await classOf(context, input.sectionId));
   }),

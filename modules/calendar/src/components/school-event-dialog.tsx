@@ -1,12 +1,17 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { type Audience, type CalendarEvent, SchoolEventKind, SectionId } from "@school-os/contract";
+import {
+  type Audience,
+  type CalendarEventDetail,
+  errorKind,
+  SchoolEventKind,
+  SectionId,
+} from "@school-os/contract";
 import { Button } from "@school-os/ui/components/button";
 import { Checkbox } from "@school-os/ui/components/checkbox";
 import {
   Dialog,
-  DialogClose,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -16,6 +21,7 @@ import {
 import { ErrorText } from "@school-os/ui/components/error-text";
 import { Field, FieldGroup, FieldLabel } from "@school-os/ui/components/field";
 import { Input } from "@school-os/ui/components/input";
+import { Reopenable, SaveProblem, useVersionedSave } from "@school-os/ui/components/save-problem";
 import {
   Select,
   SelectContent,
@@ -25,7 +31,10 @@ import {
 } from "@school-os/ui/components/select";
 import { gradeName } from "@school-os/ui/lib/format";
 import { eventTimes, isoDate, parseLocal } from "../dates.ts";
-import { useSchoolEventChange, useSchoolSections } from "../hooks.ts";
+import { useLoadEvent, useSaveSchoolEvent, useSchoolSections } from "../hooks.ts";
+import { useEventDraft } from "./event-draft.ts";
+
+const focus = (el: HTMLElement | null) => el?.focus();
 
 /** "school", "grade-7" or "section-<id>": one Select value per audience. */
 const audienceValue = (a: Audience) =>
@@ -42,22 +51,17 @@ function audienceOf(value: string): Audience {
   return { scope: "school" };
 }
 
-/**
- * Add or change a shared event for the school, a grade or a class (issue 360). `event` set edits it
- * and offers delete; `onClose` gets the saved day.
- */
+/** Add a shared event for the school, a grade or a class (issue 360). `onClose` gets the saved day. */
 export function SchoolEventDialog({
   open,
-  event,
   defaultDay,
   onClose,
 }: {
   open: boolean;
-  event: CalendarEvent | null;
   defaultDay: Date;
   onClose: (saved?: Date) => void;
 }) {
-  // A new form on each opening, so it starts from the event, or blank, with no old error.
+  // A new form on each opening, so it starts blank, with no old error.
   const [openings, setOpenings] = useState(0);
   const [wasOpen, setWasOpen] = useState(open);
   if (open !== wasOpen) {
@@ -67,33 +71,75 @@ export function SchoolEventDialog({
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-md">
-        <SchoolEventForm key={openings} event={event} defaultDay={defaultDay} onClose={onClose} />
+        <Form key={openings} defaultDay={defaultDay} onDone={onClose} />
       </DialogContent>
     </Dialog>
   );
 }
 
-function SchoolEventForm({
-  event,
-  defaultDay,
-  onClose,
+/** Changes a shared event inside its pop-up (issue 819). What was typed stays until saved or cancelled. */
+export function SchoolEventForm({
+  detail,
+  onDone,
 }: {
-  event: CalendarEvent | null;
+  detail: CalendarEventDetail;
+  onDone: (saved?: Date) => void;
+}) {
+  return (
+    <Reopenable current={detail} className="contents">
+      {(opened, reopen) => (
+        <Form
+          detail={opened}
+          reopen={reopen}
+          defaultDay={parseLocal(opened.event.startsAt)}
+          onDone={onDone}
+        />
+      )}
+    </Reopenable>
+  );
+}
+
+function Form({
+  detail,
+  reopen = () => {},
+  defaultDay,
+  onDone,
+}: {
+  /** The event being changed; absent adds one. */
+  detail?: CalendarEventDetail;
+  reopen?: (theirs: CalendarEventDetail) => void;
   defaultDay: Date;
-  onClose: (saved?: Date) => void;
+  onDone: (saved?: Date) => void;
 }) {
   const { t } = useTranslation();
-  const { save, remove } = useSchoolEventChange();
+  const save = useSaveSchoolEvent();
+  const load = useLoadEvent();
   const sections = useSchoolSections(true);
-  const [kind, setKind] = useState(() => SchoolEventKind.catch("event").parse(event?.kind));
-  const [audience, setAudience] = useState(() =>
-    event ? audienceValue(event.audience) : "school",
-  );
-  const [allDay, setAllDay] = useState(event?.allDay ?? false);
-  const [error, setError] = useState<"title" | "order" | null>(null);
-  const [confirming, setConfirming] = useState(false);
-
+  const event = detail?.event;
+  const [draft, keep] = useEventDraft(event?.id ?? "new");
   const day = isoDate(defaultDay);
+  const time = (at: string | undefined) => (at && !event?.allDay ? at.slice(11, 16) : "");
+  const [form, setForm] = useState(() => {
+    // Only a change is kept: a new event's form starts blank.
+    const kept = event ? draft : undefined;
+    return {
+      title: kept?.title ?? event?.title ?? "",
+      kind: SchoolEventKind.catch("event").parse(kept?.kind ?? event?.kind),
+      audience: kept?.audience ?? (event ? audienceValue(event.audience) : "school"),
+      allDay: kept?.allDay ?? event?.allDay ?? false,
+      startDate: kept?.startDate ?? event?.startsAt.slice(0, 10) ?? day,
+      endDate: kept?.endDate ?? event?.endsAt.slice(0, 10) ?? day,
+      startTime: kept?.startTime ?? time(event?.startsAt),
+      endTime: kept?.endTime ?? time(event?.endsAt),
+    };
+  });
+  const type = (change: Partial<typeof form>) => {
+    const next = { ...form, ...change };
+    setForm(next);
+    if (event) keep({ ...next, version: draft?.version ?? detail?.version });
+  };
+  const [error, setError] = useState<"title" | "order" | null>(null);
+
   const grades = [...new Set(sections.data?.map((s) => s.gradeLevel))].sort((a, b) => a - b);
   const classes = (sections.data ?? []).toSorted(
     (a, b) => a.gradeLevel - b.gradeLevel || a.courseName.localeCompare(b.courseName),
@@ -109,59 +155,73 @@ function SchoolEventForm({
   if (own && !audiences.some((a) => a.value === audienceValue(own)))
     audiences.push({
       value: audienceValue(own),
-      label: own.scope === "grade" ? gradeName(own.gradeLevel) : t("calendar.detail.class"),
+      label:
+        own.scope === "grade"
+          ? gradeName(own.gradeLevel)
+          : (detail?.section?.courseName ?? t("calendar.detail.class")),
     });
+
+  const times = () => eventTimes(form);
+  const versioned = useVersionedSave({
+    opened: detail?.version,
+    ...(event &&
+      draft && { kept: [draft.version, (version: string) => keep({ ...draft, version })] }),
+    isNew: !event,
+    error: save.error,
+    saving: save.isPending,
+    load: async () => (event ? load({ id: event.id }) : null),
+    reopen: (theirs) => {
+      keep(undefined);
+      save.reset();
+      reopen(theirs);
+    },
+    send: (version) => {
+      const at = times();
+      if (!at) return;
+      save.mutate(
+        {
+          ...(event && { id: event.id, version }),
+          title: form.title.trim(),
+          kind: form.kind,
+          ...at,
+          audience: audienceOf(form.audience),
+        },
+        {
+          onSuccess: () => {
+            if (event) keep(undefined);
+            onDone(parseLocal(at.startsAt));
+          },
+        },
+      );
+    },
+  });
 
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (save.isPending) return;
-    const form = new FormData(e.currentTarget);
-    const get = (key: string) => {
-      const v = form.get(key);
-      return typeof v === "string" ? v : "";
-    };
-    const title = get("title").trim();
-    const times = eventTimes({
-      allDay,
-      startDate: get("startDate"),
-      startTime: get("startTime"),
-      endDate: get("endDate"),
-      endTime: get("endTime"),
-    });
-    const problem = !title ? "title" : !times ? "order" : null;
+    const problem = !form.title.trim() ? "title" : !times() ? "order" : null;
     setError(problem);
-    if (problem || !times) return;
-    save.mutate(
-      {
-        ...(event && { id: event.id }),
-        title,
-        kind,
-        ...times,
-        audience: audienceOf(audience),
-      },
-      { onSuccess: () => onClose(parseLocal(times.startsAt)) },
-    );
+    if (!problem) versioned.save();
   }
 
-  const time = (at: string | undefined) => (at && !event?.allDay ? at.slice(11, 16) : "");
   return (
     <form onSubmit={submit} noValidate className="contents">
       <DialogHeader>
         <DialogTitle>
-          {event ? t("calendar.schoolEvent.editTitle") : t("calendar.schoolEvent.addTitle")}
+          {event ? t("calendar.popup.changeTitle") : t("calendar.schoolEvent.addTitle")}
         </DialogTitle>
         <DialogDescription>{t("calendar.schoolEvent.description")}</DialogDescription>
       </DialogHeader>
-      <FieldGroup>
+      <FieldGroup inert={versioned.loading}>
         <Field>
           <FieldLabel htmlFor="school-event-title">{t("calendar.newEvent.name")}</FieldLabel>
           <Input
             id="school-event-title"
-            name="title"
+            ref={event ? focus : null}
             required
             maxLength={200}
             autoComplete="off"
-            defaultValue={event?.title ?? ""}
+            value={form.title}
+            onChange={(e) => type({ title: e.target.value })}
             aria-invalid={error === "title" || undefined}
           />
           {error === "title" && <ErrorText>{t("calendar.newEvent.needTitle")}</ErrorText>}
@@ -171,8 +231,8 @@ function SchoolEventForm({
             <FieldLabel htmlFor="school-event-kind">{t("calendar.schoolEvent.kind")}</FieldLabel>
             <Select
               items={kinds}
-              value={kind}
-              onValueChange={(v) => setKind(SchoolEventKind.catch("event").parse(v))}
+              value={form.kind}
+              onValueChange={(v) => type({ kind: SchoolEventKind.catch("event").parse(v) })}
             >
               <SelectTrigger id="school-event-kind" className="w-full">
                 <SelectValue />
@@ -192,10 +252,14 @@ function SchoolEventForm({
             </FieldLabel>
             <Select
               items={audiences}
-              value={audience}
-              onValueChange={(v) => setAudience(typeof v === "string" ? v : "school")}
+              value={form.audience}
+              onValueChange={(v) => type({ audience: typeof v === "string" ? v : "school" })}
             >
-              <SelectTrigger id="school-event-audience" className="w-full">
+              <SelectTrigger
+                id="school-event-audience"
+                className="w-full"
+                disabled={sections.isPending}
+              >
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -209,7 +273,7 @@ function SchoolEventForm({
           </Field>
         </div>
         <label className="flex items-center gap-2 text-sm">
-          <Checkbox checked={allDay} onCheckedChange={(on) => setAllDay(on)} />
+          <Checkbox checked={form.allDay} onCheckedChange={(allDay) => type({ allDay })} />
           {t("calendar.allDay")}
         </label>
         <div className="grid grid-cols-2 gap-3 large-text:grid-cols-1">
@@ -217,23 +281,23 @@ function SchoolEventForm({
             <FieldLabel htmlFor="school-event-start">{t("calendar.schoolEvent.starts")}</FieldLabel>
             <Input
               id="school-event-start"
-              name="startDate"
               type="date"
               required
-              defaultValue={event?.startsAt.slice(0, 10) ?? day}
+              value={form.startDate}
+              onChange={(e) => type({ startDate: e.target.value })}
             />
           </Field>
           <Field>
             <FieldLabel htmlFor="school-event-end">{t("calendar.schoolEvent.ends")}</FieldLabel>
             <Input
               id="school-event-end"
-              name="endDate"
               type="date"
-              defaultValue={event?.endsAt.slice(0, 10) ?? day}
+              value={form.endDate}
+              onChange={(e) => type({ endDate: e.target.value })}
               aria-invalid={error === "order" || undefined}
             />
           </Field>
-          {!allDay && (
+          {!form.allDay && (
             <>
               <Field>
                 <FieldLabel htmlFor="school-event-start-time">
@@ -241,9 +305,9 @@ function SchoolEventForm({
                 </FieldLabel>
                 <Input
                   id="school-event-start-time"
-                  name="startTime"
                   type="time"
-                  defaultValue={time(event?.startsAt)}
+                  value={form.startTime}
+                  onChange={(e) => type({ startTime: e.target.value })}
                 />
               </Field>
               <Field>
@@ -252,9 +316,9 @@ function SchoolEventForm({
                 </FieldLabel>
                 <Input
                   id="school-event-end-time"
-                  name="endTime"
                   type="time"
-                  defaultValue={time(event?.endsAt)}
+                  value={form.endTime}
+                  onChange={(e) => type({ endTime: e.target.value })}
                   aria-invalid={error === "order" || undefined}
                 />
               </Field>
@@ -262,42 +326,27 @@ function SchoolEventForm({
           )}
         </div>
         {error === "order" && <ErrorText>{t("calendar.schoolEvent.endBeforeStart")}</ErrorText>}
-        {save.isError && <ErrorText>{t("calendar.newEvent.failed")}</ErrorText>}
-        {remove.isError && <ErrorText>{t("calendar.schoolEvent.deleteFailed")}</ErrorText>}
         {sections.isError && <ErrorText>{t("calendar.schoolEvent.classesFailed")}</ErrorText>}
       </FieldGroup>
-      {event && confirming && (
-        <div role="alert" className="flex flex-wrap items-center gap-3 text-sm">
-          <span className="me-auto">{t("calendar.schoolEvent.confirmDelete")}</span>
-          <Button type="button" variant="ghost" onClick={() => setConfirming(false)}>
-            {t("calendar.newEvent.cancel")}
-          </Button>
-          <Button
-            type="button"
-            variant="destructive"
-            disabled={remove.isPending}
-            onClick={() => remove.mutate({ id: event.id }, { onSuccess: () => onClose() })}
-          >
-            {t("calendar.schoolEvent.deleteYes")}
-          </Button>
-        </div>
-      )}
-      <DialogFooter>
-        {event && !confirming && (
-          <Button
-            type="button"
-            variant="ghost"
-            className="sm:me-auto"
-            onClick={() => setConfirming(true)}
-          >
-            {t("calendar.schoolEvent.delete")}
-          </Button>
-        )}
-        <DialogClose render={<Button variant="ghost" type="button" />}>
+      <SaveProblem
+        of={versioned}
+        refused={event ? t(`errors.${errorKind(save.error)}`) : t("calendar.newEvent.failed")}
+      />
+      <DialogFooter className="max-sm:[&>button]:min-h-11">
+        <Button
+          type="button"
+          variant="ghost"
+          onClick={() => {
+            if (event) keep(undefined);
+            onDone();
+          }}
+        >
           {t("calendar.newEvent.cancel")}
-        </DialogClose>
-        <Button type="submit" disabled={save.isPending}>
-          {save.isPending ? t("calendar.newEvent.saving") : t("calendar.newEvent.save")}
+        </Button>
+        <Button type="submit" disabled={save.isPending || versioned.blocked}>
+          {save.isPending
+            ? t("calendar.newEvent.saving")
+            : t(event ? "calendar.popup.save" : "calendar.newEvent.save")}
         </Button>
       </DialogFooter>
     </form>

@@ -206,6 +206,7 @@ export async function groupMeetings(
           id: `${GROUP_EVENT}${group.id}-${day}`,
           schoolId: group.schoolId,
           title,
+          ...(s.room && { place: s.room }),
           startsAt: `${day}T${clock(s.startsAt)}`,
           endsAt: `${day}T${clock(s.endsAt)}`,
           allDay: false,

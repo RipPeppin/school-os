@@ -30,30 +30,41 @@ import {
   useResetCalendarFeed,
 } from "../hooks.ts";
 
+/** Fetches an iCal file and hands it to the browser to save. */
+export function useDownloadCalendar() {
+  const file = useCalendarFile();
+  const download = (input: Parameters<typeof file.mutate>[0]) =>
+    file.mutate(input, {
+      onSuccess: ({ filename, ics }) => {
+        const url = URL.createObjectURL(new Blob([ics], { type: "text/calendar;charset=utf-8" }));
+        Object.assign(document.createElement("a"), { href: url, download: filename }).click();
+        URL.revokeObjectURL(url);
+      },
+    });
+  return { download, isPending: file.isPending, isError: file.isError };
+}
+
 /** Puts school dates in the calendar people already open (#36): a private feed link, or a file to import. */
 export function AddToCalendar() {
   const { t } = useTranslation();
-  const file = useCalendarFile();
-  const download = (scope: "me" | "public") =>
-    file.mutate(
-      { scope },
-      {
-        onSuccess: ({ filename, ics }) => {
-          const url = URL.createObjectURL(new Blob([ics], { type: "text/calendar;charset=utf-8" }));
-          Object.assign(document.createElement("a"), { href: url, download: filename }).click();
-          URL.revokeObjectURL(url);
-        },
-      },
-    );
+  const file = useDownloadCalendar();
   return (
     <PageSection title={t("calendar.add.title")} description={t("calendar.add.description")}>
       <div className="flex flex-col items-start gap-2">
         <FeedLink />
-        <Button variant="outline" onClick={() => download("me")} disabled={file.isPending}>
+        <Button
+          variant="outline"
+          onClick={() => file.download({ scope: "me" })}
+          disabled={file.isPending}
+        >
           <DownloadIcon data-icon="inline-start" aria-hidden="true" />
           {t("calendar.add.mine")}
         </Button>
-        <Button variant="ghost" onClick={() => download("public")} disabled={file.isPending}>
+        <Button
+          variant="ghost"
+          onClick={() => file.download({ scope: "public" })}
+          disabled={file.isPending}
+        >
           <DownloadIcon data-icon="inline-start" aria-hidden="true" />
           {t("calendar.add.school")}
         </Button>

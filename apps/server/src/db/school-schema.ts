@@ -1533,6 +1533,14 @@ export const calendarEvent = pgTable(
   (t) => [index().on(t.startsAt), check("calendar_event_dates", sql`${t.startsAt} <= ${t.endsAt}`)],
 );
 
+/** A deleted event as it was, so Undo brings back the same one, with its ID and feed UID (issue 819). */
+export const deletedCalendarEvent = pgTable("deleted_calendar_event", {
+  id: text().primaryKey(),
+  schoolId: schoolId(),
+  event: jsonb().$type<typeof calendarEvent.$inferSelect>().notNull(),
+  deletedAt: timestamp("deleted_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
+});
+
 export const announcement = pgTable(
   "announcement",
   {

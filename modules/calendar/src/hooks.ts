@@ -136,13 +136,56 @@ export function useSchoolSections(enabled: boolean) {
   return useQuery({ ...api.core.sections.queryOptions({ input: {} }), enabled });
 }
 
-/** Add, change or delete a shared event; each refreshes the calendar (issue 360). */
-export function useSchoolEventChange() {
+/** Add or change a shared event; refreshes the calendar (issue 360). */
+export function useSaveSchoolEvent() {
+  const api = useApi();
+  return useMutation(api.calendar.saveSchoolEvent.mutationOptions({ onSettled: useRefresh() }));
+}
+
+export function useUpdatePersonalEvent() {
+  const api = useApi();
+  return useMutation(api.calendar.updatePersonal.mutationOptions({ onSettled: useRefresh() }));
+}
+
+/** Leaves the open event's own query alone, so its pop-up doesn't say "not here" as it closes. */
+export function useDeleteEvent() {
   const api = useApi();
   const queryClient = useQueryClient();
-  const onSuccess = () => queryClient.invalidateQueries({ queryKey: api.calendar.events.key() });
-  return {
-    save: useMutation(api.calendar.saveSchoolEvent.mutationOptions({ onSuccess })),
-    remove: useMutation(api.calendar.deleteSchoolEvent.mutationOptions({ onSuccess })),
-  };
+  return useMutation(
+    api.calendar.deleteEvent.mutationOptions({
+      onSettled: () => queryClient.invalidateQueries({ queryKey: api.calendar.events.key() }),
+    }),
+  );
+}
+
+export function useRestoreEvent() {
+  const api = useApi();
+  return useMutation(api.calendar.restoreEvent.mutationOptions({ onSettled: useRefresh() }));
+}
+
+function useRefresh() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: api.calendar.events.key() }),
+      queryClient.invalidateQueries({ queryKey: api.calendar.event.key() }),
+    ]);
+}
+
+/** One event for its pop-up (issue 819), fetched again at every opening. */
+export function useCalendarEvent(input: { id: string; date?: string | undefined }) {
+  const api = useApi();
+  return useQuery({
+    ...api.calendar.event.queryOptions({ input }),
+    refetchOnMount: "always",
+  });
+}
+
+/** The event as stored now, for "load theirs". */
+export function useLoadEvent() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return (input: { id: string }) =>
+    queryClient.fetchQuery({ ...api.calendar.event.queryOptions({ input }), staleTime: 0 });
 }

@@ -44,6 +44,9 @@ Status: draft. "Enforced now" means the server (`apps/server`, rules in `src/acc
 | A class's standards coverage ([#608](https://github.com/Today20092/school-os/issues/608)): each standard as assessed, taught, planned or not covered, with its units and assignments. "Assessed" says only that a grade exists: no names, scores or counts of students | Any class | Any class | No | Own classes; not an assistant or a substitute | No | No |
 | Shared calendar events (#360): add, change and delete school, grade and class events; each audience sees its events, as do those who manage them; school-wide ones go on the public feed when it is on | Yes | Yes | No | No | No | No |
 | Group meetings on the calendar (#510): each meeting of a group with a schedule, on the calendar and private feed of its staff, its students and their families; someone who already sees a student sees that student's groups on that student's calendar | Own | Own | Own | Groups they run | Own children's groups | Own groups |
+| One calendar event ([#819](https://github.com/Today20092/school-os/issues/819)): open it, or save it to a phone. Anyone else is answered as for an event that doesn't exist | What they see on Calendar | Same as Principal | Same as Principal | Any class's, and their own | Own children's and school | Own classes' and school |
+| Change or delete a calendar event, and Undo (#819): a person's own events are theirs alone; shared ones need `manageCalendar` | Shared and own | Shared and own | Own | Own | Own | Own |
+| Other tests that day, on a test or homework (#819): titles, classes and times of the grade's tests. No students, no scores | No, unless also a teacher | No | No | Yes | No | No |
 | Calendar feed switches (#36): private feeds off school-wide or by role, public feed on or off | Yes | No | No | No | No | No |
 | Lunch orders (#487) | All, with the menus | All, with the menus | Own lunch | Own lunch | Own children's | No |
 | Invoices and payments | All | View only | All | No | Own | No |
@@ -176,7 +179,7 @@ Unsent attendance marks stay in the teacher's browser (`localStorage`, per class
 
 The service worker (`apps/web/sw.js`, #450) caches only the app's static files: the page, its scripts, styles, fonts and icons, the same for every person. API, sign-in and file responses never pass through it, so they keep `private, no-store` and nothing personal lands in its cache (`apps/web/e2e/server.offline-shell.e2e.ts`).
 
-Not built yet: emailing the person whose permissions changed, health, custody, discipline and billing data. On the server, every score change writes a `grade.changed` audit entry (issue 129) and every attendance correction an `attendance.changed` one (issue 130). Changing the calendar feed switches writes `feeds.changed` (issue 218). Adding or changing a shared calendar event writes `calendarEvent.saved`, and deleting one `calendarEvent.deleted` (issue 360). Importing curriculum standards writes `standards.imported`, and turning a set on or off `standards.switched` (issue 606).
+Not built yet: emailing the person whose permissions changed, health, custody, discipline and billing data. On the server, every score change writes a `grade.changed` audit entry (issue 129) and every attendance correction an `attendance.changed` one (issue 130). Changing the calendar feed switches writes `feeds.changed` (issue 218). Adding or changing a shared calendar event writes `calendarEvent.saved`, and deleting one `calendarEvent.deleted` (issue 360), and Undo of that `calendarEvent.restored` (issue 819). A person's own events are not audit-logged. Importing curriculum standards writes `standards.imported`, and turning a set on or off `standards.switched` (issue 606).
 
 ### Staff conversations
 
@@ -241,6 +244,7 @@ Defaults from ADR 0007. A school can shorten any period and lengthen it within l
 | Emergency alert reports | 2 school years, like messages |
 | A called-off group meeting (#964): the day, the reason as typed, and the IDs of the people who were told | Not deleted yet: they come with the purge job. In the full school export |
 | A deleted group (#963), with its student list and nicknames, kept so Undo can bring it back; and the last change to each student's place in a group | Not deleted yet: they come with the purge job. No screen shows them, and they are not in the full school export |
+| A deleted calendar event (#819), a person's own or a shared one, kept so Undo can bring it back | 30 days; the server's regular sweep, every five minutes, then deletes it. No screen shows them, and they are not in the full school export |
 | Safety drills and training log (#485) | Not deleted yet: accreditation and state reports ask about past years. A school-set period comes with the purge job. A drill staff remove (#542) is hidden at once with its attendance, keeping who removed it and when, until the purge job erases it. The full school export still includes it, with `removed_at` and `removed_by_id` set |
 | Drill and training attendance and follow-up actions (#541) | Kept with the drill it belongs to, as the log is |
 | Photos and media | 1 school year, unless saved to a yearbook album |

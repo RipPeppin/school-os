@@ -700,7 +700,7 @@ describePostgres("the weekly memo's schedule on PostgreSQL", () => {
     const part = await about(DEMO.principal, week, "Concert tickets", event.id);
     expect(part).toMatchObject({ status: "approved" });
     at("2029-01-05T20:59:00Z");
-    await as(DEMO.principal).calendar.deleteSchoolEvent({ id: event.id });
+    await as(DEMO.principal).calendar.deleteEvent({ id: event.id });
     await fridays("2029-01-05", "2029-01-12");
     expect(await titles(DEMO.parent, week)).not.toContain("Concert tickets");
     expect(await titles(DEMO.parent, "2029-01-08")).not.toContain("Concert tickets");

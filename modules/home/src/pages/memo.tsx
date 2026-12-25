@@ -26,6 +26,7 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  PHONE_FULL,
 } from "@school-os/ui/components/dialog";
 import { ErrorText } from "@school-os/ui/components/error-text";
 import { Input } from "@school-os/ui/components/input";
@@ -1176,10 +1177,6 @@ const draftOf = (item: MemoItem | undefined): Draft => ({
   eventId: item?.when?.kind === "event" ? item.when.eventId : "",
   place: item?.button?.place ?? "none",
 });
-
-/** Full screen on a phone (docs/design-system.md, "Dialog"). */
-const PHONE_FULL =
-  "max-sm:top-0 max-sm:start-0 max-sm:h-dvh max-sm:max-h-dvh max-sm:max-w-full max-sm:translate-x-0 max-sm:rtl:translate-x-0 max-sm:translate-y-0 max-sm:content-start max-sm:rounded-none";
 
 /**
  * Write or change one item. The author's change goes back for review; a reviewer's doesn't.
