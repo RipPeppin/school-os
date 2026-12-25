@@ -30,8 +30,40 @@ export const CalendarEvent = SchoolScoped.extend({
   studentIds: z.array(PersonId).optional(),
   /** A group meeting that is called off (issue 964): the group's name, and why if they said. */
   calledOff: z.object({ group: z.string(), reason: z.string().optional() }).optional(),
+  /** Where it is: a shared event's, or a group meeting's room. */
+  place: z.string().optional(),
+  /** A shared event's short note, as plain text with line breaks. */
+  note: z.string().optional(),
 });
 export type CalendarEvent = z.infer<typeof CalendarEvent>;
+
+/** One event as the signed-in person sees it, for the pop-up over Calendar (issue 819). */
+export const CalendarEventDetail = z.object({
+  event: CalendarEvent,
+  /** They may change and delete it here. */
+  mayChange: z.boolean(),
+  /** With mayChange: send it back with a save, so it can't silently replace a newer change. */
+  version: z.string().optional(),
+  /** A class's event: the class, and whether this person may open its page. */
+  section: z
+    .object({ courseName: z.string(), gradeLevel: z.number(), open: z.boolean() })
+    .optional(),
+  /** Teachers, on a test or homework: the grade's other tests that day. No students, no scores. */
+  sameDay: z
+    .object({
+      gradeLevel: z.number(),
+      tests: z.array(
+        CalendarEvent.pick({ id: true, title: true, startsAt: true, allDay: true }).extend({
+          courseName: z.string().optional(),
+        }),
+      ),
+    })
+    .optional(),
+});
+export type CalendarEventDetail = z.infer<typeof CalendarEventDetail>;
+
+/** An event's address: its ID, and the day it is on, which a booked conference needs. */
+const EventAt = z.object({ id: z.string(), date: z.iso.date().optional() });
 
 const MAX_RANGE_DAYS = 100;
 /** School dates, YYYY-MM-DD, both inclusive. */
@@ -49,12 +81,47 @@ const CalendarRange = z
     `A range covers at most ${MAX_RANGE_DAYS} days`,
   );
 
-/** A personal event: no time means all day. */
-export const NewPersonalEvent = z.object({
+/** The longest place and note a shared event takes. */
+export const EVENT_PLACE_MAX = 200;
+export const EVENT_NOTE_MAX = 500;
+
+/**
+ * An ID the browser makes for a new event, so a save sent again changes that event instead of
+ * adding a second one.
+ */
+const NewEventId = z.string().regex(/^[0-9a-f]{24}$/);
+
+const PersonalFields = z.object({
   title: z.string().trim().min(1).max(200),
   date: z.iso.date(),
   time: z.iso.time({ precision: -1 }).optional(),
+  /** The last day of an event over several days; without it, `date`. */
+  endDate: z.iso.date().optional(),
+  /** Without it, a timed event ends when it starts. Ignored without `time`. */
+  endTime: z.iso.time({ precision: -1 }).optional(),
 });
+
+const inOrder = (e: z.infer<typeof PersonalFields>) =>
+  `${e.endDate ?? e.date}T${e.time ? (e.endTime ?? e.time) : ""}` >= `${e.date}T${e.time ?? ""}`;
+const ENDS_FIRST = "The event must not end before it starts";
+const hasStart = (e: z.infer<typeof PersonalFields>) => !!e.time || !e.endTime;
+const NEEDS_START = "An end time needs a start time";
+
+/** A personal event: no time means all day. */
+export const NewPersonalEvent = PersonalFields.extend({ newId: NewEventId.optional() })
+  .refine(hasStart, NEEDS_START)
+  .refine(inOrder, ENDS_FIRST);
+
+/**
+ * A change to the person's own event; `version` as `CalendarEventDetail` gave it. An `endDate` or
+ * `endTime` left out keeps the event's own.
+ */
+export const PersonalEventChange = PersonalFields.extend({
+  id: z.string(),
+  version: z.string().optional(),
+})
+  .refine(hasStart, NEEDS_START)
+  .refine(inOrder, ENDS_FIRST);
 
 /** A private iCal feed link (#36). A secret: anyone with the link can read the feed. */
 export const CalendarFeedLink = z.object({ schoolId: id, url: z.url() });
@@ -77,6 +144,13 @@ export const SchoolEventInput = z
     endsAt: WallTime,
     allDay: z.boolean(),
     audience: Audience,
+    /** Left out, a change keeps what the event has; empty clears it. */
+    place: z.string().trim().max(EVENT_PLACE_MAX).optional(),
+    note: z.string().trim().max(EVENT_NOTE_MAX).optional(),
+    /** Without `id`: see NewEventId. */
+    newId: NewEventId.optional(),
+    /** With `id`: refused with recordChanged if the event changed since `version`. */
+    version: z.string().optional(),
   })
   .refine((e) => e.startsAt <= e.endsAt, "The event must not end before it starts");
 
@@ -145,6 +219,43 @@ export const calendarProcedures = {
     })
     .errors({ FORBIDDEN: {} })
     .output(z.array(Section.pick({ id: true, courseName: true, gradeLevel: true }))),
+  event: api
+    .route({
+      method: "GET",
+      path: "/me/calendar/events/{id}",
+      summary:
+        "One event the signed-in person sees; NOT_FOUND for any other, the same as for one that doesn't exist",
+    })
+    .errors({ NOT_FOUND: {} })
+    .input(EventAt)
+    .output(CalendarEventDetail),
+  updatePersonal: api
+    .route({
+      method: "PUT",
+      path: "/me/calendar/events/{id}",
+      summary: "Change the signed-in person's own event",
+    })
+    .errors({ NOT_FOUND: {} })
+    .input(PersonalEventChange)
+    .output(CalendarEvent),
+  audience: api
+    .route({
+      method: "POST",
+      path: "/calendar/audience",
+      summary:
+        "Who a shared event for this audience would reach today, before it is saved. Needs manageCalendar",
+    })
+    .meta({ reads: true })
+    .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
+    .input(Audience)
+    .output(
+      z.object({
+        /** Students still at the school; left out for someone who may not see that class list. */
+        students: z.number().int().optional(),
+        /** It also goes on the school's public calendar link. */
+        public: z.boolean(),
+      }),
+    ),
   createPersonal: api
     .route({
       method: "POST",
@@ -163,26 +274,39 @@ export const calendarProcedures = {
     .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
     .input(SchoolEventInput)
     .output(CalendarEvent),
-  deleteSchoolEvent: api
+  deleteEvent: api
     .route({
       method: "DELETE",
       path: "/calendar/events/{id}",
-      summary: "Delete a shared event. Needs manageCalendar",
+      summary:
+        "Delete the person's own event, or a shared one with manageCalendar. Undo it with restoreEvent",
     })
     .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
     .input(z.object({ id: z.string() }))
     .output(z.object({ id: z.string() })),
+  restoreEvent: api
+    .route({
+      method: "POST",
+      path: "/calendar/events/{id}/restore",
+      summary: "Bring back a deleted event as it was, for whoever may delete it",
+    })
+    .errors({ NOT_FOUND: {} })
+    .input(z.object({ id: z.string() }))
+    .output(z.object({ id: z.string() })),
   /**
    * An iCal (RFC 5545) feed: "me" is everything the viewer sees plus due dates,
-   * "section" is one class, "public" is school-wide events with no student names.
+   * "section" is one class, "public" is school-wide events with no student names,
+   * "event" is the one event `eventId` on `date`, with the same UID as in the person's feed.
    */
   feed: api
     .route({ method: "GET", path: "/me/calendar/feed.ics", summary: "A calendar file to import" })
     .errors({ NOT_FOUND: {}, FORBIDDEN: {} })
     .input(
       z.object({
-        scope: z.enum(["me", "section", "public"]),
+        scope: z.enum(["me", "section", "public", "event"]),
         sectionId: SectionId.optional(),
+        eventId: z.string().optional(),
+        date: z.iso.date().optional(),
       }),
     )
     .output(z.object({ name: z.string(), filename: z.string(), ics: z.string() })),

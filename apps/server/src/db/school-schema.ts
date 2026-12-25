@@ -55,6 +55,7 @@ import {
   type Project,
   type ProjectLabel,
   type ProjectStage,
+  type ProjectVisibility,
   DEFAULT_GROUP_KINDS,
   type GroupKind,
   type GroupSchedule,
@@ -1221,12 +1222,15 @@ export const project = pgTable(
     /** School-local wall time, as the contract has it. */
     changedAt: text("changed_at").notNull(),
     labels: jsonb().$type<ProjectLabel[]>().notNull(),
+    /** All staff, or only its owner and helpers (issue 843). `knowsProject` in access.ts reads it. */
+    visibility: text().$type<ProjectVisibility>().notNull().default("staff"),
     position: integer().notNull(),
   },
   (t) => [
     unique().on(t.stage, t.position),
     check("project_stage", sql`${t.stage} in ('idea', 'doing', 'waiting', 'done')`),
     check("project_position", sql`${t.position} >= 0`),
+    check("project_visibility", sql`${t.visibility} in ('staff', 'people')`),
   ],
 );
 
@@ -1529,9 +1533,20 @@ export const calendarEvent = pgTable(
       .references(() => person.id),
     /** On the public school feed (#36). Never set for class or personal events. */
     public: boolean().notNull().default(false),
+    /** A shared event's place and short note (issue 820). */
+    place: text(),
+    note: text(),
   },
   (t) => [index().on(t.startsAt), check("calendar_event_dates", sql`${t.startsAt} <= ${t.endsAt}`)],
 );
+
+/** A deleted event as it was, so Undo brings back the same one, with its ID and feed UID (issue 819). */
+export const deletedCalendarEvent = pgTable("deleted_calendar_event", {
+  id: text().primaryKey(),
+  schoolId: schoolId(),
+  event: jsonb().$type<typeof calendarEvent.$inferSelect>().notNull(),
+  deletedAt: timestamp("deleted_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
+});
 
 export const announcement = pgTable(
   "announcement",

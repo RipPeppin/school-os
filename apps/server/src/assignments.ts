@@ -411,7 +411,7 @@ export const assignments = {
       // After the version, which decides whether this person's list still counts.
       await checkPickable(tx, standardIds, existing?.standardIds);
       if (unitId) await addWorkToUnit(tx, input.sectionId, unitId, row.id);
-      return toAssignment(row);
+      return { ...toAssignment(row), version: versionOf(row) };
     });
   }),
 

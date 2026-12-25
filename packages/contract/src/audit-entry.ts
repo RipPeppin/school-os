@@ -8,6 +8,7 @@ import { FeedSettings, SchoolEventKind } from "./modules/calendar.ts";
 import { SurveyRules } from "./modules/surveys.ts";
 import { ClosedGrades, GradingSettings, ResultStatus } from "./modules/gradebook.ts";
 import { GroupKind, StudentGroup } from "./modules/groups.ts";
+import { ProjectVisibility } from "./projects.ts";
 import { AdminPermission, Audience, PersonId, ProjectStage, Role, SectionId } from "./schemas.ts";
 
 // The core audit log (ADR 0007). It carries records several modules own, so it lives outside
@@ -32,6 +33,8 @@ const ClosedWork = z.object({
 /** A shared event as the audit log keeps it. */
 const SchoolEventRecord = z.object({
   title: z.string(),
+  place: z.string().optional(),
+  note: z.string().optional(),
   kind: SchoolEventKind,
   startsAt: z.string(),
   endsAt: z.string(),
@@ -89,7 +92,19 @@ export const AuditEntry = z.discriminatedUnion("action", [
     from: ProjectStage,
     to: ProjectStage,
   }),
-  AuditBase.extend({ action: z.literal("project.deleted"), title: z.string() }),
+  /** Who can see a project changed (issue 843): all staff, or only the people on it. */
+  AuditBase.extend({
+    action: z.literal("project.visibility"),
+    title: z.string(),
+    from: ProjectVisibility,
+    to: ProjectVisibility,
+  }),
+  AuditBase.extend({
+    action: z.literal("project.deleted"),
+    title: z.string(),
+    /** Set when only the people on it could see it: they, and the Principal, may read its entries. */
+    people: z.array(PersonId).optional(),
+  }),
   /** A group that isn't a class was made or changed (issue 483); `before` is null for a new one. */
   AuditBase.extend({
     action: z.literal("group.saved"),
@@ -232,6 +247,7 @@ export const AuditEntry = z.discriminatedUnion("action", [
     after: SchoolEventRecord,
   }),
   AuditBase.extend({ action: z.literal("calendarEvent.deleted"), before: SchoolEventRecord }),
+  AuditBase.extend({ action: z.literal("calendarEvent.restored"), after: SchoolEventRecord }),
   /** The school's survey rules changed (issue 516); the subject is the school. */
   AuditBase.extend({
     action: z.literal("surveyRules.changed"),

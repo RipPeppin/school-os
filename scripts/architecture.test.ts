@@ -151,8 +151,11 @@ const HARD_DELETE_ALLOWED = new Set([
   // The same: who may read some conversations, on or off. Its student.noContact audit entries keep
   // who, about which child, when, and the reason for each change (issue 789).
   "noSchoolContact",
-  // A shared event names no one, and its calendarEvent.deleted audit entry keeps all of it (issue 360).
+  // Deleting moves it to deletedCalendarEvent. A shared one names no one, and its
+  // calendarEvent.deleted audit entry keeps all of it (issue 360).
   "calendarEvent",
+  // A deleted event kept for Undo: Undo moves it back, and it is purged after 30 days (issue 819).
+  "deletedCalendarEvent",
   // A group that isn't a class: its audit entry keeps the whole group (issue 483).
   "studentGroup",
   // A deleted group kept for Undo: Undo itself moves it back (issue 963).
@@ -432,7 +435,7 @@ const EMPTY_FALLBACK_ALLOWED: Record<string, number> = {
   "modules/admin/src/pages/webhooks.tsx": 2,
   "modules/attendance/src/pages/attendance.tsx": 2,
   "modules/calendar/src/components/add-to-calendar.tsx": 1,
-  "modules/calendar/src/components/school-event-dialog.tsx": 1,
+  "modules/calendar/src/components/event-form.tsx": 1,
   "modules/calendar/src/pages/calendar.tsx": 3,
   "modules/discussions/src/components/new-discussion.tsx": 1,
   "modules/gradebook/src/pages/grades.tsx": 1,

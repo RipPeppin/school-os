@@ -8,6 +8,8 @@ import {
   closedByOffice,
   knowsAbsenceReason,
   knowsNoContact,
+  knowsProject,
+  knowsProjectDate,
   withAccess,
 } from "./access.ts";
 import * as audit from "./audit.ts";
@@ -24,7 +26,8 @@ const os = authed;
  * survey tables (single answers, and who answered; docs/privacy.md, Surveys), and why a student is
  * leaving (docs/privacy.md). "No school contact" goes in only for those who may set it, and a
  * conversation it closes to the person exporting never does (issue 789). Nor does what another guardian
- * said about the exporter's own child being away (issue 769). Private messages, and the reasons in the audit log for opening one or exporting them (a reason can
+ * said about the exporter's own child being away (issue 769), or a project for only the people on it, its
+ * due date and its audit entries, unless they are on it or are the Principal (issue 843). Private messages, and the reasons in the audit log for opening one or exporting them (a reason can
  * quote a message), go in only when the principal gives a reason, which the audit log records (docs/privacy.md, Messages; issue 283).
  */
 const exported = [
@@ -51,7 +54,6 @@ const exported = [
   t.finalGrade,
   t.submission,
   t.dueDate,
-  t.calendarEvent,
   t.announcement,
   t.memoItem,
   t.memoWeek,
@@ -69,7 +71,6 @@ const exported = [
   t.lunchWeek,
   t.lunchOption,
   t.lunchOrder,
-  t.project,
   t.studentGroup,
   t.groupCallOff,
   t.alert,
@@ -119,6 +120,11 @@ export const exports = {
               ? { ...e, details: { ...e.details, reason: undefined } }
               : e,
           ),
+        ),
+        file(t.project, await tx.select().from(t.project).where(knowsProject(actor, t.project.id))),
+        file(
+          t.calendarEvent,
+          await tx.select().from(t.calendarEvent).where(knowsProjectDate(actor)),
         ),
         file(
           ar,

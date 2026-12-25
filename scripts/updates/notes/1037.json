@@ -1,0 +1,12 @@
+{
+  "date": "2026-12-25",
+  "kind": "new",
+  "en": {
+    "title": "Keep a project to the people on it",
+    "detail": "When staff add or edit a project, they choose who can see it: all staff, or only its owner and helpers. The principal can open every project."
+  },
+  "ar": {
+    "title": "مشروع للمشاركين فيه فقط",
+    "detail": "عند إضافة مشروع أو تعديله يختار الموظف من يمكنه رؤيته: كل الموظفين، أو المسؤول عنه والمساعدون فقط. ويمكن للمدير فتح كل المشاريع."
+  }
+}

@@ -673,6 +673,36 @@ export const knowsAbsenceReason = (viewerId: PersonId, guardianId: SQLWrapper, s
     select 1 from ${t.guardianship} own where own.guardian_id = ${viewerId} and own.student_id = ${studentId}
   ))`;
 
+/**
+ * SQL: may this staff member know of the project with this ID (issue 843)? One for only the people on
+ * it is known to its owner, its helpers and the Principal; being able to change other people's
+ * projects isn't enough. Every way to a project asks this, and answers as if it weren't there.
+ */
+export const knowsProject = (
+  viewer: Pick<Person, "id" | "roles" | "access">,
+  projectId: SQLWrapper,
+) =>
+  sql`(${policy.hasFullAccess(viewer)}::boolean or not exists (
+    select 1 from ${t.project} closed
+    where closed.id = ${projectId} and closed.visibility = 'people' and closed.owner_id <> ${viewer.id}
+      and not closed.helper_ids @> ${JSON.stringify([viewer.id])}::jsonb
+  ))`;
+
+/**
+ * SQL: may this person know of this `calendarEvent`, if it is a project's due date? The date of a
+ * deleted project is nobody's: what said who may know of it is gone.
+ */
+export const knowsProjectDate = (viewer: Pick<Person, "id" | "roles" | "access">) => {
+  const projectId = sql`regexp_replace(${t.calendarEvent.id}, '^due-', '')`;
+  return or(
+    ne(t.calendarEvent.kind, "project"),
+    and(
+      sql`exists (select 1 from ${t.project} dated where dated.id = ${projectId})`,
+      knowsProject(viewer, projectId),
+    ),
+  );
+};
+
 /** A row the database must have: one just written or read by key, or one a foreign key guarantees. None is a server bug. */
 export function mustExist<T>(row: T | undefined): T {
   if (row === undefined) throw new ORPCError("INTERNAL_SERVER_ERROR");
@@ -855,6 +885,15 @@ export async function reachOf(v: Viewing, studentId?: PersonId) {
  * about a child; project due dates, staff only (#31); the office school and grade events, not every
  * class test; teachers may opt into section events across grades.
  */
+/** Who changes, deletes and brings back a stored event: its owner, or for a shared one, the office. */
+export const mayChangeEvent = (
+  viewer: Viewer,
+  e: { id: string; kind: string; ownerId: PersonId | null; workKind?: string | null },
+) => (e.ownerId ? e.ownerId === viewer.id : isSchoolEvent(e) && holds(viewer, "manageCalendar"));
+
+/** A teacher may see every class's calendar, to plan around it (issue 819: one event, too). */
+export const seesEveryClass = (viewer: Viewer) => hasRole(viewer, "teacher");
+
 export function seesEvent(
   person: Viewer,
   e: {

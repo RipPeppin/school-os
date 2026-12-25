@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useDraft } from "@school-os/ui/lib/drafts";
+import { saveWithDraft, useDraft, useDraftReceipt } from "@school-os/ui/lib/drafts";
 import { useTranslation } from "react-i18next";
 import type { AuditEntry, Person, Project } from "@school-os/contract";
 import { ErrorText } from "@school-os/ui/components/error-text";
@@ -36,7 +36,9 @@ export function Details({
   const comment = useCommentProject();
   const [confirming, setConfirming] = useState(false);
   const [detail, setDetail] = useState("");
-  const [note, setNote] = useDraft(`project-note:${p.id}`);
+  const draftKey = `project-note:${p.id}`;
+  const [note, setNote] = useDraft(draftKey);
+  useDraftReceipt(draftKey, () => setNote(""));
   const name = (id: string) => nameOf(staff, id, i18n.language);
 
   return (
@@ -83,6 +85,7 @@ export function Details({
             </Button>
           </form>
         )}
+        <p className="text-muted-foreground">{t(`projects.visibility.${p.visibility}See`)}</p>
         <LabelChips labels={p.labels} />
         {p.description && <p dir="auto">{p.description}</p>}
         <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2">
@@ -144,7 +147,13 @@ export function Details({
             onSubmit={(e) => {
               e.preventDefault();
               if (comment.isPending) return;
-              comment.mutate({ id: p.id, body: note }, { onSuccess: () => setNote("") });
+              // The form shows a failed comment from `comment.isError`.
+              saveWithDraft({ [draftKey]: note }, () =>
+                comment.mutateAsync({ id: p.id, body: note }),
+              ).then(
+                ({ draftUnchanged }) => draftUnchanged && setNote(""),
+                () => {},
+              );
             }}
           >
             <FieldLabel htmlFor="project-comment" className="sr-only">

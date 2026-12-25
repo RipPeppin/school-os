@@ -6,6 +6,7 @@ const project = (id: string, stage: ProjectStage, position: number, over = {}) =
   Project.parse({
     id,
     schoolId: "school-1",
+    visibility: "staff",
     title: id,
     stage,
     ownerId: "p-1",

@@ -1,0 +1,12 @@
+{
+  "date": "2026-12-24",
+  "kind": "improved",
+  "en": {
+    "title": "Open an event without leaving Calendar",
+    "detail": "An event now opens over Calendar with its own link. Anyone who sees it can save it to their phone. You can change or delete your own events, the office and principal can also change school events, and Undo brings a deleted one back."
+  },
+  "ar": {
+    "title": "افتح الحدث دون مغادرة التقويم",
+    "detail": "يفتح الحدث الآن فوق التقويم وله رابط خاص. يستطيع كل من يراه أن يحفظه في هاتفه. يمكنك تغيير أحداثك أو حذفها، ويستطيع المكتب والمدير تغيير أحداث المدرسة أيضًا، و«تراجع» يعيد الحدث المحذوف."
+  }
+}

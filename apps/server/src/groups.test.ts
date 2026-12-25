@@ -529,7 +529,7 @@ describePostgres("groups on PostgreSQL", () => {
       await code(coach.attendance.takeGroup({ groupId: unmarked.id, date: today.date, entries })),
     ).toBe("BAD_REQUEST");
     await principal.groups.delete({ id: unmarked.id });
-    await principal.calendar.deleteSchoolEvent({ id: holiday.id });
+    await principal.calendar.deleteEvent({ id: holiday.id });
 
     // Not on a day it doesn't meet.
     const weekday = new Date(`${today.date}T00:00:00Z`).getUTCDay() || 7;

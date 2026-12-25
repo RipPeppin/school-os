@@ -36,7 +36,7 @@ import {
 } from "@school-os/ui/components/select";
 import { toast } from "@school-os/ui/components/toast";
 import { gradeName } from "@school-os/ui/lib/format";
-import { useDraft, useKept } from "@school-os/ui/lib/drafts";
+import { saveWithDraft, useDraft, useDraftReceipt, useKept } from "@school-os/ui/lib/drafts";
 
 import {
   useAnnouncementReach,
@@ -147,11 +147,22 @@ export function AnnouncementDialog({
         }
         onOpenChange(false);
       };
-      if (!editing)
-        return create.mutateAsync(
-          { audience, ...text },
-          { onSuccess: done(t("announcements.posted")) },
-        );
+      if (!editing) {
+        let mounted = false;
+        return saveWithDraft({ [`${draft}:title`]: title, [`${draft}:body`]: body }, () =>
+          create.mutateAsync(
+            { audience, ...text },
+            {
+              onSuccess: () => {
+                mounted = true;
+              },
+            },
+          ),
+        ).then(({ draftUnchanged }) => {
+          if (mounted && draftUnchanged) done(t("announcements.posted"))();
+          else if (mounted) toast.add({ title: t("announcements.posted"), type: "success" });
+        });
+      }
       // Written here too, so that a save which lands after the dialog closed has a draft to drop.
       keepEdit({ version: over ?? "" });
       return (
@@ -170,6 +181,13 @@ export function AnnouncementDialog({
           )
       );
     },
+  });
+  useDraftReceipt(`${draft}:title`, () => {
+    if (editing) return;
+    setTitle("");
+    setBody("");
+    form.set("title", "");
+    form.set("body", "");
   });
   /** The whole draft at once: a version never stands beside text it wasn't read with. */
   const keepEdit = (patch: Partial<z.infer<typeof EditDraft>>) => {

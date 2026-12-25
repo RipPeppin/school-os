@@ -1,15 +1,19 @@
-import { hasRole, holds, isSchoolEvent } from "@school-os/contract";
+import { useNavigate, useRouter } from "@tanstack/react-router";
+import { errorKind, hasRole, holds, isSchoolEvent } from "@school-os/contract";
 import { ChevronLeftIcon, ChevronRightIcon, PlusIcon } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { arSA, enUS } from "react-day-picker/locale";
+import * as z from "zod";
 import type { CalendarEvent, ClassColor, Person, SectionId } from "@school-os/contract";
 import { Button } from "@school-os/ui/components/button";
 import { Calendar } from "@school-os/ui/components/calendar";
 import { Checkbox } from "@school-os/ui/components/checkbox";
+import { ErrorText } from "@school-os/ui/components/error-text";
 import { gradeName } from "@school-os/ui/lib/format";
 import { Page, PageHeader } from "@school-os/ui/components/page";
 import { Skeleton } from "@school-os/ui/components/skeleton";
+import { toast } from "@school-os/ui/components/toast";
 import { ToggleGroup, ToggleGroupItem } from "@school-os/ui/components/toggle-group";
 import { tint } from "@school-os/ui/lib/tint";
 import { useScreenCommand } from "@school-os/ui/lib/shortcuts";
@@ -17,6 +21,7 @@ import { cn } from "@school-os/ui/lib/utils";
 import {
   calendarKeys,
   eventsOn,
+  startDay,
   OTHER_TEACHERS_CAL_KEY,
   storedOtherTeacherSections,
   storedOtherTeachers,
@@ -27,14 +32,10 @@ import {
 } from "../calendar-model.ts";
 import { AddToCalendar } from "../components/add-to-calendar.tsx";
 import { AgendaView, MonthView, WeekView } from "../components/calendar-views.tsx";
-import {
-  AddEventDialog,
-  DayDialog,
-  EventDialog,
-  OtherTeachersDialog,
-} from "../components/event-dialogs.tsx";
+import { DayDialog, OtherTeachersDialog } from "../components/event-dialogs.tsx";
+import { AddEventDialog } from "../components/event-form.tsx";
+import { EventPopup, type Deleted } from "../components/event-popup.tsx";
 import { FeedSwitches } from "../components/feed-switches.tsx";
-import { SchoolEventDialog } from "../components/school-event-dialog.tsx";
 import { addDays, isoDate, parseLocal, step, viewRange } from "../dates.ts";
 import type { View } from "../dates.ts";
 import { useFormats } from "../formats.ts";
@@ -42,11 +43,18 @@ import {
   useCalendarEvents,
   useCalendarOtherSections,
   useCalendarSections,
+  useDeleteEvent,
   useMe,
+  useRestoreEvent,
 } from "../hooks.ts";
 import { newEventCommand } from "../manifest.ts";
 
 const TINTS: ClassColor[] = ["blue", "teal", "green", "amber", "rose", "violet"];
+
+/** What the history entry of an open event remembers, so Back and a reload keep the person's place. */
+const Place = z.object({
+  calendar: z.object({ day: z.iso.date(), hidden: z.array(z.string()) }),
+});
 
 /** `eventId` and `date` open one event, for links from other screens. */
 export function CalendarPage({
@@ -68,18 +76,36 @@ export function CalendarPage({
       : storedOtherTeacherSections(me.person.id);
   const [view, setView] = useState<View>(() => storedView() ?? (staff ? "month" : "agenda"));
   const today = parseLocal(me.today);
-  const [cursor, setCursor] = useState(() => (date ? parseLocal(date) : today));
-  const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
-  const [picked, setSelected] = useState<CalendarEvent | null>(null);
-  const [linkedId, setLinkedId] = useState(eventId);
+  const navigate = useNavigate();
+  const router = useRouter();
+  const [place] = useState(() => Place.safeParse(router.history.location.state).data?.calendar);
+  const [cursor, setCursor] = useState(() => {
+    const day = place?.day ?? date;
+    return day ? parseLocal(day) : today;
+  });
+  const [hidden, setHidden] = useState<ReadonlySet<string>>(() => new Set(place?.hidden));
+  const opener = useRef<HTMLElement>(null);
+  const [deleted, setDeleted] = useState<Deleted & { closedPopup: boolean }>();
+  const restore = useRestoreEvent();
+  const remove = useDeleteEvent();
+  const [notDeleted, setNotDeleted] = useState<Deleted>();
+  /** The event open now, for an answer that comes after another was opened or this one closed. */
+  const openId = useRef(eventId);
+  useEffect(() => {
+    openId.current = eventId;
+    // Left Calendar: a late answer must not bring the person back.
+    return () => {
+      openId.current = undefined;
+    };
+  }, [eventId]);
+  const heading = useRef<HTMLHeadingElement>(null);
   const [openDay, setOpenDay] = useState<Date | null>(null);
   const [openOtherTeacherEvents, setOpenOtherTeacherEvents] = useState<CalendarEvent[] | null>(
     null,
   );
-  const [adding, setAdding] = useState(false);
-  // Shared events (issue 360): null is closed, `event: null` adds one.
+  /** The pop-up for a new event, with the day it was opened for, if it was opened for one. */
+  const [adding, setAdding] = useState<{ day?: Date } | null>(null);
   const manages = holds(me.person, "manageCalendar");
-  const [schoolEvent, setSchoolEvent] = useState<{ event: CalendarEvent | null } | null>(null);
 
   const { start, end } = viewRange(view, cursor);
   const sections = useCalendarSections();
@@ -157,10 +183,6 @@ export function CalendarPage({
   const visible = (events.data ?? []).filter(
     (e) => ownSection(e) && calendarKeys(e, scope).some((k) => !hidden.has(k)),
   );
-  const selected =
-    (picked && visible.some((e) => e.id === picked.id) ? picked : null) ??
-    visible.find((e) => e.id === linkedId) ??
-    null;
   const onDay = (d: Date) => eventsOn(visible, isoDate(d));
 
   const title =
@@ -180,6 +202,48 @@ export function CalendarPage({
     });
   };
 
+  // The open event is the address's, so it can be sent, reloaded and left with Back (issue 819).
+  const open = (e: CalendarEvent, from?: HTMLElement) => {
+    const pressed = document.activeElement;
+    opener.current = from ?? (pressed instanceof HTMLElement ? pressed : null);
+    setDeleted(undefined);
+    void navigate({
+      to: "/calendar",
+      search: { event: e.id, date: startDay(e) },
+      state: (state) => {
+        const kept = { ...state, calendar: { day: isoDate(cursor), hidden: [...hidden] } };
+        return kept;
+      },
+      resetScroll: false,
+    });
+  };
+  const close = () => {
+    // Opened from here: go back to the entry before. A direct link has none of ours to go back to.
+    if (Place.safeParse(router.history.location.state).success) router.history.back();
+    else void navigate({ to: "/calendar", search: {}, replace: true, resetScroll: false });
+  };
+  // Not `mutate`'s callbacks: a second delete would drop the first one's.
+  const deleteEvent = (gone: Deleted) => {
+    setNotDeleted(undefined);
+    remove.mutateAsync({ id: gone.id }).then(
+      () => {
+        const closedPopup = openId.current === gone.id;
+        setDeleted({ ...gone, closedPopup });
+        if (!closedPopup) return;
+        // The pressed event is gone, so focus goes to the Undo line instead.
+        opener.current = null;
+        close();
+      },
+      () => setNotDeleted(gone),
+    );
+  };
+  /** The day button that opened the day's list, which is gone by the time an event opens. */
+  const dayButton = useRef<HTMLElement>(null);
+  const rememberDay = () => {
+    const pressed = document.activeElement;
+    dayButton.current = pressed instanceof HTMLElement ? pressed : null;
+  };
+
   const viewProps = {
     today,
     start,
@@ -187,31 +251,62 @@ export function CalendarPage({
     onDay,
     calOf,
     fmt,
-    onSelect: setSelected,
-    onOpenOtherTeachers: setOpenOtherTeacherEvents,
+    onSelect: open,
+    onOpenOtherTeachers: (others: CalendarEvent[]) => {
+      rememberDay();
+      setOpenOtherTeacherEvents(others);
+    },
   };
 
-  useScreenCommand(newEventCommand, () => setAdding(true));
+  /** What the pop-up gives focus back to when what opened it is gone by then. */
+  const addOpener = useRef<HTMLElement | null>(null);
+  const add = (day?: Date, from?: HTMLElement | null) => {
+    const pressed = document.activeElement;
+    addOpener.current = from ?? (pressed instanceof HTMLElement ? pressed : null);
+    setDeleted(undefined);
+    setAdding(day ? { day } : {});
+  };
+  useScreenCommand(newEventCommand, () => add());
 
   return (
     <Page>
       <PageHeader
         title={t("calendar.title")}
         actions={
-          <>
-            {manages && (
-              <Button variant="outline" onClick={() => setSchoolEvent({ event: null })}>
-                <PlusIcon data-icon="inline-start" aria-hidden="true" />
-                {t("calendar.schoolEvent.button")}
-              </Button>
-            )}
-            <Button onClick={() => setAdding(true)}>
-              <PlusIcon data-icon="inline-start" aria-hidden="true" />
-              {t("calendar.newEvent.button")}
-            </Button>
-          </>
+          <Button onClick={() => add()}>
+            <PlusIcon data-icon="inline-start" aria-hidden="true" />
+            {t("calendar.newEvent.button")}
+          </Button>
         }
       />
+      {deleted && (
+        <Undo
+          key={deleted.id}
+          takeFocus={deleted.closedPopup}
+          text={t(deleted.shared ? "calendar.popup.deletedAll" : "calendar.popup.deleted", {
+            title: deleted.title,
+          })}
+          busy={restore.isPending}
+          onUndo={() =>
+            restore.mutate(
+              { id: deleted.id },
+              {
+                onSuccess: () => {
+                  setDeleted(undefined);
+                  toast.add({
+                    title: t("calendar.popup.restored", { title: deleted.title }),
+                    type: "success",
+                  });
+                },
+              },
+            )
+          }
+        />
+      )}
+      {restore.isError && <ErrorText>{t(`errors.${errorKind(restore.error)}`)}</ErrorText>}
+      {notDeleted && notDeleted.id !== eventId && (
+        <ErrorText>{t("calendar.popup.deleteFailed", { title: notDeleted.title })}</ErrorText>
+      )}
       <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_17rem]">
         <section aria-labelledby="calendar-range" className="flex min-w-0 flex-col gap-4">
           <div className="flex flex-wrap items-center gap-2">
@@ -237,6 +332,8 @@ export function CalendarPage({
               </Button>
             </div>
             <h2
+              ref={heading}
+              tabIndex={-1}
               id="calendar-range"
               aria-live="polite"
               className="me-auto font-heading text-lg font-bold"
@@ -267,7 +364,14 @@ export function CalendarPage({
           ) : events.isError || sections.isError ? (
             <p role="alert">{t("calendar.loadFailed")}</p>
           ) : view === "month" ? (
-            <MonthView {...viewProps} cursor={cursor} onOpenDay={setOpenDay} />
+            <MonthView
+              {...viewProps}
+              cursor={cursor}
+              onOpenDay={(day) => {
+                rememberDay();
+                setOpenDay(day);
+              }}
+            />
           ) : view === "week" ? (
             <WeekView {...viewProps} />
           ) : (
@@ -411,24 +515,17 @@ export function CalendarPage({
         </aside>
       </div>
 
-      <EventDialog
-        event={selected}
-        calOf={calOf}
+      <EventPopup
+        at={eventId ? { id: eventId, date } : undefined}
         fmt={fmt}
         staff={staff}
-        onClose={() => {
-          setSelected(null);
-          setLinkedId(undefined);
-        }}
-        onEdit={
-          manages && selected && isSchoolEvent(selected)
-            ? () => {
-                setSchoolEvent({ event: selected });
-                setSelected(null);
-                setLinkedId(undefined);
-              }
-            : undefined
-        }
+        // After a reload nothing was pressed here: the range's name, rather than the page's body.
+        finalFocus={() => (opener.current?.isConnected ? opener.current : heading.current)}
+        onClose={close}
+        onSaved={setCursor}
+        onDelete={deleteEvent}
+        deleting={remove.isPending ? remove.variables.id : undefined}
+        failed={notDeleted?.id}
       />
       <DayDialog
         day={openDay}
@@ -438,11 +535,15 @@ export function CalendarPage({
         onClose={() => setOpenDay(null)}
         onSelect={(e) => {
           setOpenDay(null);
-          setSelected(e);
+          open(e, dayButton.current ?? undefined);
         }}
         onOpenOtherTeachers={(others) => {
           setOpenDay(null);
           setOpenOtherTeacherEvents(others);
+        }}
+        onAdd={(day) => {
+          setOpenDay(null);
+          add(day, dayButton.current);
         }}
       />
       <OtherTeachersDialog
@@ -452,26 +553,55 @@ export function CalendarPage({
         onClose={() => setOpenOtherTeacherEvents(null)}
         onSelect={(e) => {
           setOpenOtherTeacherEvents(null);
-          setSelected(e);
+          open(e, dayButton.current ?? undefined);
         }}
       />
       <AddEventDialog
-        open={adding}
+        open={adding !== null}
+        day={adding?.day}
         defaultDay={cursor}
+        shared={manages}
+        teacher={teacher}
+        finalFocus={() => (addOpener.current?.isConnected ? addOpener.current : heading.current)}
         onClose={(saved) => {
-          setAdding(false);
-          if (saved) setCursor(saved);
-        }}
-      />
-      <SchoolEventDialog
-        open={schoolEvent !== null}
-        event={schoolEvent?.event ?? null}
-        defaultDay={cursor}
-        onClose={(saved) => {
-          setSchoolEvent(null);
+          setAdding(null);
           if (saved) setCursor(saved);
         }}
       />
     </Page>
+  );
+}
+
+/** What was just deleted, with its Undo, which gets focus if what was focused is gone. */
+function Undo({
+  text,
+  onUndo,
+  busy,
+  takeFocus,
+}: {
+  text: string;
+  onUndo: () => void;
+  busy: boolean;
+  takeFocus: boolean;
+}) {
+  const { t } = useTranslation();
+  const button = useRef<HTMLButtonElement>(null);
+  // After the closing pop-up has given focus back.
+  useEffect(() => {
+    const later = setTimeout(() => {
+      // A late answer doesn't pull focus from another pop-up or a field.
+      if (takeFocus || document.activeElement === document.body) button.current?.focus();
+    }, 150);
+    return () => clearTimeout(later);
+  }, [takeFocus]);
+  return (
+    <div className="flex flex-wrap items-center gap-3 rounded-lg border bg-card p-3">
+      <output className="min-w-0 break-words">
+        <bdi>{text}</bdi>
+      </output>
+      <Button ref={button} variant="outline" size="sm" disabled={busy} onClick={onUndo}>
+        {t("calendar.popup.undo")}
+      </Button>
+    </div>
   );
 }

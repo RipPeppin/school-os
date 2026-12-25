@@ -3,6 +3,7 @@ import { apiErrors } from "../errors.ts";
 import { api } from "../procedure.ts";
 import { IsoDate, IsoDateTime, SchoolScoped } from "../record.ts";
 import { AuditEntry } from "../audit-entry.ts";
+import { ProjectVisibility } from "../projects.ts";
 import { Person, PersonId, ProjectStage } from "../schemas.ts";
 
 // shortcut: a fixed label set, so each has a tint that passes contrast; make labels per school if schools ask.
@@ -25,7 +26,8 @@ export const Project = SchoolScoped.extend({
   /** Any edit, comment or move. Stale after 14 days without one. */
   changedAt: IsoDateTime,
   labels: z.array(ProjectLabel),
-  /** 0-based order in its stage's column; the server keeps each stage's positions 0..n-1. */
+  visibility: ProjectVisibility,
+  /** 0-based order in its stage's column, counting only the projects the reader sees. */
   position: z.number().int().min(0),
 });
 
@@ -37,14 +39,15 @@ export const projectsProcedures = {
     .route({
       method: "GET",
       path: "/projects",
-      summary: "Every project, for staff only, with the staff who can own or help (#31)",
+      summary:
+        "The projects this staff member may open, with the staff who can own or help (issues 31 and 843)",
     })
     .errors({ FORBIDDEN: {} })
     .output(
       z.object({
         projects: z.array(Project),
         staff: z.array(Person),
-        /** Stage changes and deletions, newest first. */
+        /** Stage changes, changes to who can see a project and deletions, newest first. */
         log: z.array(AuditEntry),
       }),
     ),
@@ -65,6 +68,8 @@ export const projectsProcedures = {
         nextStep: z.string().trim().max(200).optional(),
         dueOn: z.string().optional(),
         labels: z.array(ProjectLabel).optional(),
+        /** All staff when left out. */
+        visibility: ProjectVisibility.optional(),
       }),
     )
     .output(Project),
@@ -80,6 +85,7 @@ export const projectsProcedures = {
         ownerId: PersonId.optional(),
         dueOn: z.string().nullable().optional(),
         labels: z.array(ProjectLabel).optional(),
+        visibility: ProjectVisibility.optional(),
       }),
     )
     .output(Project),

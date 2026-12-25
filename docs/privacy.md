@@ -36,14 +36,17 @@ Status: draft. "Enforced now" means the server (`apps/server`, rules in `src/acc
 | Student import (#22) | Yes | Yes | No | No | No | No |
 | OneRoster export to learning tools (#35) | Yes | No | No | No | No | No |
 | Full school data export (#132): an explicit list of record tables, audit-logged with the files it gave; sign-in secrets, notices and uploaded files are left out. Private messages, and the audit entries that give a reason for opening a thread, go in only when the principal writes a reason; the audit entry records it and that messages were included (#283). Records of stopped messages and their audit entries go in only for someone who may set it (#789) | Yes | No | No | No | No | No |
-| Projects board (#31) | Everything | See all, add; edit and move own or helped | Same as Office | Same as Office | No | No |
+| Projects board (#31). A project is for all staff, or for only the people on it: its owner and helpers ([#843](https://github.com/Today20092/school-os/issues/843)) | Everything | See those for all staff and those they are on, add; edit and move own or helped | Same as Office | Same as Office | No | No |
 | Staff links on the home page (#486) | Add and remove; see all | Same as Principal | Links for all staff and their groups | Same as Billing | No | No |
 | Calendar feed (#36) | Own | Own | Own | Own classes | Own children, named | Own |
 | Curriculum standard sets ([#606](https://github.com/Today20092/school-os/issues/606)): import, update, download, turn on or off (`manageStandards`). Public or school-written text, no student data | Yes | No, unless the school gives the role `manageStandards` | Same as Office | Same as Office | No | No |
 | Curriculum standards on units and assignments ([#607](https://github.com/Today20092/school-os/issues/607)): see them wherever the unit or assignment itself shows, and tag them if you may edit it. No student data | See and tag, any class | See | No | See and tag, own classes | See, own children's work | See, own work |
 | A class's standards coverage ([#608](https://github.com/Today20092/school-os/issues/608)): each standard as assessed, taught, planned or not covered, with its units and assignments. "Assessed" says only that a grade exists: no names, scores or counts of students | Any class | Any class | No | Own classes; not an assistant or a substitute | No | No |
-| Shared calendar events (#360): add, change and delete school, grade and class events; each audience sees its events, as do those who manage them; school-wide ones go on the public feed when it is on | Yes | Yes | No | No | No | No |
+| Shared calendar events (#360): add, change and delete school, grade and class events; each audience sees its events, as do those who manage them; school-wide ones go on the public feed when it is on, with their place and never their note (#820) | Yes | Yes | No | No | No | No |
 | Group meetings on the calendar (#510): each meeting of a group with a schedule, on the calendar and private feed of its staff, its students and their families; someone who already sees a student sees that student's groups on that student's calendar | Own | Own | Own | Groups they run | Own children's groups | Own groups |
+| One calendar event ([#819](https://github.com/Today20092/school-os/issues/819)): open it, or save it to a phone. Anyone else is answered as for an event that doesn't exist | What they see on Calendar | Same as Principal | Same as Principal | Any class's, and their own | Own children's and school | Own classes' and school |
+| Change or delete a calendar event, and Undo (#819): a person's own events are theirs alone; shared ones need `manageCalendar` | Shared and own | Shared and own | Own | Own | Own | Own |
+| Other tests that day, on a test or homework (#819): titles, classes and times of the grade's tests. No students, no scores | No, unless also a teacher | No | No | Yes | No | No |
 | Calendar feed switches (#36): private feeds off school-wide or by role, public feed on or off | Yes | No | No | No | No | No |
 | Lunch orders (#487) | All, with the menus | All, with the menus | Own lunch | Own lunch | Own children's | No |
 | Invoices and payments | All | View only | All | No | Own | No |
@@ -56,6 +59,7 @@ Also:
 - A former student keeps only permanent-record fields, seen by the Principal and the Office.
 - A conversation about a child is for that child's own parents and guardians ([#972](https://github.com/Today20092/school-os/issues/972)). Being in the same family isn't enough: a parent who joined it for one child never gets messages about a brother or sister who isn't theirs. Old conversations follow the same rule. See [Conversations about a child](#conversations-about-a-child).
 - Families of a student who left get no more news ([#925](https://github.com/Today20092/school-os/issues/925)). See [When a student leaves](#when-a-student-leaves).
+- A shared event may have a place and a short note (#820). Everyone who sees the event sees both, on Calendar, in search, in their feed and in the download. The public feed carries the place but not the note. The audit log keeps both with each saved and deleted version, so whoever the school lets read the whole audit log reads them; the Principal does by default. Before saving, the form says who will see the event; the number of students is worked out by the server, and only for someone who may see those students.
 - A teacher may opt in on the in-app calendar to section events across grades, including class work and due dates. Personal events remain visible only to their owner; the calendar feed remains limited to the teacher's own classes.
 - The help site and the admin settings both show this table, generated from the same permission definitions.
 
@@ -137,6 +141,7 @@ From then on, one rule (`atSchool` in `apps/server/src/access.ts`) applies to ev
 | A read sent with an Idempotency-Key is never saved: a resend checks access and runs again, and an export or an opened thread is logged again, since the data was given out again (#720) | `apps/server/src/idempotency.test.ts`, `apps/server/src/exports.test.ts` |
 | A new webhook's signing secret and a reset calendar feed link are never saved for an Idempotency-Key. A resend runs again and gives a new one; a resent webhook is a second one that also gets events, so delete the extra in the list (#723) | `apps/server/src/idempotency.test.ts` |
 | Projects: staff only (no student details on cards) | the projects manifest roles; the card form's warning |
+| A project for only the people on it (#843) is known to its owner, its helpers and the principal. For any other staff member, one who may change other people's projects, read the activity log or export school records included, it is on no list, board, search, calendar, feed, log or export, and its link or a change to it answers as for one that doesn't exist. Its older log entries go with it, and stay with its people once it is deleted. Changing who can see it is audit-logged both ways | `apps/server/src/staff-tools.test.ts`, `apps/web/e2e/journeys.projects.e2e.ts` |
 | Calendar: a teacher sees their own classes, a parent their children's, the office school and grade events; personal events only their owner | `apps/server/src/communication.test.ts`: each person's calendar, pinned in its snapshots |
 | Conferences: a parent sees their children's teachers' open times and only their own children's bookings, never another family's; a booking shows only on the teacher's and that family's calendar | `apps/server/src/contract-suite.test.ts` (conferences), `apps/server/src/communication.test.ts`: "puts a booked conference on both calendars, and a teacher's cancelling messages each guardian (issue 303)" |
 | Staff links: staff only; a link to a staff group reaches its members, and none shows after its last day; pins are each person's own | `apps/server/src/contract-suite.test.ts`: "staff links: staff see theirs until the last day, and pins are each person's own (issue 486)" |
@@ -176,7 +181,7 @@ Unsent attendance marks stay in the teacher's browser (`localStorage`, per class
 
 The service worker (`apps/web/sw.js`, #450) caches only the app's static files: the page, its scripts, styles, fonts and icons, the same for every person. API, sign-in and file responses never pass through it, so they keep `private, no-store` and nothing personal lands in its cache (`apps/web/e2e/server.offline-shell.e2e.ts`).
 
-Not built yet: emailing the person whose permissions changed, health, custody, discipline and billing data. On the server, every score change writes a `grade.changed` audit entry (issue 129) and every attendance correction an `attendance.changed` one (issue 130). Changing the calendar feed switches writes `feeds.changed` (issue 218). Adding or changing a shared calendar event writes `calendarEvent.saved`, and deleting one `calendarEvent.deleted` (issue 360). Importing curriculum standards writes `standards.imported`, and turning a set on or off `standards.switched` (issue 606).
+Not built yet: emailing the person whose permissions changed, health, custody, discipline and billing data. On the server, every score change writes a `grade.changed` audit entry (issue 129) and every attendance correction an `attendance.changed` one (issue 130). Changing the calendar feed switches writes `feeds.changed` (issue 218). Adding or changing a shared calendar event writes `calendarEvent.saved`, and deleting one `calendarEvent.deleted` (issue 360), and Undo of that `calendarEvent.restored` (issue 819). A person's own events are not audit-logged. Importing curriculum standards writes `standards.imported`, and turning a set on or off `standards.switched` (issue 606).
 
 ### Staff conversations
 
@@ -241,6 +246,7 @@ Defaults from ADR 0007. A school can shorten any period and lengthen it within l
 | Emergency alert reports | 2 school years, like messages |
 | A called-off group meeting (#964): the day, the reason as typed, and the IDs of the people who were told | Not deleted yet: they come with the purge job. In the full school export |
 | A deleted group (#963), with its student list and nicknames, kept so Undo can bring it back; and the last change to each student's place in a group | Not deleted yet: they come with the purge job. No screen shows them, and they are not in the full school export |
+| A deleted calendar event (#819), a person's own or a shared one, kept so Undo can bring it back | 30 days; the server's regular sweep, every five minutes, then deletes it. No screen shows them, and they are not in the full school export |
 | Safety drills and training log (#485) | Not deleted yet: accreditation and state reports ask about past years. A school-set period comes with the purge job. A drill staff remove (#542) is hidden at once with its attendance, keeping who removed it and when, until the purge job erases it. The full school export still includes it, with `removed_at` and `removed_by_id` set |
 | Drill and training attendance and follow-up actions (#541) | Kept with the drill it belongs to, as the log is |
 | Photos and media | 1 school year, unless saved to a yearbook album |
@@ -287,7 +293,7 @@ Every outside service that receives family data is listed on the school's parent
 | Backup storage: the S3-compatible company the host chooses, when set up | Every record and uploaded file, encrypted before it leaves the server; the company has no password for it | [Backups off the server](deploy.md#backups-off-the-server) (#879) |
 | Web Push: the browser maker's push service (Google, Apple, Mozilla) for each device a person installs the app on | The notice title and text, and the device's push address | Notices (#124) |
 | Rostering tools via Clever or ClassLink (#35) | Names, usernames, class lists, roles; email and parents only if switched on | OneRoster export |
-| Calendar apps (Google, Apple, Outlook) | Event titles and times, due-date titles with a child's first name | Calendar feed (#36) |
+| Calendar apps (Google, Apple, Outlook) | Event titles, times, places and notes (the public link: no notes), due-date titles with a child's first name | Calendar feed (#36) |
 | AI vendors | None: AI features are off by default | — |
 
 ## Breach response plan

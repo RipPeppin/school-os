@@ -801,14 +801,14 @@ describePostgres("attendance on PostgreSQL", () => {
       const holiday = await principal().calendar.saveSchoolEvent(snowDay);
       try {
         expect(await waiting()).toEqual([]);
-        await principal().calendar.deleteSchoolEvent({ id: holiday.id });
+        await principal().calendar.deleteEvent({ id: holiday.id });
         expect(await take(parent, [other])).toBe("ok");
         await principal().calendar.saveSchoolEvent(snowDay);
         expect(await waiting()).toEqual([kids[0]]);
       } finally {
         const events = await principal().calendar.events({ from: today, to: today });
         for (const e of events.filter((x) => x.title === "Snow day"))
-          await principal().calendar.deleteSchoolEvent({ id: e.id });
+          await principal().calendar.deleteEvent({ id: e.id });
       }
     });
 

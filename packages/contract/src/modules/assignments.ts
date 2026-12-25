@@ -86,7 +86,8 @@ export const assignmentsProcedures = {
     })
     .errors({ FORBIDDEN: apiErrors.FORBIDDEN, NOT_FOUND: {}, BAD_REQUEST: apiErrors.BAD_REQUEST })
     .input(AssignmentDraft)
-    .output(Assignment),
+    /** With the version it made, for a form that stays open. */
+    .output(Assignment.extend({ version: z.string() })),
   submit: api
     .route({
       method: "PUT",

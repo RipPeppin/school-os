@@ -134,6 +134,18 @@ describe("pnpm ticket", () => {
     expect(board(gh.deps("a")).frontier.map((i) => i.number)).toEqual([7]);
   });
 
+  it("claims and releases for a contributor who may not label or assign", () => {
+    const gh = fakeGitHub(new Date("2026-12-10T10:00:00Z"));
+    gh.ready.push({ number: 7, title: "Seven", assignees: 0, openBlockers: 0 });
+    gh.github.setClaimed = () => {
+      throw new Error("HTTP 403: Must have admin rights to Repository.");
+    };
+    expect(claim(gh.deps("fork"), 7, ["docs"]).kind).toBe("claimed");
+    expect(claim(gh.deps("b"), 7, ["docs"]).kind).toBe("refused");
+    release(gh.deps("fork"), 7, "done");
+    expect(claim(gh.deps("b"), 7, ["docs"]).kind).toBe("claimed");
+  });
+
   it("selects the frontier: unassigned, unblocked, unclaimed, no open PR", () => {
     const gh = fakeGitHub(new Date("2026-12-10T10:00:00Z"));
     gh.ready.push(

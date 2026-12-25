@@ -21,7 +21,7 @@ import {
   SelectValue,
 } from "@school-os/ui/components/select";
 import { ToggleGroup, ToggleGroupItem } from "@school-os/ui/components/toggle-group";
-import { useDraft } from "@school-os/ui/lib/drafts";
+import { saveWithDraft, useDraft, useDraftReceipt } from "@school-os/ui/lib/drafts";
 import { statusIcon } from "@school-os/ui/lib/icons";
 
 import {
@@ -60,7 +60,8 @@ export function ClassroomImport({ initialSection }: { initialSection?: string | 
   const [courseId, setCourseId] = useState<string>();
   const [decisions, setDecisions] = useState<ClassroomDecisions>([]);
   // The choices so far, kept on the device per class and section so an interrupted import resumes (#22).
-  const [saved, setSaved, forgetSaved] = useDraft(`import-classroom:${courseId}:${sectionId}`);
+  const draftKey = `import-classroom:${courseId}:${sectionId}`;
+  const [saved, setSaved] = useDraft(draftKey);
   const why = (s: SkippedRow) => t(`import.problem.${s.code}`, { detail: s.detail ?? "" });
 
   const section = sections.data?.find((s) => s.id === sectionId);
@@ -79,6 +80,24 @@ export function ClassroomImport({ initialSection }: { initialSection?: string | 
     setDecisions([]);
     preview.reset();
     commit.reset();
+  };
+
+  // Reopened while the import runs: its choices are used up, and the check is out of date.
+  useDraftReceipt(draftKey, () => {
+    setSaved("");
+    reset();
+  });
+  const importNow = async (input: Parameters<typeof commit.mutateAsync>[0]) => {
+    try {
+      const { draftUnchanged } = await saveWithDraft({ [draftKey]: saved }, async () => {
+        const answer = await commit.mutateAsync(input);
+        // Google refused, so nothing was imported: the choices stay for the next try.
+        if (answer.kind !== "ok") throw new Error(answer.problem.kind);
+      });
+      if (draftUnchanged) setSaved("");
+    } catch {
+      // The page shows both kinds of failure from `commit`.
+    }
   };
 
   const result = preview.data;
@@ -223,10 +242,7 @@ export function ClassroomImport({ initialSection }: { initialSection?: string | 
                   onClick={() =>
                     section &&
                     courseId &&
-                    commit.mutate(
-                      { courseId, sectionId: section.id, decisions },
-                      { onSuccess: (r) => r.kind === "ok" && forgetSaved() },
-                    )
+                    void importNow({ courseId, sectionId: section.id, decisions })
                   }
                 >
                   {commit.isPending ? t("import.importing") : t("import.importRecords")}

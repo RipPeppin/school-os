@@ -367,6 +367,11 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "calendar.sections": (c) => c.calendar.sections(),
     "calendar.otherSections": (c) => c.calendar.otherSections(),
     "calendar.createPersonal": (c) => c.calendar.createPersonal({ title: "x", date: "2026-12-01" }),
+    "calendar.audience": (c) => c.calendar.audience({ scope: "school" }),
+    "calendar.event": (c) => c.calendar.event({ id: "event-science-fair" }),
+    "calendar.updatePersonal": (c) =>
+      c.calendar.updatePersonal({ id: "event-science-fair", title: "x", date: "2026-12-01" }),
+    "calendar.restoreEvent": (c) => c.calendar.restoreEvent({ id: "event-science-fair" }),
     "calendar.saveSchoolEvent": (c) =>
       c.calendar.saveSchoolEvent({
         title: "x",
@@ -376,7 +381,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
         allDay: false,
         audience: { scope: "school" },
       }),
-    "calendar.deleteSchoolEvent": (c) => c.calendar.deleteSchoolEvent({ id: "event-science-fair" }),
+    "calendar.deleteEvent": (c) => c.calendar.deleteEvent({ id: "event-science-fair" }),
     "calendar.feed": (c) => c.calendar.feed({ scope: "me" }),
     "calendar.feedLink": (c) => c.calendar.feedLink(),
     "calendar.resetFeed": (c) => c.calendar.resetFeed(),
@@ -1643,6 +1648,15 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     noRole: "no",
   };
   const officeOnly: Answers = { ...nobody, office: "yes" };
+  /** A calendar change nobody else may make says only that there is nothing of theirs to change. */
+  const unchangeable: Answers = {
+    ...nobody,
+    parent: "hidden",
+    student: "hidden",
+    teacher: "hidden",
+    office: "hidden",
+    billing: "hidden",
+  };
   /** Changing the private reading group's students: whoever can't see it is told it doesn't exist. */
   const unseenGroup: Answers = {
     ...nobody,
@@ -2063,6 +2077,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "calendar.sections": [everyone],
     "calendar.otherSections": [{ ...nobody, teacher: "yes" }, (c) => c.calendar.otherSections()],
     "calendar.createPersonal": [everyone],
+    "calendar.audience": [officeOnly, (c) => c.calendar.audience({ scope: "school" })],
     "calendar.saveSchoolEvent": [
       officeOnly,
       (c) =>
@@ -2075,9 +2090,16 @@ describePostgres("forbidden calls on PostgreSQL", () => {
           audience: { scope: "school" },
         }),
     ],
-    "calendar.deleteSchoolEvent": [
-      officeOnly,
-      (c, f) => c.calendar.deleteSchoolEvent({ id: f.event }),
+    "calendar.deleteEvent": [officeOnly, (c, f) => c.calendar.deleteEvent({ id: f.event })],
+    "calendar.restoreEvent": [
+      { ...unchangeable, office: "yes" },
+      (c, f) => c.calendar.restoreEvent({ id: f.event }),
+    ],
+    // A school-wide event is everyone's to read, and nobody's own to change.
+    "calendar.event": [everyone, (c, f) => c.calendar.event({ id: f.event })],
+    "calendar.updatePersonal": [
+      unchangeable,
+      (c, f) => c.calendar.updatePersonal({ id: f.event, title: "x", date: "2026-12-01" }),
     ],
     "calendar.feed": [
       nobody,
@@ -2843,6 +2865,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "memo.settings": "read",
     "memo.setSettings": "memoSettings.changed",
     "calendar.events": "read",
+    "calendar.audience": "read",
     "calendar.sections": "read",
     "calendar.otherSections": "read",
     "calendar.createPersonal": "self",
@@ -2852,7 +2875,10 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "calendar.feedSettings": "read",
     "calendar.setFeedSettings": "feeds.changed",
     "calendar.saveSchoolEvent": "calendarEvent.saved",
-    "calendar.deleteSchoolEvent": "calendarEvent.deleted",
+    "calendar.deleteEvent": "calendarEvent.deleted",
+    "calendar.restoreEvent": "calendarEvent.restored",
+    "calendar.event": "read",
+    "calendar.updatePersonal": "self",
     "messaging.threads": "read",
     "messaging.inbox": "read",
     "messaging.history": "read",
@@ -2943,7 +2969,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "projects.list": "read",
     "projects.delete": "project.deleted",
     "projects.create": "not-logged",
-    "projects.update": "not-logged",
+    "projects.update": "project.visibility", // Only a change to who can see it.
     "projects.move": "project.moved", // Only a change of stage; a reorder within one isn't logged.
     "projects.comment": "not-logged",
     "groups.list": "read",
@@ -3847,9 +3873,14 @@ describePostgres("forbidden calls on PostgreSQL", () => {
           }),
         subject: "event-science-fair",
       },
-      "calendar.deleteSchoolEvent": {
+      "calendar.deleteEvent": {
         actor: DEMO.principal,
-        call: (c) => c.calendar.deleteSchoolEvent({ id: "event-noon" }),
+        call: (c) => c.calendar.deleteEvent({ id: "event-noon" }),
+        subject: "event-noon",
+      },
+      "calendar.restoreEvent": {
+        actor: DEMO.principal,
+        call: (c) => c.calendar.restoreEvent({ id: "event-noon" }),
         subject: "event-noon",
       },
       "surveys.setRules": {
@@ -3939,6 +3970,11 @@ describePostgres("forbidden calls on PostgreSQL", () => {
       "projects.move": {
         actor: DEMO.principal,
         call: (c) => c.projects.move({ id: "project-science-fair", stage: "doing", nextStep: "x" }),
+        subject: "project-science-fair",
+      },
+      "projects.update": {
+        actor: DEMO.principal,
+        call: (c) => c.projects.update({ id: "project-science-fair", visibility: "people" }),
         subject: "project-science-fair",
       },
       "projects.delete": {

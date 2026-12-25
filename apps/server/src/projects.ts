@@ -1,13 +1,15 @@
-// Staff projects (#31). Who may do what
+// Staff projects (#31). Who may do what, and who may know of a project at all (issue 843),
 // is access.ts's. Every change that touches positions holds one lock, so two moves at once can't
 // leave a stage with a gap or a duplicate place.
 import { ORPCError } from "@orpc/server";
 import { applyMove, type PersonId, Project, type ProjectStage } from "@school-os/contract";
-import { arrayOverlaps, asc, count, desc, eq, inArray, or, sql } from "drizzle-orm";
+import { and, arrayOverlaps, asc, count, eq, inArray, lt, ne, or, sql } from "drizzle-orm";
 import {
   type SignedIn,
+  type Viewer,
   authed,
   can,
+  knowsProject,
   mustExist,
   namedInGroups,
   present,
@@ -26,10 +28,32 @@ type Placed = Pick<Row, "id" | "stage" | "position">;
 
 const toProject = (row: Row) => Project.parse(present(row));
 
+/** The project with this ID, or NOT_FOUND: one closed to this person answers as if it weren't there. */
+async function openProject(tx: SchoolDb, viewer: Viewer, id: string) {
+  await tx.select({ id: p.id }).from(p).where(eq(p.id, id)).for("update");
+  // Asked after the lock, in its own statement: one that waited for the lock would still read who
+  // could see the project before the change it waited for.
+  const [row] = await tx
+    .select()
+    .from(p)
+    .where(and(eq(p.id, id), knowsProject(viewer, p.id)));
+  if (!row) throw new ORPCError("NOT_FOUND");
+  return row;
+}
+
+/** A project as this person sees it: its place counts only the projects they see, so none shows as a gap. */
+async function shownTo(tx: SchoolDb, viewer: Viewer, row: Row) {
+  const [before] = await tx
+    .select({ n: count() })
+    .from(p)
+    .where(and(eq(p.stage, row.stage), lt(p.position, row.position), knowsProject(viewer, p.id)));
+  return toProject({ ...row, position: before?.n ?? 0 });
+}
+
 /** Holds the school's project board until the transaction ends, and reads it. */
 async function lockedBoard(tx: SchoolDb) {
   await tx.execute(sql`select pg_advisory_xact_lock(hashtext('project-board'))`);
-  return tx.select().from(p);
+  return tx.select().from(p).orderBy(asc(p.position));
 }
 
 /** Writes the stages and places `after` gives, in two steps: the unique key is checked row by row. */
@@ -54,6 +78,29 @@ async function place(tx: SchoolDb, before: Row[], after: Placed[]) {
     await tx.update(p).set({ stage: m.stage, position: m.position }).where(eq(p.id, m.id));
 }
 
+/**
+ * The place on the whole board for a place this person chose among the projects they see: just before
+ * the one they dropped it on, so a project closed to them doesn't shift the drop.
+ */
+async function boardPlace(
+  tx: SchoolDb,
+  viewer: Viewer,
+  board: Row[],
+  id: string,
+  to: { stage: ProjectStage; position?: number | undefined },
+) {
+  if (to.position === undefined) return Infinity;
+  const [next] = await tx
+    .select({ id: p.id })
+    .from(p)
+    .where(and(eq(p.stage, to.stage), ne(p.id, id), knowsProject(viewer, p.id)))
+    .orderBy(asc(p.position))
+    .offset(to.position)
+    .limit(1);
+  const others = board.filter((x) => x.stage === to.stage && x.id !== id);
+  return next ? others.findIndex((x) => x.id === next.id) : Infinity;
+}
+
 async function staffMember(db: SchoolDb, id: PersonId) {
   const [person] = await withAccess(
     db,
@@ -73,7 +120,11 @@ export const projects = {
   list: os.projects.list.handler(async ({ context }) => {
     const { db } = context;
     can.workOnProjects(context.viewer);
-    const rows = await db.select().from(p).orderBy(asc(p.stage), asc(p.position));
+    const rows = await db
+      .select()
+      .from(p)
+      .where(knowsProject(context.viewer, p.id))
+      .orderBy(asc(p.stage), asc(p.position));
     const groups = await db.select({ members: t.staffGroup.members }).from(t.staffGroup);
     const people = await db
       .select()
@@ -85,17 +136,15 @@ export const projects = {
         ),
       );
     const staff = (await withAccess(db, people)).filter(can.ownProjects);
-    // Staff all read the board's moves and deletions, as they read the projects themselves.
-    const log = await db
-      .select()
-      .from(t.auditEntry)
-      .where(inArray(t.auditEntry.action, ["project.moved", "project.deleted"]))
-      .orderBy(desc(t.auditEntry.at), desc(t.auditEntry.id))
-      .limit(audit.AUDIT_LIMIT);
+    // Staff read a project's moves and its deletion whenever they may read the project itself.
+    const log = await audit.readProjectLog(db, context.viewer);
     return {
-      projects: rows.map(toProject),
+      // Places as this person sees them, as `shownTo` gives them one at a time.
+      projects: rows.map((row, i) =>
+        toProject({ ...row, position: i - rows.findIndex((r) => r.stage === row.stage) }),
+      ),
       staff: staff.map(toPerson),
-      log: log.map(audit.toEntry),
+      log,
     };
   }),
 
@@ -104,8 +153,7 @@ export const projects = {
     can.workOnProjects(me);
     return audit.change(db, async (tx) => {
       const board = await lockedBoard(tx);
-      const project = board.find((x) => x.id === input.id);
-      if (!project) throw new ORPCError("NOT_FOUND");
+      const project = await openProject(tx, me, input.id);
       can.deleteProject(me, project);
       await tx.delete(p).where(eq(p.id, project.id));
       await place(
@@ -121,6 +169,9 @@ export const projects = {
           subjectId: project.id,
           action: "project.deleted",
           title: project.title,
+          ...(project.visibility === "people" && {
+            people: [project.ownerId, ...project.helperIds],
+          }),
         },
       };
     });
@@ -152,34 +203,53 @@ export const projects = {
           comments: [],
           changedAt,
           labels: input.labels ?? [],
+          visibility: input.visibility,
           position: inStage?.n ?? 0,
         })
         .returning();
-      return toProject(mustExist(row));
+      return shownTo(tx, context.viewer, mustExist(row));
     });
   }),
 
   update: os.projects.update.handler(async ({ context, input }) => {
     const { db, viewer: me } = context;
     can.workOnProjects(me);
-    const [project] = await db.select().from(p).where(eq(p.id, input.id));
-    if (!project) throw new ORPCError("NOT_FOUND");
-    can.editProject(me, project);
-    if (input.ownerId) await staffMember(db, input.ownerId);
-    checkDate(input.dueOn);
-    const [row] = await db
-      .update(p)
-      .set({
-        title: input.title,
-        ownerId: input.ownerId,
-        labels: input.labels,
-        ...(input.description !== undefined && { description: input.description || null }),
-        ...(input.dueOn !== undefined && { dueOn: input.dueOn || null }),
-        changedAt: await schoolNow(db),
-      })
-      .where(eq(p.id, project.id))
-      .returning();
-    return toProject(mustExist(row));
+    const changedAt = await schoolNow(db);
+    return audit.change(db, async (tx) => {
+      const project = await openProject(tx, me, input.id);
+      can.editProject(me, project);
+      if (input.ownerId) await staffMember(tx, input.ownerId);
+      checkDate(input.dueOn);
+      const [updated] = await tx
+        .update(p)
+        .set({
+          title: input.title,
+          ownerId: input.ownerId,
+          labels: input.labels,
+          visibility: input.visibility,
+          ...(input.description !== undefined && { description: input.description || null }),
+          ...(input.dueOn !== undefined && { dueOn: input.dueOn || null }),
+          changedAt,
+        })
+        .where(eq(p.id, project.id))
+        .returning();
+      const row = mustExist(updated);
+      return {
+        result: await shownTo(tx, me, row),
+        audit:
+          row.visibility === project.visibility
+            ? null
+            : {
+                schoolId: project.schoolId,
+                actorId: me.id,
+                subjectId: project.id,
+                action: "project.visibility",
+                title: row.title,
+                from: project.visibility,
+                to: row.visibility,
+              },
+      };
+    });
   }),
 
   move: os.projects.move.handler(async ({ context, input }) => {
@@ -188,8 +258,7 @@ export const projects = {
     const changedAt = await schoolNow(db);
     return audit.change(db, async (tx) => {
       const board = await lockedBoard(tx);
-      const project = board.find((x) => x.id === input.id);
-      if (!project) throw new ORPCError("NOT_FOUND");
+      const project = await openProject(tx, me, input.id);
       can.editProject(me, project);
       const nextStep = input.nextStep || project.nextStep;
       const waitingOn = input.waitingOn || project.waitingOn;
@@ -197,14 +266,15 @@ export const projects = {
         throw new ORPCError("BAD_REQUEST", { message: "Add the next step." });
       if (input.stage === "waiting" && !waitingOn)
         throw new ORPCError("BAD_REQUEST", { message: "Say who or what you're waiting on." });
-      await place(tx, board, applyMove(board, project.id, input.stage, input.position ?? Infinity));
+      const position = await boardPlace(tx, me, board, project.id, input);
+      await place(tx, board, applyMove(board, project.id, input.stage, position));
       const [row] = await tx
         .update(p)
         .set({ nextStep, waitingOn: input.stage === "waiting" ? waitingOn : null, changedAt })
         .where(eq(p.id, project.id))
         .returning();
       return {
-        result: toProject(mustExist(row)),
+        result: await shownTo(tx, me, mustExist(row)),
         audit:
           project.stage === input.stage
             ? null
@@ -227,13 +297,15 @@ export const projects = {
     can.workOnProjects(me);
     const at = await schoolNow(db);
     const comment = { authorId: me.id, at, body: input.body };
-    const [row] = await db
-      .update(p)
-      .set({ comments: sql`${p.comments} || ${JSON.stringify([comment])}::jsonb`, changedAt: at })
-      .where(eq(p.id, input.id))
-      .returning();
-    if (!row) throw new ORPCError("NOT_FOUND");
-    return toProject(row);
+    return db.transaction(async (tx) => {
+      const { id } = await openProject(tx, me, input.id);
+      const [row] = await tx
+        .update(p)
+        .set({ comments: sql`${p.comments} || ${JSON.stringify([comment])}::jsonb`, changedAt: at })
+        .where(eq(p.id, id))
+        .returning();
+      return shownTo(tx, me, mustExist(row));
+    });
   }),
 };
 
@@ -242,7 +314,12 @@ export async function searchProjects(c: SignedIn, q: SearchTerms) {
   const rows = await c.db
     .select()
     .from(p)
-    .where(recordMatch(q, "project", p.id, p.title, p.description, p.nextStep, p.waitingOn))
+    .where(
+      and(
+        recordMatch(q, "project", p.id, p.title, p.description, p.nextStep, p.waitingOn),
+        knowsProject(c.viewer, p.id),
+      ),
+    )
     .orderBy(asc(p.stage), asc(p.position));
   return rows.map((row) =>
     rankedText(

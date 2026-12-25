@@ -79,6 +79,7 @@ const staffSpecs: StaffSpec[] = [
   [DEMO.principal, "Khadija", "Abdullah-Rahman", "Principal", "principal"],
   [DEMO.office, "Dina", "Kamal", "Office manager", "office"],
   [DEMO.billing, "Samir", "Latif", "Bookkeeper", "billing"],
+  ["staff-tafseer", "Ustadha Maryam", "Haddad", "Tafseer teacher"],
 ];
 
 type SectionSpec = {
@@ -238,6 +239,12 @@ function sectionSpecs(): SectionSpec[] {
       grades: [9, 10, 11, 12],
       teacher: "staff-quran",
     },
+    {
+      course: "Tafseer 9–12",
+      subject: "tafseer",
+      grades: [9, 10, 11, 12],
+      teacher: "staff-tafseer",
+    },
   );
   return specs;
 }
@@ -295,6 +302,13 @@ const topics: Record<string, string[]> = {
     "Revision",
     "Recitation check",
     "Meaning of short surahs",
+  ],
+  tafseer: [
+    "Themes in Al-Fatihah",
+    "Vocabulary in short surahs",
+    "Context and meaning",
+    "Themes in Al-Asr",
+    "Comparing explanations",
   ],
 };
 
