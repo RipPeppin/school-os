@@ -18,8 +18,21 @@ const drafts = (page: Page, part: string) =>
     part,
   );
 
-const menu = (page: Page, name: string) =>
-  page.getByRole("navigation").getByRole("link", { name, exact: true }).first().click();
+/** Waits for the page a link or Back led to: until then the form just left can still hear its answer. */
+async function arrived(page: Page, path: RegExp) {
+  await expect(page).toHaveURL(path);
+  await expect(page.getByRole("main").getByRole("heading").first()).toBeVisible();
+  await expect(page.locator('[data-slot="skeleton"]')).toHaveCount(0);
+}
+
+async function goHome(page: Page) {
+  await page
+    .getByRole("navigation")
+    .getByRole("link", { name: "Home", exact: true })
+    .first()
+    .click();
+  await arrived(page, /\/$/);
+}
 
 /** Work handed in online in Math 7, where Abdur-Rahman (student-demo-7) is. */
 async function onlineWork(teacher: Page) {
@@ -103,7 +116,7 @@ test("a message left for good while it sends leaves no draft behind", async ({ a
   try {
     await form.getByRole("button", { name: "Send", exact: true }).click();
     expect(await save.saved).toBe(200);
-    await menu(office, "Home");
+    await goHome(office);
     await expect(form).toHaveCount(0);
     expect(await drafts(office, "compose:")).toHaveLength(2);
   } finally {
@@ -126,7 +139,7 @@ test("handed-in work and a grade's comment leave no draft when the page is left 
   try {
     await student.getByRole("button", { name: "Turn in", exact: true }).click();
     expect(await handIn.saved).toBe(200);
-    await menu(student, "Home");
+    await goHome(student);
     await expect(answer).toHaveCount(0);
     await student.goBack();
     await expect(answer).toHaveValue("Rise over run.");
@@ -243,11 +256,18 @@ test("a student import left while it runs doesn't keep its choices", async ({ as
   try {
     await office.getByRole("button", { name: /^Import \d+ changes$/ }).click();
     expect(await save.saved).toBe(200);
-    await menu(office, "Home");
-    await expect(office).toHaveURL(/\/$/);
+    await goHome(office);
     expect(await drafts(office, "import-review")).toHaveLength(1);
-    await menu(office, "Import");
+    await office
+      .getByRole("navigation")
+      .getByRole("link", { name: "Import", exact: true })
+      .first()
+      .click();
+    await arrived(office, /\/import$/);
     await expect(office.getByText("Choose a CSV file", { exact: true })).toBeVisible();
+  } catch (error) {
+    console.log("DEBUG", office.url(), await office.locator("body").ariaSnapshot());
+    throw error;
   } finally {
     save.release();
   }
@@ -263,7 +283,7 @@ test("a Google Classroom import keeps its choices when Google refuses, and drops
   const category = main.getByRole("combobox", { name: /^Classroom category “Classroom projects”/ });
   const check = async () => {
     await main.getByRole("combobox", { name: "Google Classroom class" }).click();
-    await teacher.getByRole("option", { name: course, exact: true }).click();
+    await teacher.getByRole("option", { name: course, exact: true }).click({ timeout: 15_000 });
     await main.getByRole("button", { name: "Check what will happen" }).click();
   };
   const importNow = main.getByRole("button", { name: "Import", exact: true });
@@ -290,11 +310,15 @@ test("a Google Classroom import keeps its choices when Google refuses, and drops
   try {
     await importNow.click();
     expect(await save.saved).toBe(200);
-    await menu(teacher, "Home");
+    await goHome(teacher);
     await expect(importNow).toHaveCount(0);
     await teacher.goBack();
+    await arrived(teacher, /\/import\?/);
     await check();
     await expect(category).toHaveText("Assessments");
+  } catch (error) {
+    console.log("DEBUG", teacher.url(), await teacher.locator("body").ariaSnapshot());
+    throw error;
   } finally {
     save.release();
   }
