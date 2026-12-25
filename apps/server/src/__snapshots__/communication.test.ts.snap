@@ -925,6 +925,14 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
       "student-demo-10",
     ],
   },
+  {
+    "courseName": "Tafseer 9–12",
+    "gradeLevel": 9,
+    "id": "section-60",
+    "studentIds": [
+      "student-demo-10",
+    ],
+  },
 ]
 `;
 
@@ -1144,6 +1152,14 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
       "student-4",
     ],
   },
+  {
+    "courseName": "Tafseer 9–12",
+    "gradeLevel": 9,
+    "id": "section-60",
+    "studentIds": [
+      "student-4",
+    ],
+  },
 ]
 `;
 
@@ -1299,6 +1315,14 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "courseName": "Qur'an 9–12",
     "gradeLevel": 9,
     "id": "section-59",
+    "studentIds": [
+      "student-demo-10",
+    ],
+  },
+  {
+    "courseName": "Tafseer 9–12",
+    "gradeLevel": 9,
+    "id": "section-60",
     "studentIds": [
       "student-demo-10",
     ],
@@ -1974,6 +1998,20 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "workKind": "quiz",
   },
   {
+    "allDay": true,
+    "audience": {
+      "scope": "section",
+      "sectionId": "section-60",
+    },
+    "endsAt": "2026-11-09T23:59:00",
+    "id": "due-section-60-item-3",
+    "kind": "due",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-11-09T00:00:00",
+    "title": "Tafseer 9–12 quiz: Themes in Al-Asr",
+    "workKind": "quiz",
+  },
+  {
     "allDay": false,
     "audience": {
       "scope": "school",
@@ -2098,6 +2136,20 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "schoolId": "school-cedar-hill",
     "startsAt": "2026-11-10T00:00:00",
     "title": "Arabic 9–12 homework: Verbs in the present",
+    "workKind": "homework",
+  },
+  {
+    "allDay": true,
+    "audience": {
+      "scope": "section",
+      "sectionId": "section-60",
+    },
+    "endsAt": "2026-11-10T23:59:00",
+    "id": "due-section-60-item-4",
+    "kind": "due",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-11-10T00:00:00",
+    "title": "Tafseer 9–12 homework: Comparing explanations",
     "workKind": "homework",
   },
   {
@@ -2367,6 +2419,20 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "schoolId": "school-cedar-hill",
     "startsAt": "2026-11-13T00:00:00",
     "title": "Qur'an 9–12 homework: Meaning of short surahs",
+    "workKind": "homework",
+  },
+  {
+    "allDay": true,
+    "audience": {
+      "scope": "section",
+      "sectionId": "section-60",
+    },
+    "endsAt": "2026-11-13T23:59:00",
+    "id": "due-section-60-item-5",
+    "kind": "due",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-11-13T00:00:00",
+    "title": "Tafseer 9–12 homework: Themes in Al-Fatihah",
     "workKind": "homework",
   },
   {
@@ -2654,6 +2720,20 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
   {
     "allDay": false,
     "audience": {
+      "scope": "section",
+      "sectionId": "section-60",
+    },
+    "endsAt": "2026-11-18T10:00:00",
+    "id": "event-section-60-item-6",
+    "kind": "exam",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-11-18T09:00:00",
+    "title": "Tafseer 9–12 test",
+    "workKind": "test",
+  },
+  {
+    "allDay": false,
+    "audience": {
       "scope": "school",
     },
     "endsAt": "2026-11-18T17:00:00",
@@ -2892,6 +2972,20 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "workKind": "homework",
   },
   {
+    "allDay": true,
+    "audience": {
+      "scope": "section",
+      "sectionId": "section-60",
+    },
+    "endsAt": "2026-11-23T23:59:00",
+    "id": "due-section-60-item-7",
+    "kind": "due",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-11-23T00:00:00",
+    "title": "Tafseer 9–12 homework: Context and meaning",
+    "workKind": "homework",
+  },
+  {
     "allDay": false,
     "audience": {
       "scope": "section",
@@ -2988,6 +3082,20 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "schoolId": "school-cedar-hill",
     "startsAt": "2026-11-24T00:00:00",
     "title": "Qur'an 9–12 homework: Revision",
+    "workKind": "homework",
+  },
+  {
+    "allDay": true,
+    "audience": {
+      "scope": "section",
+      "sectionId": "section-60",
+    },
+    "endsAt": "2026-11-24T23:59:00",
+    "id": "due-section-60-item-8",
+    "kind": "due",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-11-24T00:00:00",
+    "title": "Tafseer 9–12 homework: Themes in Al-Asr",
     "workKind": "homework",
   },
   {
@@ -3614,6 +3722,20 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "workKind": "quiz",
   },
   {
+    "allDay": true,
+    "audience": {
+      "scope": "section",
+      "sectionId": "section-60",
+    },
+    "endsAt": "2026-12-07T23:59:00",
+    "id": "due-section-60-item-9",
+    "kind": "due",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-12-07T00:00:00",
+    "title": "Tafseer 9–12 quiz: Comparing explanations",
+    "workKind": "quiz",
+  },
+  {
     "allDay": false,
     "audience": {
       "scope": "school",
@@ -3911,6 +4033,20 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "workKind": "quiz",
   },
   {
+    "allDay": true,
+    "audience": {
+      "scope": "section",
+      "sectionId": "section-60",
+    },
+    "endsAt": "2026-12-10T23:59:00",
+    "id": "due-section-60-item-10",
+    "kind": "due",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-12-10T00:00:00",
+    "title": "Tafseer 9–12 homework: Themes in Al-Fatihah",
+    "workKind": "homework",
+  },
+  {
     "allDay": false,
     "audience": {
       "scope": "school",
@@ -4035,6 +4171,20 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "schoolId": "school-cedar-hill",
     "startsAt": "2026-12-11T00:00:00",
     "title": "Qur'an 9–12 homework: Memorisation: Juz 'Amma",
+    "workKind": "homework",
+  },
+  {
+    "allDay": true,
+    "audience": {
+      "scope": "section",
+      "sectionId": "section-60",
+    },
+    "endsAt": "2026-12-11T23:59:00",
+    "id": "due-section-60-item-11",
+    "kind": "due",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-12-11T00:00:00",
+    "title": "Tafseer 9–12 homework: Vocabulary in short surahs",
     "workKind": "homework",
   },
   {
@@ -4721,6 +4871,20 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "workKind": "quiz",
   },
   {
+    "allDay": true,
+    "audience": {
+      "scope": "section",
+      "sectionId": "section-60",
+    },
+    "endsAt": "2026-12-18T23:59:00",
+    "id": "due-section-60-item-13",
+    "kind": "due",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-12-18T00:00:00",
+    "title": "Tafseer 9–12 homework: Themes in Al-Asr",
+    "workKind": "homework",
+  },
+  {
     "allDay": false,
     "audience": {
       "scope": "section",
@@ -4844,6 +5008,20 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "schoolId": "school-cedar-hill",
     "startsAt": "2026-12-18T09:00:00",
     "title": "Qur'an 9–12 test",
+    "workKind": "test",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "section",
+      "sectionId": "section-60",
+    },
+    "endsAt": "2026-12-18T10:00:00",
+    "id": "event-section-60-item-12",
+    "kind": "exam",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-12-18T09:00:00",
+    "title": "Tafseer 9–12 test",
     "workKind": "test",
   },
   {
@@ -6960,6 +7138,20 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "workKind": "quiz",
   },
   {
+    "allDay": true,
+    "audience": {
+      "scope": "section",
+      "sectionId": "section-60",
+    },
+    "endsAt": "2026-11-09T23:59:00",
+    "id": "due-section-60-item-3",
+    "kind": "due",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-11-09T00:00:00",
+    "title": "Tafseer 9–12 quiz: Themes in Al-Asr",
+    "workKind": "quiz",
+  },
+  {
     "allDay": false,
     "audience": {
       "scope": "school",
@@ -7042,6 +7234,20 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "schoolId": "school-cedar-hill",
     "startsAt": "2026-11-10T00:00:00",
     "title": "Arabic 9–12 homework: Verbs in the present",
+    "workKind": "homework",
+  },
+  {
+    "allDay": true,
+    "audience": {
+      "scope": "section",
+      "sectionId": "section-60",
+    },
+    "endsAt": "2026-11-10T23:59:00",
+    "id": "due-section-60-item-4",
+    "kind": "due",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-11-10T00:00:00",
+    "title": "Tafseer 9–12 homework: Comparing explanations",
     "workKind": "homework",
   },
   {
@@ -7441,6 +7647,20 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "allDay": true,
     "audience": {
       "scope": "section",
+      "sectionId": "section-60",
+    },
+    "endsAt": "2026-11-13T23:59:00",
+    "id": "due-section-60-item-5",
+    "kind": "due",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-11-13T00:00:00",
+    "title": "Tafseer 9–12 homework: Themes in Al-Fatihah",
+    "workKind": "homework",
+  },
+  {
+    "allDay": true,
+    "audience": {
+      "scope": "section",
       "sectionId": "section-1",
     },
     "endsAt": "2026-11-16T23:59:00",
@@ -7777,6 +7997,20 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
   {
     "allDay": false,
     "audience": {
+      "scope": "section",
+      "sectionId": "section-60",
+    },
+    "endsAt": "2026-11-18T10:00:00",
+    "id": "event-section-60-item-6",
+    "kind": "exam",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-11-18T09:00:00",
+    "title": "Tafseer 9–12 test",
+    "workKind": "test",
+  },
+  {
+    "allDay": false,
+    "audience": {
       "scope": "school",
     },
     "endsAt": "2026-11-18T17:00:00",
@@ -8056,6 +8290,20 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "workKind": "homework",
   },
   {
+    "allDay": true,
+    "audience": {
+      "scope": "section",
+      "sectionId": "section-60",
+    },
+    "endsAt": "2026-11-23T23:59:00",
+    "id": "due-section-60-item-7",
+    "kind": "due",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-11-23T00:00:00",
+    "title": "Tafseer 9–12 homework: Context and meaning",
+    "workKind": "homework",
+  },
+  {
     "allDay": false,
     "audience": {
       "scope": "section",
@@ -8194,6 +8442,20 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "schoolId": "school-cedar-hill",
     "startsAt": "2026-11-24T00:00:00",
     "title": "Qur'an 9–12 homework: Revision",
+    "workKind": "homework",
+  },
+  {
+    "allDay": true,
+    "audience": {
+      "scope": "section",
+      "sectionId": "section-60",
+    },
+    "endsAt": "2026-11-24T23:59:00",
+    "id": "due-section-60-item-8",
+    "kind": "due",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-11-24T00:00:00",
+    "title": "Tafseer 9–12 homework: Themes in Al-Asr",
     "workKind": "homework",
   },
   {
@@ -8870,6 +9132,20 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "workKind": "quiz",
   },
   {
+    "allDay": true,
+    "audience": {
+      "scope": "section",
+      "sectionId": "section-60",
+    },
+    "endsAt": "2026-12-07T23:59:00",
+    "id": "due-section-60-item-9",
+    "kind": "due",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-12-07T00:00:00",
+    "title": "Tafseer 9–12 quiz: Comparing explanations",
+    "workKind": "quiz",
+  },
+  {
     "allDay": false,
     "audience": {
       "scope": "school",
@@ -9239,6 +9515,20 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "allDay": true,
     "audience": {
       "scope": "section",
+      "sectionId": "section-60",
+    },
+    "endsAt": "2026-12-10T23:59:00",
+    "id": "due-section-60-item-10",
+    "kind": "due",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-12-10T00:00:00",
+    "title": "Tafseer 9–12 homework: Themes in Al-Fatihah",
+    "workKind": "homework",
+  },
+  {
+    "allDay": true,
+    "audience": {
+      "scope": "section",
       "sectionId": "section-20",
     },
     "endsAt": "2026-12-11T23:59:00",
@@ -9303,6 +9593,20 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "schoolId": "school-cedar-hill",
     "startsAt": "2026-12-11T00:00:00",
     "title": "Qur'an 9–12 homework: Memorisation: Juz 'Amma",
+    "workKind": "homework",
+  },
+  {
+    "allDay": true,
+    "audience": {
+      "scope": "section",
+      "sectionId": "section-60",
+    },
+    "endsAt": "2026-12-11T23:59:00",
+    "id": "due-section-60-item-11",
+    "kind": "due",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-12-11T00:00:00",
+    "title": "Tafseer 9–12 homework: Vocabulary in short surahs",
     "workKind": "homework",
   },
   {
@@ -10194,6 +10498,20 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "workKind": "homework",
   },
   {
+    "allDay": true,
+    "audience": {
+      "scope": "section",
+      "sectionId": "section-60",
+    },
+    "endsAt": "2026-12-18T23:59:00",
+    "id": "due-section-60-item-13",
+    "kind": "due",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-12-18T00:00:00",
+    "title": "Tafseer 9–12 homework: Themes in Al-Asr",
+    "workKind": "homework",
+  },
+  {
     "allDay": false,
     "audience": {
       "scope": "section",
@@ -10317,6 +10635,20 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "schoolId": "school-cedar-hill",
     "startsAt": "2026-12-18T09:00:00",
     "title": "Qur'an 9–12 test",
+    "workKind": "test",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "section",
+      "sectionId": "section-60",
+    },
+    "endsAt": "2026-12-18T10:00:00",
+    "id": "event-section-60-item-12",
+    "kind": "exam",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-12-18T09:00:00",
+    "title": "Tafseer 9–12 test",
     "workKind": "test",
   },
   {
@@ -13701,6 +14033,20 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "allDay": true,
     "audience": {
       "scope": "section",
+      "sectionId": "section-60",
+    },
+    "endsAt": "2026-11-09T23:59:00",
+    "id": "due-section-60-item-3",
+    "kind": "due",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-11-09T00:00:00",
+    "title": "Tafseer 9–12 quiz: Themes in Al-Asr",
+    "workKind": "quiz",
+  },
+  {
+    "allDay": true,
+    "audience": {
+      "scope": "section",
       "sectionId": "section-51",
     },
     "endsAt": "2026-11-10T23:59:00",
@@ -13723,6 +14069,20 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "schoolId": "school-cedar-hill",
     "startsAt": "2026-11-10T00:00:00",
     "title": "Arabic 9–12 homework: Verbs in the present",
+    "workKind": "homework",
+  },
+  {
+    "allDay": true,
+    "audience": {
+      "scope": "section",
+      "sectionId": "section-60",
+    },
+    "endsAt": "2026-11-10T23:59:00",
+    "id": "due-section-60-item-4",
+    "kind": "due",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-11-10T00:00:00",
+    "title": "Tafseer 9–12 homework: Comparing explanations",
     "workKind": "homework",
   },
   {
@@ -13807,6 +14167,20 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "schoolId": "school-cedar-hill",
     "startsAt": "2026-11-13T00:00:00",
     "title": "Qur'an 9–12 homework: Meaning of short surahs",
+    "workKind": "homework",
+  },
+  {
+    "allDay": true,
+    "audience": {
+      "scope": "section",
+      "sectionId": "section-60",
+    },
+    "endsAt": "2026-11-13T23:59:00",
+    "id": "due-section-60-item-5",
+    "kind": "due",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-11-13T00:00:00",
+    "title": "Tafseer 9–12 homework: Themes in Al-Fatihah",
     "workKind": "homework",
   },
   {
@@ -13936,6 +14310,20 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "workKind": "homework",
   },
   {
+    "allDay": false,
+    "audience": {
+      "scope": "section",
+      "sectionId": "section-60",
+    },
+    "endsAt": "2026-11-18T10:00:00",
+    "id": "event-section-60-item-6",
+    "kind": "exam",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-11-18T09:00:00",
+    "title": "Tafseer 9–12 test",
+    "workKind": "test",
+  },
+  {
     "allDay": true,
     "audience": {
       "scope": "section",
@@ -13992,6 +14380,20 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "workKind": "homework",
   },
   {
+    "allDay": true,
+    "audience": {
+      "scope": "section",
+      "sectionId": "section-60",
+    },
+    "endsAt": "2026-11-23T23:59:00",
+    "id": "due-section-60-item-7",
+    "kind": "due",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-11-23T00:00:00",
+    "title": "Tafseer 9–12 homework: Context and meaning",
+    "workKind": "homework",
+  },
+  {
     "allDay": false,
     "audience": {
       "scope": "section",
@@ -14045,6 +14447,20 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "schoolId": "school-cedar-hill",
     "startsAt": "2026-11-24T00:00:00",
     "title": "Qur'an 9–12 homework: Revision",
+    "workKind": "homework",
+  },
+  {
+    "allDay": true,
+    "audience": {
+      "scope": "section",
+      "sectionId": "section-60",
+    },
+    "endsAt": "2026-11-24T23:59:00",
+    "id": "due-section-60-item-8",
+    "kind": "due",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-11-24T00:00:00",
+    "title": "Tafseer 9–12 homework: Themes in Al-Asr",
     "workKind": "homework",
   },
   {
@@ -14247,6 +14663,20 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "allDay": true,
     "audience": {
       "scope": "section",
+      "sectionId": "section-60",
+    },
+    "endsAt": "2026-12-07T23:59:00",
+    "id": "due-section-60-item-9",
+    "kind": "due",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-12-07T00:00:00",
+    "title": "Tafseer 9–12 quiz: Comparing explanations",
+    "workKind": "quiz",
+  },
+  {
+    "allDay": true,
+    "audience": {
+      "scope": "section",
       "sectionId": "section-49",
     },
     "endsAt": "2026-12-08T23:59:00",
@@ -14317,6 +14747,20 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "allDay": true,
     "audience": {
       "scope": "section",
+      "sectionId": "section-60",
+    },
+    "endsAt": "2026-12-10T23:59:00",
+    "id": "due-section-60-item-10",
+    "kind": "due",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-12-10T00:00:00",
+    "title": "Tafseer 9–12 homework: Themes in Al-Fatihah",
+    "workKind": "homework",
+  },
+  {
+    "allDay": true,
+    "audience": {
+      "scope": "section",
       "sectionId": "section-59",
     },
     "endsAt": "2026-12-11T23:59:00",
@@ -14325,6 +14769,20 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "schoolId": "school-cedar-hill",
     "startsAt": "2026-12-11T00:00:00",
     "title": "Qur'an 9–12 homework: Memorisation: Juz 'Amma",
+    "workKind": "homework",
+  },
+  {
+    "allDay": true,
+    "audience": {
+      "scope": "section",
+      "sectionId": "section-60",
+    },
+    "endsAt": "2026-12-11T23:59:00",
+    "id": "due-section-60-item-11",
+    "kind": "due",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-12-11T00:00:00",
+    "title": "Tafseer 9–12 homework: Vocabulary in short surahs",
     "workKind": "homework",
   },
   {
@@ -14602,6 +15060,20 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "workKind": "quiz",
   },
   {
+    "allDay": true,
+    "audience": {
+      "scope": "section",
+      "sectionId": "section-60",
+    },
+    "endsAt": "2026-12-18T23:59:00",
+    "id": "due-section-60-item-13",
+    "kind": "due",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-12-18T00:00:00",
+    "title": "Tafseer 9–12 homework: Themes in Al-Asr",
+    "workKind": "homework",
+  },
+  {
     "allDay": false,
     "audience": {
       "scope": "section",
@@ -14655,6 +15127,20 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
     "schoolId": "school-cedar-hill",
     "startsAt": "2026-12-18T09:00:00",
     "title": "Qur'an 9–12 test",
+    "workKind": "test",
+  },
+  {
+    "allDay": false,
+    "audience": {
+      "scope": "section",
+      "sectionId": "section-60",
+    },
+    "endsAt": "2026-12-18T10:00:00",
+    "id": "event-section-60-item-12",
+    "kind": "exam",
+    "schoolId": "school-cedar-hill",
+    "startsAt": "2026-12-18T09:00:00",
+    "title": "Tafseer 9–12 test",
     "workKind": "test",
   },
   {
@@ -19963,6 +20449,119 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
   },
   {
     "section": {
+      "courseName": "Tafseer 9–12",
+      "id": "section-60",
+    },
+    "students": [
+      [
+        "student-10",
+        [
+          "guardian-6",
+          "guardian-7",
+        ],
+      ],
+      [
+        "student-13",
+        [
+          "guardian-10",
+          "guardian-11",
+          "guardian-62",
+        ],
+      ],
+      [
+        "student-24",
+        [
+          "guardian-25",
+          "guardian-26",
+        ],
+      ],
+      [
+        "student-37",
+        [
+          "guardian-41",
+          "guardian-42",
+        ],
+      ],
+      [
+        "student-39",
+        [
+          "guardian-45",
+          "guardian-46",
+        ],
+      ],
+      [
+        "student-4",
+        [
+          "guardian-2",
+          "guardian-3",
+          "staff-homeroom-4",
+        ],
+      ],
+      [
+        "student-43",
+        [
+          "guardian-49",
+          "guardian-50",
+        ],
+      ],
+      [
+        "student-44",
+        [
+          "guardian-51",
+        ],
+      ],
+      [
+        "student-45",
+        [
+          "guardian-52",
+          "guardian-53",
+        ],
+      ],
+      [
+        "student-47",
+        [
+          "guardian-54",
+          "guardian-55",
+        ],
+      ],
+      [
+        "student-49",
+        [
+          "guardian-56",
+        ],
+      ],
+      [
+        "student-51",
+        [
+          "guardian-59",
+          "guardian-60",
+        ],
+      ],
+      [
+        "student-52",
+        [
+          "guardian-59",
+          "guardian-60",
+        ],
+      ],
+      [
+        "student-9",
+        [
+          "guardian-6",
+          "guardian-7",
+        ],
+      ],
+      [
+        "student-demo-10",
+        [
+          "guardian-1",
+          "guardian-demo-1",
+        ],
+      ],
+    ],
+  },
+  {
+    "section": {
       "courseName": "Islamic Studies 1",
       "id": "section-7",
     },
@@ -22709,6 +23308,119 @@ exports[`communication on PostgreSQL > serves the seeded announcements, calendar
         [
           "guardian-4",
           "guardian-5",
+        ],
+      ],
+    ],
+  },
+  {
+    "section": {
+      "courseName": "Tafseer 9–12",
+      "id": "section-60",
+    },
+    "students": [
+      [
+        "student-10",
+        [
+          "guardian-6",
+          "guardian-7",
+        ],
+      ],
+      [
+        "student-13",
+        [
+          "guardian-10",
+          "guardian-11",
+          "guardian-62",
+        ],
+      ],
+      [
+        "student-24",
+        [
+          "guardian-25",
+          "guardian-26",
+        ],
+      ],
+      [
+        "student-37",
+        [
+          "guardian-41",
+          "guardian-42",
+        ],
+      ],
+      [
+        "student-39",
+        [
+          "guardian-45",
+          "guardian-46",
+        ],
+      ],
+      [
+        "student-4",
+        [
+          "guardian-2",
+          "guardian-3",
+          "staff-homeroom-4",
+        ],
+      ],
+      [
+        "student-43",
+        [
+          "guardian-49",
+          "guardian-50",
+        ],
+      ],
+      [
+        "student-44",
+        [
+          "guardian-51",
+        ],
+      ],
+      [
+        "student-45",
+        [
+          "guardian-52",
+          "guardian-53",
+        ],
+      ],
+      [
+        "student-47",
+        [
+          "guardian-54",
+          "guardian-55",
+        ],
+      ],
+      [
+        "student-49",
+        [
+          "guardian-56",
+        ],
+      ],
+      [
+        "student-51",
+        [
+          "guardian-59",
+          "guardian-60",
+        ],
+      ],
+      [
+        "student-52",
+        [
+          "guardian-59",
+          "guardian-60",
+        ],
+      ],
+      [
+        "student-9",
+        [
+          "guardian-6",
+          "guardian-7",
+        ],
+      ],
+      [
+        "student-demo-10",
+        [
+          "guardian-1",
+          "guardian-demo-1",
         ],
       ],
     ],
