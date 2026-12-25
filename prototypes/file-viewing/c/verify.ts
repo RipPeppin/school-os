@@ -1,6 +1,6 @@
 // Fidelity of every stored file against its upload. Images and video: SSIM with the original scaled
 // to the stored size. Documents: page 1 rendered before and after (PDF by MuPDF at 150 dpi, every
-// page; Office by the in-app renderer in Edge), plus each re-encoded image inside the package.
+// page; Office by the in-app renderer in Chromium), plus each re-encoded image inside the package.
 import assert from "node:assert/strict";
 import { copyFileSync, readFileSync, writeFileSync, mkdirSync, statSync } from "node:fs";
 import { extname, join } from "node:path";
@@ -51,7 +51,7 @@ for (const name of ["reading-text.pdf", "scanned-letter.pdf"]) {
 const office = ["worksheet.docx", "lesson-slides.pptx", "gradebook.xlsx"];
 for (const name of office) copyFileSync(join(corpus, name), join(out, "store", `orig-${name}`));
 const { server, origin } = await serve();
-const browser = await chromium.launch({ channel: "msedge" });
+const browser = await chromium.launch();
 for (const name of office) {
   const shots = [];
   for (const file of [`orig-${name}`, names[name] ?? ""]) {

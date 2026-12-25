@@ -3,7 +3,7 @@ import { chromium, devices } from "playwright";
 import { writeFile } from "node:fs/promises";
 import { serve } from "./serve.mjs";
 const web = await serve();
-const browser = await chromium.launch({ channel: "msedge" });
+const browser = await chromium.launch();
 const render = await browser.newPage();
 await render.goto(`${web.url}/src/render.html`);
 await render.waitForFunction("window.ready");

@@ -37,5 +37,6 @@ We won't merge a pull request that has a commit without a sign-off. Dependabot's
 - Before you start on an issue, claim it with `pnpm ticket claim <n> --scope <paths>` so other contributors and agents see it is taken ([issue tracker](docs/agents/issue-tracker.md#claiming-with-pnpm-ticket)).
 - Keep each pull request to one change, and run `pnpm check` before you open it. The tests need PostgreSQL ([Run it on the server](docs/development.md#run-it-on-the-server)).
 - Follow [AGENTS.md](AGENTS.md). It holds the working rules for people and AI agents alike.
+- If an AI agent writes your code, read [Contributing with an AI agent](docs/working-with-agents.md). It has prompts to paste.
 - Write commit messages as `type: summary`, for example `docs: add attendance research note`.
 - Write pull request titles the same way. The site's [What's new](https://school-os-site.ayoub-abedrabbo.workers.dev/changes/) page shows the title of each `feat`, `fix` and `perf` pull request that changes the app, so write it for school staff: say what changed for them, in plain words.

@@ -17,8 +17,8 @@ let idle: NodeJS.Timeout | undefined;
 
 async function open() {
   if (!session) {
-    // Edge: a Chromium with the H.264 and AAC encoders that open-source Chromium lacks.
-    const browser = await chromium.launch({ channel: "msedge" });
+    // Playwright's Chromium (1.57 or newer) has the H.264 and AAC encoders this needs.
+    const browser = await chromium.launch();
     session = { browser, web: await serve() };
   }
   return session;
