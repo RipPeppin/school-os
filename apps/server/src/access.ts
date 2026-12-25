@@ -688,12 +688,20 @@ export const knowsProject = (
       and not closed.helper_ids @> ${JSON.stringify([viewer.id])}::jsonb
   ))`;
 
-/** SQL: may this person know of this `calendarEvent`, if it is a project's due date? */
-export const knowsProjectDate = (viewer: Pick<Person, "id" | "roles" | "access">) =>
-  or(
+/**
+ * SQL: may this person know of this `calendarEvent`, if it is a project's due date? The date of a
+ * deleted project is nobody's: what said who may know of it is gone.
+ */
+export const knowsProjectDate = (viewer: Pick<Person, "id" | "roles" | "access">) => {
+  const projectId = sql`regexp_replace(${t.calendarEvent.id}, '^due-', '')`;
+  return or(
     ne(t.calendarEvent.kind, "project"),
-    knowsProject(viewer, sql`regexp_replace(${t.calendarEvent.id}, '^due-', '')`),
+    and(
+      sql`exists (select 1 from ${t.project} dated where dated.id = ${projectId})`,
+      knowsProject(viewer, projectId),
+    ),
   );
+};
 
 /** A row the database must have: one just written or read by key, or one a foreign key guarantees. None is a server bug. */
 export function mustExist<T>(row: T | undefined): T {

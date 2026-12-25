@@ -270,6 +270,31 @@ describePostgres("projects, alerts and webhooks on PostgreSQL", () => {
     expect(await found(other)).toEqual(everyWay);
     expect((await other.projects.list()).log[0]).toMatchObject({ from: "people", to: "staff" });
 
+    // A comment or change that waits while the project is closed is refused as well.
+    const projectTable = index.schoolSchema.project;
+    const waiting = async () => {
+      const locks = await db.execute<{ n: number }>(
+        sql`select count(distinct pid)::int as n from pg_locks where not granted and pid in (select pid from pg_stat_activity where datname = current_database())`,
+      );
+      return locks.rows[0]?.n;
+    };
+    const late = await db.transaction(async (tx) => {
+      await tx.update(projectTable).set({ visibility: "people" }).where(eq(projectTable.id, id));
+      const answers = [
+        other.projects.comment({ id, body: "x" }),
+        other.projects.update({ id, title: "x" }),
+      ].map(refusal);
+      await expect.poll(waiting, { timeout: 4_000 }).toBe(2);
+      return { answers };
+    });
+    for (const answer of await Promise.all(late.answers)) expect(answer).toContain("NOT_FOUND");
+
+    // Deleted while closed, it leaves its due date to nobody.
+    await principal.projects.delete({ id });
+    expect(await found(other)).toEqual([]);
+    expect(await code(other.calendar.event({ id: `due-${id}` }))).toBe("NOT_FOUND");
+    expect(await exported(other)).toEqual([]);
+
     // Made closed and then deleted: its last words stay with the people who were on it.
     const secret = await helper.projects.create({
       title: "A quiet surprise",

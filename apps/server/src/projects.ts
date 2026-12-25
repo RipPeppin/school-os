@@ -30,11 +30,13 @@ const toProject = (row: Row) => Project.parse(present(row));
 
 /** The project with this ID, or NOT_FOUND: one closed to this person answers as if it weren't there. */
 async function openProject(tx: SchoolDb, viewer: Viewer, id: string) {
+  await tx.select({ id: p.id }).from(p).where(eq(p.id, id)).for("update");
+  // Asked after the lock, in its own statement: one that waited for the lock would still read who
+  // could see the project before the change it waited for.
   const [row] = await tx
     .select()
     .from(p)
-    .where(and(eq(p.id, id), knowsProject(viewer, p.id)))
-    .for("update");
+    .where(and(eq(p.id, id), knowsProject(viewer, p.id)));
   if (!row) throw new ORPCError("NOT_FOUND");
   return row;
 }

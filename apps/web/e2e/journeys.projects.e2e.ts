@@ -119,3 +119,44 @@ test("a helper still opens a project the principal closes; giving one away says 
     "When you save, you won't be on this project, so you won't be able to open it.",
   );
 });
+
+test("on an Arabic phone the office picks who can see a project, and a refused link says so", async ({
+  as,
+}) => {
+  const page = await as("staff-office", { phone: true, language: "ar" });
+  /** Nothing is cut off or wider than the phone. */
+  const fits = () =>
+    expect
+      .poll(() => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth))
+      .toBeLessThanOrEqual(0);
+  await open(page, "/projects?open=project-none");
+  await expect(
+    page.getByText("لا يمكنك فتح هذا المشروع. ربما حُذف، أو أنه للمشاركين فيه فقط."),
+  ).toBeInViewport({ ratio: 1 });
+  await fits();
+
+  const title = `Journey: phone project ${crypto.randomUUID()}`;
+  await page.getByRole("button", { name: "مشروع جديد" }).click();
+  const popup = page.getByRole("dialog");
+  await popup.getByLabel("العنوان").fill(title);
+  const choice = popup.getByRole("group", { name: "من يمكنه رؤيته؟" });
+  await choice.getByRole("radio", { name: "المشاركون فيه فقط" }).check();
+  await expect(choice.getByText("ويمكن للمدير فتح كل المشاريع.")).toBeInViewport({ ratio: 1 });
+  await expect(popup.getByRole("button", { name: "أضف المشروع" })).toBeInViewport({ ratio: 1 });
+  await fits();
+  await popup.getByRole("button", { name: "أضف المشروع" }).click();
+  const sheet = page.getByRole("dialog", { name: title });
+  await expect(sheet.getByText("لا يراه إلا المشاركون فيه. ويمكن للمدير فتحه أيضًا.")).toBeInViewport({
+    ratio: 1,
+  });
+
+  await sheet.getByRole("button", { name: "عدّل التفاصيل" }).click();
+  await choice.getByRole("radio", { name: "كل الموظفين" }).check();
+  await expect(choice.getByRole("status")).toBeInViewport({ ratio: 1 });
+  await expect(choice.getByRole("status")).toHaveText(
+    "عند الحفظ سيرى كل الموظفين هذا المشروع بملفاته وخطواته وتعليقاته وسجله.",
+  );
+  await fits();
+  await popup.getByRole("button", { name: "احفظ" }).click();
+  await expect(sheet.getByText("يمكن لكل الموظفين رؤية هذا.")).toBeVisible();
+});
