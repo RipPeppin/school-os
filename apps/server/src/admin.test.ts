@@ -4,13 +4,12 @@ import { cp, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PersonId, SectionId } from "@school-os/contract";
-import { eq, sql } from "drizzle-orm";
+import { sql } from "drizzle-orm";
 import * as z from "zod";
-import { afterAll, beforeAll, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, expect, it } from "vitest";
 import { describePostgres } from "./testing.ts";
 
-// A restore cut off by the 5 s limit keeps its lock and fails the tests after it.
-describePostgres("admin command line on PostgreSQL", { timeout: 60_000 }, () => {
+describePostgres("admin command line on PostgreSQL", () => {
   let admin: typeof import("./admin.ts");
   let index: typeof import("./db/index.ts");
   let dir: string;
@@ -128,300 +127,6 @@ describePostgres("admin command line on PostgreSQL", { timeout: 60_000 }, () => 
     expect(await names(b)).toEqual(["Amal"]);
     expect(await hostEntries(a)).toEqual(expect.arrayContaining(["backup", "restore"]));
     expect(await hostEntries(b)).not.toContain("backup");
-  });
-
-  it("restores who handed in after a missing mark, also from before that was kept", async () => {
-    const untouched = (await admin.backup({ school: b, dir: join(dir, "untouched") })).schools[0]!;
-    const conn = await admin.connect(b);
-    const { schoolSchema: t } = await import("./db/index.ts");
-    const [school] = await conn.db.select().from(t.school);
-    const schoolId = school!.id;
-    const [sectionId, studentId] = [
-      SectionId.parse("since-class"),
-      PersonId.parse("since-student"),
-    ];
-    await conn.db.insert(t.person).values({
-      id: studentId,
-      schoolId,
-      givenName: "Sami",
-      familyName: "Since",
-      roles: ["student"],
-    });
-    await conn.db.insert(t.section).values({
-      id: sectionId,
-      schoolId,
-      courseName: "Since",
-      subject: "Art",
-      gradeLevel: 7,
-      room: "1",
-      days: [2],
-      startsAt: 600,
-      endsAt: 650,
-    });
-    await conn.db
-      .insert(t.category)
-      .values({ id: "since", schoolId, sectionId, name: "Work", weight: 1, position: 0 });
-    await conn.db.insert(t.gradingPeriod).values({
-      id: "since",
-      schoolId,
-      name: "Since",
-      startsOn: "2020-01-01",
-      endsOn: "2020-02-01",
-    });
-    const at = (day: string) => `2020-01-${day}T10:00:00`;
-    const work = [
-      // Kept as it is, whatever its times say; the older backup has only the times.
-      { id: "since-flag", status: "missing", submittedAt: at("10"), handedInSince: true },
-      { id: "since-later", status: "missing", submittedAt: at("12"), handedInSince: false },
-      { id: "since-graded", status: "graded", submittedAt: at("12"), handedInSince: false },
-    ] as const;
-    await conn.db.insert(t.lineItem).values(
-      work.map(({ id }) => ({
-        id,
-        schoolId,
-        sectionId,
-        categoryId: "since",
-        gradingPeriodId: "since",
-        title: id,
-        kind: "homework" as const,
-        assignedAt: at("01"),
-        dueAt: at("05"),
-        pointsPossible: 10,
-        source: "assignments" as const,
-      })),
-    );
-    await conn.db.insert(t.result).values(
-      work.map((w) => ({
-        ...w,
-        schoolId,
-        lineItemId: w.id,
-        studentId,
-        score: null,
-        gradedAt: at("10"),
-      })),
-    );
-    const since = async () =>
-      (await conn.db.select().from(t.result).where(eq(t.result.handedInSince, true))).map(
-        (r) => r.id,
-      );
-    const file = (await admin.backup({ school: b, dir: join(dir, "since") })).schools[0]!.file;
-    await admin.restore({ file, yes: true });
-    expect(await since()).toEqual(["since-flag"]);
-
-    const content = z
-      .looseObject({ tables: z.record(z.string(), z.array(z.record(z.string(), z.unknown()))) })
-      .parse(JSON.parse(await readFile(file, "utf8")));
-    for (const row of content.tables["result"]!) delete row["handed_in_since"];
-    const older = join(dir, "since", "older.json");
-    await writeFile(older, seal(content));
-    await admin.restore({ file: older, yes: true });
-    expect(await since()).toEqual(["since-later"]);
-    await admin.restore({ file: untouched.file, yes: true });
-  });
-
-  it("restores a memo with no start, and keeps sending off from before the setting", async () => {
-    const conn = await admin.connect(b);
-    const stored = async () =>
-      (
-        await conn.db.execute<{ memo_settings: Record<string, unknown> }>(
-          sql`select memo_settings from school`,
-        )
-      ).rows[0]!.memo_settings;
-    await conn.db.execute(
-      sql`update school set memo_settings = memo_settings || '{"auto":true,"since":"2026-01-01T10:00:00","from":"2025-12-29"}'::jsonb`,
-    );
-    const file = (await admin.backup({ school: b, dir: join(dir, "memo") })).schools[0]!.file;
-    await admin.restore({ file, yes: true });
-    expect(await stored()).toMatchObject({ auto: true });
-    expect(await stored()).not.toHaveProperty("since");
-    expect(await stored()).not.toHaveProperty("from");
-
-    // A backup taken before the setting existed has no such column.
-    const content = z
-      .looseObject({ tables: z.record(z.string(), z.array(z.record(z.string(), z.unknown()))) })
-      .parse(JSON.parse(await readFile(file, "utf8")));
-    for (const row of content.tables["school"]!) delete row["memo_settings"];
-    const older = join(dir, "memo", "older.json");
-    await writeFile(older, seal(content));
-    await admin.restore({ file: older, yes: true });
-    expect(await stored()).toMatchObject({ auto: false });
-  });
-
-  it("restores which children a conversation is about, and an older backup's one child", async () => {
-    const conn = await admin.connect(b);
-    const { messageThread, person: people } = index.schoolSchema;
-    const [first, second] = [PersonId.parse(`${b}-kid1`), PersonId.parse(`${b}-kid2`)];
-    await conn.db.insert(people).values([first, second].map((id) => person(id, b, "Kid")));
-    await conn.db.insert(messageThread).values({
-      id: "thread-sisters",
-      schoolId: b,
-      subject: "Both",
-      studentId: first,
-      otherStudentIds: [second],
-    });
-    const stored = async () => {
-      const rows = await (await admin.connect(b)).db.select().from(messageThread);
-      return rows.map((th) => [th.studentId, th.otherStudentIds]);
-    };
-    const file = (await admin.backup({ school: b, dir: join(dir, "about") })).schools[0]!.file;
-    await conn.db.delete(messageThread);
-    await admin.restore({ file, yes: true });
-    expect(await stored()).toEqual([[first, [second]]]);
-
-    // A backup taken before the column existed knows only the first child.
-    const content = z
-      .looseObject({ tables: z.record(z.string(), z.array(z.record(z.string(), z.unknown()))) })
-      .parse(JSON.parse(await readFile(file, "utf8")));
-    for (const row of content.tables["message_thread"]!) delete row["other_student_ids"];
-    const older = join(dir, "about", "older.json");
-    await writeFile(older, seal(content));
-    await admin.restore({ file: older, yes: true });
-    expect(await stored()).toEqual([[first, []]]);
-    const { db } = await admin.connect(b);
-    await db.delete(messageThread);
-    await db.delete(people).where(sql`${people.id} in (${first}, ${second})`);
-  });
-
-  it("restores parents' reasons for an absence, and an older backup without them", async () => {
-    const { db } = await admin.connect(b);
-    const { absenceReason, person: people, school } = index.schoolSchema;
-    const [child, guardian] = [PersonId.parse(`${b}-kid769`), PersonId.parse(`${b}-g769`)];
-    await db.insert(people).values([child, guardian].map((id) => person(id, b, "Reason")));
-    await db.insert(absenceReason).values({
-      studentId: child,
-      guardianId: guardian,
-      schoolId: b,
-      date: "2026-12-09",
-      reason: "Sick",
-      at: "2026-12-09T08:00:00",
-    });
-    await db.update(school).set({ absenceReasons: ["Unwell"] });
-    const stored = async () => {
-      const now = (await admin.connect(b)).db;
-      return {
-        reasons: (await now.select().from(absenceReason)).map((r) => r.reason),
-        choices: (await now.select().from(school))[0]?.absenceReasons,
-      };
-    };
-    const file = (await admin.backup({ school: b, dir: join(dir, "reasons") })).schools[0]!.file;
-    await db.delete(absenceReason);
-    await admin.restore({ file, yes: true });
-    expect(await stored()).toEqual({ reasons: ["Sick"], choices: ["Unwell"] });
-
-    // Taken before migration 0083: no reasons, and the school starts with the usual ones.
-    const content = z
-      .looseObject({ tables: z.record(z.string(), z.array(z.record(z.string(), z.unknown()))) })
-      .parse(JSON.parse(await readFile(file, "utf8")));
-    delete content.tables["absence_reason"];
-    for (const row of content.tables["school"]!) delete row["absence_reasons"];
-    const older = join(dir, "reasons", "older.json");
-    await writeFile(older, seal(content));
-    await admin.restore({ file: older, yes: true });
-    expect(await stored()).toEqual({
-      reasons: [],
-      choices: ["Sick", "Appointment", "Family travel"],
-    });
-    const now = (await admin.connect(b)).db;
-    await now.delete(people).where(sql`${people.id} in (${child}, ${guardian})`);
-  });
-
-  it("restores No school contact, and an older backup without it", async () => {
-    const { db } = await admin.connect(b);
-    const { messageThread, noSchoolContact, person: people, staffRole } = index.schoolSchema;
-    const [child, guardian] = [PersonId.parse(`${b}-kid3`), PersonId.parse(`${b}-g3`)];
-    await db.insert(people).values([child, guardian].map((id) => person(id, b, "Closed")));
-    await db
-      .insert(noSchoolContact)
-      .values({ guardianId: guardian, studentId: child, schoolId: b, reason: "Order on file" });
-    await db.insert(messageThread).values(
-      [[], [guardian]].map((otherStudentIds, i) => ({
-        id: `thread-known-${i}`,
-        schoolId: b,
-        subject: "Known",
-        studentId: child,
-        otherStudentIds,
-        childrenKnown: true,
-      })),
-    );
-    const stored = async () => {
-      const now = (await admin.connect(b)).db;
-      return {
-        closed: (await now.select().from(noSchoolContact)).map((r) => [r.guardianId, r.reason]),
-        known: (await now.select().from(messageThread).orderBy(messageThread.id)).map(
-          (th) => th.childrenKnown,
-        ),
-        office: (await now.select().from(staffRole))
-          .find((r) => r.id === "role-office")
-          ?.abilities.includes("setNoContact"),
-      };
-    };
-    // The school took it away from the office: a backup that knows of it keeps that.
-    await db
-      .update(staffRole)
-      .set({ abilities: sql`array_remove(${staffRole.abilities}, 'setNoContact')` })
-      .where(eq(staffRole.id, "role-office"));
-    const file = (await admin.backup({ school: b, dir: join(dir, "closed") })).schools[0]!.file;
-    await db.delete(noSchoolContact);
-    await admin.restore({ file, yes: true });
-    expect(await stored()).toEqual({
-      closed: [[guardian, "Order on file"]],
-      known: [true, true],
-      office: false,
-    });
-
-    // Taken before migration 0080: nothing is closed, the children are known only where more than one
-    // was kept, and the office gets the permission, all as the migration leaves it.
-    const content = z
-      .looseObject({ tables: z.record(z.string(), z.array(z.record(z.string(), z.unknown()))) })
-      .parse(JSON.parse(await readFile(file, "utf8")));
-    delete content.tables["no_school_contact"];
-    for (const row of content.tables["message_thread"]!) delete row["children_known"];
-    const older = join(dir, "closed", "older.json");
-    await writeFile(older, seal(content));
-    await admin.restore({ file: older, yes: true });
-    expect(await stored()).toEqual({ closed: [], known: [false, true], office: true });
-    const now = (await admin.connect(b)).db;
-    await now.delete(messageThread);
-    await now.delete(people).where(sql`${people.id} in (${child}, ${guardian})`);
-  });
-
-  it("restores what a sent memo part's readers were told, so nobody is told twice", async () => {
-    const conn = await admin.connect(b);
-    const { memoItem } = index.schoolSchema;
-    const day = { start: "2027-02-04T00:00:00", end: "2027-02-04T23:59:00", allDay: true };
-    const told = {
-      had: [
-        {
-          audience: { scope: "staff" as const },
-          when: { ...day, seenBy: { scope: "grade" as const, gradeLevel: 11 } },
-        },
-      ],
-      toldAt: "2027-02-01T16:00:00.000Z",
-      next: {
-        key: "k",
-        since: "2027-02-01T18:00:00.000Z",
-        first: "2027-02-01T17:00:00.000Z",
-        on: "2027-02-01T12:00:00",
-      },
-    };
-    await conn.db.insert(memoItem).values({
-      id: "memo-told",
-      schoolId: b,
-      weekOf: "2027-02-01",
-      authorId: PersonId.parse(`${b}-p1`),
-      heading: "Told",
-      createdAt: "2027-02-01T12:00:00",
-      body: "Text.",
-      audience: { scope: "staff" },
-      status: "published",
-      told,
-    });
-    const file = (await admin.backup({ school: b, dir: join(dir, "told") })).schools[0]!.file;
-    await conn.db.delete(memoItem);
-    await admin.restore({ file, yes: true });
-    const after = await (await admin.connect(b)).db.select().from(memoItem);
-    expect(after.map((r) => r.told)).toEqual([told]);
-    await (await admin.connect(b)).db.delete(memoItem);
   });
 
   it("backs up stored files with the rows, and restores a lost one", async () => {
@@ -555,8 +260,7 @@ describePostgres("admin command line on PostgreSQL", { timeout: 60_000 }, () => 
     // A good restore still works afterwards: nothing was left half set aside.
     await admin.restore({ file, yes: true });
     expect(await names(b)).toEqual(["Amal"]);
-    // Two restores: 1.7 to 3.8 s in passing runs, over 5 s on a busy CI runner (issue 712).
-  }, 60_000);
+  });
 
   it("refuses to restore over data an interrupted restore set aside", async () => {
     const file = (await admin.backup({ school: b, dir })).schools[0]!.file;
@@ -659,35 +363,9 @@ describePostgres("admin command line on PostgreSQL", { timeout: 60_000 }, () => 
       "add-principal",
       ...["--school", b, "--email", "Head@Example.org"],
       ...["--given-name", "Sara", "--family-name", "Haddad", "--json"],
-      ...["--idempotency-key", `p-${run}`],
     ];
-    const adminRun = index.controlSchema.adminRun;
-    // A run kept past 30 days is deleted the next time a key is claimed (docs/privacy.md).
-    await index.controlDb
-      .insert(adminRun)
-      .values({ key: `old-${run}`, command: "migrate", result: {}, at: "2000-01-01T00:00:00Z" });
     expect(await admin.main(args, () => {})).toBe(0);
     expect(await admin.main(args, () => {})).toBe(0);
-    // The idempotency log keeps no email or name: only hashes of the options (issue 526).
-    const [stored] = await index.controlDb
-      .select()
-      .from(adminRun)
-      .where(sql`${adminRun.key} = ${`p-${run}`}`);
-    expect(JSON.stringify(stored)).not.toMatch(/head@example\.org|Sara|Haddad/i);
-    const old = await index.controlDb
-      .select()
-      .from(adminRun)
-      .where(sql`${adminRun.key} = ${`old-${run}`}`);
-    expect(old).toEqual([]);
-    // A read command stores nothing, not even with a key: its result is people's data.
-    const read = ["feedback", "--school", b, "--idempotency-key", `f-${run}`];
-    expect(await admin.main(read, () => {})).toBe(0);
-    expect(
-      await index.controlDb
-        .select()
-        .from(adminRun)
-        .where(sql`${adminRun.key} = ${`f-${run}`}`),
-    ).toEqual([]);
     const conn = await admin.connect(b);
     const heads = (await conn.db.select().from(index.schoolSchema.person)).filter(
       (p) => p.email === "head@example.org",
@@ -779,7 +457,7 @@ describePostgres("admin command line on PostgreSQL", { timeout: 60_000 }, () => 
       .from(index.controlSchema.adminRun)
       .where(sql`${index.controlSchema.adminRun.key} = ${`k-${run}`}`);
     expect(stored?.command).not.toContain(url(id));
-    expect(stored?.command).toMatch(/--database-url=hmac:/);
+    expect(stored?.command).toMatch(/--database-url=sha256:/);
     const { inArray } = await import("drizzle-orm");
     await index.controlDb
       .delete(index.controlSchema.school)
@@ -914,20 +592,6 @@ describePostgres("admin command line on PostgreSQL", { timeout: 60_000 }, () => 
     const weights = (await conn.db.select().from(t.category)).map((k) => k.weight);
     expect(weights.toSorted((x, y) => x - y)).toEqual([0.4, 0.6]);
 
-    // A class the file gives no categories starts with the school's own (issue 861).
-    const plain = structuredClone(good);
-    Object.assign(plain.sections[0]!, { id: "art-3", categories: undefined, students: [] });
-    await writeFile(file, JSON.stringify(plain));
-    const added = await cli("setup", "--school", c, "--file", file, "--json");
-    expect(JSON.parse(added.out).report).toMatchObject({ sectionsAdded: 1, categoriesAdded: 3 });
-    const art = await conn.db
-      .select()
-      .from(t.category)
-      .where(sql`${t.category.sectionId} = 'art-3'`);
-    expect(art.toSorted((x, y) => x.position - y.position).map((k) => [k.name, k.weight])).toEqual(
-      school!.gradeCategories.map((k) => [k.name, k.weight]),
-    );
-
     // An unknown teacher and student: every problem is listed and nothing is saved.
     const bad = structuredClone(good);
     bad.sections[0]!.id = "science-3";
@@ -944,25 +608,7 @@ describePostgres("admin command line on PostgreSQL", { timeout: 60_000 }, () => 
     expect(out.message).toContain("Zaid Nobody");
     expect(out.message).toContain("huda@example.org is listed more than once");
     expect(out.message).toContain("category weights add up to 40");
-    // Names the gradebook would refuse (issue 861).
-    const twice = structuredClone(good);
-    twice.sections[0]!.categories = [
-      { name: "Homework", weight: 40 },
-      { name: "homework", weight: 60 },
-    ];
-    const long = structuredClone(good);
-    long.sections[0]!.categories = [{ name: "x".repeat(101), weight: 100 }];
-    for (const [content, problem] of [
-      [twice, "category homework is listed more than once"],
-      [long, "sections.0.categories.0.name"],
-    ] as const) {
-      await writeFile(file, JSON.stringify(content));
-      const refused = await cli("setup", "--school", c, "--file", file, "--json");
-      expect(refused.code).toBe(1);
-      expect(JSON.parse(refused.out).message).toContain(problem);
-    }
-    expect(await conn.db.select().from(t.section)).toHaveLength(2);
-    expect(await conn.db.select().from(t.category)).toHaveLength(5);
+    expect(await conn.db.select().from(t.section)).toHaveLength(1);
   });
 
   it("backs nothing up on a start with no migrations to apply", async () => {
@@ -992,31 +638,10 @@ describePostgres("admin command line on PostgreSQL", { timeout: 60_000 }, () => 
         await expect(admin.restore({ file: f, yes: true })).rejects.toMatchObject({
           reason: "bad_backup",
         });
-      // The damaged files in the folder don't stop the next backup, which names them and only them.
-      const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+      // The damaged files in the folder don't stop the next backup.
       expect((await admin.backup({ school: b, dir: out })).schools).toHaveLength(1);
-      const skipped = log.mock.calls.map(([line]) => String(line).split(":")[0]);
-      log.mockRestore();
-      expect(new Set(skipped)).toEqual(
-        new Set([`Skipping ${b}-cut.json`, `Skipping ${b}-edited.json`]),
-      );
       expect(await names(b)).toContain("Amal");
     } finally {
-      await rm(out, { recursive: true, force: true });
-    }
-  });
-
-  it("backs up every row of a table longer than one page, in order", async () => {
-    const { db } = await admin.connect(b);
-    // Two whole pages, so the last read finds nothing left.
-    await db.execute(sql`create table two_pages as select generate_series(1, 2000) as n`);
-    const out = await mkdtemp(join(tmpdir(), "school-os-pages-"));
-    try {
-      const { file } = (await admin.backup({ school: b, dir: out })).schools[0]!;
-      const { tables } = await admin.readBackup(file);
-      expect(tables["two_pages"]).toEqual(Array.from({ length: 2000 }, (_, i) => ({ n: i + 1 })));
-    } finally {
-      await db.execute(sql`drop table two_pages`);
       await rm(out, { recursive: true, force: true });
     }
   });
@@ -1112,6 +737,5 @@ describePostgres("admin command line on PostgreSQL", { timeout: 60_000 }, () => 
       await dropDatabase(url(c));
       await index.controlDb.execute(sql.raw(`drop role if exists ${role}`));
     }
-    // Migrates a school database, then restores it: 2 to 4.4 s in passing CI runs, over 5 s on a busy one.
-  }, 60_000);
+  });
 });

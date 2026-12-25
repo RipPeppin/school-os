@@ -28,7 +28,6 @@ import {
   type Quiz,
   type RichText,
   type Rubric,
-  type StudentGroup,
   type Thread,
   type Unit,
   type WebhookDelivery,
@@ -41,23 +40,17 @@ import { buildAnnouncements } from "./data/announcements.ts";
 import { SCHOOL_ID, TODAY, DEMO, Q2, addDays, schoolDays, at, school } from "./data/base.ts";
 import { buildEvents } from "./data/calendar.ts";
 import { buildConferenceSlots, type ConferenceSlotRecord } from "./data/conferences.ts";
-import { buildLunch, type LunchRecords } from "./data/lunch.ts";
-import { buildMemo, type MemoRecord } from "./data/memo.ts";
 import { buildDiscussions } from "./data/discussions.ts";
 import { resultFor } from "./data/gradebook.ts";
 import { buildThreads } from "./data/messaging.ts";
 import { projects } from "./data/projects.ts";
-import { staffLinks } from "./data/links.ts";
-import { buildStandards, buildStandardTags } from "./data/standards.ts";
-import { buildGroups } from "./data/groups.ts";
-import { buildStaffHub, type StaffHubRecords } from "./data/staff-hub.ts";
 import { buildQuiz } from "./data/quizzes.ts";
 import { buildRubrics } from "./data/rubrics.ts";
 import { buildSyllabi, buildUnits } from "./data/units.ts";
 import { boys, familyNames, fathers, girls, mothers } from "./names.ts";
 import { createRandom } from "./random.ts";
 
-export { DEMO, TODAY } from "./data/base.ts";
+export { DEMO, SCHOOL_ID, TODAY, addDays } from "./data/base.ts";
 
 // Each module's seed records come from its own builder in data/<name>.ts (ADR 0009).
 
@@ -477,17 +470,6 @@ export function generateDataset(seed = 20261209): Dataset {
     access: [],
   };
   people.push(newStudent);
-  const assistant: Person = {
-    id: DEMO.assistant,
-    schoolId: SCHOOL_ID,
-    givenName: "Huda",
-    familyName: "Karim",
-    email: "huda.karim@cedarhill.example",
-    roles: ["admin"],
-    access: [],
-    title: "Teaching assistant",
-  };
-  people.push(assistant);
   // Staff a staff import added last week, with no role until the principal gives one (issue 284).
   people.push({
     id: DEMO.newStaff,
@@ -531,13 +513,6 @@ export function generateDataset(seed = 20261209): Dataset {
       days: k5Special ? [1, 3, 5] : [1, 2, 3, 4, 5],
     };
   });
-
-  assistant.access = [
-    {
-      ...starterAccess("assistant"),
-      sectionIds: sections.filter((s) => s.courseName === "Math 7").map((s) => s.id),
-    },
-  ];
 
   // Some students do better than others; a few miss more work.
   const skill = new Map<string, number>();
@@ -635,32 +610,22 @@ export function generateDataset(seed = 20261209): Dataset {
     [students[22]!.id, "absent", "Parent called: family trip"],
     [students[30]!.id, "tardy", undefined],
   ];
-  // Today has a row only where someone marked: the five above, and the demo teacher's first two
-  // classes, which she has taken.
-  const markToday = (studentId: PersonId) => {
-    const marked = absentToday.find(([id]) => id === studentId);
-    const record: AttendanceRecord = {
-      id: `att-${studentId}-${TODAY}`,
+  for (const s of students) {
+    const today = absentToday.find(([id]) => id === s.id);
+    attendance.push({
+      id: `att-${s.id}-${TODAY}`,
       schoolId: SCHOOL_ID,
-      studentId,
+      studentId: s.id,
       date: TODAY,
       sectionId: null,
-      status: marked?.[1] ?? "present",
-      reason: marked?.[2],
-    };
-    attendance.push(record);
-    return record;
-  };
-  for (const [studentId] of absentToday) markToday(PersonId.parse(studentId));
-  const taken = sections.filter((s) => s.teacherIds.includes(DEMO.teacher)).slice(0, 2);
-  for (const section of taken) {
-    // Not the student who moved away (below): they aren't on the first class's register any more.
-    for (const studentId of section === taken[0]
-      ? section.studentIds.slice(0, -1)
-      : section.studentIds) {
-      const daily =
-        attendance.find((a) => a.studentId === studentId && a.date === TODAY && !a.sectionId) ??
-        markToday(studentId);
+      status: today?.[1] ?? "present",
+      reason: today?.[2],
+    });
+  }
+  // The demo teacher has taken attendance in her first two classes today.
+  for (const section of sections.filter((s) => s.teacherIds.includes(DEMO.teacher)).slice(0, 2)) {
+    for (const studentId of section.studentIds) {
+      const daily = attendance.find((a) => a.studentId === studentId && a.date === TODAY)!;
       attendance.push({
         ...daily,
         id: `att-${studentId}-${section.id}-${TODAY}`,
@@ -712,7 +677,6 @@ export function generateDataset(seed = 20261209): Dataset {
     });
   const quiz = buildQuiz(sections, categories);
   lineItems.push(quiz.lineItem);
-  const units = buildUnits(sections, lineItems);
   const staffProjects = projects();
   const events = buildEvents(sections, lineItems, staffProjects);
 
@@ -759,20 +723,13 @@ export function generateDataset(seed = 20261209): Dataset {
     announcements,
     discussions,
     discussionReplies,
-    units,
+    units: buildUnits(sections, lineItems),
     syllabi: buildSyllabi(sections),
     quizzes: [quiz.quiz],
     rubrics: buildRubrics(sections),
     events,
     conferenceSlots: buildConferenceSlots(),
-    lunch: buildLunch(),
-    memo: buildMemo(),
     projects: staffProjects,
-    staffLinks: staffLinks(),
-    standardSets: buildStandards(),
-    standardTags: buildStandardTags(units),
-    groups: buildGroups(people),
-    staffHub: buildStaffHub(),
     auditLog: [],
     finalGrades: [],
     gradingRules: {},
@@ -817,19 +774,7 @@ export type Dataset = {
   rubrics: Rubric[];
   events: CalendarEvent[];
   conferenceSlots: ConferenceSlotRecord[];
-  /** Lunch menus and orders (issue 487). */
-  lunch: LunchRecords;
-  /** The weekly memo's items (issue 857). */
-  memo: MemoRecord[];
   projects: Project[];
-  /** Links on the staff home page (issue 486). */
-  staffLinks: ReturnType<typeof staffLinks>;
-  standardSets: ReturnType<typeof buildStandards>;
-  /** The standards on a unit or an assignment, by its ID (issue 607). */
-  standardTags: ReturnType<typeof buildStandardTags>;
-  /** Groups that aren't classes (issue 483). */
-  groups: StudentGroup[];
-  staffHub: StaffHubRecords;
   /** Append-only (ADR 0007). */
   auditLog: AuditEntry[];
   /** A teacher's final grade for one student, class and grading period (issue 203). */

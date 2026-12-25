@@ -2,21 +2,13 @@
 title: "How do I send school events to another system?"
 ---
 
-Only the principal can do this. A webhook sends an event to another system when the event happens. For example, it sends "attendance recorded" to an n8n or Zapier flow.
+Only the principal can do this. Open **Webhooks** in the menu. A webhook sends an event, such as "attendance recorded", to another system as soon as it happens, for example an n8n or Zapier flow.
 
-1. In the other system, make a webhook trigger and copy its address.
-2. In school-os, open **Webhooks** in the menu.
-3. Under **Add an address**, paste the address. Tick the events to send.
-4. Tap **Add address**.
-5. Copy the **signing secret** into the other system. School-os shows it only once.
-6. To check that events arrive, tap **Send a test event**.
+1. In the other system, create a webhook trigger and copy its address.
+2. Under **Add an address**, paste the address and tick the events to send.
+3. Tap **Add address**. Copy the **signing secret** into the other system. It is shown only once.
+4. Tap **Send a test event** to check it arrives.
 
-Events contain record numbers. They never contain names or grades.
+Events carry record numbers, never names or grades. If the receiver is down, the school tries again for about 3 days. **Recent deliveries** shows each attempt; **Resend** sends one again now.
 
-## If something goes wrong
-
-- If the other system is down, school-os tries again for about 3 days.
-- **Recent deliveries** shows each try. To send one again now, tap **Resend**.
-- To stop sending but keep the address, tap **Pause**.
-
-School-os refuses an address on the school's own network. To allow it, tick the box that says it is on your network.
+**Pause** stops sending without losing the address. An address on the school's own network is refused unless you tick that it is.

@@ -4,23 +4,7 @@ import { describePostgres } from "./testing.ts";
 
 describePostgres("background jobs on PostgreSQL", () => {
   let stop: (() => Promise<void>) | undefined;
-  // Queues of this run only: the control database is shared, and finished jobs stay for 7 days.
-  const run = crypto.randomUUID();
-  const echo = `test.echo.${run}`;
-  const once = `test.once.${run}`;
-  const burst = `test.burst.${run}`;
-  afterAll(async () => {
-    await stop?.();
-    const { PgBoss } = await import("pg-boss");
-    const boss = new PgBoss(process.env["CONTROL_DATABASE_URL"]!);
-    await boss.start();
-    try {
-      for (const queue of [echo, once, burst].flatMap((q) => [q, `${q}.dead`]))
-        await boss.deleteQueue(queue);
-    } finally {
-      await boss.stop();
-    }
-  });
+  afterAll(() => stop?.());
 
   it("runs a typed job and retries it after a failure", async () => {
     const { startJobs } = await import("./jobs.ts");
@@ -31,7 +15,7 @@ describePostgres("background jobs on PostgreSQL", () => {
     let attempts = 0;
     const done = new Promise<void>((resolve) => {
       void startJobs(process.env["CONTROL_DATABASE_URL"]!, {
-        [echo]: async ({ text }: { text: string }) => {
+        "test.echo": async ({ text }: { text: string }) => {
           attempts++;
           if (attempts === 1) throw new Error("first try fails");
           seen.push(text);
@@ -39,7 +23,7 @@ describePostgres("background jobs on PostgreSQL", () => {
         },
       }).then((jobs) => {
         stop = () => jobs.stop();
-        return jobs.send(echo, { text: "hello" });
+        return jobs.send("test.echo", { text: "hello" });
       });
     });
 
@@ -76,7 +60,7 @@ describePostgres("background jobs on PostgreSQL", () => {
     let finish!: () => void;
     const done = new Promise<void>((resolve) => (finish = resolve));
     const jobs = await startJobs(process.env["CONTROL_DATABASE_URL"]!, {
-      [burst]: async ({ n }: { n: number }) => {
+      "test.burst": async ({ n }: { n: number }) => {
         seen.add(n);
         if (seen.size === total) finish();
       },
@@ -84,7 +68,7 @@ describePostgres("background jobs on PostgreSQL", () => {
     try {
       const started = Date.now();
       await jobs.sendMany(
-        burst,
+        "test.burst",
         Array.from({ length: total }, (_, n) => ({ data: { n } })),
       );
       await done;
@@ -101,13 +85,13 @@ describePostgres("background jobs on PostgreSQL", () => {
     const url = process.env["CONTROL_DATABASE_URL"]!;
     let runs = 0;
     const jobs = await startJobs(url, {
-      [once]: async ({ tag }: { tag: string }) => {
+      "test.once": async ({ tag }: { tag: string }) => {
         if (tag) runs++;
       },
     });
     const id = crypto.randomUUID();
-    await jobs.sendMany(once, [{ id, data: { tag: "x" } }]);
-    await jobs.sendMany(once, [{ id, data: { tag: "x" } }]);
+    await jobs.sendMany("test.once", [{ id, data: { tag: "x" } }]);
+    await jobs.sendMany("test.once", [{ id, data: { tag: "x" } }]);
     const boss = new PgBoss(url);
     await boss.start();
     try {

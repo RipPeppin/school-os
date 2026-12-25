@@ -1,9 +1,9 @@
 // @vitest-environment happy-dom
-import { LineItem, Person, Result, SectionId } from "@school-os/contract";
+import { LineItem, Person, Result } from "@school-os/contract";
 import { createInstance } from "i18next";
-import { act, type ReactNode } from "react";
+import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { I18nextProvider, initReactI18next } from "react-i18next";
+import { initReactI18next } from "react-i18next";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { GradebookGrid } from "./gradebook-grid.tsx";
 
@@ -13,13 +13,6 @@ const setFinal = vi.fn<(input: Record<string, unknown>) => void>();
 vi.mock("./hooks.ts", () => ({
   useSetResult: () => ({ mutate, isPending: false }),
   useSetFinalGrade: () => ({ mutate: setFinal, isPending: false }),
-}));
-
-// The link needs the app's router; where it goes is what matters here.
-vi.mock("@tanstack/react-router", () => ({
-  Link: ({ params, children }: { params: { assignmentId: string }; children: ReactNode }) => (
-    <a href={params.assignmentId}>{children}</a>
-  ),
 }));
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
@@ -41,7 +34,6 @@ const item = LineItem.parse({
 });
 const book = (score: number | null, submittedAt: string | null = null) => ({
   lineItems: [item],
-  held: [] as string[],
   students: [student("a"), student("b")],
   results: [
     Result.parse({
@@ -57,7 +49,7 @@ const book = (score: number | null, submittedAt: string | null = null) => ({
   ],
   averages: { a: 80 },
   overrides: { b: 70 },
-  section: { id: SectionId.parse("sec") },
+  section: { id: "sec" },
   categories: [],
   rules: { latePercentPerDay: 10, missingPercent: 0 },
   dueDates: [],
@@ -108,56 +100,6 @@ async function typeAndPress(value: string, key: string) {
 }
 
 describe("GradebookGrid", () => {
-  it.each([
-    { held: ["li-1"], mayPost: true, says: true, link: "li-1" },
-    { held: ["li-1"], mayPost: false, says: true, link: undefined },
-    { held: [], mayPost: true, says: false, link: undefined },
-  ])("says which work is held, and links whoever may post it: %o", async (c) => {
-    await act(async () =>
-      root.render(
-        <GradebookGrid
-          book={{ ...book(9), held: c.held }}
-          today="2026-02-01"
-          gradingPeriodId="q1"
-          mayPost={c.mayPost}
-        />,
-      ),
-    );
-    const header = [...container.querySelectorAll("th")].find((th) =>
-      th.textContent?.includes("Revision"),
-    );
-    expect(header?.textContent?.includes("classes.gradebook.held")).toBe(c.says);
-    expect(header?.querySelector("a")?.getAttribute("href")).toBe(c.link);
-  });
-
-  it("locks every score and final grade of a closed quarter, and points each to the note that says why", async () => {
-    await act(async () =>
-      root.render(
-        <GradebookGrid
-          book={book(9)}
-          today="2026-02-01"
-          gradingPeriodId="q1"
-          lockedBy="note"
-          mayPost={false}
-        />,
-      ),
-    );
-    const inputs = [...container.querySelectorAll("input")];
-    expect(inputs).toHaveLength(4);
-    for (const input of inputs) {
-      expect(input.readOnly).toBe(true);
-      expect(input.getAttribute("aria-describedby")?.split(" ")).toContain("note");
-    }
-    // The arrow keys still move through it, and leaving a cell saves nothing.
-    await act(async () => cell("0:0").focus());
-    await act(async () => {
-      cell("0:0").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
-    });
-    expect(document.activeElement).toBe(cell("1:0"));
-    expect(mutate).not.toHaveBeenCalled();
-    expect(setFinal).not.toHaveBeenCalled();
-  });
-
   it("shows what a late score counts as, tied to its cell", async () => {
     await act(async () =>
       root.render(
@@ -165,7 +107,6 @@ describe("GradebookGrid", () => {
           book={book(9, "2026-01-03T12:00:00Z")}
           today="2026-02-01"
           gradingPeriodId="q1"
-          mayPost
         />,
       ),
     );
@@ -173,16 +114,14 @@ describe("GradebookGrid", () => {
     expect(note?.textContent).toBe("classes.gradebook.countsAs");
     expect(cell("0:0").getAttribute("aria-describedby")).toBe("0:0-counts");
     await act(async () =>
-      root.render(<GradebookGrid book={book(9)} today="2026-02-01" gradingPeriodId="q1" mayPost />),
+      root.render(<GradebookGrid book={book(9)} today="2026-02-01" gradingPeriodId="q1" />),
     );
     expect(cell("0:0").hasAttribute("aria-describedby")).toBe(false);
   });
 
   it.each(["Enter", "ArrowDown", "ArrowUp"])("saves once when %s moves focus", async (key) => {
     await act(async () =>
-      root.render(
-        <GradebookGrid book={book(null)} today="2026-02-01" gradingPeriodId="q1" mayPost />,
-      ),
+      root.render(<GradebookGrid book={book(null)} today="2026-02-01" gradingPeriodId="q1" />),
     );
     await typeAndPress("8", key);
     // Moving focus blurs the cell, which commits again; that must not send a second save.
@@ -193,9 +132,7 @@ describe("GradebookGrid", () => {
 
   it("moves to the next student on Enter", async () => {
     await act(async () =>
-      root.render(
-        <GradebookGrid book={book(null)} today="2026-02-01" gradingPeriodId="q1" mayPost />,
-      ),
+      root.render(<GradebookGrid book={book(null)} today="2026-02-01" gradingPeriodId="q1" />),
     );
     await typeAndPress("8", "Enter");
     expect(document.activeElement).toBe(cell("1:0"));
@@ -203,9 +140,7 @@ describe("GradebookGrid", () => {
 
   it("rejects a score that isn't a finite number", async () => {
     await act(async () =>
-      root.render(
-        <GradebookGrid book={book(null)} today="2026-02-01" gradingPeriodId="q1" mayPost />,
-      ),
+      root.render(<GradebookGrid book={book(null)} today="2026-02-01" gradingPeriodId="q1" />),
     );
     await typeAndPress("Infinity", "Enter");
     expect(mutate).not.toHaveBeenCalled();
@@ -214,18 +149,18 @@ describe("GradebookGrid", () => {
 
   it("shows the server's score after a refetch when nothing is being typed", async () => {
     await act(async () =>
-      root.render(<GradebookGrid book={book(5)} today="2026-02-01" gradingPeriodId="q1" mayPost />),
+      root.render(<GradebookGrid book={book(5)} today="2026-02-01" gradingPeriodId="q1" />),
     );
     expect(cell("0:0").value).toBe("5");
     await act(async () =>
-      root.render(<GradebookGrid book={book(7)} today="2026-02-01" gradingPeriodId="q1" mayPost />),
+      root.render(<GradebookGrid book={book(7)} today="2026-02-01" gradingPeriodId="q1" />),
     );
     expect(cell("0:0").value).toBe("7");
   });
 
   it("sets a final grade once, with the average as the hint, and clears one back to the average", async () => {
     await act(async () =>
-      root.render(<GradebookGrid book={book(8)} today="2026-02-01" gradingPeriodId="q1" mayPost />),
+      root.render(<GradebookGrid book={book(8)} today="2026-02-01" gradingPeriodId="q1" />),
     );
     const [a, b] = container.querySelectorAll<HTMLInputElement>(
       'input[aria-label^="classes.gradebook.finalGradeLabel"]',
@@ -255,25 +190,4 @@ describe("GradebookGrid", () => {
       [{ sectionId: "sec", studentId: "b", gradingPeriodId: "q1", percent: null }],
     ]);
   });
-});
-
-it("takes no score for work due after a student's last day", async () => {
-  const later = { ...item, id: "li-2", title: "Later", dueAt: "2026-01-09T00:00:00Z" };
-  await act(async () =>
-    root.render(
-      <I18nextProvider i18n={i18n}>
-        <GradebookGrid
-          book={{ ...book(8), lineItems: [item, later], lastDays: { a: "2026-01-05" } }}
-          today="2026-02-01"
-          gradingPeriodId="q1"
-          mayPost={false}
-        />
-      </I18nextProvider>,
-    ),
-  );
-  // Newest work first: the later piece is locked for them, the older one is not.
-  const [final, late, older] = container.querySelectorAll<HTMLInputElement>(
-    "tbody tr:first-child input",
-  );
-  expect([final, late, older].map((i) => i?.readOnly)).toEqual([false, true, false]);
 });

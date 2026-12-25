@@ -9,10 +9,8 @@ import {
   SubmissionDraft,
 } from "../assignments.ts";
 import { apiErrors } from "../errors.ts";
-import { IsoDateTime } from "../record.ts";
 import { BySection, ByStudent, api, id } from "../procedure.ts";
-import { Category, LineItem, Result, ScoreAsCounted } from "./gradebook.ts";
-import { TaggedStandard } from "./standards.ts";
+import { Category, LineItem, Result } from "./gradebook.ts";
 import { PersonId, Section, SectionId } from "../schemas.ts";
 
 /** One piece of a student's work, with where it stands. */
@@ -73,9 +71,6 @@ export const assignmentsProcedures = {
         section: Section,
         submission: Submission.nullable(),
         result: Result.nullable(),
-        /** The result's score as the average counts it; null without a score to show. */
-        counted: ScoreAsCounted.nullable(),
-        standards: z.array(TaggedStandard),
       }),
     ),
   save: api
@@ -84,7 +79,7 @@ export const assignmentsProcedures = {
       path: "/assignments",
       summary: "Create or edit an assignment and its gradebook line item; the class's teachers",
     })
-    .errors({ FORBIDDEN: apiErrors.FORBIDDEN, NOT_FOUND: {}, BAD_REQUEST: apiErrors.BAD_REQUEST })
+    .errors({ FORBIDDEN: {}, NOT_FOUND: {}, BAD_REQUEST: apiErrors.BAD_REQUEST })
     .input(AssignmentDraft)
     .output(Assignment),
   submit: api
@@ -104,23 +99,14 @@ export const assignmentsProcedures = {
     })
     .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
     .input(z.object({ assignmentId: id }))
-    .output(
-      z.object({
-        assignment: Assignment,
-        /** Changes with anything the assignment form saves; for the class's staff only. */
-        version: z.string(),
-        section: Section,
-        entries: z.array(QueueEntry),
-        standards: z.array(TaggedStandard),
-      }),
-    ),
+    .output(z.object({ assignment: Assignment, section: Section, entries: z.array(QueueEntry) })),
   grade: api
     .route({
       method: "PUT",
       path: "/assignments/{assignmentId}/results/{studentId}",
       summary: "Score, comment and status for one student; writes the gradebook result",
     })
-    .errors({ FORBIDDEN: apiErrors.FORBIDDEN, NOT_FOUND: {} })
+    .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
     .input(GradeInput)
     .output(Result),
   setDueDate: api
@@ -130,16 +116,16 @@ export const assignmentsProcedures = {
       summary:
         "Give one student a different due date, or null for the class's; the class's teachers",
     })
-    .errors({ FORBIDDEN: apiErrors.FORBIDDEN, NOT_FOUND: {} })
+    .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
     .input(DueDateInput)
-    .output(z.object({ dueAt: IsoDateTime })),
+    .output(z.object({ dueAt: z.string().describe("ISO 8601 date and time") })),
   setPosted: api
     .route({
       method: "PUT",
       path: "/assignments/{assignmentId}/posted",
       summary: "Post scores and comments to students and parents, or hold them",
     })
-    .errors({ FORBIDDEN: apiErrors.FORBIDDEN, NOT_FOUND: {} })
+    .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
     .input(z.object({ assignmentId: id, posted: z.boolean() }))
     .output(Assignment),
   copy: api
@@ -149,7 +135,7 @@ export const assignmentsProcedures = {
       summary:
         "Copy an assignment into another class the signed-in teacher teaches, held, without students' own due dates",
     })
-    .errors({ FORBIDDEN: apiErrors.FORBIDDEN, NOT_FOUND: {}, BAD_REQUEST: apiErrors.BAD_REQUEST })
+    .errors({ FORBIDDEN: {}, NOT_FOUND: {}, BAD_REQUEST: apiErrors.BAD_REQUEST })
     .input(z.object({ assignmentId: id, sectionId: SectionId.min(1) }))
     .output(Assignment),
 };

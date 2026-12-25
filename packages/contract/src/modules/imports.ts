@@ -2,14 +2,14 @@ import * as z from "zod";
 import { SafePath } from "../endpoints.ts";
 import { apiErrors } from "../errors.ts";
 import { ClassroomDecisions } from "../classroom.ts";
-import { DECISIONS, IMPORT_PROBLEMS, IMPORT_REASONS } from "../import.ts";
-import { api, postRead } from "../procedure.ts";
+import { DECISIONS } from "../import.ts";
+import { api } from "../procedure.ts";
 import { SectionId } from "../schemas.ts";
 
 /** The largest import file (owner, 2026-12-10), in UTF-8 bytes. */
 export const MAX_IMPORT_BYTES = 20 * 1024 * 1024;
-/** Why the preview points a change out: edited in school-os since the last import, a closed period's grade, or a parent who gets access to a child already here. */
-const Flag = z.enum(["editedSinceImport", "closedPeriod", "newLink"]).optional();
+/** Why the preview points a change out: edited in school-os since the last import, or a closed period's grade. */
+const Flag = z.enum(["editedSinceImport", "readOnly"]).optional();
 const Decisions = z.record(z.string(), z.enum(DECISIONS));
 const ImportInput = z.object({
   csv: z
@@ -23,21 +23,13 @@ const ImportInput = z.object({
 });
 const Change = z.object({
   line: z.number(),
-  record: z.enum(["student", "guardian", "family", "link"]),
+  record: z.enum(["student", "guardian", "family"]),
   action: z.enum(["create", "update", "skip"]),
   name: z.string(),
-  /** For a link: the child. `name` is the parent. */
-  child: z.string().optional(),
-  /** For a student whose details change: the grade that will be saved. */
-  gradeLevel: z.number().optional(),
-  reason: z.enum(IMPORT_REASONS).optional(),
+  reason: z.string().optional(),
   flag: Flag,
 });
-const SkippedRow = z.object({
-  line: z.number(),
-  code: z.enum(IMPORT_PROBLEMS),
-  detail: z.string().optional(),
-});
+const SkippedRow = z.object({ line: z.number(), code: z.string(), detail: z.string().optional() });
 const Contact = z.string().optional();
 export const ImportPreview = z.object({
   rows: z.array(
@@ -56,7 +48,7 @@ export const ImportPreview = z.object({
     z.object({
       line: z.number(),
       level: z.enum(["error", "warning"]),
-      code: z.enum(IMPORT_PROBLEMS),
+      code: z.string(),
       detail: z.string().optional(),
     }),
   ),
@@ -70,8 +62,6 @@ export const ImportPreview = z.object({
         "sameSurnameNoContact",
         "sharedPhoneDifferentSurnames",
         "possibleDuplicate",
-        "sameIdDifferentDetails",
-        "sameNameNoId",
         "guardianOtherChildren",
       ]),
       lines: z.array(z.number()),
@@ -88,8 +78,6 @@ export const ImportReport = z.object({
   studentsUpdated: z.number(),
   guardiansAdded: z.number(),
   familiesAdded: z.number(),
-  /** New links between a parent and a child who was already here. */
-  linksAdded: z.number(),
   rowsSkipped: z.array(SkippedRow),
 });
 const RecordsInput = ImportInput.extend({
@@ -104,7 +92,7 @@ export const RecordsPreview = z.object({
       record: z.enum(["staff", "section", "enrolment", "lineItem", "result", "student"]),
       action: z.enum(["create", "update", "skip"]),
       name: z.string(),
-      reason: z.enum(IMPORT_REASONS).optional(),
+      reason: z.string().optional(),
       flag: Flag,
     }),
   ),
@@ -147,7 +135,7 @@ export type ImportPreview = z.infer<typeof ImportPreview>;
 export type ImportReport = z.infer<typeof ImportReport>;
 
 export const importsProcedures = {
-  preview: postRead
+  preview: api
     .route({
       method: "POST",
       path: "/imports/preview",
@@ -167,7 +155,7 @@ export const importsProcedures = {
     .errors({ FORBIDDEN: {}, BAD_REQUEST: apiErrors.BAD_REQUEST })
     .input(ImportInput.extend({ decisions: Decisions }))
     .output(ImportReport),
-  previewRecords: postRead
+  previewRecords: api
     .route({
       method: "POST",
       path: "/imports/records/preview",
@@ -206,7 +194,7 @@ export const importsProcedures = {
         ClassroomFailed,
       ]),
     ),
-  classroomConnect: postRead
+  classroomConnect: api
     .route({
       method: "POST",
       path: "/imports/classroom/connect",
@@ -220,7 +208,7 @@ export const importsProcedures = {
       }),
     )
     .output(z.object({ url: z.string() })),
-  previewClassroom: postRead
+  previewClassroom: api
     .route({
       method: "POST",
       path: "/imports/classroom/preview",

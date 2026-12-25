@@ -80,11 +80,3 @@ describe("reachOf", () => {
     expect(reachOf(admin, [], [], true).everything).toBe(false);
   });
 });
-
-describe("person and section IDs", () => {
-  it("refuse a NUL byte, which PostgreSQL text can't hold", () => {
-    expect(PersonId.safeParse("kid\u0000").success).toBe(false);
-    expect(SectionId.safeParse("\u0000").success).toBe(false);
-    expect(PersonId.safeParse("student-demo-10").success).toBe(true);
-  });
-});

@@ -1,4 +1,4 @@
-import { type PersonId, QuizAccommodation, type SectionId } from "@school-os/contract";
+import type { PersonId, QuizAccommodation, SectionId } from "@school-os/contract";
 import { useId } from "react";
 import { XIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -13,9 +13,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@school-os/ui/components/select";
-import { personName, shortDate, time } from "@school-os/ui/lib/format";
+import { personName } from "@school-os/ui/lib/format";
 
-import { useClassDeparted, useClassRoster } from "../hooks.ts";
+import { useClassRoster } from "../hooks.ts";
 
 /** One student's accommodations as typed in the form. */
 export type AccommodationDraft = {
@@ -32,50 +32,17 @@ export const toDraft = (a: QuizAccommodation): AccommodationDraft => ({
   dueAt: a.dueAt ?? "",
 });
 
-/** An empty box means none. */
-const extra = (typed: string) => (typed.trim() === "" ? 0 : Number(typed));
+const whole = (s: string, max: number) => {
+  const n = s.trim() === "" ? 0 : Number(s);
+  return Number.isInteger(n) && n >= 0 && n <= max ? n : null;
+};
 
-/** The accommodation the draft describes, or null while the contract refuses it. */
+/** The accommodation the draft describes, or null while a number is out of range. */
 export function fromDraft(d: AccommodationDraft): QuizAccommodation | null {
-  const parsed = QuizAccommodation.safeParse({
-    studentId: d.studentId,
-    extraMinutes: extra(d.extraMinutes),
-    extraAttempts: extra(d.extraAttempts),
-    dueAt: d.dueAt || null,
-  });
-  return parsed.success ? parsed.data : null;
-}
-
-/** The same list as text, for staff who may see it but not change it. */
-export function ReadOnlyAccommodations({
-  sectionId,
-  accommodations,
-}: {
-  sectionId: SectionId;
-  accommodations: readonly QuizAccommodation[];
-}) {
-  const { t } = useTranslation();
-  const roster = useClassRoster(sectionId);
-  const departed = useClassDeparted(sectionId);
-  return (
-    <div className="flex flex-col gap-1">
-      <h3 className="font-medium">{t("quizzes.accommodations")}</h3>
-      <ul className="flex flex-col gap-1">
-        {accommodations.map((a) => {
-          const has = (s: { id: string }) => s.id === a.studentId;
-          const student = roster.data?.find(has) ?? departed.data?.find(has);
-          return (
-            <li key={a.studentId}>
-              <bdi className="font-medium">{student ? personName(student) : a.studentId}</bdi> ·{" "}
-              {t("quizzes.extraMinutes")}: {a.extraMinutes} · {t("quizzes.extraAttempts")}:{" "}
-              {a.extraAttempts}
-              {a.dueAt && ` · ${t("quizzes.ownDueAt")}: ${shortDate(a.dueAt)}, ${time(a.dueAt)}`}
-            </li>
-          );
-        })}
-      </ul>
-    </div>
-  );
+  const extraMinutes = whole(d.extraMinutes, 600);
+  const extraAttempts = whole(d.extraAttempts, 10);
+  if (extraMinutes === null || extraAttempts === null) return null;
+  return { studentId: d.studentId, extraMinutes, extraAttempts, dueAt: d.dueAt || null };
 }
 
 /**
@@ -95,11 +62,10 @@ export function Accommodations({
 }) {
   const { t } = useTranslation();
   const roster = useClassRoster(sectionId);
-  const departed = useClassDeparted(sectionId);
   const ids = useId();
   const students = roster.data ?? [];
   const nameOf = (id: string) => {
-    const s = students.find((x) => x.id === id) ?? departed.data?.find((x) => x.id === id);
+    const s = students.find((x) => x.id === id);
     return s ? personName(s) : id;
   };
   const unused = students.filter((s) => !drafts.some((d) => d.studentId === s.id));
@@ -140,6 +106,8 @@ export function Accommodations({
                       id={`${id}-minutes`}
                       type="number"
                       inputMode="numeric"
+                      min={0}
+                      max={600}
                       value={d.extraMinutes}
                       aria-invalid={bad || undefined}
                       aria-describedby={bad ? `${id}-error` : undefined}
@@ -152,6 +120,8 @@ export function Accommodations({
                       id={`${id}-attempts`}
                       type="number"
                       inputMode="numeric"
+                      min={0}
+                      max={10}
                       value={d.extraAttempts}
                       aria-invalid={bad || undefined}
                       aria-describedby={bad ? `${id}-error` : undefined}
@@ -170,14 +140,7 @@ export function Accommodations({
                     />
                   </Field>
                 </div>
-                {bad && (
-                  <FieldError id={`${id}-error`}>
-                    {t("quizzes.accommodationBad", {
-                      minutes: QuizAccommodation.shape.extraMinutes.maxValue,
-                      attempts: QuizAccommodation.shape.extraAttempts.maxValue,
-                    })}
-                  </FieldError>
-                )}
+                {bad && <FieldError id={`${id}-error`}>{t("quizzes.accommodationBad")}</FieldError>}
               </li>
             );
           })}

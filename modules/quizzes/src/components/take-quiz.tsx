@@ -3,8 +3,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@school-os/ui/components/button";
 import { ErrorText } from "@school-os/ui/components/error-text";
-import { deviceStorage, readDraft, saveDraft } from "@school-os/ui/lib/drafts";
-import { answered, mmss, restoreAnswers } from "../answers.ts";
+import { answered, emptyAnswer, mmss } from "../answers.ts";
 import { useQuizLeaveLog, useSubmitQuiz } from "../hooks.ts";
 import { Question } from "./question.tsx";
 
@@ -24,15 +23,7 @@ export function TakeQuiz({
 }) {
   const { t } = useTranslation();
   const submit = useSubmitQuiz();
-  // Answers wait on the device, scoped to this attempt and person, so a reload keeps them.
-  const draftKey = `quiz-answers:${assignmentId}:${startedAt}`;
-  const [answers, setAnswers] = useState(() =>
-    restoreAnswers(questions, readDraft(deviceStorage(), draftKey)),
-  );
-  useEffect(
-    () => saveDraft(deviceStorage(), draftKey, JSON.stringify(answers)),
-    [draftKey, answers],
-  );
+  const [answers, setAnswers] = useState<QuizAnswer[]>(() => questions.map(emptyAnswer));
   const [shown, setShown] = useState(0);
   const [endsAt] = useState(() => (secondsLeft === null ? null : Date.now() + secondsLeft * 1000));
   const [left, setLeft] = useState(secondsLeft);
@@ -41,13 +32,9 @@ export function TakeQuiz({
   const set = (i: number, a: QuizAnswer) => setAnswers((as) => as.map((x, j) => (j === i ? a : x)));
   // The page shows a failed hand-in from `submit.isError`; the unsent log stays for the retry.
   const handIn = () => {
-    void submit.mutateAsync({ assignmentId, answers, ...capLog(log.unsent()) }).then(
-      () => {
-        log.clear();
-        saveDraft(deviceStorage(), draftKey, "");
-      },
-      () => {},
-    );
+    void submit
+      .mutateAsync({ assignmentId, answers, ...capLog(log.unsent()) })
+      .then(log.clear, () => {});
   };
 
   // Note when the student leaves the tab or full screen. It only informs the teacher (issue 99).

@@ -10,7 +10,7 @@ export function SchoolBrand({ school }: { school: School }) {
       >
         {school.shortName[0]}
       </span>
-      <span className="truncate font-semibold">{school.name}</span>
+      <span className="truncate font-heading font-semibold">{school.name}</span>
     </div>
   );
 }

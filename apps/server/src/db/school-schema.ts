@@ -3,28 +3,15 @@
 // After an edit, run `pnpm --filter @school-os/server db:generate` to write the migration.
 import {
   type Ability,
-  type ClassRules,
-  type HubChannelSettings,
-  type HubFile,
-  type HubPolicy,
-  type HubPoll,
-  type HubPreferences,
-  type HubSend,
   AdminPermission,
-  type GroupMembers,
   type RoleScope,
-  type StaffGroup,
   AttendanceStatus,
   type Attachment,
   Language,
   Role,
   type ImportRef,
   type LineItem,
-  type LunchOrderer,
-  type LeavingReason,
   type PersonId,
-  DEFAULT_ABSENCE_REASONS,
-  STARTER_DRILL_KINDS,
   type QuizAccommodation,
   type QuizAnswer,
   type QuizLayout,
@@ -39,39 +26,16 @@ import {
   type SubmissionMode,
   type UnitItem,
   type WorkAttachment,
-  type AnnouncementAudience,
-  type MemoAudience,
-  type MemoPlace,
-  type MemoSettings,
-  DEFAULT_MEMO_SETTINGS,
-  type MemoStatus,
-  type MemoWhen,
   type Audience,
   type CalendarEvent,
   type FeedSettings,
   type Alert,
   type AlertTemplate,
-  type AlertTo,
   type Project,
   type ProjectLabel,
   type ProjectStage,
-  DEFAULT_GROUP_KINDS,
-  type GroupKind,
-  type GroupSchedule,
   type WebhookEventType,
-  type SurveyAnswer,
-  type SurveyAudience,
-  type SurveyQuestion,
-  type SurveyRules,
-  type ClosedGrades,
-  DEFAULT_CLOSED_GRADES,
-  DEFAULT_GRADE_CATEGORIES,
-  DEFAULT_PRINT_SETTINGS,
-  type PrintSettings,
-  type StandardCategories,
-  type StandardSet,
 } from "@school-os/contract";
-import type { Cancelled, LeavingUndo } from "../leaving.ts";
 import { sql } from "drizzle-orm";
 import {
   type AnyPgColumn,
@@ -85,7 +49,6 @@ import {
   pgEnum,
   pgTable,
   primaryKey,
-  serial,
   text,
   timestamp,
   unique,
@@ -110,69 +73,15 @@ export const school = pgTable("school", {
     .array()
     .notNull()
     .default(["present", "absent", "tardy", "excused"]),
-  /** The ready-made reasons parents pick from for an absence (issue 769); the school changes them. */
-  absenceReasons: text("absence_reasons")
-    .array()
-    .notNull()
-    .default([...DEFAULT_ABSENCE_REASONS]),
   /** Calendar feed switches (#36). The public feed starts off until an admin turns it on. */
   feedSettings: jsonb("feed_settings")
     .$type<FeedSettings>()
     .notNull()
     .default({ enabled: true, offForRoles: [], publicFeed: false }),
-  /** The school's kinds of group that isn't a class (issue 483); a school changes them. */
-  groupKinds: jsonb("group_kinds")
-    .$type<GroupKind[]>()
-    .notNull()
-    .default([...DEFAULT_GROUP_KINDS]),
-  /** May groups take attendance (issue 511)? Off until the school turns it on. */
-  groupAttendance: boolean("group_attendance").notNull().default(false),
-  /** May those who run an open group change its students (issue 963)? The owner's default: yes. */
-  groupRunnersChange: boolean("group_runners_change").notNull().default(true),
   /** The interface languages this school offers (pull request 113); with one, the language switch is hidden. */
   languages: language().array().$type<School["languages"]>().notNull().default(["en", "ar"]),
   /** The language for people who haven't chosen one; one of `languages`. */
   defaultLanguage: language("default_language").notNull().default("en"),
-  /** The drill and training kinds this school logs (issue 485); recording a new kind adds it. */
-  drillKinds: text("drill_kinds")
-    .array()
-    .notNull()
-    .default([...STARTER_DRILL_KINDS]),
-  /** Which students may be surveyed, whether by name, and the smallest group results show for (issues 516, 594). */
-  surveyRules: jsonb("survey_rules")
-    .$type<SurveyRules>()
-    .notNull()
-    .default({ youngestGrade: null, minGroup: 5, namedStudents: false }),
-  /** May staff mark themselves present at drills and training (issue 541)? The owner's default: yes. */
-  drillSelfMark: boolean("drill_self_mark").notNull().default(true),
-  /** Paper size and the confidentiality line on printouts (issue 672); the school changes them. */
-  printSettings: jsonb("print_settings")
-    .$type<PrintSettings>()
-    .notNull()
-    .default({ ...DEFAULT_PRINT_SETTINGS }),
-  /** Do staff see emergency alerts in the app (issue 734)? Read when one is sent; the owner's default: yes. */
-  staffAlerts: boolean("staff_alerts").notNull().default(true),
-  /**
-   * How the weekly memo goes out (issue 858). `since` is when sending by itself was last turned on
-   * or moved, so a time already past then never fires. The migration leaves it off for schools that
-   * were sending by hand.
-   */
-  memoSettings: jsonb("memo_settings")
-    .$type<MemoSettings & { since?: string; from?: string }>()
-    .notNull()
-    .default({ ...DEFAULT_MEMO_SETTINGS }),
-  /** The categories a new class starts with (issue 861); changing them leaves existing classes alone. */
-  gradeCategories: jsonb("grade_categories")
-    .$type<StandardCategories>()
-    .notNull()
-    .default([...DEFAULT_GRADE_CATEGORIES]),
-  /** May teachers change the categories of their own classes (issue 861)? The owner's default: yes. */
-  teachersChangeCategories: boolean("teachers_change_categories").notNull().default(true),
-  /** What may still change after a grading period closes (issue 893); the school changes it. */
-  closedGrades: jsonb("closed_grades")
-    .$type<ClosedGrades>()
-    .notNull()
-    .default({ ...DEFAULT_CLOSED_GRADES }),
 });
 
 const schoolId = () =>
@@ -209,14 +118,8 @@ export const person = pgTable(
     legacyPermissions: adminPermission("permissions").array().notNull().default([]),
     title: text(),
     language: language(),
-    // Off for people whose screen reader or speech input uses single letters (WCAG 2.1.4, issue 475).
-    singleKeyShortcuts: boolean("single_key_shortcuts").notNull().default(true),
-    // One choice for Messages and Staff Hub (issue 747).
-    enterToSend: boolean("enter_to_send").notNull().default(true),
     // Left the school: can't sign in, and their sessions stop, but their records stay (privacy.md).
     disabled: boolean().notNull().default(false),
-    // A student's first day no longer at the school: no news from then (issue 925). Null: still here.
-    leftOn: date("left_on", { mode: "string" }),
     // Set by a school-os edit of a field the import writes (name, grade, email, phone, title), so the next
     // import's preview flags it (#22). No such edit exists yet; language and permission changes don't count.
     updatedAt: timestamp("updated_at", { withTimezone: true, mode: "string" }),
@@ -224,21 +127,7 @@ export const person = pgTable(
   },
   // One person per email address: sign-in finds a person by email, so two rows would make it pick
   // one at random (an imported parent who is also staff, say).
-  (t) => [
-    uniqueIndex("person_email_unique").on(sql`lower(${t.email})`),
-    index("person_search_sounds").using(
-      "gin",
-      sql`search_sounds(${t.givenName} || ' ' || ${t.familyName} || ' ' || coalesce(${t.arabicName}, '')) extensions.gin_trgm_ops`,
-    ),
-    index("person_search_name").using(
-      "gin",
-      sql`search_norm(${t.givenName} || ' ' || ${t.familyName} || ' ' || coalesce(${t.arabicName}, '')) extensions.gin_trgm_ops`,
-    ),
-    // The Staff Hub roster reads active people in name order.
-    index("person_active_staff")
-      .on(t.givenName, t.familyName, t.id)
-      .where(sql`not ${t.disabled}`),
-  ],
+  (t) => [uniqueIndex("person_email_unique").on(sql`lower(${t.email})`)],
 );
 
 export const family = pgTable("family", {
@@ -289,50 +178,19 @@ export const guardianship = pgTable(
   (t) => [unique().on(t.guardianId, t.studentId), index().on(t.studentId)],
 );
 
-/**
- * "No school contact": the office closed conversations about this student to this guardian (issue 789).
- * A row is the restriction; none means none. `inConversation` (access.ts) reads it, only
- * no-contact.ts writes it. Kept apart from `guardianship`, so no list of guardians carries the reason.
- */
-export const noSchoolContact = pgTable(
-  "no_school_contact",
-  {
-    guardianId: text("guardian_id")
-      .$type<PersonId>()
-      .notNull()
-      .references(() => person.id),
-    studentId: text("student_id")
-      .$type<PersonId>()
-      .notNull()
-      .references(() => person.id),
-    schoolId: schoolId(),
-    reason: text().notNull(),
-  },
-  (t) => [primaryKey({ columns: [t.guardianId, t.studentId] }), index().on(t.studentId)],
-);
-
-export const section = pgTable(
-  "section",
-  {
-    id: text().$type<SectionId>().primaryKey(),
-    schoolId: schoolId(),
-    courseName: text("course_name").notNull(),
-    subject: text().notNull(),
-    gradeLevel: integer("grade_level").notNull(),
-    room: text().notNull(),
-    /** Minutes after midnight, school time. */
-    startsAt: integer("starts_at").notNull(),
-    endsAt: integer("ends_at").notNull(),
-    /** 1 = Monday … 7 = Sunday. */
-    days: integer().array().notNull(),
-  },
-  (t) => [
-    index("section_search_name").using(
-      "gin",
-      sql`search_norm(${t.courseName}) extensions.gin_trgm_ops`,
-    ),
-  ],
-);
+export const section = pgTable("section", {
+  id: text().$type<SectionId>().primaryKey(),
+  schoolId: schoolId(),
+  courseName: text("course_name").notNull(),
+  subject: text().notNull(),
+  gradeLevel: integer("grade_level").notNull(),
+  room: text().notNull(),
+  /** Minutes after midnight, school time. */
+  startsAt: integer("starts_at").notNull(),
+  endsAt: integer("ends_at").notNull(),
+  /** 1 = Monday … 7 = Sunday. */
+  days: integer().array().notNull(),
+});
 
 export const sectionMember = pgTable(
   "section_member",
@@ -393,28 +251,6 @@ export const roleGrant = pgTable(
   (t) => [primaryKey({ columns: [t.personId, t.roleId] })],
 );
 
-/**
- * Staff who get the same roles together (issue 382). A school has a handful, read whole on each
- * request, so members and roles stay in the row; deleting a role checks here first.
- */
-export const staffGroup = pgTable(
-  "staff_group",
-  {
-    id: text().primaryKey(),
-    schoolId: schoolId(),
-    name: text().notNull(),
-    members: jsonb().$type<GroupMembers>().notNull(),
-    roles: jsonb().$type<StaffGroup["roles"]>().notNull(),
-  },
-  (t) => [
-    uniqueIndex("staff_group_name_unique").on(sql`lower(${t.name})`),
-    index("staff_group_search_name").using(
-      "gin",
-      sql`search_norm(${t.name}) extensions.gin_trgm_ops`,
-    ),
-  ],
-);
-
 export const coverGrant = pgTable(
   "cover_grant",
   {
@@ -442,9 +278,8 @@ export const coverGrant = pgTable(
 );
 
 /**
- * The legal register (issue 130): one mark per student, day and class; `section_id` and `group_id`
- * both null is the daily register. The ID is `student:section-or-group-or-day:date`, so a resent mark
- * replaces itself.
+ * The legal register (issue 130): one mark per student, day and class; `section_id` null is the daily
+ * register. The ID is `student:section-or-day:date`, so a resent mark replaces itself.
  */
 export const attendanceMark = pgTable(
   "attendance_mark",
@@ -461,42 +296,12 @@ export const attendanceMark = pgTable(
     date: date({ mode: "string" }).notNull(),
     status: attendanceStatus().notNull(),
     reason: text(),
-    /**
-     * A group's register (issue 511), apart from the daily one. No foreign key: the marks are kept,
-     * as a class's are, when the group is deleted.
-     */
-    groupId: text("group_id"),
     /** The class whose mark set this daily row; null once the office set it. */
     fromSectionId: text("from_section_id")
       .$type<SectionId>()
       .references(() => section.id),
   },
   (t) => [index().on(t.date, t.sectionId), index().on(t.studentId, t.date)],
-);
-
-/**
- * Why a student was away, as one guardian told the office (issue 769): one row for each guardian and
- * day, so no one replaces another's words. Apart from `attendanceMark`, so a corrected mark keeps it
- * and it never changes a mark. Only absence-reasons.ts writes it.
- */
-export const absenceReason = pgTable(
-  "absence_reason",
-  {
-    studentId: text("student_id")
-      .$type<PersonId>()
-      .notNull()
-      .references(() => person.id),
-    date: date({ mode: "string" }).notNull(),
-    guardianId: text("guardian_id")
-      .$type<PersonId>()
-      .notNull()
-      .references(() => person.id),
-    schoolId: schoolId(),
-    reason: text().notNull(),
-    /** The school's wall-clock time it was last changed. */
-    at: text().notNull(),
-  },
-  (t) => [primaryKey({ columns: [t.studentId, t.date, t.guardianId] }), index().on(t.date)],
 );
 
 /** Append-only (a trigger refuses update and delete). Fields beyond the common ones go in `details`. */
@@ -542,17 +347,6 @@ export const feedback = pgTable(
     personId: personId(),
     page: text().notNull(),
     note: text().notNull(),
-    category: text({ enum: ["broken", "confusing", "expected_other", "idea"] })
-      .notNull()
-      .default("idea"),
-    status: text({ enum: ["open", "resolved"] })
-      .notNull()
-      .default("open"),
-    // The incident the person was shown, if any.
-    errorRef: text("error_ref"),
-    appVersion: text("app_version"),
-    language: language(),
-    viewport: text({ enum: ["phone", "tablet", "desktop"] }),
   },
   (t) => [index().on(t.at)],
 );
@@ -589,11 +383,6 @@ export const notice = pgTable(
     title: text().notNull(),
     body: text().notNull(),
     emergency: boolean().notNull().default(false),
-    /** The app page its email link opens; null is the home page (issue 790). */
-    path: text(),
-    /** What leaves the app (email, push) instead of the title and body, so a lock screen says nothing (issue 963). */
-    outsideTitle: text("outside_title"),
-    outsideBody: text("outside_body"),
     createdAt: timestamp("created_at", { withTimezone: true, mode: "string" })
       .notNull()
       .defaultNow(),
@@ -724,8 +513,6 @@ export const category = pgTable(
     name: text().notNull(),
     weight: doublePrecision().notNull(),
     dropLowest: integer("drop_lowest").notNull().default(0),
-    /** The order people put them in; the ID decides between equal ones. */
-    position: integer().notNull().default(0),
   },
   (t) => [
     index().on(t.sectionId),
@@ -751,26 +538,6 @@ export const gradingRules = pgTable(
       sql`${t.latePercentPerDay} between 0 and 100 and ${t.missingPercent} between 0 and 100`,
     ),
   ],
-);
-
-/**
- * The rules a class had when a grading period closed, kept from the first change after that (issue 897).
- * A closed period without a row counts by the class's current rules, which haven't changed since.
- */
-export const closedGradingRules = pgTable(
-  "closed_grading_rules",
-  {
-    schoolId: schoolId(),
-    sectionId: text("section_id")
-      .$type<SectionId>()
-      .notNull()
-      .references(() => section.id),
-    gradingPeriodId: text("grading_period_id")
-      .notNull()
-      .references(() => gradingPeriod.id),
-    rules: jsonb().$type<ClassRules>().notNull(),
-  },
-  (t) => [primaryKey({ columns: [t.sectionId, t.gradingPeriodId] })],
 );
 
 /** A piece of graded work. Assignments add their attachments, how work is handed in, and posting. */
@@ -799,10 +566,6 @@ export const lineItem = pgTable(
     attachments: jsonb().$type<WorkAttachment[]>().notNull().default([]),
     submission: text().$type<SubmissionMode>().notNull().default("online"),
     posted: boolean().notNull().default(true),
-    /** Curriculum standards (issue 607), as `inOrder` in standard-tags.ts sorts them. They are never deleted. */
-    standardIds: text("standard_ids").array().notNull().default([]),
-    /** Raised by a trigger when what the assignment form saves changes (versions.ts). */
-    revision: integer().notNull().default(0),
   },
   // GIN: a file download finds the records linking its key without reading every row (issue 216).
   (t) => [
@@ -829,18 +592,8 @@ export const result = pgTable(
     score: doublePrecision(),
     submittedAt: text("submitted_at"),
     gradedAt: text("graded_at"),
-    /**
-     * The student handed work in after this score or mark was given: missing work then waits for the teacher,
-     * not the student (issue 893). Kept under the result's lock, so it is the order things happened in; the
-     * two times are whole seconds and can be equal.
-     */
-    handedInSince: boolean("handed_in_since").notNull().default(false),
     comment: text(),
-    /** Who wrote the comment; null when nobody knows (an import, or saved before this was kept). */
-    commentBy: text("comment_by")
-      .$type<PersonId>()
-      .references(() => person.id),
-    // No longer used: the school's `closedGrades` decides who changes a closed period (issue 893). Drop it later.
+    // Imported into a closed grading period: the grade procedures refuse to change it (#22).
     readOnly: boolean("read_only").notNull().default(false),
     /** Where an imported score came from and the score it brought (#22); null when entered here. */
     importSource: text("import_source").$type<"csv" | "classroom">(),
@@ -866,9 +619,7 @@ export const finalGrade = pgTable(
       .$type<PersonId>()
       .notNull()
       .references(() => person.id),
-    gradingPeriodId: text("grading_period_id")
-      .notNull()
-      .references(() => gradingPeriod.id),
+    gradingPeriodId: text("grading_period_id").notNull(),
     percent: doublePrecision().notNull(),
   },
   (t) => [
@@ -896,9 +647,6 @@ export const submission = pgTable(
   (t) => [
     primaryKey({ columns: [t.lineItemId, t.studentId] }),
     index().using("gin", t.attachments.op("jsonb_path_ops")),
-    index("submission_search_names")
-      .using("gin", sql`search_norm(attachment_names(${t.attachments})) extensions.gin_trgm_ops`)
-      .where(sql`jsonb_array_length(${t.attachments})>0`),
   ],
 );
 
@@ -934,10 +682,6 @@ export const unit = pgTable(
     title: text().notNull(),
     hidden: boolean().notNull(),
     items: jsonb().$type<UnitItem[]>().notNull(),
-    /** Curriculum standards (issue 607), as `inOrder` in standard-tags.ts sorts them. They are never deleted. */
-    standardIds: text("standard_ids").array().notNull().default([]),
-    /** Raised by a trigger when what the unit editor saves changes (versions.ts). */
-    revision: integer().notNull().default(0),
   },
   // GIN: a file download finds the units linking its key (access.ts: canReadFile).
   (t) => [unique().on(t.sectionId, t.position), index().using("gin", t.items.op("jsonb_path_ops"))],
@@ -1132,71 +876,6 @@ export const conferenceSlot = pgTable(
 );
 
 /**
- * What goes with a student's last day (`person.leftOn`, issue 948): the office's reason, what a save
- * cancelled and can put back, and the one change Undo can take back (leaving.ts). Not exported.
- */
-export const studentLeaving = pgTable("student_leaving", {
-  studentId: text("student_id")
-    .$type<PersonId>()
-    .primaryKey()
-    .references(() => person.id),
-  schoolId: schoolId(),
-  reason: text().$type<LeavingReason>(),
-  cancelled: jsonb().$type<Cancelled[]>().notNull(),
-  undo: jsonb().$type<LeavingUndo>(),
-});
-
-/** Who may order lunch (issue 487). No row means the defaults: families and staff. */
-export const lunchSettings = pgTable("lunch_settings", {
-  schoolId: schoolId().primaryKey(),
-  orderers: text().array().$type<LunchOrderer[]>().notNull(),
-});
-
-/** A week's lunch menu: seven days from `startsOn`. Times are school-local wall time. */
-export const lunchWeek = pgTable("lunch_week", {
-  startsOn: date("starts_on", { mode: "string" }).primaryKey(),
-  schoolId: schoolId(),
-  deadline: text().notNull(),
-  reopenUntil: text("reopen_until"),
-});
-
-/** One meal on one day; the week's date range holds `date` (lunch.ts). */
-export const lunchOption = pgTable(
-  "lunch_option",
-  {
-    id: text().primaryKey(),
-    schoolId: schoolId(),
-    startsOn: date("starts_on", { mode: "string" })
-      .notNull()
-      .references(() => lunchWeek.startsOn),
-    date: date({ mode: "string" }).notNull(),
-    name: text().notNull(),
-    caterer: text().notNull().default(""),
-    priceCents: integer("price_cents").notNull(),
-  },
-  (t) => [index().on(t.startsOn)],
-);
-
-/** One person's lunch on one day; changing it replaces the row, clearing it deletes it. */
-export const lunchOrder = pgTable(
-  "lunch_order",
-  {
-    personId: personId(),
-    date: date({ mode: "string" }).notNull(),
-    schoolId: schoolId(),
-    // No cascade: lunch.ts refuses to remove an option someone ordered.
-    optionId: text("option_id")
-      .notNull()
-      .references(() => lunchOption.id),
-    orderedBy: text("ordered_by")
-      .$type<PersonId>()
-      .notNull()
-      .references(() => person.id),
-  },
-  (t) => [primaryKey({ columns: [t.personId, t.date] }), index().on(t.optionId)],
-);
-
-/**
  * Staff work such as an event or a trip (#31), never student details. Each stage's positions are
  * 0..n-1; projects.ts renumbers them under a lock, and the unique key refuses a duplicate.
  */
@@ -1230,136 +909,6 @@ export const project = pgTable(
   ],
 );
 
-/**
- * A group that isn't a class (issue 483). A school has tens, read whole on each request, so its
- * members and schedule stay in the row, as a staff group's do.
- */
-export const studentGroup = pgTable(
-  "student_group",
-  {
-    id: text().primaryKey(),
-    schoolId: schoolId(),
-    name: text().notNull(),
-    kindId: text("kind_id").notNull(),
-    ownerId: text("owner_id")
-      .$type<PersonId>()
-      .notNull()
-      .references(() => person.id),
-    studentIds: jsonb("student_ids").$type<PersonId[]>().notNull(),
-    staffIds: jsonb("staff_ids").$type<PersonId[]>().notNull(),
-    schedule: jsonb().$type<GroupSchedule>(),
-    /** Does this group take attendance (issue 511)? Needs the school's groupAttendance too. */
-    takesAttendance: boolean("takes_attendance").notNull().default(false),
-  },
-  (t) => [
-    index("student_group_search_name").using(
-      "gin",
-      sql`search_norm(${t.name}) extensions.gin_trgm_ops`,
-    ),
-  ],
-);
-
-/**
- * The last change to one student's place in one group (issue 963): Undo reverts only a change nobody
- * has made over since, and the message to a new family waits until `notifyAt`. No foreign key: it
- * outlives a deleted group, which Undo brings back.
- */
-export const groupStudentChange = pgTable(
-  "group_student_change",
-  {
-    groupId: text("group_id").notNull(),
-    studentId: text("student_id")
-      .$type<PersonId>()
-      .notNull()
-      .references(() => person.id),
-    schoolId: schoolId(),
-    changeId: text("change_id").notNull(),
-    /** When the family's message goes; null when none waits. */
-    notifyAt: timestamp("notify_at", { withTimezone: true, mode: "string" }),
-    /** When it went; null until then. */
-    toldAt: timestamp("told_at", { withTimezone: true, mode: "string" }),
-  },
-  (t) => [primaryKey({ columns: [t.groupId, t.studentId] }), index().on(t.notifyAt)],
-);
-
-/**
- * One meeting of a group called off (issue 964), and who was told, so putting it back tells only
- * them. A request sent again finds its own row by `changeId`. No foreign key to the group: it
- * outlives a deleted group, which Undo brings back.
- */
-export const groupCallOff = pgTable(
-  "group_call_off",
-  {
-    groupId: text("group_id").notNull(),
-    changeId: text("change_id").notNull(),
-    schoolId: schoolId(),
-    /** The meeting's school date, "YYYY-MM-DD". */
-    date: text().notNull(),
-    reason: text(),
-    told: jsonb().$type<PersonId[]>().notNull(),
-    /** Set once it is on after all; the row stays. */
-    putBackAt: timestamp("put_back_at", { withTimezone: true, mode: "string" }),
-  },
-  (t) => [
-    primaryKey({ columns: [t.groupId, t.changeId] }),
-    uniqueIndex()
-      .on(t.groupId, t.date)
-      .where(sql`${t.putBackAt} is null`),
-  ],
-);
-
-/** A deleted group as it was, with its nicknames, so Undo brings it back exactly (issue 963). */
-export const deletedGroup = pgTable("deleted_group", {
-  id: text().primaryKey(),
-  schoolId: schoolId(),
-  group: jsonb().$type<typeof studentGroup.$inferSelect>().notNull(),
-  aliases: jsonb().$type<Record<string, unknown>[]>().notNull(),
-  deletedAt: timestamp("deleted_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
-});
-
-/** A nickname never grants access. Only an approved, current name participates in lookup. */
-export const nameAlias = pgTable(
-  "name_alias",
-  {
-    id: text().primaryKey(),
-    schoolId: schoolId(),
-    name: text().notNull(),
-    script: text({ enum: ["Arabic", "Latin"] }).notNull(),
-    personId: text("person_id")
-      .$type<PersonId>()
-      .references(() => person.id),
-    sectionId: text("section_id")
-      .$type<SectionId>()
-      .references(() => section.id),
-    studentGroupId: text("student_group_id").references(() => studentGroup.id, {
-      onDelete: "cascade",
-    }),
-    staffGroupId: text("staff_group_id").references(() => staffGroup.id, { onDelete: "cascade" }),
-    addedBy: text("added_by")
-      .$type<PersonId>()
-      .notNull()
-      .references(() => person.id),
-    addedAt: text("added_at").notNull(),
-    approvedBy: text("approved_by")
-      .$type<PersonId>()
-      .references(() => person.id),
-    approvedAt: text("approved_at"),
-    revokedBy: text("revoked_by")
-      .$type<PersonId>()
-      .references(() => person.id),
-    revokedAt: text("revoked_at"),
-  },
-  (t) => [
-    check(
-      "alias_one_target",
-      sql`num_nonnulls(${t.personId},${t.sectionId},${t.studentGroupId},${t.staffGroupId})=1`,
-    ),
-    index("alias_search_name")
-      .using("gin", sql`search_norm(${t.name}) extensions.gin_trgm_ops`)
-      .where(sql`${t.approvedAt} is not null and ${t.revokedAt} is null`),
-  ],
-);
-
 /** An emergency text to every family (#23), with the per-family report of who it reached. */
 export const alert = pgTable(
   "alert",
@@ -1379,98 +928,6 @@ export const alert = pgTable(
     report: jsonb().$type<Alert["report"]>().notNull(),
   },
   (t) => [index().on(t.test, t.sentAt)],
-);
-
-/** A safety drill or staff training the school held (issue 485). */
-export const drill = pgTable(
-  "drill",
-  {
-    id: text().primaryKey(),
-    schoolId: schoolId(),
-    kind: text().notNull(),
-    heldOn: date("held_on", { mode: "string" }).notNull(),
-    /** School-local "HH:MM". */
-    startsAt: text("starts_at").notNull(),
-    ledBy: text("led_by").notNull(),
-    minutes: integer().notNull(),
-    notes: text().notNull(),
-    recordedById: text("recorded_by_id")
-      .$type<PersonId>()
-      .notNull()
-      .references(() => person.id),
-    recordedAt: timestamp("recorded_at", { withTimezone: true, mode: "string" })
-      .notNull()
-      .defaultNow(),
-    /** Set when staff remove a drill recorded by mistake: hidden, with its attendance, until the purge job. */
-    removedAt: timestamp("removed_at", { withTimezone: true, mode: "string" }),
-    removedById: text("removed_by_id")
-      .$type<PersonId>()
-      .references(() => person.id),
-  },
-  (t) => [index().on(t.heldOn), check("drill_minutes", sql`${t.minutes} between 1 and 600`)],
-);
-
-/**
- * A staff member's mark at a drill or training, and their one follow-up action (issue 541). Taking a mark
- * back sets `present` false and keeps the row, so who marked it and the follow-up stay on record.
- */
-export const drillAttendance = pgTable(
-  "drill_attendance",
-  {
-    drillId: text("drill_id")
-      .notNull()
-      .references(() => drill.id),
-    personId: text("person_id")
-      .$type<PersonId>()
-      .notNull()
-      .references(() => person.id),
-    present: boolean().notNull(),
-    /** Empty until they add one. */
-    followUp: text("follow_up").notNull().default(""),
-    markedById: text("marked_by_id")
-      .$type<PersonId>()
-      .notNull()
-      .references(() => person.id),
-    markedAt: timestamp("marked_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
-  },
-  (t) => [primaryKey({ columns: [t.drillId, t.personId] })],
-);
-
-/** A set of curriculum standards the school imported (issue 606). Never deleted, only turned off. */
-export const standardSet = pgTable("standard_set", {
-  id: text().primaryKey(),
-  schoolId: schoolId(),
-  title: text().notNull(),
-  source: text().$type<StandardSet["source"]>().notNull(),
-  /** The CASE document's GUID, which finds the set again on a re-import; null for a spreadsheet. */
-  sourceId: text("source_id").unique(),
-  url: text(),
-  notice: text(),
-  active: boolean().notNull().default(true),
-  importedAt: timestamp("imported_at", { withTimezone: true, mode: "string" }).notNull(),
-});
-
-/** One standard, or a heading above some. A re-import updates it in place or retires it, and never deletes it. */
-export const standard = pgTable(
-  "standard",
-  {
-    id: text().primaryKey(),
-    schoolId: schoolId(),
-    setId: text("set_id")
-      .notNull()
-      .references(() => standardSet.id),
-    /** The permanent ID a re-import matches on. */
-    sourceId: text("source_id").notNull(),
-    code: text(),
-    text: text().notNull(),
-    subject: text(),
-    grades: integer().array().notNull(),
-    type: text(),
-    parentId: text("parent_id").references((): AnyPgColumn => standard.id),
-    position: integer().notNull(),
-    retired: boolean().notNull().default(false),
-  },
-  (t) => [unique().on(t.setId, t.sourceId), index().on(t.parentId)],
 );
 
 /** Where the school sends events (#34). The signing secret is sealed with the auth secret (auth.ts). */
@@ -1542,181 +999,23 @@ export const announcement = pgTable(
       .$type<PersonId>()
       .notNull()
       .references(() => person.id),
-    audience: jsonb().$type<AnnouncementAudience>().notNull(),
+    audience: jsonb().$type<Audience>().notNull(),
     title: text().notNull(),
     body: text().notNull(),
     publishedAt: text("published_at").notNull(),
     editedAt: text("edited_at"),
     urgent: boolean().notNull(),
-    /** Set only on an emergency alert's notice, when it is sent: who it was for (issue 734). */
-    alertTo: text("alert_to").$type<AlertTo>(),
   },
   (t) => [index().on(t.publishedAt)],
 );
-
-/** Links to forms, folders and tools on the staff home page (issue 486). */
-export const staffLink = pgTable(
-  "staff_link",
-  {
-    id: text().primaryKey(),
-    schoolId: schoolId(),
-    title: text().notNull(),
-    url: text().notNull(),
-    note: text(),
-    /** Null for all staff. Deleting the group removes its links, so none falls back to everyone. */
-    groupId: text("group_id").references(() => staffGroup.id, { onDelete: "cascade" }),
-    endsOn: date("ends_on", { mode: "string" }),
-    addedById: text("added_by_id")
-      .$type<PersonId>()
-      .notNull()
-      .references(() => person.id),
-    addedAt: text("added_at").notNull(),
-  },
-  (t) => [index().on(t.endsOn)],
-);
-
-/** Who pinned which link for themself. */
-export const staffLinkPin = pgTable(
-  "staff_link_pin",
-  {
-    linkId: text("link_id")
-      .notNull()
-      .references(() => staffLink.id, { onDelete: "cascade" }),
-    personId: text("person_id")
-      .$type<PersonId>()
-      .notNull()
-      .references(() => person.id, { onDelete: "cascade" }),
-  },
-  (t) => [primaryKey({ columns: [t.personId, t.linkId] })],
-);
-
-/** A staff member opened a staff notice (issue 470), so its sender sees who hasn't. Staff notices only. */
-export const announcementRead = pgTable(
-  "announcement_read",
-  {
-    announcementId: text("announcement_id")
-      .notNull()
-      .references(() => announcement.id, { onDelete: "cascade" }),
-    personId: text("person_id")
-      .$type<PersonId>()
-      .notNull()
-      .references(() => person.id),
-    readAt: text("read_at").notNull(),
-  },
-  (t) => [primaryKey({ columns: [t.announcementId, t.personId] })],
-);
-
-/** A memo part's day or time on the school's clock, linked or typed. */
-export type MemoTiming = { start: string; end: string; allDay: boolean };
-
-/** A day as readers were told it, with who could see it then. Unknown means nobody. */
-export type MemoSeen = MemoTiming & { seenBy?: Audience | undefined };
-
-/** One thing readers were told: who had the part then, and its day. */
-export type MemoTelling = { audience: MemoAudience; when: MemoSeen | null };
-
-/** What a sent memo part's readers were told (issue 859). */
-export type MemoTold = {
-  /** Every telling, oldest first; the last is current. Taking the part out adds none. */
-  had: MemoTelling[];
-  removed?: boolean | undefined;
-  /** Whoever took it out chose not to name it to readers. */
-  hideHeading?: boolean | undefined;
-  /** When a move of its linked event was last told: the part itself wasn't edited. */
-  movedAt?: string | undefined;
-  /** Who had the part before that move, and before its last edit: only to them is it "changed". */
-  movedFor?: MemoAudience | undefined;
-  editedFrom?: MemoAudience | undefined;
-  /** The instant of the last notice about it. */
-  toldAt?: string | undefined;
-  /**
-   * A change not told yet. `since` and `first` are instants: when it last changed, and when it began
-   * to wait. `on` is the school's clock at `first`, which decides whether its day was already over.
-   */
-  next?: { key: string; since: string; first: string; on: string } | undefined;
-};
-
-/** One item of a week's memo (issue 481): its author writes it, a reviewer approves and publishes it. */
-/** What an item was before a checking action or removal, and what takes it back. */
-export type MemoUndo = {
-  token: string;
-  by: PersonId;
-  /** The school's wall-clock time of the action. */
-  at: string;
-  before: {
-    weekOf: string;
-    heading: string;
-    body: string;
-    audience: MemoAudience;
-    when: MemoWhen | null;
-    button: MemoPlace | null;
-    status: MemoStatus;
-    note: string | null;
-    editedAt: string | null;
-    movedFrom: string | null;
-    writerTold: boolean;
-    removedAt: string | null;
-  };
-};
-
-export const memoItem = pgTable(
-  "memo_item",
-  {
-    id: text().primaryKey(),
-    schoolId: schoolId(),
-    /** The Monday of the memo's week. */
-    weekOf: text("week_of").notNull(),
-    authorId: text("author_id")
-      .$type<PersonId>()
-      .notNull()
-      .references(() => person.id),
-    heading: text().notNull(),
-    body: text().notNull(),
-    audience: jsonb().$type<MemoAudience>().notNull(),
-    /** Its day, or the calendar event whose day it shows. */
-    when: jsonb().$type<MemoWhen>(),
-    button: text().$type<MemoPlace>(),
-    status: text().$type<MemoStatus>().notNull(),
-    /** The reviewer's reason for sending it back; cleared once it is approved. */
-    note: text(),
-    createdAt: text("created_at").notNull(),
-    editedAt: text("edited_at"),
-    /** The week it left unsent: a label only. */
-    movedFrom: text("moved_from"),
-    /** Its writer has heard that it needs a change; stops a second notice, and nothing else. */
-    writerTold: boolean("writer_told").notNull().default(false),
-    /** Set while it is taken out; its row stays, so it can be put back and stays on record. */
-    removedAt: text("removed_at"),
-    /** Cleared by any later change, so undoing never overwrites one. */
-    undo: jsonb().$type<MemoUndo>(),
-    /** Once it has gone out: what its readers were last told (memo-changes.ts). */
-    told: jsonb().$type<MemoTold>(),
-  },
-  (t) => [index().on(t.weekOf)],
-);
-
-/** One week's memo going out (issue 858). Its row is the claim that lets it go out only once. */
-export const memoWeek = pgTable("memo_week", {
-  weekOf: text("week_of").primaryKey(),
-  outcome: text().$type<"sent" | "nothing" | "skipped" | "missed">(),
-  /** The school's wall-clock time of the outcome. */
-  at: text(),
-  /** The day-before reminder to the checkers went out. */
-  reminded: boolean().notNull().default(false),
-});
 
 export const messageThread = pgTable("message_thread", {
   id: text().primaryKey(),
   schoolId: schoolId(),
   subject: text().notNull(),
-  /** The child it is about, if any; the first one when it is about several. */
   studentId: text("student_id")
     .$type<PersonId>()
     .references(() => person.id),
-  /** The brothers and sisters it is also about (issue 972). Empty in rows from before that was kept. */
-  otherStudentIds: text("other_student_ids").array().$type<PersonId[]>().notNull().default([]),
-  /** False in rows from before every child was kept: it may be about others in its class too (issue 789). */
-  childrenKnown: boolean("children_known").notNull().default(false),
   sectionId: text("section_id")
     .$type<SectionId>()
     .references(() => section.id),
@@ -1755,323 +1054,6 @@ export const message = pgTable(
   (t) => [index().on(t.threadId, t.sentAt)],
 );
 
-// Staff Hub (ADR 0014). Keep these separate from household membership and from full exports.
-// Times are canonical UTC ISO strings. An increasing sequence orders simultaneous messages.
-export const hubPolicy = pgTable("hub_policy", {
-  schoolId: schoolId().primaryKey(),
-  policy: jsonb().$type<HubPolicy>().notNull(),
-});
-export const hubProfile = pgTable("hub_profile", {
-  personId: personId().primaryKey(),
-  preferences: jsonb().$type<HubPreferences>(),
-  version: integer().notNull().default(0),
-});
-export const hubChannel = pgTable("hub_channel", {
-  id: text().primaryKey(),
-  schoolId: schoolId(),
-  name: text().notNull(),
-  kind: text().$type<"staff" | "group" | "managed" | "open">().notNull(),
-  owner: text()
-    .$type<PersonId>()
-    .references(() => person.id),
-  settings: jsonb().$type<HubChannelSettings>().notNull(),
-  // Admission order in the same sequence as topic creation, including clock ties.
-  // Automatic membership always comes from current core records.
-  joined: jsonb().$type<Record<string, number>>().notNull().default({}),
-});
-// One counter per channel, raised in the transaction of a change, so a post in All Staff
-// writes one row instead of one per colleague. Not a foreign key: "staff" and "group:<id>"
-// channels have no hub_channel row.
-export const hubChannelVersion = pgTable("hub_channel_version", {
-  channelId: text("channel_id").primaryKey(),
-  version: integer().notNull().default(0),
-});
-const staffId = (name: string) =>
-  text(name)
-    .$type<PersonId>()
-    .references(() => person.id);
-const receiptRefs = () =>
-  jsonb("receipts").$type<{ messageId: string; editedAt: string | null }[]>().notNull().default([]);
-export const hubTopic = pgTable(
-  "hub_topic",
-  {
-    id: text().primaryKey(),
-    schoolId: schoolId(),
-    channelId: text("channel_id"),
-    participants: text().array().$type<PersonId[]>().notNull().default([]),
-    directKey: text("direct_key").unique(),
-    title: text().notNull(),
-    // Generated titles follow their source even when earlier messages are merged in.
-    titleSource: text("title_source"),
-    createdBy: staffId("created_by").notNull(),
-    createdAt: text("created_at").notNull(),
-    opened: serial().notNull(),
-    lastSeq: integer("last_seq").notNull().default(0),
-    // The sender of the message at last_seq when it is readable by everyone in the topic
-    // (not removed, not a forward), else null. Lets unread counts skip a message scan.
-    lastSenderId: text("last_sender_id").$type<PersonId>(),
-    lastAt: text("last_at").notNull(),
-    pinned: boolean().notNull().default(false),
-    locked: boolean().notNull().default(false),
-    resolvedAt: text("resolved_at"),
-    resolvedBy: staffId("resolved_by"),
-    summary: text(),
-    receipts: receiptRefs(),
-    closesAt: text("closes_at"),
-    mergedInto: text("merged_into"),
-    related: text().array().notNull().default([]),
-  },
-  (t) => [
-    index().on(t.channelId, t.lastSeq),
-    index().using("gin", t.participants),
-    index().on(t.lastSeq),
-    index("hub_topic_active_pin_seq")
-      .on(t.pinned.desc(), t.lastSeq.desc())
-      .where(sql`${t.mergedInto} is null`),
-    index("hub_topic_active_channel_seq")
-      .on(t.channelId, t.lastSeq.desc())
-      .where(sql`${t.mergedInto} is null`),
-    // Topic search. hub_norm is defined in migration 0054.
-    index("hub_topic_search_trgm")
-      .using(
-        "gin",
-        sql`hub_norm(${t.title} || ' ' || coalesce(${t.summary}, '')) extensions.gin_trgm_ops`,
-      )
-      .where(sql`${t.mergedInto} is null`),
-    check("hub_destination", sql`(${t.channelId} is null) = (cardinality(${t.participants}) > 0)`),
-  ],
-);
-const hubTopicId = () =>
-  text("topic_id")
-    .notNull()
-    .references(() => hubTopic.id);
-/** Decisions are visible only through their current topic. The audit log contains no message text. */
-export const hubResolution = pgTable(
-  "hub_resolution",
-  {
-    id: serial().primaryKey(),
-    topicId: hubTopicId(),
-    resolvedAt: text("resolved_at").notNull(),
-    resolvedBy: staffId("resolved_by"),
-    summary: text(),
-    receipts: receiptRefs(),
-    reopenedBy: staffId("reopened_by").notNull(),
-    reopenedAt: text("reopened_at").notNull(),
-  },
-  (t) => [
-    index().on(t.topicId, t.id),
-    index("hub_resolution_summary_trgm")
-      .using("gin", sql`hub_norm(${t.summary}) extensions.gin_trgm_ops`)
-      .where(sql`${t.summary} is not null`),
-  ],
-);
-export const hubState = pgTable(
-  "hub_state",
-  {
-    personId: personId(),
-    topicId: hubTopicId(),
-    readSeq: integer("read_seq").notNull().default(0),
-    /** "No reply needed": mentions and direct messages up to here no longer wait (issue 748). */
-    doneSeq: integer("done_seq").notNull().default(0),
-    /** Carried by a split or merge (issue 848): a mention waits until a post after `keptAfter`,
-     * a reply until read. */
-    keptSeqs: integer("kept_seqs").array().notNull().default([]),
-    keptAfter: integer("kept_after").notNull().default(0),
-    pinned: boolean().notNull().default(false),
-    muted: boolean().notNull().default(false),
-    following: boolean().notNull().default(false),
-  },
-  (t) => [
-    primaryKey({ columns: [t.personId, t.topicId] }),
-    index().on(t.topicId),
-    index("hub_state_person_pinned")
-      .on(t.personId, t.topicId)
-      .where(sql`${t.pinned}`),
-    index("hub_state_topic_following")
-      .on(t.topicId, t.personId)
-      .where(sql`${t.following}`),
-  ],
-);
-export const hubMessage = pgTable(
-  "hub_message",
-  {
-    seq: serial().primaryKey(),
-    id: text().notNull().unique(),
-    topicId: hubTopicId(),
-    authorId: staffId("author_id").notNull(),
-    senderId: staffId("sender_id").notNull(),
-    clientId: text("client_id").notNull(),
-    body: text().notNull(),
-    sentAt: text("sent_at").notNull(),
-    files: jsonb().$type<HubFile[]>().notNull().default([]),
-    quote: jsonb().$type<HubSend["quote"]>(),
-    // A forward never owns a second copy. Hydrate the original with today's access rules.
-    forwardedFrom: text("forwarded_from"),
-    mentions: text().array().$type<PersonId[]>().notNull().default([]),
-    everyone: boolean().notNull().default(false),
-    pinned: boolean().notNull().default(false),
-    editedAt: text("edited_at"),
-    deleted: boolean().notNull().default(false),
-    held: boolean().notNull().default(false),
-    poll: jsonb().$type<HubPoll & { minimum?: number }>(),
-    closed: boolean().notNull().default(false),
-  },
-  (t) => [
-    unique().on(t.senderId, t.clientId),
-    // Covers unread counts, which need only these columns: an index-only scan per topic.
-    index("hub_message_topic_seq_cov").on(
-      t.topicId,
-      t.seq.desc(),
-      t.senderId,
-      t.deleted,
-      t.forwardedFrom,
-    ),
-    index().on(t.topicId, t.sentAt),
-    index().on(t.authorId, t.seq),
-    index().using("gin", t.mentions),
-    index("hub_message_media")
-      .on(t.seq)
-      .where(sql`jsonb_array_length(${t.files})>0 or ${t.poll} is not null`),
-    index("hub_message_text").using(
-      "gin",
-      sql`to_tsvector('simple', translate(${t.body}, 'أإآٱىيـًٌٍَُِّْ', 'اااايي'))`,
-    ),
-    // Trigram prefilters for search; the functions are defined in migration 0054.
-    index("hub_message_phrase_trgm").using(
-      "gin",
-      sql`hub_phrase_norm(${t.body}) extensions.gin_trgm_ops`,
-    ),
-    index("hub_message_media_trgm")
-      .using("gin", sql`hub_norm(hub_media_text(${t.files}, ${t.poll})) extensions.gin_trgm_ops`)
-      .where(sql`jsonb_array_length(${t.files})>0 or ${t.poll} is not null`),
-  ],
-);
-const hubMessageId = () =>
-  text("message_id")
-    .notNull()
-    .references(() => hubMessage.id);
-export const hubMark = pgTable(
-  "hub_mark",
-  {
-    messageId: hubMessageId(),
-    personId: personId(),
-    reactions: text().array().notNull().default([]),
-    saved: boolean().notNull().default(false),
-    reminder: text(),
-  },
-  (t) => [
-    primaryKey({ columns: [t.messageId, t.personId] }),
-    index().on(t.personId, t.saved),
-    index().on(t.personId, t.reminder),
-  ],
-);
-// No person on an anonymous ballot. Separate participation allows a voter to replace their own.
-export const hubBallot = pgTable(
-  "hub_ballot",
-  {
-    id: text().primaryKey(),
-    messageId: hubMessageId(),
-    choices: integer().array().notNull(),
-  },
-  (t) => [index().on(t.messageId)],
-);
-export const hubVoter = pgTable(
-  "hub_voter",
-  {
-    messageId: hubMessageId(),
-    personId: personId(),
-    ballotId: text("ballot_id")
-      .notNull()
-      .unique()
-      .references(() => hubBallot.id),
-  },
-  (t) => [primaryKey({ columns: [t.messageId, t.personId] })],
-);
-// A derived index. A match conveys no access, including to the uploader. Search always
-// joins back through the live owning record and its visibility checks.
-export const fileText = pgTable(
-  "file_text",
-  { key: text().primaryKey(), content: text(), timeouts: integer().notNull().default(0) },
-  (t) => [
-    index("file_text_search").using("gin", sql`search_norm(${t.content}) extensions.gin_trgm_ops`),
-  ],
-);
-
-export const hubUpload = pgTable("hub_upload", {
-  key: text().primaryKey(),
-  personId: personId(),
-  type: text().notNull(),
-  at: text().notNull(),
-  expiredAt: text("expired_at"),
-  messageId: text("message_id").references(() => hubMessage.id),
-});
-export const hubScheduled = pgTable(
-  "hub_scheduled",
-  {
-    personId: personId(),
-    clientId: text("client_id").notNull(),
-    at: text().notNull(),
-    send: jsonb().$type<HubSend>(),
-    failed: boolean().notNull().default(false),
-  },
-  (t) => [
-    primaryKey({ columns: [t.personId, t.clientId] }),
-    index()
-      .on(t.at)
-      .where(sql`${t.send} is not null and not ${t.failed}`),
-  ],
-);
-export const hubReport = pgTable(
-  "hub_report",
-  {
-    id: text().primaryKey(),
-    messageId: hubMessageId(),
-    reporter: staffId("reporter").notNull(),
-    // Preserve evidence for the assigned case even if someone withdraws a reaction or a forward.
-    evidence: jsonb().$type<{
-      forwardedText: string | null;
-      reactions: { emoji: string; personId: PersonId }[];
-    }>(),
-    reportedAt: text("reported_at").notNull(),
-    reason: text().notNull(),
-    reviewed: boolean().notNull().default(false),
-  },
-  (t) => [index().on(t.messageId), index().on(t.reportedAt, t.id)],
-);
-// Private revision bodies never go in the general audit log, notifications or analytics.
-export const hubRevision = pgTable(
-  "hub_revision",
-  {
-    seq: serial().primaryKey(),
-    messageId: hubMessageId(),
-    body: text().notNull(),
-    at: text().notNull(),
-  },
-  (t) => [index().on(t.messageId)],
-);
-export const hubAudit = pgTable(
-  "hub_audit",
-  {
-    seq: serial().primaryKey(),
-    schoolId: schoolId(),
-    actorId: staffId("actor_id").notNull(),
-    at: text().notNull(),
-    target: text().notNull(),
-    action: text().notNull(),
-    reason: text(),
-  },
-  (t) => [index().on(t.target, t.seq)],
-);
-export const hubAlert = pgTable(
-  "hub_alert",
-  {
-    messageId: hubMessageId(),
-    personId: personId(),
-    kind: text().$type<"mention" | "group" | "reply" | "direct" | "follow">().notNull(),
-  },
-  (t) => [primaryKey({ columns: [t.personId, t.messageId] })],
-);
-
 /** A person's secret calendar feed links, their own and one per class; resetting replaces the token (#36). */
 export const calendarFeed = pgTable(
   "calendar_feed",
@@ -2100,59 +1082,4 @@ export const idempotentRequest = pgTable(
     at: timestamp({ withTimezone: true, mode: "string" }).notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.personId, t.key] }), index().on(t.at)],
-);
-
-/** Surveys (issue 484), anonymous unless `named`. The questions never change once sent: answers are stored by their place. */
-export const survey = pgTable("survey", {
-  id: text().primaryKey(),
-  schoolId: schoolId(),
-  authorId: text("author_id")
-    .$type<PersonId>()
-    .notNull()
-    .references(() => person.id),
-  title: text().notNull(),
-  audience: jsonb().$type<SurveyAudience>().notNull(),
-  questions: jsonb().$type<SurveyQuestion[]>().notNull(),
-  /** The last day to answer, in the school's time zone. */
-  closesOn: date("closes_on", { mode: "string" }).notNull(),
-  closedEarly: boolean("closed_early").notNull().default(false),
-  /** The school's minimum group when sent: changing the rule later can't uncover a closed survey's small groups. */
-  minGroup: integer("min_group").notNull().default(5),
-  /** Answers keep who gave them (issue 594). Set when sent and never changed: people are told before they answer. */
-  named: boolean().notNull().default(false),
-  createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
-});
-
-/** Who was asked and whether they answered: the response rate, and one answer each. Never what they answered. */
-export const surveyInvite = pgTable(
-  "survey_invite",
-  {
-    surveyId: text("survey_id")
-      .notNull()
-      .references(() => survey.id, { onDelete: "cascade" }),
-    personId: personId(),
-    answered: boolean().notNull().default(false),
-  },
-  (t) => [primaryKey({ columns: [t.surveyId, t.personId] }), index().on(t.personId)],
-);
-
-/**
- * One person's answers, with no time or order. In an anonymous survey `personId` stays null, so
- * only a random ID is left and nothing ties a row to an invite (docs/privacy.md, Surveys).
- */
-export const surveyResponse = pgTable(
-  "survey_response",
-  {
-    id: text().primaryKey(),
-    schoolId: schoolId(),
-    surveyId: text("survey_id")
-      .notNull()
-      .references(() => survey.id, { onDelete: "cascade" }),
-    /** Who answered, only when the survey is named (issue 594). */
-    personId: text("person_id")
-      .$type<PersonId>()
-      .references(() => person.id),
-    answers: jsonb().$type<SurveyAnswer[]>().notNull(),
-  },
-  (t) => [index().on(t.surveyId)],
 );

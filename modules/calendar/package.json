@@ -3,10 +3,8 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "sideEffects": false,
   "exports": {
-    ".": "./src/index.ts",
-    "./pages/*": "./src/pages/*"
+    ".": "./src/index.ts"
   },
   "dependencies": {
     "@school-os/contract": "workspace:*",
@@ -16,10 +14,7 @@
   },
   "devDependencies": {
     "@types/react": "^19.3.3",
-    "@types/react-dom": "^19.3.0",
-    "happy-dom": "^21.0.4",
     "i18next": "^27.2.11",
-    "react-dom": "^19.3.1",
     "react-i18next": "^18.0.3"
   },
   "peerDependencies": {

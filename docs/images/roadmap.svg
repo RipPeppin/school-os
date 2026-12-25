@@ -1,34 +1,33 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 236" width="1200" height="236" role="img" aria-labelledby="t d">
   <title id="t">school-os roadmap stages</title>
-  <desc id="d">Six stages from left to right. Planning, done: decisions made in GitHub issues. Alpha, where the project is now: the server, sign-in and admin command line are built, and the owner is testing them on fake data. Pilot: a few teachers and families at one school, and starts when the approval it. Beta: that whole school, then others. 1.0: any school. Later: features schools ask for.</desc>
+  <desc id="d">Six stages from left to right. Planning, done: decisions made in GitHub issues. Alpha, where the project is now: the server, sign-in and admin command line are built, and the owner is testing them on fake data. Pilot: a few teachers and families at one school, and starts when the school approves it. Beta: that whole school, then other schools. 1.0: any school. Later: features schools ask for.</desc>
   <style>
-    .line{stroke:#DDCFC1;stroke-width:4}
-    .past{stroke:#A03D13;stroke-width:4}
-    .dot{fill:#ffffff;stroke:#8B7970;stroke-width:3}
-    .done{fill:#A03D13}
+    .line{stroke:#d0d7de;stroke-width:4}
+    .past{stroke:#0969da;stroke-width:4}
+    .dot{fill:#ffffff;stroke:#8c959f;stroke-width:3}
+    .done{fill:#0969da}
     .tick{fill:none;stroke:#ffffff;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
-    .now{fill:#A03D13}
-    .ring{fill:none;stroke:#A03D13;stroke-width:3;opacity:.35}
-    .h{fill:#242329;font-size:24px;font-weight:700}
-    .hn{fill:#A03D13;font-size:24px;font-weight:800}
+    .now{fill:#0969da}
+    .ring{fill:none;stroke:#0969da;stroke-width:3;opacity:.35}
+    .h{fill:#1f2328;font-size:24px;font-weight:700}
+    .hn{fill:#0969da;font-size:24px;font-weight:800}
     .tag{fill:#ffffff;font-size:13px;font-weight:700;letter-spacing:.06em}
-    .tagbg{fill:#A03D13}
-    .m{fill:#61554F;font-size:19px}
-    .h,.hn,.hubt{font-family:Rubik,"Segoe UI",Arial,sans-serif}
-    text{font-family:Geist,"Segoe UI",Helvetica,Arial,sans-serif}
+    .tagbg{fill:#0969da}
+    .m{fill:#59636e;font-size:19px}
+    text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}
     @media (prefers-color-scheme: dark){
-      .line{stroke:#524B49}
-      .past{stroke:#FFAD56}
-      .dot{fill:#201F23;stroke:#A59790}
-      .done{fill:#FFAD56}
-      .tick{stroke:#201F23}
-      .now{fill:#FFAD56}
-      .ring{stroke:#FFAD56}
-      .h{fill:#FFF8EE}
-      .hn{fill:#FFAD56}
-      .tag{fill:#201F23}
-      .tagbg{fill:#FFAD56}
-      .m{fill:#D1C7C3}
+      .line{stroke:#30363d}
+      .past{stroke:#4493f8}
+      .dot{fill:#0d1117;stroke:#6e7681}
+      .done{fill:#4493f8}
+      .tick{stroke:#0d1117}
+      .now{fill:#4493f8}
+      .ring{stroke:#4493f8}
+      .h{fill:#e6edf3}
+      .hn{fill:#4493f8}
+      .tag{fill:#0d1117}
+      .tagbg{fill:#4493f8}
+      .m{fill:#9198a1}
     }
   </style>
   <!-- 6 columns, 184 px apart, centred at x = 116 + 184n, shifted 24 to centre the row -->
@@ -54,16 +53,16 @@
     <text class="m" x="116" y="208">GitHub issues</text>
 
     <text class="hn" x="300" y="154">Alpha</text>
-    <text class="m" x="300" y="184">The owner</text>
+    <text class="m" x="300" y="184">Built; the owner</text>
     <text class="m" x="300" y="208">is testing it</text>
 
     <text class="h" x="484" y="154">Pilot</text>
-    <text class="m" x="484" y="184">After school</text>
-    <text class="m" x="484" y="208">approval</text>
+    <text class="m" x="484" y="184">Starts when</text>
+    <text class="m" x="484" y="208">the school says yes</text>
 
     <text class="h" x="668" y="154">Beta</text>
-    <text class="m" x="668" y="184">Whole school,</text>
-    <text class="m" x="668" y="208">then others</text>
+    <text class="m" x="668" y="184">The whole school,</text>
+    <text class="m" x="668" y="208">then other schools</text>
 
     <text class="h" x="852" y="154">1.0</text>
     <text class="m" x="852" y="184">Any school</text>

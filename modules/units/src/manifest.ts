@@ -8,22 +8,19 @@ export const manifest = {
   name: "Units",
   roles: ["teacher", "admin", "parent", "student"],
   pages: [
-    { path: "/units" },
-    { path: "/classes/$sectionId/units", helpSlug: "units" },
-    { path: "/classes/$sectionId/syllabus", helpSlug: "units" },
+    { path: "/units", title: "Units" },
+    { path: "/classes/$sectionId/units", title: "Units", helpSlug: "units" },
+    { path: "/classes/$sectionId/syllabus", title: "Syllabus", helpSlug: "units" },
   ],
   nav: [
     {
       to: "/units",
       labelKey: "nav.units",
-      hintKey: "navHint.units",
       icon: BookOpenIcon,
       helpSlug: "units",
       visible: (p) => hasRole(p, "parent") || hasRole(p, "student"),
     },
   ],
-  commands: [],
-  records: { document: "palette.documents" },
   permissions: ["units.read", "units.write"],
   events: { sends: [], receives: [] },
 } as const satisfies ModuleManifest;

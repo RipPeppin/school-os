@@ -1,5 +1,5 @@
 import { hasFullAccess } from "./abilities.ts";
-import { hasRole, type Guardianship, type Person, type PersonId, type School } from "./schemas.ts";
+import { hasRole, type Family, type Person, type PersonId, type School } from "./schemas.ts";
 
 /** The class fields an export needs. */
 export type RosterSection = {
@@ -182,12 +182,7 @@ export type OneRosterOptions = {
  * tool like Clever needs. Never demographics; office and billing staff stay out.
  */
 export function buildOneRoster(
-  db: {
-    school: School;
-    people: Person[];
-    guardianships: Pick<Guardianship, "guardianId" | "studentId">[];
-    sections: RosterSection[];
-  },
+  db: { school: School; people: Person[]; families: Family[]; sections: RosterSection[] },
   options: OneRosterOptions,
 ): Record<string, string> {
   const school = db.school;
@@ -214,9 +209,10 @@ export function buildOneRoster(
   });
   const ids = new Set<string>(people.map((p) => p.id));
   const guardiansOf = (studentId: PersonId) =>
-    db.guardianships
-      .filter((g) => g.studentId === studentId && ids.has(g.guardianId))
-      .map((g) => g.guardianId);
+    db.families
+      .filter((f) => f.studentIds.includes(studentId))
+      .flatMap((f) => f.guardianIds)
+      .filter((g) => ids.has(g));
 
   const courses = new Map<string, { title: string; grades: Set<string>; subject: string }>();
   for (const s of db.sections) {

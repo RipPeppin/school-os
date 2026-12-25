@@ -13,8 +13,6 @@ import {
   EmptyTitle,
 } from "@school-os/ui/components/empty";
 import { isSignedOut } from "../lib/api-client.ts";
-import { crashRef, openFeedback } from "../lib/error-report.ts";
-import { CopyErrorDetails } from "./copy-error-details.tsx";
 
 /**
  * A code file that didn't load: a deploy replaced the files this tab was built against, or the
@@ -31,19 +29,9 @@ export function isChunkLoadError(error: unknown): boolean {
 
 const reload = () => location.reload();
 
-/** Retries what a boundary caught. A failed query would throw its cached error again without the reset. */
-function useRetry(reset: () => void) {
-  const queries = useQueryErrorResetBoundary();
-  return () => {
-    queries.reset();
-    reset();
-  };
-}
-
 /** The whole app failed to load (server down, or a bug): say so and offer a retry. */
 export function AppError({ error, onRetry }: { error: unknown; onRetry: () => void }) {
   const { t, i18n } = useTranslation();
-  const retry = useRetry(onRetry);
   const chunk = isChunkLoadError(error);
   return (
     <main dir={i18n.dir()} className="flex min-h-svh items-center justify-center bg-muted p-4">
@@ -54,10 +42,9 @@ export function AppError({ error, onRetry }: { error: unknown; onRetry: () => vo
         <AlertDescription className="flex flex-col items-start gap-3">
           <p>{t(chunk ? "newVersion.description" : "appError.description")}</p>
           {!chunk && <p className="text-xs">{t(`errors.${errorKind(error)}`)}</p>}
-          <Button variant="outline" onClick={chunk ? reload : retry}>
+          <Button variant="outline" onClick={chunk ? reload : onRetry}>
             {t(chunk ? "newVersion.reload" : "appError.retry")}
           </Button>
-          {!chunk && <CopyErrorDetails errorRef={crashRef(error)} />}
         </AlertDescription>
       </Alert>
     </main>
@@ -81,12 +68,12 @@ export class RootErrorBoundary extends Component<{ children: ReactNode }, { erro
 /** One screen failed inside the shell: the sidebar and the other screens keep working. */
 export function ScreenError({ error, reset }: { error: unknown; reset: () => void }) {
   const { t } = useTranslation();
-  const retry = useRetry(reset);
+  const queries = useQueryErrorResetBoundary();
   // Signed out: the root route shows the sign-in screen instead.
   if (isSignedOut(error)) throw error;
   const chunk = isChunkLoadError(error);
   return (
-    <Empty role="alert" petals={false}>
+    <Empty role="alert">
       <EmptyHeader>
         <EmptyTitle>
           <h1>{t(chunk ? "newVersion.title" : "screenError.title")}</h1>
@@ -95,13 +82,20 @@ export function ScreenError({ error, reset }: { error: unknown; reset: () => voi
           {t(chunk ? "newVersion.description" : "screenError.description")}
         </EmptyDescription>
       </EmptyHeader>
-      <EmptyContent className="flex-row flex-wrap justify-center">
+      <EmptyContent className="flex-row justify-center">
         {chunk ? (
           <Button onClick={reload}>{t("newVersion.reload")}</Button>
         ) : (
           <>
-            <Button onClick={retry}>{t("screenError.retry")}</Button>
-            <ReportButton errorRef={crashRef(error)} />
+            <Button
+              onClick={() => {
+                // A failed query would throw its cached error again without this.
+                queries.reset();
+                reset();
+              }}
+            >
+              {t("screenError.retry")}
+            </Button>
             <Link to="/" className={buttonVariants({ variant: "outline" })}>
               {t("screenError.home")}
             </Link>
@@ -109,17 +103,6 @@ export function ScreenError({ error, reset }: { error: unknown; reset: () => voi
         )}
       </EmptyContent>
     </Empty>
-  );
-}
-
-/** Opens the feedback sheet on "Something broke", with the error's code when there is one. */
-function ReportButton({ errorRef }: { errorRef?: string | undefined }) {
-  const { t } = useTranslation();
-  if (import.meta.env.VITE_DEMO) return null;
-  return (
-    <Button variant="outline" onClick={() => openFeedback({ category: "broken", errorRef })}>
-      {t("feedback.error.report")}
-    </Button>
   );
 }
 
@@ -136,7 +119,6 @@ export function NotFound() {
       </EmptyHeader>
       <EmptyContent>
         <Link to="/">{t("notFound.home")}</Link>
-        <ReportButton />
       </EmptyContent>
     </Empty>
   );

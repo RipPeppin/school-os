@@ -18,7 +18,7 @@ export function Oversee({ threadId }: { threadId: string }) {
   const id = useId();
   const [reason, setReason] = useState("");
   const [tried, setTried] = useState(false);
-  if (oversee.data) return <Conversation thread={oversee.data} reason={oversee.variables.reason} />;
+  if (oversee.data) return <Conversation thread={oversee.data} overseen />;
   const short = reason.trim().length < 3;
 
   return (
@@ -32,7 +32,7 @@ export function Oversee({ threadId }: { threadId: string }) {
       }}
     >
       <BackLink />
-      <h2 className="font-heading font-bold">{t("messages.oversee.title")}</h2>
+      <h2 className="font-heading font-semibold">{t("messages.oversee.title")}</h2>
       <p className="text-sm text-muted-foreground">{t("messages.oversee.explain")}</p>
       <Field data-invalid={(tried && short) || undefined}>
         <FieldLabel htmlFor={id}>{t("messages.oversee.reason")}</FieldLabel>

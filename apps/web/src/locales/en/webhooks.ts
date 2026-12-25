@@ -38,8 +38,7 @@ export const webhooks = {
   allowPrivate: "This address is on the school's own network",
   allowPrivateHelp:
     "Off by default, so a webhook can't reach the school's internal machines. Tick only for a system the school runs itself.",
-  private:
-    "That address is on the school's own network. Tick the box above if you meant it; the server's host must allow it too.",
+  private: "That address is on the school's own network. Tick the box above if you meant it.",
   addButton: "Add address",
   secretTitle: "Copy the signing secret now",
   secretHelp:

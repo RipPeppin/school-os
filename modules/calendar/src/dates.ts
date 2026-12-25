@@ -2,7 +2,7 @@
 export type View = "month" | "week" | "agenda";
 
 /** The agenda shows six weeks: what most people need is "what's next". */
-const AGENDA_DAYS = 42;
+export const AGENDA_DAYS = 42;
 
 const pad = (n: number) => String(n).padStart(2, "0");
 /** A local date as YYYY-MM-DD, the form school dates take. */
@@ -12,7 +12,7 @@ export const isoDate = (d: Date) =>
 // shortcut: reads school time as the browser's time; fine while the school and its families share a zone.
 export const parseLocal = (s: string) => new Date(s.length === 10 ? `${s}T00:00:00` : s);
 
-function startOfDay(d: Date): Date {
+export function startOfDay(d: Date): Date {
   const x = new Date(d);
   x.setHours(0, 0, 0, 0);
   return x;
@@ -61,22 +61,4 @@ export function days(start: Date, end: Date): Date[] {
   const out: Date[] = [];
   for (let d = start; d < end; d = addDays(d, 1)) out.push(d);
   return out;
-}
-
-/**
- * A shared event's form fields as stored wall times (issue 360). No start time means all day; an
- * empty end takes the start's date or time. `null` when it would end before it starts.
- */
-export function eventTimes(f: {
-  allDay: boolean;
-  startDate: string;
-  startTime: string;
-  endDate: string;
-  endTime: string;
-}) {
-  const allDay = f.allDay || !f.startTime;
-  const at = (date: string, time: string) => `${date}T${allDay ? "00:00" : time}:00`;
-  const startsAt = at(f.startDate, f.startTime);
-  const endsAt = at(f.endDate || f.startDate, f.endTime || f.startTime);
-  return endsAt < startsAt ? null : { allDay, startsAt, endsAt };
 }

@@ -1,4 +1,4 @@
-import { isScheduled, type SectionId, mayInClass } from "@school-os/contract";
+import { isScheduled, type SectionId } from "@school-os/contract";
 import { Link } from "@tanstack/react-router";
 import { PlusIcon } from "lucide-react";
 import { useState } from "react";
@@ -10,44 +10,34 @@ import { ListSkeleton } from "@school-os/ui/components/list-skeleton";
 import { PageSection } from "@school-os/ui/components/page";
 import { shortDate } from "@school-os/ui/lib/format";
 
-import { useAssignments, useMe, useSections } from "../hooks.ts";
+import { useAssignments, useMe } from "../hooks.ts";
 import { AssignmentForm } from "./assignment-form.tsx";
 
 /** The class's Assignments tab: newest due date first, with how many students turned each in. */
 export function AssignmentsPage({ sectionId }: { sectionId: SectionId }) {
   const { t } = useTranslation();
   const work = useAssignments(sectionId);
-  const { today, person } = useMe();
-  const section = useSections().data?.find((s) => s.id === sectionId);
-  const edits = !!section && mayInClass(person, section, "changeGrades");
-  const opens = !!section && mayInClass(person, section, "viewWork");
+  const { today } = useMe();
   const [creating, setCreating] = useState(false);
-  if (!work.data)
-    return work.isError ? (
+  if (work.isError)
+    return (
       <div className="flex flex-col items-start gap-2">
         <ErrorText>{t("classes.assignments.loadFailed")}</ErrorText>
         <Button variant="outline" onClick={() => void work.refetch()}>
           {t("appError.retry")}
         </Button>
       </div>
-    ) : (
-      <ListSkeleton rows={6} />
     );
+  if (!work.data) return <ListSkeleton rows={6} />;
   const { assignments, categories, students } = work.data;
   return (
-    <PageSection
-      title={t("classes.tabs.assignments")}
-      className="max-w-3xl"
-      mainAction
-      actions={
-        edits && (
-          <Button onClick={() => setCreating(true)}>
-            <PlusIcon data-icon="inline-start" />
-            {t("work.new")}
-          </Button>
-        )
-      }
-    >
+    <PageSection title={t("classes.tabs.assignments")} className="max-w-3xl">
+      <div className="flex justify-end">
+        <Button onClick={() => setCreating(true)}>
+          <PlusIcon data-icon="inline-start" />
+          {t("work.new")}
+        </Button>
+      </div>
       {creating && (
         <AssignmentForm
           sectionId={sectionId}
@@ -63,22 +53,16 @@ export function AssignmentsPage({ sectionId }: { sectionId: SectionId }) {
           {assignments.map(({ assignment: { lineItem: item }, turnedIn }) => (
             <li key={item.id} className="relative flex flex-wrap items-center gap-x-3 gap-y-1 p-3">
               <WorkKindIcon kind={item.kind} />
-              <span className="flex min-w-0 flex-1 flex-col large-text:min-w-[min(8rem,100%)]">
-                {/* The whole row opens the grading screen, for who may see students' work. */}
-                {opens ? (
-                  <Link
-                    to="/classes/$sectionId/assignments/$assignmentId"
-                    params={{ sectionId, assignmentId: item.id }}
-                    className="font-medium after:absolute after:inset-0 hover:underline"
-                    dir="auto"
-                  >
-                    {item.title}
-                  </Link>
-                ) : (
-                  <span className="font-medium" dir="auto">
-                    {item.title}
-                  </span>
-                )}
+              <span className="flex min-w-0 flex-1 flex-col">
+                {/* The whole row opens the grading screen. */}
+                <Link
+                  to="/classes/$sectionId/assignments/$assignmentId"
+                  params={{ sectionId, assignmentId: item.id }}
+                  className="font-medium after:absolute after:inset-0 hover:underline"
+                  dir="auto"
+                >
+                  {item.title}
+                </Link>
                 <span className="text-sm text-muted-foreground">
                   {t(`work.kind.${item.kind}`)} ·{" "}
                   {t("classes.assignments.due", { date: shortDate(item.dueAt) })} ·{" "}

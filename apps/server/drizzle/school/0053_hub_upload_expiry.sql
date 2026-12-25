@@ -1,1 +1,0 @@
-ALTER TABLE "hub_upload" ADD COLUMN "expired_at" text;

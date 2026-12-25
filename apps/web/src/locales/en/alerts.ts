@@ -2,7 +2,7 @@ export const alerts = {
   homeButton: "Send emergency alert",
   title: "Emergency alert",
   description:
-    "A text message to every family's phone, and an urgent notice at the top of the app. The alert does not call 911 or any emergency service.",
+    "A text message to every family's phone, and an urgent notice at the top of the app.",
   notAllowed: "Only the principal can send emergency alerts.",
   whatHappened: "What happened?",
   template: {
@@ -36,28 +36,6 @@ export const alerts = {
   testSent: "Test sent to your phone.",
   confirmTitle: "Send this alert?",
   confirmReach: "This goes to {{phones}} phones in {{families}} families.",
-  staffSee: "Staff see it in the app too, at the top of Home.",
-  staffDont:
-    "Staff don't see it in the app, except those who may read every notice, such as the office.",
-  notInApp: "The notice in the app wasn't posted",
-  notInAppFamilies: "Families don't see this message in the app.",
-  notInAppStaff:
-    "Families and other staff don't see this message in the app. Tell staff another way.",
-  notSaved: "This report wasn't saved",
-  textsOut: "The texts went out, so don't send the alert again.",
-  textsOutAllClear:
-    "The texts went out. Home may still say today's alert is open, but don't send “All clear” again.",
-  noTexts: "No text was confirmed as sent.",
-  notSavedHelp:
-    "Keep a note of this report: the school's records won't have it, and Home won't show this alert as still open.",
-  notSavedAllClear: "Keep a note of this report: the school's records won't have it.",
-  unsure:
-    "We can't tell whether the alert you started on {{date}} at {{time}} went out. It may still be going out. Check before you send it again: wait a minute, look for the message on Home, and ask a parent whether the text came.",
-  checked: "I've checked, hide this",
-  another: "Another alert still needs checking.",
-  tryNotSent: "This try wasn't sent, but an earlier one may have gone out.",
-  testNotSent: "The test wasn't sent.",
-  testUnsure: "We lost the answer, so we can't tell whether the test went out. Check your phone.",
   segments_one: "{{count}} text per phone",
   segments_other: "{{count}} texts per phone",
   cost: "Costs about {{cost}}",
@@ -69,8 +47,6 @@ export const alerts = {
   sendNow_one: "Send to {{count}} phone",
   sendNow_other: "Send to {{count}} phones",
   sending: "Sending…",
-  stillSending:
-    "The alert is still being sent. This can take a few minutes. Keep this page open for the report.",
   backToEdit: "Back to edit",
   failed: "The alert wasn't sent. Please try again.",
   reportTitle: "Alert sent",

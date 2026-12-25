@@ -1,9 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   branchVerdicts,
-  isEmptied,
   latestPrs,
-  orphanDevDatabases,
   worktreeVerdict,
   type PullRequest,
   type WorktreeFacts,
@@ -70,39 +68,6 @@ describe("worktree pruning", () => {
     expect(result.map((r) => [r.branch.name, r.verdict.kind])).toEqual([
       ["feat/x", "remove"],
       ["feat/y", "keep"],
-    ]);
-  });
-});
-
-describe("an emptied worktree", () => {
-  it("has every tracked file deleted and nothing else", () => {
-    expect(isEmptied([" D a.ts", " D b.ts"], 2)).toBe(true);
-  });
-  it.each([
-    ["a file left", [" D a.ts"], 2],
-    ["a new file", [" D a.ts", " D b.ts", "?? c.ts"], 2],
-    ["an edit", [" D a.ts", " M b.ts"], 2],
-    ["staged deletions", ["D  a.ts", "D  b.ts"], 2],
-    ["no changes", [], 0],
-  ])("is not one with %s", (_, changes, tracked) => {
-    expect(isEmptied(changes, tracked)).toBe(false);
-  });
-});
-
-describe("orphanDevDatabases", () => {
-  it("lists dev databases, and their control databases, whose worktree is gone", () => {
-    const all = [
-      "school_os_dev_aaaaaaaa",
-      "school_os_dev_aaaaaaaa_control",
-      "school_os_dev_bbbbbbbb",
-      "school_os_dev_bbbbbbbb_control",
-      "school_os_dev",
-      "school_os_control",
-      "school_os_e2e",
-    ];
-    expect(orphanDevDatabases(all, new Set(["school_os_dev_aaaaaaaa"]))).toEqual([
-      "school_os_dev_bbbbbbbb",
-      "school_os_dev_bbbbbbbb_control",
     ]);
   });
 });

@@ -2,9 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { ArrowLeftIcon } from "lucide-react";
 import { useId } from "react";
 import { useTranslation } from "react-i18next";
-import { hasRole, type Person, type ThreadWithPeople } from "@school-os/contract";
-import { Checkbox } from "@school-os/ui/components/checkbox";
-import { useTouchKeyboard } from "@school-os/ui/lib/send-keys";
+import type { Person } from "@school-os/contract";
 import { Avatar, AvatarFallback } from "@school-os/ui/components/avatar";
 import {
   Select,
@@ -13,44 +11,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@school-os/ui/components/select";
-
-import { useMe, useSetEnterToSend } from "../hooks.ts";
-
-/** Whether Enter alone sends here: the person's choice, never on a touch keyboard. */
-export function useEnterSends() {
-  const touch = useTouchKeyboard();
-  return useMe().enterToSend && !touch;
-}
-
-/** Under a message box: what Enter does, and the switch for it (issue 747). */
-export function EnterHint({ id }: { id: string }) {
-  const { t } = useTranslation();
-  const { enterToSend } = useMe();
-  const touch = useTouchKeyboard();
-  const save = useSetEnterToSend();
-  const switchId = useId();
-  return (
-    <div className="flex flex-wrap items-center gap-x-3 px-1 text-xs text-muted-foreground">
-      {!touch && (
-        <label htmlFor={switchId} className="flex min-h-6 items-center gap-1.5">
-          <Checkbox
-            id={switchId}
-            checked={enterToSend}
-            onCheckedChange={(on) => save.mutate({ on })}
-          />
-          {t("messages.enterSends")}
-        </label>
-      )}
-      <span id={id}>
-        {touch
-          ? t("messages.enterAddsLine")
-          : enterToSend
-            ? t("messages.newLine")
-            : t("messages.ctrlSends")}
-      </span>
-    </div>
-  );
-}
 
 /** Phones only: back from a conversation or a new message to the list. */
 export function BackLink() {
@@ -81,36 +41,6 @@ export function usePersonName() {
   const { i18n } = useTranslation();
   return (p: Pick<Person, "givenName" | "familyName" | "arabicName">) =>
     i18n.language === "ar" && p.arabicName ? p.arabicName : `${p.givenName} ${p.familyName}`;
-}
-
-/** Several names as one phrase, in the viewer's language. */
-export function useNameList() {
-  const { i18n } = useTranslation();
-  const name = usePersonName();
-  return (people: Parameters<typeof name>[0][]) =>
-    new Intl.ListFormat(i18n.language).format(people.map(name));
-}
-
-/** For staff: what to say beside the name of a parent, such as "Parent · Amal Idris". */
-export function useWriterWords() {
-  const { t } = useTranslation();
-  const name = usePersonName();
-  const me = useMe();
-  const staff = hasRole(me.person, "teacher") || hasRole(me.person, "admin");
-  return ({ about, participants }: ThreadWithPeople, ids: string[]) => {
-    if (!staff) return null;
-    if (about && ids.some((id) => about.guardianIds.some((g) => g === id)))
-      return t("messages.parentOf", { child: name(about) });
-    // A conversation that names no child still says a parent wrote it.
-    const parent = participants.some(
-      (p) =>
-        ids.includes(p.id) &&
-        hasRole(p, "parent") &&
-        !hasRole(p, "teacher") &&
-        !hasRole(p, "admin"),
-    );
-    return parent ? t("messages.parent") : null;
-  };
 }
 
 /** Today: the time. This week: the weekday. Older: the date. */

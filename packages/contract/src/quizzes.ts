@@ -1,7 +1,6 @@
 // Quizzes (issue 194): a quiz is an assignment handed in as "quiz". The questions live here; the
 // score lands on the assignment's result, so posting, the gradebook and the to-do list work unchanged.
 import * as z from "zod";
-import { IsoDateTime } from "./record.ts";
 import { PersonId } from "./schemas.ts";
 
 const prompt = z.string().trim().min(1).max(2000);
@@ -23,10 +22,6 @@ const BLANK = /_{3,}/g;
 export const blankParts = (text: string) => text.split(BLANK);
 const blankCount = (text: string) => blankParts(text).length - 1;
 
-/** How many options a multiple-choice question has, and how many pairs a matching one has. */
-export const QUIZ_OPTIONS = { min: 2, max: 10 };
-export const QUIZ_PAIRS = { min: 2, max: 10 };
-
 export const QuizQuestion = z.discriminatedUnion("kind", [
   /** One right option shows as radio buttons; several as checkboxes, all needed for the points. */
   z.object({
@@ -34,7 +29,7 @@ export const QuizQuestion = z.discriminatedUnion("kind", [
     id,
     prompt,
     points,
-    options: z.array(z.string().trim().min(1).max(500)).min(QUIZ_OPTIONS.min).max(QUIZ_OPTIONS.max),
+    options: z.array(z.string().trim().min(1).max(500)).min(2).max(10),
     correct: z.array(z.number().int().min(0)).min(1),
   }),
   z.object({ kind: z.literal("trueFalse"), id, prompt, points, correct: z.boolean() }),
@@ -63,8 +58,8 @@ export const QuizQuestion = z.discriminatedUnion("kind", [
     points,
     pairs: z
       .array(z.object({ left: item, right: item }))
-      .min(QUIZ_PAIRS.min)
-      .max(QUIZ_PAIRS.max),
+      .min(2)
+      .max(10),
   }),
   /** The prompt marks each blank with ___; each blank lists its accepted answers. */
   z
@@ -115,17 +110,14 @@ export const QuizQuestionForStudent = z.discriminatedUnion("kind", [
 
 /** One answer per question, in question order. Unanswered: an empty pick, null or "". */
 export const QuizAnswer = z.discriminatedUnion("kind", [
-  z.object({
-    kind: z.literal("choice"),
-    picked: z.array(z.number().int().min(0)).max(QUIZ_OPTIONS.max),
-  }),
+  z.object({ kind: z.literal("choice"), picked: z.array(z.number().int().min(0)).max(10) }),
   z.object({ kind: z.literal("trueFalse"), value: z.boolean().nullable() }),
   z.object({ kind: z.literal("short"), text: z.string().max(500) }),
   z.object({ kind: z.literal("number"), value: z.number().nullable() }),
   /** For each left item, the shown right item picked for it, or null. */
   z.object({
     kind: z.literal("matching"),
-    picked: z.array(z.number().int().min(0).nullable()).max(QUIZ_PAIRS.max),
+    picked: z.array(z.number().int().min(0).nullable()).max(10),
   }),
   /** One text per blank, in the prompt's order. */
   z.object({ kind: z.literal("blank"), texts: z.array(z.string().max(200)).max(10) }),
@@ -157,7 +149,10 @@ export const QuizAccommodation = z.object({
   extraMinutes: z.number().int().min(0).max(600),
   extraAttempts: z.number().int().min(0).max(10),
   /** This student's own due date, or null to keep the assignment's. Late marking uses it. */
-  dueAt: IsoDateTime.nullable(),
+  dueAt: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/)
+    .nullable(),
 });
 
 export const QuizDraft = z
@@ -168,8 +163,6 @@ export const QuizDraft = z
     attempts: z.number().int().min(1).max(10),
     ...settings,
     accommodations: z.array(QuizAccommodation).max(500).default([]),
-    /** The version the builder opened with; `""` when there was no quiz yet. */
-    version: z.string().optional(),
   })
   .refine(
     (q) =>
@@ -191,8 +184,6 @@ export const Quiz = z.object({
   oneAtATime: z.boolean(),
   accessCode: z.string().nullable(),
   accommodations: z.array(QuizAccommodation),
-  /** Only for those who may save over it. */
-  version: z.string().optional(),
 });
 
 /** The attempts, time limit and own due date (null: the assignment's) one student gets. */
@@ -269,13 +260,6 @@ export const QuizAttempt = z.object({
   /** Entries left out of `log` past `QUIZ_LOG_LIMIT`; 0 except for the class's staff. */
   logDropped: z.number().int().min(0),
 });
-
-/** The attempt a quiz's score and hand-in time come from: the first with the best score, or the latest until one is marked. */
-export const countedAttempt = <A extends { score: number | null }>(attempts: readonly A[]) =>
-  attempts.reduce<A | undefined>(
-    (best, a) => (a.score !== null && a.score > (best?.score ?? -1) ? a : best),
-    undefined,
-  ) ?? attempts.at(-1);
 
 const normal = (s: string) => s.trim().replace(/\s+/g, " ").toLocaleLowerCase();
 

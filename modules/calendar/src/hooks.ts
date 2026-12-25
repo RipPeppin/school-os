@@ -19,28 +19,21 @@ export function useCalendarSections() {
 export function useCalendarEvents(
   from: string,
   to: string,
-  includeOtherSections = false,
-  /** Undefined means every other teacher's class, so "all" never hits the contract's list cap. */
-  otherSectionIds?: readonly SectionId[],
+  otherSectionGrades: readonly number[] = [],
 ) {
   const api = useApi();
-  const input = includeOtherSections
-    ? {
-        from,
-        to,
-        includeOtherSections: true,
-        ...(otherSectionIds && { otherSectionIds: [...otherSectionIds] }),
-      }
+  const input = otherSectionGrades.length
+    ? { from, to, otherSectionGrades: [...otherSectionGrades] }
     : { from, to };
   return useQuery({
     ...api.calendar.events.queryOptions({ input }),
   });
 }
 
-/** Other teachers' classes, with grade and class names for the calendar scope control. */
-export function useCalendarOtherSections(enabled: boolean) {
+/** Grade levels with other-teacher events the signed-in teacher may choose to show. */
+export function useCalendarOtherGradeLevels(enabled: boolean) {
   const api = useApi();
-  return useQuery({ ...api.calendar.otherSections.queryOptions(), enabled, retry: false });
+  return useQuery({ ...api.calendar.otherGradeLevels.queryOptions(), enabled, retry: false });
 }
 
 export function useAddPersonalEvent() {
@@ -120,22 +113,5 @@ export function useConferenceChange() {
     offer: useMutation(api.conferences.offer.mutationOptions({ onSuccess })),
     book: useMutation(api.conferences.book.mutationOptions({ onSuccess })),
     cancel: useMutation(api.conferences.cancel.mutationOptions({ onSuccess })),
-  };
-}
-
-/** Every class the viewer sees, for choosing who a shared event is for (issue 360). */
-export function useSchoolSections(enabled: boolean) {
-  const api = useApi();
-  return useQuery({ ...api.core.sections.queryOptions({ input: {} }), enabled });
-}
-
-/** Add, change or delete a shared event; each refreshes the calendar (issue 360). */
-export function useSchoolEventChange() {
-  const api = useApi();
-  const queryClient = useQueryClient();
-  const onSuccess = () => queryClient.invalidateQueries({ queryKey: api.calendar.events.key() });
-  return {
-    save: useMutation(api.calendar.saveSchoolEvent.mutationOptions({ onSuccess })),
-    remove: useMutation(api.calendar.deleteSchoolEvent.mutationOptions({ onSuccess })),
   };
 }

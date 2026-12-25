@@ -46,12 +46,10 @@ export function RecordsImport({ kind }: { kind: RecordKind }) {
     guess: Mapping;
   }>();
   // An empty required column is named by its label, not the template's column name.
-  const why = (s: SkippedRow) => {
-    const blank = s.code === "required" && fields.find((f) => f.name === s.detail);
-    return t(`import.problem.${s.code}`, {
-      detail: blank ? t(`import.field.${blank.name}`) : (s.detail ?? ""),
+  const why = (s: SkippedRow) =>
+    t(`import.problem.${s.code}`, {
+      detail: s.code === "required" ? t(`import.field.${s.detail}`) : (s.detail ?? ""),
     });
-  };
 
   const start = (csv: string, name: string, mapping: Mapping) => {
     setToMap(undefined);
@@ -75,8 +73,8 @@ export function RecordsImport({ kind }: { kind: RecordKind }) {
   if (commit.data && file)
     return (
       <div className="flex flex-col gap-4 rounded-xl border bg-card p-6" aria-live="polite">
-        <h2 className="flex items-center gap-2 font-heading text-lg font-bold">
-          <statusIcon.done className="size-5 text-muted-foreground" aria-hidden />
+        <h2 className="flex items-center gap-2 font-heading text-lg font-semibold">
+          <statusIcon.success className="size-5 text-success" aria-hidden />
           {t("import.doneTitle")}
         </h2>
         <ul className="flex flex-col gap-1">
@@ -153,19 +151,9 @@ export function RecordsImport({ kind }: { kind: RecordKind }) {
             </ul>
           </PageSection>
         )}
-        <div className="sticky bottom-[var(--phone-bar,0px)] flex flex-col gap-3 border-t bg-background py-4">
+        <div className="sticky bottom-0 flex flex-col gap-3 border-t bg-background py-4">
           <p className="text-sm text-muted-foreground">{t("import.noMessagesRecords")}</p>
-          {commit.isError && (
-            <ErrorText>
-              {t(
-                errorKind(commit.error) === "forbidden" && kind === "sections"
-                  ? "import.ownClass"
-                  : errorKind(commit.error) === "categoryNotInPeriod"
-                    ? "errors.categoryNotInPeriod"
-                    : "import.failed",
-              )}
-            </ErrorText>
-          )}
+          {commit.isError && <ErrorText>{t("import.failed")}</ErrorText>}
           <div className="flex flex-wrap items-center gap-3">
             <Button
               onClick={() =>

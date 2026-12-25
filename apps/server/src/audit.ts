@@ -6,10 +6,10 @@ import {
   type Person,
   type PersonId,
 } from "@school-os/contract";
-import { and, desc, eq, inArray, ne, or, sql } from "drizzle-orm";
-import { can, closedByOffice, knowsAbsenceReason, knowsNoContact } from "./access.ts";
-import { inBatches, type SchoolDb } from "./db/index.ts";
-import { auditEntry, messageThread } from "./db/school-schema.ts";
+import { and, desc, eq, inArray } from "drizzle-orm";
+import { can } from "./access.ts";
+import type { SchoolDb } from "./db/index.ts";
+import { auditEntry } from "./db/school-schema.ts";
 
 type DistributiveOmit<T, K extends keyof never> = T extends unknown ? Omit<T, K> : never;
 export type NewAuditEntry = DistributiveOmit<AuditEntry, "id" | "at">;
@@ -32,19 +32,19 @@ export function change<T>(
 }
 
 /**
- * Writes entries in one insert. Served procedures use `change`; this is for the admin command line
- * and imports, which write several entries in one transaction. `db` must then be that transaction.
+ * Writes one entry. Served procedures use `change`; this is for the admin command line, which writes
+ * several entries in one transaction. `db` must then be that transaction.
  */
-export async function record(db: Pick<SchoolDb, "insert">, ...entries: NewAuditEntry[]) {
-  const now = Date.now();
-  const rows = entries.map((entry, i) => {
-    const { schoolId, actorId, subjectId, action, ...details } = entry;
-    // A millisecond apart, so the log lists one call's entries in the order they happened.
-    const at = new Date(now + i).toISOString();
-    const full = AuditEntry.parse({ ...entry, id: crypto.randomUUID(), at });
-    return { id: full.id, at: full.at, schoolId, actorId, subjectId, action, details };
+export async function record(db: Pick<SchoolDb, "insert">, entry: NewAuditEntry) {
+  const { schoolId, actorId, subjectId, action, ...details } = entry;
+  const full = AuditEntry.parse({
+    ...entry,
+    id: crypto.randomUUID(),
+    at: new Date().toISOString(),
   });
-  await inBatches(rows, (batch) => db.insert(auditEntry).values(batch));
+  await db
+    .insert(auditEntry)
+    .values({ id: full.id, at: full.at, schoolId, actorId, subjectId, action, details });
 }
 
 /** The newest entries one read returns. */
@@ -62,33 +62,10 @@ export async function read(
 ): Promise<AuditEntry[]> {
   const scope = can.readAudit(viewer);
   if (scope === "none") return [];
-  return newest(db, scope === "all" ? undefined : viewer.id, actions, viewer);
+  return newest(db, scope === "all" ? undefined : viewer.id, actions);
 }
 
-/**
- * SQL: the entries this person may know of (issue 789): "No school contact" only as access.ts allows,
- * no other guardian's reason for the viewer's own child being away (issue 769), and none about opening a conversation it closes to them, whose reason can quote it.
- */
-export const mayKnow = (viewer: AuditViewer) =>
-  and(
-    or(ne(auditEntry.action, "student.noContact"), knowsNoContact(viewer, auditEntry.subjectId)),
-    or(
-      ne(auditEntry.action, "absenceReason.given"),
-      knowsAbsenceReason(viewer.id, auditEntry.actorId, auditEntry.subjectId),
-    ),
-    or(
-      ne(auditEntry.action, "thread.opened"),
-      sql`not exists (select 1 from ${messageThread}
-        where ${messageThread.id} = ${auditEntry.subjectId} and ${closedByOffice(viewer.id)})`,
-    ),
-  );
-
-async function newest(
-  db: SchoolDb,
-  actorId?: PersonId,
-  actions?: readonly AuditEntry["action"][],
-  viewer?: AuditViewer,
-) {
+async function newest(db: SchoolDb, actorId?: PersonId, actions?: readonly AuditEntry["action"][]) {
   const rows = await db
     .select()
     .from(auditEntry)
@@ -96,7 +73,6 @@ async function newest(
       and(
         actorId && eq(auditEntry.actorId, actorId),
         actions ? inArray(auditEntry.action, [...actions]) : undefined,
-        viewer && mayKnow(viewer),
       ),
     )
     .orderBy(desc(auditEntry.at), desc(auditEntry.id))

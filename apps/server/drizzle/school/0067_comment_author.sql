@@ -1,2 +1,0 @@
-ALTER TABLE "result" ADD COLUMN "comment_by" text;--> statement-breakpoint
-ALTER TABLE "result" ADD CONSTRAINT "result_comment_by_person_id_fk" FOREIGN KEY ("comment_by") REFERENCES "public"."person"("id") ON DELETE no action ON UPDATE no action;

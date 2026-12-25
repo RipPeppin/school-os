@@ -2,70 +2,47 @@ import { useId, useRef, useState } from "react";
 import {
   type Category,
   countedScore,
-  dueAtFor,
   type DueDate,
   type GradingRules,
   type LineItem,
   type Person,
   type Result,
-  type Section,
-  workStatus,
 } from "@school-os/contract";
-import { Link } from "@tanstack/react-router";
-import { LockIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@school-os/ui/components/hover-card";
 import { WorkKindIcon } from "@school-os/ui/components/work-kind";
 import { Badge } from "@school-os/ui/components/badge";
 import { toast } from "@school-os/ui/components/toast";
 import { statusIcon } from "@school-os/ui/lib/icons";
-import { cn } from "@school-os/ui/lib/utils";
 import { percent, personName, shortDate } from "@school-os/ui/lib/format";
 
 import { useSetFinalGrade, useSetResult } from "./hooks.ts";
 
 type Book = {
   lineItems: LineItem[];
-  held: string[];
   students: Person[];
   results: Result[];
   averages: Record<string, number | null>;
   overrides: Record<string, number>;
-  section: Pick<Section, "id">;
+  section: { id: string };
   categories: Category[];
   rules: GradingRules;
   dueDates: DueDate[];
-  /** Last day at school, for those listed here who have left (issue 947). */
-  lastDays?: Record<string, string> | undefined;
 };
-
-// The names stay in view while the scores scroll, `--names` wide: 10rem, or what a narrow grid with large
-// text leaves beside one score box (6.25rem and the border). Where that is too little to read a name, they
-// scroll away too. The scroller's `scroll-ps` is as wide, so what gets the focus stops beside the names.
-const scroller =
-  "overflow-x-auto rounded-xl border bg-card [--names:min(10rem,100cqi-6.375rem)] scroll-ps-(--names) @max-[10.5em]:[--names:min(10rem,100cqi)] @max-[10.5em]:scroll-ps-0";
-const nameColumn =
-  "sticky start-0 z-10 bg-card p-3 text-start font-medium @max-[10.5em]:static large-text:max-w-(--names) large-text:min-w-(--names) large-text:px-2 large-text:wrap-anywhere";
 
 /**
  * Students down the side, newest work first across the top, like the
  * spreadsheet teachers already use. Type a score and press Enter: it saves and
- * moves down to the next student. Work waiting to be graded is marked. With `lockedBy`, the ID of the
- * note that says why, every score can be read and none changed (issue 893). Work whose scores families
- * can't see yet says so, with the way to the page that posts them for whoever `mayPost` (issue 918).
+ * moves down to the next student. Work waiting to be graded is marked.
  */
 export function GradebookGrid({
   book,
   today,
   gradingPeriodId,
-  lockedBy,
-  mayPost,
 }: {
   book: Book;
   today: string;
   gradingPeriodId: string;
-  lockedBy?: string | undefined;
-  mayPost: boolean;
 }) {
   const { t } = useTranslation();
   const gridId = useId();
@@ -74,8 +51,6 @@ export function GradebookGrid({
   const byKey = new Map(book.results.map((r) => [`${r.lineItemId}:${r.studentId}`, r]));
   const categoryName = new Map(book.categories.map((c) => [c.id, c.name]));
   const grid = useRef<HTMLTableElement>(null);
-  const afterId = `${gridId}-after`;
-  const anyLeft = book.students.some((s) => book.lastDays?.[s.id]);
 
   /** Focus the cell input below (or above) this one. */
   function move(row: number, col: number, step: 1 | -1) {
@@ -87,130 +62,91 @@ export function GradebookGrid({
   }
 
   return (
-    <div className="@container">
-      {anyLeft && (
-        <p id={afterId} className="mb-2 text-sm text-muted-foreground">
-          {t("classes.gradebook.noScoreAfter")}
-        </p>
-      )}
-      <div className={scroller}>
-        <table ref={grid} className="w-full border-collapse text-sm">
-          <caption className="sr-only">{t("classes.gradebook.caption")}</caption>
-          <thead>
-            <tr className="border-b">
-              <th scope="col" className={cn(nameColumn, "min-w-40")}>
-                {t("classes.gradebook.student")}
+    <div className="overflow-x-auto rounded-xl border bg-card">
+      <table ref={grid} className="w-full border-collapse text-sm">
+        <caption className="sr-only">{t("classes.gradebook.caption")}</caption>
+        <thead>
+          <tr className="border-b">
+            <th
+              scope="col"
+              className="sticky start-0 z-10 min-w-40 bg-card p-3 text-start font-medium"
+            >
+              {t("classes.gradebook.student")}
+            </th>
+            <th scope="col" className="min-w-20 p-3 text-end font-medium">
+              {t("classes.gradebook.average")}
+            </th>
+            <th scope="col" className="min-w-24 p-3 text-end font-medium">
+              {t("classes.gradebook.finalGrade")}
+            </th>
+            {items.map((item) => (
+              <th
+                key={item.id}
+                scope="col"
+                className="min-w-28 p-3 text-start align-bottom font-normal"
+              >
+                <WorkKindIcon kind={item.kind} size="sm" className="mb-1.5" />
+                <span className="line-clamp-2 font-medium" dir="auto">
+                  {item.title}
+                </span>
+                <span className="block text-xs text-muted-foreground">
+                  {shortDate(item.dueAt)} · {categoryName.get(item.categoryId)} ·{" "}
+                  {t("classes.gradebook.outOf", { points: item.pointsPossible })}
+                </span>
               </th>
-              <th scope="col" className="min-w-20 p-3 text-end font-medium">
-                {t("classes.gradebook.average")}
-              </th>
-              <th scope="col" className="min-w-24 p-3 text-end font-medium">
-                {t("classes.gradebook.finalGrade")}
-              </th>
-              {items.map((item) => (
-                <th
-                  key={item.id}
-                  scope="col"
-                  className="min-w-28 p-3 text-start align-bottom font-normal"
-                >
-                  <WorkKindIcon kind={item.kind} size="sm" className="mb-1.5" />
-                  <span className="line-clamp-2 font-medium" dir="auto">
-                    {item.title}
-                  </span>
-                  <span className="block text-xs text-muted-foreground">
-                    {shortDate(item.dueAt)} · {categoryName.get(item.categoryId)} ·{" "}
-                    {t("classes.gradebook.outOf", { points: item.pointsPossible })}
-                  </span>
-                  {book.held.includes(item.id) && (
-                    <>
-                      <Badge variant="secondary" className="mt-1.5">
-                        {t("classes.gradebook.held")}
-                      </Badge>
-                      {mayPost && (
-                        <Link
-                          to="/classes/$sectionId/assignments/$assignmentId"
-                          params={{ sectionId: book.section.id, assignmentId: item.id }}
-                          // Chrome doesn't scroll for a link that is partly in view. A press still lands:
-                          // "nearest" only brings in the rest of the link under the pointer.
-                          onFocus={(e) =>
-                            e.currentTarget.scrollIntoView({ inline: "nearest", block: "nearest" })
-                          }
-                          className="flex min-h-6 w-fit items-center rounded-sm font-medium text-primary underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring max-sm:min-h-11"
-                        >
-                          {t("work.post")}
-                        </Link>
-                      )}
-                    </>
-                  )}
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {book.students.map((student, row) => {
+            const average = book.averages[student.id] ?? null;
+            return (
+              <tr key={student.id} className="border-b last:border-0">
+                <th scope="row" className="sticky start-0 z-10 bg-card p-3 text-start font-medium">
+                  <StudentPreview
+                    student={student}
+                    average={average}
+                    items={items}
+                    rules={book.rules}
+                    dueDates={book.dueDates}
+                    resultOf={(itemId) => byKey.get(`${itemId}:${student.id}`)}
+                  />
                 </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {book.students.map((student, row) => {
-              const average = book.averages[student.id] ?? null;
-              const lastDay = book.lastDays?.[student.id];
-              return (
-                <tr key={student.id} className="border-b last:border-0">
-                  <th scope="row" className={nameColumn}>
-                    <StudentPreview
+                <td id={`${gridId}-average-${student.id}`} className="p-3 text-end tabular-nums">
+                  {average === null ? (
+                    <span className="text-muted-foreground">{t("classes.grades.noneYet")}</span>
+                  ) : (
+                    percent(average)
+                  )}
+                </td>
+                <td className="p-1.5">
+                  <FinalGradeCell
+                    student={student}
+                    sectionId={book.section.id}
+                    gradingPeriodId={gradingPeriodId}
+                    saved={book.overrides[student.id]}
+                    average={average}
+                    averageId={`${gridId}-average-${student.id}`}
+                  />
+                </td>
+                {items.map((item, col) => (
+                  <td key={item.id} className="p-1.5">
+                    <GradeCell
+                      item={item}
                       student={student}
-                      average={average}
-                      items={items}
+                      result={byKey.get(`${item.id}:${student.id}`)}
                       rules={book.rules}
                       dueDates={book.dueDates}
-                      resultOf={(itemId) => byKey.get(`${itemId}:${student.id}`)}
-                    />
-                    {lastDay && (
-                      <span className="block text-xs font-normal text-muted-foreground">
-                        {t("classes.gradebook.lastDay", { date: shortDate(lastDay) })}
-                      </span>
-                    )}
-                  </th>
-                  <td id={`${gridId}-average-${student.id}`} className="p-3 text-end tabular-nums">
-                    {average === null ? (
-                      <span className="text-muted-foreground">{t("classes.grades.noneYet")}</span>
-                    ) : (
-                      percent(average)
-                    )}
-                  </td>
-                  <td className="p-1.5">
-                    <FinalGradeCell
-                      student={student}
-                      sectionId={book.section.id}
-                      gradingPeriodId={gradingPeriodId}
-                      saved={book.overrides[student.id]}
-                      average={average}
-                      averageId={`${gridId}-average-${student.id}`}
-                      lockedBy={lockedBy}
+                      cell={`${row}:${col}`}
+                      onMove={(step) => move(row, col, step)}
                     />
                   </td>
-                  {items.map((item, col) => (
-                    <td key={item.id} className="p-1.5">
-                      <GradeCell
-                        item={item}
-                        student={student}
-                        result={byKey.get(`${item.id}:${student.id}`)}
-                        rules={book.rules}
-                        dueDates={book.dueDates}
-                        cell={`${row}:${col}`}
-                        lockedBy={
-                          lockedBy ??
-                          (lastDay &&
-                          dueAtFor(item, student.id, book.dueDates).slice(0, 10) > lastDay
-                            ? afterId
-                            : undefined)
-                        }
-                        onMove={(step) => move(row, col, step)}
-                      />
-                    </td>
-                  ))}
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
+                ))}
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
     </div>
   );
 }
@@ -226,7 +162,6 @@ function FinalGradeCell({
   saved: savedPercent,
   average,
   averageId,
-  lockedBy,
 }: {
   student: Person;
   sectionId: string;
@@ -235,7 +170,6 @@ function FinalGradeCell({
   average: number | null;
   /** The row's average cell, which stays in view beside this one once a number is typed. */
   averageId: string;
-  lockedBy: string | undefined;
 }) {
   const { t } = useTranslation();
   const saved = savedPercent === undefined ? "" : String(savedPercent);
@@ -248,13 +182,10 @@ function FinalGradeCell({
   // What this cell last sent, so Enter then blur saves once.
   const sent = useRef<string | undefined>(undefined);
   const save = useSetFinalGrade({
-    onError: (kind) => {
+    onError: () => {
       sent.current = undefined;
       setValue(saved);
-      toast.add({
-        title: t(kind === "periodClosed" ? "errors.periodClosed" : "classes.gradebook.notSaved"),
-        type: "error",
-      });
+      toast.add({ title: t("classes.gradebook.notSaved"), type: "error" });
     },
   });
 
@@ -270,35 +201,23 @@ function FinalGradeCell({
   }
 
   return (
-    <div className="relative">
-      <input
-        inputMode="decimal"
-        readOnly={lockedBy !== undefined}
-        aria-label={t("classes.gradebook.finalGradeLabel", { student: personName(student) })}
-        value={value}
-        aria-describedby={lockedBy ? `${averageId} ${lockedBy}` : averageId}
-        placeholder={average === null ? "" : String(average)}
-        onChange={(e) => setValue(e.target.value)}
-        onBlur={commit}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") commit();
-          else if (e.key === "Escape") setValue(saved);
-        }}
-        className="h-9 w-full rounded-md border border-input bg-transparent px-2 text-end tabular-nums outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50 data-[saving=true]:opacity-60"
-        data-saving={save.isPending}
-      />
-      {lockedBy && <Lock />}
-    </div>
+    <input
+      inputMode="decimal"
+      aria-label={t("classes.gradebook.finalGradeLabel", { student: personName(student) })}
+      value={value}
+      aria-describedby={averageId}
+      placeholder={average === null ? "" : String(average)}
+      onChange={(e) => setValue(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") commit();
+        else if (e.key === "Escape") setValue(saved);
+      }}
+      className="h-9 w-full rounded-md border border-input bg-transparent px-2 text-end tabular-nums outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50 data-[saving=true]:opacity-60"
+      data-saving={save.isPending}
+    />
   );
 }
-
-/** On a score that can't change. The note in `lockedBy` says so in words. */
-const Lock = () => (
-  <LockIcon
-    aria-hidden
-    className="pointer-events-none absolute start-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
-  />
-);
 
 function GradeCell({
   item,
@@ -307,7 +226,6 @@ function GradeCell({
   rules,
   dueDates,
   cell,
-  lockedBy,
   onMove,
 }: {
   item: LineItem;
@@ -316,7 +234,6 @@ function GradeCell({
   rules: GradingRules;
   dueDates: DueDate[];
   cell: string;
-  lockedBy: string | undefined;
   onMove: (step: 1 | -1) => void;
 }) {
   const { t } = useTranslation();
@@ -332,30 +249,11 @@ function GradeCell({
   // What this cell last sent. Enter and the arrows commit, then move focus, which blurs and commits
   // again before React re-renders; the ref makes that second commit a no-op.
   const sent = useRef<string | undefined>(undefined);
-  // The cell keeps the typed score while it saves; a refusal puts the saved one back and offers
-  // to send the typed one again.
   const save = useSetResult({
-    onError: (kind, input) => {
+    onError: () => {
       sent.current = undefined;
       setValue(saved);
-      // Sending it again would be refused again.
-      if (kind === "periodClosed") {
-        toast.add({ title: t("errors.periodClosed"), type: "error" });
-        return;
-      }
-      toast.add({
-        title: t("classes.gradebook.notSaved"),
-        type: "error",
-        action: {
-          label: t("queryError.retry"),
-          onAction: () => {
-            const typed = input.score === null ? "" : String(input.score);
-            sent.current = typed;
-            setValue(typed);
-            save.mutate(input);
-          },
-        },
-      });
+      toast.add({ title: t("classes.gradebook.notSaved"), type: "error" });
     },
   });
 
@@ -370,7 +268,7 @@ function GradeCell({
     save.mutate({ lineItemId: item.id, studentId: student.id, score });
   }
 
-  const status = result && workStatus(result);
+  const status = result?.status;
   const waiting = status === "submitted" && value === "";
   // A late penalty or the class's missing score changes what the saved score counts as (issue 204).
   const counted = result ? countedScore(result, item, rules, dueDates) : null;
@@ -379,7 +277,6 @@ function GradeCell({
     (status === "missing" || waiting) && `${cell}-status`,
     countsAs !== null && `${cell}-counts`,
     result?.imported && `${cell}-source`,
-    lockedBy,
   ].filter(Boolean);
   // Where an imported score came from, and the score it brought if a teacher has changed it (#22).
   const source =
@@ -397,7 +294,6 @@ function GradeCell({
       <input
         data-cell={cell}
         inputMode="decimal"
-        readOnly={lockedBy !== undefined}
         aria-label={label}
         aria-describedby={describedBy.length ? describedBy.join(" ") : undefined}
         title={source || undefined}
@@ -424,7 +320,7 @@ function GradeCell({
             setValue(saved);
           }
         }}
-        className="h-9 w-full rounded-md border border-transparent bg-transparent px-2 text-end tabular-nums outline-none placeholder:text-muted-foreground hover:border-input data-[missing=true]:placeholder:text-destructive focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50 data-[saving=true]:opacity-60 data-[waiting=true]:bg-muted"
+        className="h-9 w-full rounded-md border border-transparent bg-transparent px-2 text-end tabular-nums outline-none placeholder:text-muted-foreground hover:border-input data-[missing=true]:placeholder:text-destructive focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50 data-[saving=true]:opacity-60 data-[waiting=true]:bg-info/10"
         data-missing={status === "missing"}
         data-waiting={waiting}
         data-saving={save.isPending}
@@ -448,11 +344,8 @@ function GradeCell({
       {(waiting || (status === "excused" && !value)) && (
         <statusIcon.info
           aria-hidden
-          className="pointer-events-none absolute start-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
+          className="pointer-events-none absolute start-2 top-1/2 size-3.5 -translate-y-1/2 text-info"
         />
-      )}
-      {lockedBy && !waiting && !(!value && (status === "missing" || status === "excused")) && (
-        <Lock />
       )}
       {countsAs !== null && (
         <span
@@ -508,7 +401,7 @@ function StudentPreview({
       <HoverCardContent align="start" side="right" className="w-72 p-0 font-normal">
         <div className="flex items-baseline justify-between gap-3 border-b p-3">
           <span className="truncate font-medium">{personName(student)}</span>
-          <span className="shrink-0 text-lg font-semibold tabular-nums">
+          <span className="shrink-0 font-heading text-lg font-semibold tabular-nums">
             {average === null ? "–" : percent(average)}
           </span>
         </div>

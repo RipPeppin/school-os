@@ -40,7 +40,7 @@ export function TodoList({
   if (all.length === 0) {
     return (
       <p className="flex items-center gap-2 rounded-xl border border-dashed p-4 text-sm text-muted-foreground">
-        <statusIcon.done className="size-4 text-muted-foreground" aria-hidden />
+        <statusIcon.success className="size-4 text-success" aria-hidden />
         {t("todo.allDone")}
       </p>
     );
@@ -67,20 +67,18 @@ export function TodoList({
                   </>
                 )}
               </TimelineTitle>
-              <ul className="@container flex flex-col divide-y overflow-hidden rounded-xl border bg-card text-base">
+              <ul className="flex flex-col divide-y overflow-hidden rounded-xl border bg-card text-base">
                 {g.items.map((item) => (
                   <li key={item.lineItem.id}>
                     <Link
                       to="/work/$assignmentId"
                       params={{ assignmentId: item.lineItem.id }}
                       search={{ student: studentId }}
-                      className="flex items-center gap-3 p-3 outline-none large-text:@max-[12em]:flex-wrap hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+                      className="flex items-center gap-3 p-3 outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
                     >
                       <WorkKindIcon kind={item.lineItem.kind} />
-                      <div className="flex min-w-0 flex-1 flex-col large-text:break-words large-text:@max-[12em]:basis-full">
-                        <span className="truncate font-medium large-text:@max-[12em]:whitespace-normal">
-                          {item.lineItem.title}
-                        </span>
+                      <div className="flex min-w-0 flex-1 flex-col">
+                        <span className="truncate font-medium">{item.lineItem.title}</span>
                         <span className="text-sm text-muted-foreground">
                           {t(`work.kind.${item.lineItem.kind}`)} · {item.section.courseName}
                           {/* Missing work spans many days, so say how late each one is. */}
@@ -88,7 +86,7 @@ export function TodoList({
                         </span>
                       </div>
                       <ChevronRightIcon
-                        className="size-4 shrink-0 text-muted-foreground large-text:@max-[12em]:hidden rtl:rotate-180"
+                        className="size-4 shrink-0 text-muted-foreground rtl:rotate-180"
                         aria-hidden
                       />
                     </Link>

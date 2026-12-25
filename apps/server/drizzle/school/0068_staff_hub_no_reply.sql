@@ -1,1 +1,0 @@
-ALTER TABLE "hub_state" ADD COLUMN "done_seq" integer DEFAULT 0 NOT NULL;

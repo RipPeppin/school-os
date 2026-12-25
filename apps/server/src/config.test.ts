@@ -55,9 +55,6 @@ describe("server config", () => {
     ]);
     expect(problems({ ...ready, TWILIO_ACCOUNT_SID: "s", TWILIO_FROM: "+1" })).toHaveLength(1);
     expect(problems({ ...ready, AWS_ACCESS_KEY_ID: "k" })).toHaveLength(1);
-    expect(problems({ ...ready, RESTIC_REPOSITORY: "s3:https://s3.test/b" })).toEqual([
-      "Set RESTIC_REPOSITORY, RESTIC_PASSWORD together, or none of them.",
-    ]);
     expect(problems({ ...ready, S3_ENDPOINT: "https://s3.test" })).toEqual([
       "Set S3_BUCKET with S3_ENDPOINT.",
     ]);

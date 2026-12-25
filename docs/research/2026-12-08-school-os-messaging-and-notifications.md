@@ -1,7 +1,5 @@
 # school-os: messages and notifications, build or embed
 
-> Historical proposal. #27 selected built-in notifications. [ADR 0014](../adr/0014-communications.md) supersedes the separate Zulip assumption. Oversight requires permission, a reason and an audit entry.
-
 ## Not verified
 
 - Which Novu features sit under its enterprise license rather than MIT.

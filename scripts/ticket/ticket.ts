@@ -8,7 +8,7 @@ import * as z from "zod";
 
 export const LEASE_HOURS = 4;
 export const CLAIMED_LABEL = "agent:claimed";
-const READY_LABEL = "ready-for-agent";
+export const READY_LABEL = "ready-for-agent";
 const LEASE_MS = LEASE_HOURS * 60 * 60 * 1000;
 const MARKER = /<!-- school-os:claim (\{.*\}) -->/s;
 
@@ -65,12 +65,12 @@ export type Lease = {
   pr: string | null;
   commentId: number;
 };
-type LeaseState =
+export type LeaseState =
   | { kind: "none" }
   | { kind: "live"; lease: Lease }
   | { kind: "expired"; lease: Lease };
 
-function eventComment(event: LeaseEvent): string {
+export function eventComment(event: LeaseEvent): string {
   return `<!-- school-os:claim ${JSON.stringify(event)} -->\n${summary(event)}`;
 }
 
@@ -107,7 +107,7 @@ function parseEvent(body: string): LeaseEvent | null {
 const plus = (iso: string, ms: number) => new Date(Date.parse(iso) + ms).toISOString();
 
 /** Folds an issue's claim trail into its lease as of `at`. A lease whose PR is still open never expires. */
-function leaseState(
+export function leaseState(
   issue: number,
   comments: Comment[],
   openPrs: ReadonlySet<string>,
@@ -153,7 +153,7 @@ function leaseState(
 }
 
 /** Issue numbers a pull request body closes (`Closes #12`, `fixes #3`, ...). */
-function linkedIssues(body: string): number[] {
+export function linkedIssues(body: string): number[] {
   return [...body.matchAll(/\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+#(\d+)\b/gi)].map((m) =>
     Number(m[1]),
   );

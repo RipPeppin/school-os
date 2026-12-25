@@ -249,7 +249,7 @@
         <ul>
           <li><b>TypeScript server</b>: Hono, oRPC with Zod, Drizzle, pg-boss jobs and Better Auth sign-in. Every procedure has a contract test on its full response. <a class="adr" href="../adr/0010-typescript-backend.md">ADR 0010</a> · #68</li>
           <li><b>One PostgreSQL database per school</b>, found through a control database. <a class="adr" href="../adr/0004-one-database-per-school.md">ADR 0004</a> · #63</li>
-          <li><b>Small core</b> (sign-in, people, classes, roles, notifications, audit log). <b>Everything else is a module</b> that never writes to another module's tables. <a class="adr" href="../adr/0005-small-core-everything-else-a-module.md">ADR 0005</a> · #63</li>
+          <li><b>Small core</b> (sign-in, people, classes, roles, notifications, audit log). <b>Everything else is a module</b> that never reads another module's tables. <a class="adr" href="../adr/0005-small-core-everything-else-a-module.md">ADR 0005</a> · #63</li>
           <li><b>One Docker image and an admin command line</b>: <code>install</code>, <code>doctor</code>, <code>backup</code>, <code>restore</code>, <code>upgrade</code>, <code>export</code>, each with <code>--json</code>. <a class="adr" href="../adr/0008-install-and-admin-command-line.md">ADR 0008</a> · #63</li>
         </ul>
       </div>

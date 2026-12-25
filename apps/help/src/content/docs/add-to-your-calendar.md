@@ -2,18 +2,14 @@
 title: "How do I put school dates in my calendar?"
 ---
 
-Add your school calendar feed to Google, Apple or Outlook calendar.
+Open **Calendar**. Switch between **Month**, **Week** and **Agenda**, and choose which calendars to show.
 
-1. Open **Calendar** in the menu.
-2. Open **Your calendar feed** and copy the link.
-3. In your calendar app, choose **Add calendar from URL**.
-4. Paste the link.
+To add your own reminder, tap **Add personal event**. Only you see personal events.
 
-Your calendar app then updates by itself when the school changes a date.
+To see school dates in Google, Apple or Outlook calendar:
 
-Keep this link private. If you shared it by mistake, reset it. The old link then stops working.
+1. Open **Your calendar feed** and copy the link.
+2. In your calendar app, choose **Add calendar from URL** and paste the link.
+3. Your calendar app updates by itself when the school changes a date.
 
-## See and add dates in school-os
-
-- To change the view, choose **Month**, **Week** or **Agenda**. Choose which calendars to show.
-- To add your own reminder, tap **Add personal event**. Only you see personal events.
+Keep this link private. If you shared it by mistake, reset it. The old link stops working.

@@ -1,6 +1,6 @@
 // No PostgreSQL needed: pools connect only on their first query.
-import { afterAll, describe, expect, it, onTestFinished, vi } from "vitest";
-import { closeAll, MAX_SCHOOL_POOLS, openSchoolPools, POOL_LIMITS, schoolDb } from "./index.ts";
+import { afterAll, describe, expect, it } from "vitest";
+import { closeAll, MAX_SCHOOL_POOLS, openSchoolPools, schoolDb } from "./index.ts";
 
 describe("school database pools", () => {
   afterAll(() => closeAll());
@@ -17,18 +17,7 @@ describe("school database pools", () => {
     expect(schoolDb(url(0))).toBe(first);
     const reopened = schoolDb(url(1));
     expect(reopened).not.toBe(second);
-    expect(second.$client.options.max).toBe(POOL_LIMITS.max);
-  });
-
-  it("keeps an evicted pool open for the five minutes an emergency alert may take", async () => {
-    vi.useFakeTimers();
-    onTestFinished(() => void vi.useRealTimers());
-    const evicted = schoolDb("postgres://localhost:5432/sending");
-    for (let n = 0; n < MAX_SCHOOL_POOLS; n++) schoolDb(`postgres://localhost:5432/busy_${n}`);
-    await vi.advanceTimersByTimeAsync(5 * 60_000);
-    expect(evicted.$client.ending).toBe(false);
-    await vi.advanceTimersByTimeAsync(60_000);
-    expect(evicted.$client.ending).toBe(true);
+    expect(second.$client.options.max).toBe(4);
   });
 
   it("closes every pool, evicted ones included", async () => {

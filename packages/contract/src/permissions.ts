@@ -1,7 +1,7 @@
 import type { ProcedurePath } from "./index.ts";
 import { hasFullAccess, holds } from "./abilities.ts";
 import { hasRole, type Person, type Role } from "./schemas.ts";
-import type { GroupMembers, StaffRole } from "./staff-roles.ts";
+import type { StaffRole } from "./staff-roles.ts";
 
 // The rules for changing what staff may do (#26, issue 380), used by the server.
 
@@ -25,30 +25,6 @@ export const mayManageRole = (
 /** Nobody but full access changes what they themselves may do. */
 export const mayChangeAccessOf = (actor: Who, personId: string) =>
   hasFullAccess(actor) || (holds(actor, "manageRoles") && actor.id !== personId);
-
-/**
- * May this person make a group like this, or change it from this? Someone who only manages roles
- * can't touch a group they are in, nor one with a role they may not give.
- */
-export const mayManageGroup = (
-  actor: Who,
-  roles: readonly (Pick<StaffRole, "full" | "abilities"> & { id: string })[],
-  memberIds: ReadonlySet<string>,
-) =>
-  hasFullAccess(actor) ||
-  (holds(actor, "manageRoles") &&
-    !memberIds.has(actor.id) &&
-    roles.every((r) => mayManageRole(actor, r)));
-
-/**
- * May a group like this have this role? Full access goes to people one by one, so the school always
- * knows who has it. Managing roles needs a group filled by hand: whoever imports classes could
- * otherwise put themselves in it.
- */
-export const groupMayHave = (
-  members: Pick<GroupMembers, "kind">,
-  role: Pick<StaffRole, "full" | "abilities">,
-) => !role.full && (members.kind === "people" || !role.abilities.includes("manageRoles"));
 
 /** Who the principal can give or take the teacher role from: teachers, and staff an import added with no role yet (issue 284). */
 export const mayHoldTeacherRole = (person: Pick<Person, "roles">) =>

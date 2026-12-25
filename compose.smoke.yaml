@@ -3,17 +3,8 @@
 services:
   app:
     environment:
-      <<: &storage
-        RESTIC_REPOSITORY: s3:http://storage:7070/copies
-        RESTIC_PASSWORD: smoke-only-0123456789
-        BACKUP_ACCESS_KEY_ID: server
-        BACKUP_SECRET_ACCESS_KEY: server-secret
       SMTP_URL: smtp://mailpit:1025
       MAIL_FROM: school-os <no-reply@localhost>
-    networks: [default, offsite]
-  backup:
-    environment: *storage
-    networks: [default, offsite]
   caddy:
     ports: !override
       - "127.0.0.1:${SMOKE_PORT:-18443}:443"
@@ -21,8 +12,3 @@ services:
     image: axllent/mailpit:v1.21.8
     ports:
       - "127.0.0.1:${SMOKE_MAIL_PORT:-18025}:8025"
-# Where scripts/smoke.sh runs its off-server storage, which outlives the lost server.
-networks:
-  offsite:
-    name: ${SMOKE_OFFSITE:?set by scripts/smoke.sh}
-    external: true

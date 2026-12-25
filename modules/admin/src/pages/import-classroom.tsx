@@ -111,8 +111,8 @@ export function ClassroomImport({ initialSection }: { initialSection?: string | 
     if (done)
       return (
         <div className="flex flex-col gap-4 rounded-xl border bg-card p-6">
-          <h2 className="flex items-center gap-2 font-heading text-lg font-bold">
-            <statusIcon.done className="size-5 text-muted-foreground" aria-hidden />
+          <h2 className="flex items-center gap-2 font-heading text-lg font-semibold">
+            <statusIcon.success className="size-5 text-success" aria-hidden />
             {t("import.doneTitle")}
           </h2>
           <ul className="flex flex-col gap-1">
@@ -197,22 +197,14 @@ export function ClassroomImport({ initialSection }: { initialSection?: string | 
                 </ul>
               </PageSection>
             )}
-            <div className="sticky bottom-[var(--phone-bar,0px)] flex flex-col gap-3 border-t bg-background py-4">
+            <div className="sticky bottom-0 flex flex-col gap-3 border-t bg-background py-4">
               <p className="text-sm text-muted-foreground">{t("import.classroom.noMessages")}</p>
               {plan.undecided > 0 && (
                 <p className="text-sm">
                   {t("import.classroom.undecided", { count: plan.undecided })}
                 </p>
               )}
-              {commit.isError && (
-                <ErrorText>
-                  {t(
-                    errorKind(commit.error) === "categoryNotInPeriod"
-                      ? "errors.categoryNotInPeriod"
-                      : "import.failed",
-                  )}
-                </ErrorText>
-              )}
+              {commit.isError && <ErrorText>{t("import.failed")}</ErrorText>}
               <div>
                 <Button
                   disabled={

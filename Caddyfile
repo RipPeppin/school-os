@@ -1,4 +1,4 @@
-# HTTPS for every school host name (SCHOOL_HOSTNAMES, with ", " between them). Caddy gets and renews
+# HTTPS for every school host name (comma-separated in SCHOOL_HOSTNAMES). Caddy gets and renews
 # certificates itself; the host names' DNS must point at this server and ports 80 and 443 be open.
 {$SCHOOL_HOSTNAMES} {
 	encode zstd gzip

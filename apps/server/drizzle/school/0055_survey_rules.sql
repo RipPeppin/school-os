@@ -1,2 +1,0 @@
-ALTER TABLE "school" ADD COLUMN "survey_rules" jsonb DEFAULT '{"youngestGrade":null,"minGroup":5}'::jsonb NOT NULL;--> statement-breakpoint
-ALTER TABLE "survey" ADD COLUMN "min_group" integer DEFAULT 5 NOT NULL;

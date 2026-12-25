@@ -1,7 +1,6 @@
 name: CI
 
 on:
-  workflow_dispatch:
   pull_request:
   push:
     branches: [main]
@@ -14,25 +13,22 @@ concurrency:
   group: ci-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-# A hang (a stalled download) fails at a job's timeout-minutes, not after GitHub's six hours (issue 900).
 jobs:
-  # The required check: passes only when the test, browser and site jobs passed, so they can run side by side.
+  # The required check: passes only when the test and browser jobs passed, so they can run side by side.
   # The image job stays outside it, as before this split.
   check:
     if: always()
-    needs: [test, e2e, e2e-server, screens, site, demo]
+    needs: [test, e2e, e2e-server]
     runs-on: ubuntu-latest
-    timeout-minutes: 5
     steps:
       - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped')
         run: exit 1
 
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
     services:
       postgres:
-        image: postgres:19.0-alpine@sha256:6b82e2d3451fb17269ec8993e3aaad8e02f8d729c8c207a0a3cb83a3e938b6b8
+        image: postgres:18-alpine
         env:
           POSTGRES_PASSWORD: postgres
           # The server suites connect here to create their own databases, in any order.
@@ -50,14 +46,7 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      # Keep both sets of metrics in the log as well as the run summary. Vitest
-      # can hide successful test output, and a missing suite must fail this job.
-      - name: Check and report search quality
-        run: |
-          pnpm check
-          grep '^{"questions":' "$GITHUB_STEP_SUMMARY"
-          grep '^School search {' "$GITHUB_STEP_SUMMARY"
-          grep '^Concurrent school search ' "$GITHUB_STEP_SUMMARY"
+      - run: pnpm check
       # Drift guards (#225): migration journals and pending migrations, the OpenAPI export, the help site's types.
       - run: pnpm check:db
       - run: pnpm openapi
@@ -68,14 +57,13 @@ jobs:
   # PostgreSQL seeded with the fake school (apps/web/playwright.config.ts).
   e2e:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         shard: [1, 2]
     services:
       postgres:
-        image: postgres:19.0-alpine@sha256:6b82e2d3451fb17269ec8993e3aaad8e02f8d729c8c207a0a3cb83a3e938b6b8
+        image: postgres:18-alpine
         env:
           POSTGRES_PASSWORD: postgres
           POSTGRES_DB: school_os_control
@@ -124,10 +112,9 @@ jobs:
   # files, feeds, sign-out.
   e2e-server:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
     services:
       postgres:
-        image: postgres:19.0-alpine@sha256:6b82e2d3451fb17269ec8993e3aaad8e02f8d729c8c207a0a3cb83a3e938b6b8
+        image: postgres:18-alpine
         env:
           POSTGRES_PASSWORD: postgres
           POSTGRES_DB: school_os_control
@@ -156,127 +143,9 @@ jobs:
         run: pnpm --filter @school-os/web exec playwright install-deps chromium
       - run: pnpm check:e2e:server
 
-  # Every route in docs/agents/feature-map.md as each allowed and blocked person (issue 426): fails on a
-  # crash, a 5xx, the wrong person signed in, or a page with nothing below its header.
-  screens:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    services:
-      postgres:
-        image: postgres:19.0-alpine@sha256:6b82e2d3451fb17269ec8993e3aaad8e02f8d729c8c207a0a3cb83a3e938b6b8
-        env:
-          POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: school_os_control
-        ports: ["5432:5432"]
-        options: --health-cmd pg_isready --health-interval 2s --health-timeout 5s --health-retries 15
-    env:
-      CONTROL_DATABASE_URL: postgres://postgres:postgres@localhost:5432/school_os_control
-    steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - id: playwright
-        run: echo "version=$(pnpm --filter @school-os/web exec playwright --version)" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v6
-        id: browsers
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
-      - if: steps.browsers.outputs.cache-hit != 'true'
-        run: pnpm --filter @school-os/web exec playwright install --with-deps --only-shell chromium
-      - if: steps.browsers.outputs.cache-hit == 'true'
-        run: pnpm --filter @school-os/web exec playwright install-deps chromium
-      - run: pnpm verify:screen --all
-
-  # The website's accessibility check (apps/site/e2e): every built page in light and dark at four widths, WCAG
-  # 2.2 A/AA by axe-core, no sideways scroll. Runs its steps only when apps/site or packages/ui changed, so it
-  # can stay in the required `check` without a paths filter (which would leave it pending).
-  site:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          # A pull request checks out its merge commit: parent 1 is the base, so HEAD^1..HEAD is the change.
-          fetch-depth: 2
-      - id: changes
-        run: |
-          if [ "${{ github.event_name }}" != pull_request ] || git diff --name-only HEAD^1 HEAD | grep -qE '^(apps/site|packages/ui)/'; then
-            echo "site=true" >> "$GITHUB_OUTPUT"
-          fi
-      - if: steps.changes.outputs.site == 'true'
-        uses: pnpm/action-setup@v6
-      - if: steps.changes.outputs.site == 'true'
-        uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: pnpm
-      - if: steps.changes.outputs.site == 'true'
-        run: pnpm install --frozen-lockfile
-      - if: steps.changes.outputs.site == 'true'
-        id: playwright
-        run: echo "version=$(pnpm --filter @school-os/site exec playwright --version)" >> "$GITHUB_OUTPUT"
-      # The same browser cache as the e2e jobs: apps/site pins the same Playwright as apps/web.
-      - if: steps.changes.outputs.site == 'true'
-        uses: actions/cache@v6
-        id: browsers
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
-      - if: steps.changes.outputs.site == 'true' && steps.browsers.outputs.cache-hit != 'true'
-        run: pnpm --filter @school-os/site exec playwright install --with-deps --only-shell chromium
-      - if: steps.changes.outputs.site == 'true' && steps.browsers.outputs.cache-hit == 'true'
-        run: pnpm --filter @school-os/site exec playwright install-deps chromium
-      - if: steps.changes.outputs.site == 'true'
-        run: pnpm --filter @school-os/site test
-
-  # The public demo (apps/demo): the whole app and server in the browser, in Chromium, Firefox and WebKit,
-  # and every feature-map route in Chromium. Always runs, because any app, server or module change is in it.
-  demo:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3]
-    steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - id: playwright
-        run: echo "version=$(pnpm --filter @school-os/demo exec playwright --version)" >> "$GITHUB_OUTPUT"
-      # Its own cache: the other jobs' holds only Chromium.
-      - uses: actions/cache@v6
-        id: browsers
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-demo-${{ runner.os }}-${{ steps.playwright.outputs.version }}
-      - if: steps.browsers.outputs.cache-hit != 'true'
-        run: pnpm --filter @school-os/demo exec playwright install --with-deps chromium-headless-shell firefox webkit
-      - if: steps.browsers.outputs.cache-hit == 'true'
-        run: pnpm --filter @school-os/demo exec playwright install-deps chromium firefox webkit
-      - run: pnpm --filter @school-os/demo build
-      - run: pnpm --filter @school-os/demo exec playwright test --shard ${{ matrix.shard }}/3
-      # Traces of failed tests; the school is fake, so they hold no real data.
-      - if: failure()
-        uses: actions/upload-artifact@v7
-        with:
-          name: demo-test-results-${{ matrix.shard }}
-          path: apps/demo/test-results
-          retention-days: 7
-
   # Builds the Docker image and checks a full install end to end (docs/deploy.md).
   image:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
       - uses: docker/setup-buildx-action@v4

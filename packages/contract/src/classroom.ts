@@ -3,8 +3,7 @@
 // development and tests) and plans the run here, so both servers import the same way. A run only
 // writes `RecordOp`s, the same ones the CSV grades import uses.
 import * as z from "zod";
-import { periodClosed } from "./grading.ts";
-import { type ImportProblem, normalizeEmail } from "./import.ts";
+import { normalizeEmail } from "./import.ts";
 import {
   gradeWindow,
   keptScore,
@@ -131,8 +130,7 @@ export function planClassroom(
   const refOf = (kind: "person" | "lineItem", sourceId: string) =>
     state.refs.find((r) => r.kind === kind && r.source === "classroom" && r.sourceId === sourceId)
       ?.recordId;
-  const skip = (code: ImportProblem, detail: string) =>
-    plan.rowsSkipped.push({ line: 0, code, detail });
+  const skip = (code: string, detail: string) => plan.rowsSkipped.push({ line: 0, code, detail });
   const change = (c: Omit<RecordsPlan["changes"][number], "line">) =>
     plan.changes.push({ line: 0, ...c });
   const studentChoice = new Map<string, "create" | "skip">();
@@ -158,9 +156,8 @@ export function planClassroom(
   for (const s of cls.students) {
     const name = `${s.givenName} ${s.familyName}`.trim();
     const email = normalizeEmail(s.email);
-    const importedId = refOf("person", s.userId);
     const known =
-      state.people.find((p) => p.id === importedId) ??
+      state.people.find((p) => p.id === refOf("person", s.userId)) ??
       (email
         ? state.people.find((p) => hasRole(p, "student") && normalizeEmail(p.email) === email)
         : undefined);
@@ -242,6 +239,8 @@ export function planClassroom(
       skip("outsideYear", w.title);
       continue;
     }
+    // A period that has ended is closed: its grades import read-only (#22).
+    const { closed } = window;
     const sourceId = `${cls.course.id}/${w.id}`;
     const item = {
       sectionId: section.id,
@@ -252,9 +251,8 @@ export function planClassroom(
     };
     const itemId = refOf("lineItem", sourceId);
     const known = state.lineItems.find((li) => li.id === itemId);
-    const closed =
-      window.closed || periodClosed(state.gradingPeriods, known?.gradingPeriodId, state.today);
-    const locked = closed && !state.mayChangeClosed(section.id);
+    // A closed period's points possible stay: changing them would change its read-only grades.
+    if (known && closed) item.pointsPossible = known.pointsPossible;
     const differs =
       !known ||
       known.sectionId !== item.sectionId ||
@@ -262,21 +260,21 @@ export function planClassroom(
       known.title !== item.title ||
       known.pointsPossible !== item.pointsPossible ||
       known.dueAt !== item.dueAt;
-    if (differs && locked) skip("readOnly", w.title);
-    else if (differs) {
+    if (differs) {
       plan.ops.push({ op: "saveLineItem", ...(known ? { id: known.id } : {}), sourceId, item });
       change({ record: "lineItem", action: known ? "update" : "create", name: w.title });
     } else change({ record: "lineItem", action: "skip", name: w.title, reason: "unchanged" });
 
-    const saved = state.results.filter((r) => r.lineItemId === itemId);
     for (const g of cls.grades.filter((x) => x.courseworkId === w.id)) {
       const score = g.returned ?? g.draft;
       const studentId = studentIds.get(g.userId);
       if (score === undefined || !studentId) continue;
       const who = cls.students.find((s) => s.userId === g.userId);
       const name = `${who ? `${who.givenName} ${who.familyName}` : g.userId} · ${w.title}`;
-      const before = saved.find((r) => r.studentId === studentId);
-      const kept = keptScore(before, { score }, locked);
+      const before = state.results.find(
+        (r) => r.lineItemId === itemId && r.studentId === studentId,
+      );
+      const kept = keptScore(before, { score }, closed);
       if (kept?.reason === "readOnly") {
         skip("readOnly", name);
         continue;
@@ -285,21 +283,18 @@ export function planClassroom(
         change({ record: "result", action: "skip", name, ...kept });
         continue;
       }
-      if (state.afterLeaving?.(studentId, itemId, item.dueAt)) {
-        skip("studentLeft", name);
-        continue;
-      }
       plan.ops.push({
         op: "grade",
         lineItemSourceId: sourceId,
         studentId,
         score,
+        ...(closed ? { readOnly: true as const } : {}),
       } satisfies RecordOp);
       change({
         record: "result",
         action: before ? "update" : "create",
         name,
-        ...(closed ? { flag: "closedPeriod" as const } : {}),
+        ...(closed ? { flag: "readOnly" as const } : {}),
       });
     }
   }

@@ -1,6 +1,5 @@
 import { Link, type LinkProps } from "@tanstack/react-router";
 import type { LucideIcon } from "lucide-react";
-import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { buttonVariants } from "@school-os/ui/components/button";
 import { IconTile } from "@school-os/ui/components/icon-tile";
@@ -8,12 +7,10 @@ import { messageIcon, statusIcon } from "@school-os/ui/lib/icons";
 
 export type AttentionItem = {
   id: string;
-  tone: "urgent" | "warning" | "info" | "done";
+  tone: "urgent" | "warning" | "info";
   title: string;
   detail?: string | undefined;
   action?: { label: string; link: LinkProps };
-  /** What can be done right in the row, below its text. */
-  body?: ReactNode;
 };
 
 // Info items are unread messages, so they take the message shape.
@@ -21,14 +18,8 @@ const icons: Record<AttentionItem["tone"], LucideIcon> = {
   urgent: statusIcon.destructive,
   warning: statusIcon.warning,
   info: messageIcon.message,
-  done: statusIcon.done,
 };
-const tileTone = {
-  urgent: "destructive",
-  warning: "warning",
-  info: "quiet",
-  done: "quiet",
-} as const;
+const tileTone = { urgent: "destructive", warning: "warning", info: "info" } as const;
 
 /**
  * What needs this person now. It is the loudest part of a home screen and only
@@ -49,7 +40,7 @@ export function Attention({ items }: { items: AttentionItem[] }) {
             data-tone={item.tone}
           >
             <IconTile icon={icons[item.tone]} tone={tileTone[item.tone]} />
-            <div className="flex min-w-0 flex-1 flex-col large-text:min-w-[min(8rem,100%)]">
+            <div className="flex min-w-0 flex-1 flex-col">
               <p className="font-medium">{item.title}</p>
               {item.detail && (
                 <p dir="auto" className="text-sm text-muted-foreground">
@@ -67,7 +58,6 @@ export function Attention({ items }: { items: AttentionItem[] }) {
                 {item.action.label}
               </Link>
             )}
-            {item.body}
           </li>
         );
       })}

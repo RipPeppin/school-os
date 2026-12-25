@@ -9,8 +9,6 @@ export const conferences = {
     title: "Book a time",
     none: "No conference times yet",
     noneHint: "When your child's teachers offer times, they show here.",
-    noneLeft: "No times to book",
-    noneLeftHint: "No child of yours is at the school now, so there are no new conference times.",
     about: "{{child}} with {{teacher}}",
     pick: "Pick a time to book it.",
     bookAt: "Book {{day}} at {{time}}",
@@ -18,7 +16,6 @@ export const conferences = {
     cancel: "Cancel booking",
     full: "Every time is taken. Message the teacher to find another.",
     taken: "Someone just booked that time. Pick another.",
-    passed: "That time has passed. Pick another.",
     clash:
       "That time overlaps {{child}}'s conference with {{teacher}} on {{day}} at {{time}}. Pick another time.",
   },
@@ -32,7 +29,7 @@ export const conferences = {
     save: "Offer times",
     saving: "Offering…",
     overlap: "These times overlap times you already offer.",
-    badTime: "Pick a time that hasn't passed yet, with every time ending the same day.",
+    badTime: "Pick a date from today on, with every time ending the same day.",
     failed: "Couldn't offer these times. Try again.",
   },
   yours: {

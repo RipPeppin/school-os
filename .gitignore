@@ -17,19 +17,8 @@ apps/server/files/
 test-results
 files/
 .smoke-upload.txt
-.smoke-backups.tar
-.smoke-upgrade/
 # Turborepo local cache and the TanStack Router generator's temp files.
 .turbo/
 apps/web/.tanstack/
 # scripts/check-db.mjs temp copies, removed when it finishes
 apps/server/.check-db-*
-.wrangler
-# impeccable decision sketches and review captures (development only)
-apps/site/.impeccable/mocks/
-apps/site/.impeccable/review/
-
-# scripts/bench-files corpus and results (built by corpus.py, never committed)
-scripts/bench-files/.corpus/
-scripts/bench-files/results/
-apps/demo/.data/

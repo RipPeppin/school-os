@@ -110,7 +110,6 @@ export function googleClassroom(token: string, fetchFn: typeof fetch = fetch): C
     do {
       const page = parse(
         Page,
-        // oxlint-disable-next-line no-await-in-loop -- each page needs the token from the one before
         await get(path, { ...params, pageSize: "100", ...(pageToken ? { pageToken } : {}) }),
       );
       items.push(...(parse(z.array(item).optional(), page[key]) ?? []));

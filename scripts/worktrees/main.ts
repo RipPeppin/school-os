@@ -4,12 +4,9 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import * as z from "zod";
-import { devDatabase } from "../dev-database.ts";
 import {
   branchVerdicts,
-  isEmptied,
   latestPrs,
-  orphanDevDatabases,
   worktreeVerdict,
   type Branch,
   type Worktree,
@@ -18,7 +15,7 @@ import {
 
 const USAGE = `Usage: pnpm worktrees [status|prune] [--apply]
   status            each worktree's branch, PR state, uncommitted files and node_modules
-  prune             preview removing clean worktrees, their dev databases, and gone branches whose PR merged
+  prune             preview removing clean worktrees and gone branches whose PR merged
   prune --apply     remove them`;
 
 const run = (cmd: string, args: string[], cwd?: string) =>
@@ -102,23 +99,13 @@ const prs = latestPrs(
 );
 const current = run("git", ["rev-parse", "--show-toplevel"]).trim();
 const list = worktrees();
-/** A worktree's uncommitted files, and whether a removal that failed partway only emptied it. */
-function changesIn(path: string) {
-  const changes = lines(run("git", ["status", "--porcelain"], path));
-  return { changes, emptied: isEmptied(changes, lines(run("git", ["ls-files"], path)).length) };
-}
-/** How many uncommitted files hold work: none in an emptied worktree. */
-function dirtyFiles(path: string) {
-  const { changes, emptied } = changesIn(path);
-  return emptied ? 0 : changes.length;
-}
 const facts: WorktreeFacts[] = list.map((w, i) => {
   const present = !w.prunable && existsSync(w.path);
   return {
     ...w,
     main: i === 0,
     current: samePath(w.path, current),
-    dirty: present ? dirtyFiles(w.path) : null,
+    dirty: present ? lines(run("git", ["status", "--porcelain"], w.path)).length : null,
     nodeModules: present && existsSync(join(w.path, "node_modules")),
   };
 });
@@ -156,22 +143,6 @@ const attempt = (text: string, action: () => void) => {
   }
 };
 
-const PG = "school-os-pg"; // scripts/db-up.mjs starts it.
-// A stalled Docker never answers, so don't wait for it forever.
-const docker = (...args: string[]) =>
-  execFileSync("docker", ["exec", PG, ...args], { encoding: "utf8", timeout: 60_000 });
-let databases = new Set<string>();
-try {
-  const query = "select datname from pg_database";
-  databases = new Set(
-    lines(docker("psql", "-U", "postgres", "-Atc", query)).map((name) => name.trim()),
-  );
-} catch {
-  console.log("PostgreSQL didn't answer, so dev databases stay.");
-}
-
-// Worked out before removing anything, so a worktree removed below is not listed twice.
-const kept = new Set(list.filter((w) => existsSync(w.path)).map((w) => devDatabase(w.path)));
 let stale = false;
 for (const w of facts) {
   if (worktreeVerdict(w, prs).kind !== "remove") continue;
@@ -180,26 +151,12 @@ for (const w of facts) {
     stale = true;
     continue;
   }
-  const name = devDatabase(w.path);
-  const drops = databases.has(name) ? `, and dev database ${name}` : "";
-  attempt(`remove worktree ${w.path} and branch ${w.branch ?? ""}${drops}`, () => {
-    // Looked at again now: someone may have committed or restored files since the list was made.
-    if (run("git", ["rev-parse", "HEAD"], w.path).trim() !== w.head)
-      throw new Error("it has new commits since the list was made");
-    const force = changesIn(w.path).emptied ? ["--force"] : [];
-    run("git", ["worktree", "remove", ...force, w.path]);
-    // Only once the worktree is gone: git refuses to remove one with new work, which keeps its school.
-    if (drops)
-      for (const db of [`${name}_control`, name])
-        docker("dropdb", "-U", "postgres", "--if-exists", db);
+  attempt(`remove worktree ${w.path} and branch ${w.branch ?? ""}`, () => {
+    run("git", ["worktree", "remove", w.path]);
     if (w.branch) run("git", ["branch", "-D", w.branch]);
   });
 }
 if (stale && apply) run("git", ["worktree", "prune"]);
-for (const db of orphanDevDatabases(databases, kept))
-  attempt(`drop dev database ${db}: its worktree is gone`, () =>
-    docker("dropdb", "-U", "postgres", "--if-exists", db),
-  );
 for (const { branch, verdict } of branchVerdicts(branches(), list, prs)) {
   if (verdict.kind === "remove")
     attempt(`delete gone branch ${branch.name}`, () => run("git", ["branch", "-D", branch.name]));

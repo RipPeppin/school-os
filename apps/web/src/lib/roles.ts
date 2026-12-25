@@ -10,13 +10,12 @@ export function roleLabel(person: Person) {
   // Full access comes first in the list, then by name.
   const [first] = person.access;
   const starter = first && starterKey({ id: first.roleId, name: first.roleName });
-  // A teacher stays a teacher: an extra role, often through a group, is not who they are.
-  const staff = hasRole(person, "teacher")
-    ? (person.title ?? i18n.t("roles.teacher"))
-    : hasRole(person, "admin")
-      ? starter
-        ? i18n.t(`roles.${starter}`)
-        : (first?.roleName ?? i18n.t("roles.office"))
+  const staff = hasRole(person, "admin")
+    ? starter
+      ? i18n.t(`roles.${starter}`)
+      : (first?.roleName ?? i18n.t("roles.office"))
+    : hasRole(person, "teacher")
+      ? (person.title ?? i18n.t("roles.teacher"))
       : undefined;
   if (!staff) return i18n.t("roles.parent");
   return hasRole(person, "parent") ? `${staff} · ${i18n.t("roles.parent")}` : staff;

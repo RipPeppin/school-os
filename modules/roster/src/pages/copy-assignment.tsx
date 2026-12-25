@@ -1,4 +1,4 @@
-import { errorKind, type Section } from "@school-os/contract";
+import type { Section } from "@school-os/contract";
 import { useId, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@school-os/ui/components/button";
@@ -92,17 +92,7 @@ export function CopyAssignment({
               </SelectContent>
             </Select>
           </Field>
-          {copy.isError && (
-            <ErrorText>
-              {t(
-                errorKind(copy.error) === "categoryNotInPeriod"
-                  ? "work.notCopiedClosed"
-                  : errorKind(copy.error) === "periodClosed"
-                    ? "errors.periodClosed"
-                    : "work.notCopied",
-              )}
-            </ErrorText>
-          )}
+          {copy.isError && <ErrorText>{t("work.notCopied")}</ErrorText>}
           <DialogFooter>
             <DialogClose render={<Button variant="outline" type="button" />}>
               {t("work.cancel")}

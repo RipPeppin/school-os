@@ -1,6 +1,6 @@
 import {
   errorKind,
-  mayInClass,
+  hasRole,
   type ClassColor,
   type Section,
   type SectionId,
@@ -43,9 +43,7 @@ export function ClassesPage() {
   const other = all.filter((s) => !s.days.includes(weekday));
   const attendance = useSectionsAttendance(today.map((s) => s.id));
   const takenById = new Map(today.map((s, i) => [s.id, attendance[i]?.data?.taken]));
-  const nextToTake = today.find(
-    (s) => takenById.get(s.id) === false && mayInClass(me.person, s, "takeAttendance"),
-  );
+  const nextToTake = today.find((s) => takenById.get(s.id) === false);
   // Now and Next come from the wall clock, in minutes after midnight like Section.startsAt.
   // Read once on opening: a teacher reloads between periods, so a live clock isn't worth a timer.
   const [minutes] = useState(() => {
@@ -63,9 +61,7 @@ export function ClassesPage() {
       marker={!isToday ? undefined : s === current ? "now" : s === next ? "next" : undefined}
       taken={isToday ? takenById.get(s.id) : undefined}
       takeNow={s === nextToTake}
-      cover={!!s.covering}
-      grades={mayInClass(me.person, s, "viewWork")}
-      register={mayInClass(me.person, s, "takeAttendance")}
+      cover={hasRole(me.person, "teacher") && !s.teacherIds.includes(me.person.id)}
     />
   );
 
@@ -95,7 +91,7 @@ export function ClassesPage() {
               >
                 <h2
                   id={`classes-${g.key}`}
-                  className="font-heading text-sm font-bold text-muted-foreground"
+                  className="font-heading text-sm font-semibold text-muted-foreground"
                 >
                   {g.title}
                 </h2>
@@ -120,8 +116,6 @@ function ClassRow({
   taken,
   takeNow,
   cover,
-  grades,
-  register,
 }: {
   section: Section;
   colour: ClassColor;
@@ -131,15 +125,13 @@ function ClassRow({
   takeNow: boolean;
   /** Covering for another teacher: roster and register only, no grades (issue 121). */
   cover: boolean;
-  grades: boolean;
-  register: boolean;
 }) {
   const { t } = useTranslation();
   const params = { sectionId: s.id };
   return (
     <li
       className={cn(
-        "group/row relative flex items-center gap-3 p-3 transition-colors hover:bg-muted/50 sm:gap-4 sm:px-4 large-text:flex-wrap",
+        "group/row relative flex items-center gap-3 p-3 transition-colors hover:bg-muted/50 sm:gap-4 sm:px-4",
         marker === "now" && "bg-muted/40",
       )}
     >
@@ -157,9 +149,9 @@ function ClassRow({
           className: cn("size-4.5", tint[colour].text),
         })}
       </span>
-      <div className="flex min-w-0 flex-1 flex-col large-text:min-w-24">
-        <div className="flex min-w-0 items-center gap-2 large-text:flex-wrap">
-          {!grades ? (
+      <div className="flex min-w-0 flex-1 flex-col">
+        <div className="flex min-w-0 items-center gap-2">
+          {cover ? (
             <Link to="/classes/$sectionId" params={params} className={nameLink}>
               {s.courseName}
             </Link>
@@ -182,14 +174,14 @@ function ClassRow({
             </Badge>
           )}
         </div>
-        <span className="truncate text-sm text-muted-foreground large-text:whitespace-normal">
+        <span className="truncate text-sm text-muted-foreground">
           {gradeName(s.gradeLevel)} · {s.room} ·{" "}
           {t("classes.students", { count: s.studentIds.length })}
         </span>
       </div>
       {/* `relative` lifts the actions above the row's stretched link so they stay clickable. */}
-      <div className="relative flex shrink-0 items-center gap-1 large-text:ms-auto">
-        {register && takeNow ? (
+      <div className="relative flex shrink-0 items-center gap-1">
+        {takeNow ? (
           <Button size="sm" render={<Link to="/classes/$sectionId/attendance" params={params} />}>
             <classToolIcon.attendance data-icon="inline-start" aria-hidden="true" />
             {/* On a phone the icon alone keeps the class name readable; the label stays for screen readers. */}
@@ -198,12 +190,12 @@ function ClassRow({
         ) : (
           taken && (
             <span className="me-1 hidden items-center gap-1 text-xs text-muted-foreground md:flex">
-              <statusIcon.done aria-hidden="true" className="size-3.5 text-muted-foreground" />
+              <statusIcon.success aria-hidden="true" className="size-3.5 text-success" />
               {t("classes.attendanceTaken")}
             </span>
           )
         )}
-        {grades && (
+        {!cover && (
           <ToolLink
             to="/classes/$sectionId/grades"
             sectionId={s.id}
@@ -211,7 +203,7 @@ function ClassRow({
             icon={classToolIcon.grades}
           />
         )}
-        {register && !takeNow && (
+        {!takeNow && (
           <ToolLink
             to="/classes/$sectionId/attendance"
             sectionId={s.id}
@@ -309,12 +301,12 @@ function ClassPreview({ section: s, colour }: { section: Section; colour: ClassC
                       className={cn(
                         "h-full",
                         [
-                          "bg-muted-foreground",
-                          "bg-muted-foreground/70",
-                          "bg-muted-foreground/45",
-                          "bg-muted-foreground/25",
-                          "bg-muted-foreground/15",
-                        ][i] ?? "bg-muted-foreground/10",
+                          "bg-foreground",
+                          "bg-foreground/70",
+                          "bg-foreground/45",
+                          "bg-foreground/25",
+                          "bg-foreground/15",
+                        ][i] ?? "bg-foreground/10",
                       )}
                       style={{ width: `${(d.count / total) * 100}%` }}
                     />

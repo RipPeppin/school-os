@@ -93,7 +93,7 @@ export function ReplyBox({
       />
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p id={countId} className="flex items-center gap-1 text-sm text-muted-foreground">
-          {met && <CheckIcon className="size-4" aria-hidden />}
+          {met && <CheckIcon className="size-4 text-success" aria-hidden />}
           {minWords > 0
             ? t(isStudent ? "discussions.countOf" : "discussions.countTeacher", {
                 count: words,

@@ -107,19 +107,12 @@ export function Board({
   const onDragEnd = (id: UniqueIdentifier) => {
     const project = all.find((p) => p.id === id);
     const dropped = drag ? dropPlace(drag, all, id) : undefined;
-    if (!dropped || !project) {
-      setDrag(null);
-      return;
-    }
+    if (!dropped || !project) return setDrag(null);
     const { stage, position } = dropped;
-    if (project.stage === stage && project.position === position) {
-      setDrag(null);
-      return;
-    }
+    if (project.stage === stage && project.position === position) return setDrag(null);
     if (needsDetail(project, stage)) {
       setDrag(null);
-      onAsk(project.id, { stage, position });
-      return;
+      return onAsk(project.id, { stage, position });
     }
     // Keep showing the drop until the move lands, so the card never jumps back.
     move.mutate({ id: project.id, stage, position }, { onSettled: () => setDrag(null) });
@@ -187,7 +180,10 @@ function Lane({
       aria-labelledby={`stage-${stage}`}
       className="flex flex-col gap-3 rounded-2xl bg-muted p-2"
     >
-      <h2 id={`stage-${stage}`} className="flex items-start gap-2 px-1 pt-1 font-heading font-bold">
+      <h2
+        id={`stage-${stage}`}
+        className="flex items-start gap-2 px-1 pt-1 font-heading font-semibold"
+      >
         <Icon aria-hidden="true" className="mt-1 size-4 shrink-0 text-muted-foreground" />
         {t(`projects.stage.${stage}`)}
         <span className="text-sm font-normal text-muted-foreground tabular-nums">

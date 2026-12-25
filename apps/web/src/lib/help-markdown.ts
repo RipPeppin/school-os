@@ -1,18 +1,16 @@
 // Reads the small Markdown subset the help pages use (apps/help/README.md):
-// a frontmatter title, headings, paragraphs, numbered and bulleted lists one level deep, **bold** and links.
+// a frontmatter title, headings, paragraphs, numbered and bulleted lists one level deep, and **bold**.
 // shortcut: enough for in-app help; the help site (#29) renders full Markdown.
 
 export type Inline = { text: string; bold: boolean }[];
-type ListItem = { text: Inline; children: Inline[] };
+export type ListItem = { text: Inline; children: Inline[] };
 export type Block =
   | { type: "heading"; level: number; text: Inline }
   | { type: "paragraph"; text: Inline }
   | { type: "list"; ordered: boolean; items: ListItem[] };
 
-const inline = (s: string): Inline =>
+export const inline = (s: string): Inline =>
   s
-    // shortcut: a link shows as its text, so a cross-link reads as the page's name; make it clickable if people ask.
-    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
     .split(/(\*\*[^*]+\*\*)/)
     .filter(Boolean)
     .map((part) =>

@@ -12,17 +12,13 @@ describe("server log", () => {
     });
   });
 
-  it("logs an error by its kind only, never a message that can carry query values", () => {
-    const error = Object.assign(new Error("insert failed: params: mum@example.test"), {
-      code: "23505",
-    });
-    const line = format("error", "postgres pool error", { error });
-    expect(JSON.parse(line)).toEqual({
+  it("keeps only an error's name, message and stack", () => {
+    const error = Object.assign(new TypeError("boom"), { query: "select * from person" });
+    expect(JSON.parse(format("error", "pg-boss error", { error }))).toEqual({
       level: "error",
-      message: "postgres pool error",
-      error: { name: "Error", code: "23505" },
+      message: "pg-boss error",
+      error: { name: "TypeError", message: "boom", stack: error.stack },
     });
-    expect(line).not.toContain("example.test");
   });
 
   it("reduces an error to its kind, without a message that could carry an address", () => {

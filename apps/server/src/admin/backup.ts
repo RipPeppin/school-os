@@ -1,11 +1,10 @@
 // Backup, export and restore of a school's data and stored files. A backup is written atomically and
 // ends with its checksum; a restore sets the current data aside and puts it back if anything fails.
 import { createHash } from "node:crypto";
-import { createReadStream } from "node:fs";
 import { mkdir, open, readdir, readFile, rename, rm } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { eq, sql } from "drizzle-orm";
-import { controlDb, controlSchema, schoolDb, type SchoolDb } from "../db/index.ts";
+import { controlDb, controlSchema, type SchoolDb } from "../db/index.ts";
 import { migrateSchool, readJournal, SCHOOL_MIGRATIONS } from "../db/migrate.ts";
 import { createStorage, type FileStorage } from "../storage.ts";
 import * as z from "zod";
@@ -26,29 +25,23 @@ const backupFields = {
   migrations: z.number().int().nonnegative().optional(),
   /** File-storage keys at backup time; the files stay in storage. */
   files: z.array(z.string()),
-  /** Older backups predate numbered staff messages and membership changes. */
-  sequences: z.record(z.string(), z.string().regex(/^\d+$/)).optional(),
   tables: z.record(z.string(), z.array(z.record(z.string(), z.unknown()))),
 };
-const BackupFile2 = z.object({
-  format: z.literal(2),
-  ...backupFields,
-  migrations: z.number().int().nonnegative(),
-  /** The school's control-database entry, without its database URL (it holds a password). */
-  control: z.object({ hostname: z.string(), sessionsRevokedAt: z.string().nullable() }),
-  /** SHA-256 of every byte before `,"sha256"`: a truncated or edited file fails it. */
-  sha256: z.string().regex(/^[0-9a-f]{64}$/),
-});
 const BackupFile = z.discriminatedUnion("format", [
   // Written before checksums; still restorable.
   z.object({ format: z.literal(1), ...backupFields }),
-  BackupFile2,
+  z.object({
+    format: z.literal(2),
+    ...backupFields,
+    migrations: z.number().int().nonnegative(),
+    /** The school's control-database entry, without its database URL (it holds a password). */
+    control: z.object({ hostname: z.string(), sessionsRevokedAt: z.string().nullable() }),
+    /** SHA-256 of every byte before `,"sha256"`: a truncated or edited file fails it. */
+    sha256: z.string().regex(/^[0-9a-f]{64}$/),
+  }),
 ]);
 type BackupFile = z.infer<typeof BackupFile>;
 const CHECKSUM_FIELD = ',"sha256":"';
-/** Starts the school's rows, after everything else a backup says about itself. */
-const TABLES_FIELD = ',"tables":{';
-const BackupHead = BackupFile2.omit({ tables: true, sha256: true });
 
 /** Reads and checks a backup file. Throws `bad_backup` for anything that isn't a whole, valid one. */
 export async function readBackup(file: string): Promise<BackupFile> {
@@ -62,14 +55,9 @@ export async function readBackup(file: string): Promise<BackupFile> {
   let parsed: unknown;
   try {
     text = await readFile(file, "utf8");
+    parsed = JSON.parse(text);
   } catch (error) {
     throw bad(errorText(error));
-  }
-  try {
-    parsed = JSON.parse(text);
-  } catch {
-    // The parser's own message quotes the file, which holds people's names.
-    throw bad("it is not valid JSON (damaged or cut short).");
   }
   const result = BackupFile.safeParse(parsed);
   if (!result.success) throw bad(z.prettifyError(result.error));
@@ -80,35 +68,6 @@ export async function readBackup(file: string): Promise<BackupFile> {
     if (sum !== result.data.sha256) throw bad("its checksum does not match (damaged or edited).");
   }
   return result.data;
-}
-
-/**
- * What a backup file says about itself, without its rows: a folder holds weeks of backups, too much to
- * load in full for each new one. Checked by its checksum; undefined for a file `readBackup` has to judge.
- */
-export async function readBackupHead(file: string) {
-  const hash = createHash("sha256");
-  const ending = CHECKSUM_FIELD.length + 64 + '"}'.length;
-  let start = Buffer.alloc(0);
-  let head: string | undefined;
-  // The last bytes read so far: they may be the checksum, which is not part of what it covers.
-  let held = Buffer.alloc(0);
-  for await (const chunk of createReadStream(file, { highWaterMark: 1 << 20 })) {
-    const bytes = Buffer.from(chunk);
-    if (head === undefined) {
-      start = Buffer.concat([start, bytes]);
-      if (!start.toString("latin1", 0, 12).startsWith('{"format":2,')) return undefined;
-      const end = start.indexOf(TABLES_FIELD);
-      if (end !== -1) head = `${start.toString("utf8", 0, end)}}`;
-    }
-    held = Buffer.concat([held, bytes]);
-    const covered = Math.max(0, held.length - ending);
-    hash.update(held.subarray(0, covered));
-    held = held.subarray(covered);
-  }
-  if (head === undefined || held.toString() !== `${CHECKSUM_FIELD}${hash.digest("hex")}"}`)
-    return undefined;
-  return BackupHead.safeParse(JSON.parse(head)).data;
 }
 
 type Row = Record<string, unknown>;
@@ -123,8 +82,6 @@ async function publicTables(db: Pick<SchoolDb, "execute">) {
   return rows.map((r) => r.name);
 }
 
-export const EXPORT_ENDING = ".export.json";
-
 export async function backup(opts: {
   school?: string | undefined;
   dir: string;
@@ -132,8 +89,6 @@ export async function backup(opts: {
 }) {
   await mkdir(opts.dir, { recursive: true });
   const storage = createStorage();
-  // An export leaves out sign-ins, so the backup routine must never take one for a backup.
-  const ending = opts.reason === "export" ? EXPORT_ENDING : ".json";
   const schools = [];
   for (const id of await schoolIds(opts.school)) {
     const { db, control } = await connect(id);
@@ -156,28 +111,13 @@ export async function backup(opts: {
       files,
       new Set([...kept, ...files]),
     );
-    const file = resolve(join(opts.dir, `${id}-${takenAt.replaceAll(":", "-")}${ending}`));
+    const file = resolve(join(opts.dir, `${id}-${takenAt.replaceAll(":", "-")}.json`));
     await writeAtomically(file, async (write) => {
       await db.transaction(
         async (tx) => {
-          // An admission can consume a number without creating a topic. MAX(opened)
-          // would put a restored school behind its most recent new members.
-          const { rows } = await tx.execute<{ name: string; value: string }>(
-            sql`select sequencename as name, last_value::text as value from pg_sequences
-                where schemaname = 'public' and last_value is not null`,
-          );
-          const sequences = Object.fromEntries(rows.map(({ name, value }) => [name, value]));
-          const head = {
-            format: 2,
-            schoolId: id,
-            takenAt,
-            migrations: await journalLength(tx),
-            sequences,
-          };
+          const head = { format: 2, schoolId: id, takenAt, migrations: await journalLength(tx) };
           await write(`${JSON.stringify(head).slice(0, -1)},"control":${JSON.stringify(control)}`);
-          await write(`,"files":${JSON.stringify(files)}${TABLES_FIELD}`);
-          // Otherwise PostgreSQL may start a big table in the middle, to share another query's reading.
-          await tx.execute(sql`set local synchronize_seqscans = off`);
+          await write(`,"files":${JSON.stringify(files)},"tables":{`);
           let firstTable = true;
           for (const name of await publicTables(tx)) {
             if (opts.reason === "export" && SIGN_IN_TABLES.test(name)) continue;
@@ -200,29 +140,27 @@ const PAGE_ROWS = 1000;
 
 /**
  * Writes a table's rows as JSON, a page at a time in physical order, so neither PostgreSQL nor
- * this process holds the whole table at once. A cursor reads the table once; asking for each page
- * with a query sorted all the rows after it again.
+ * this process holds the whole table at once. The read-only snapshot keeps the pages consistent.
  */
 async function streamRows(
   tx: Pick<SchoolDb, "execute">,
   name: string,
   write: (text: string) => Promise<void>,
 ) {
-  await tx.execute(
-    sql`declare backup_rows no scroll cursor for select row_to_json(t) as row from ${quote(name)} t`,
-  );
+  let after = "(0,0)";
   let first = true;
   for (;;) {
-    const { rows } = await tx.execute<{ row: Row }>(
-      sql`fetch ${sql.raw(String(PAGE_ROWS))} from backup_rows`,
+    const { rows } = await tx.execute<{ at: string; row: Row }>(
+      sql`select ctid::text as at, row_to_json(t) as row from ${quote(name)} t where ctid > ${after}::tid order by ctid limit ${PAGE_ROWS}`,
     );
     for (const { row } of rows) {
       await write(`${first ? "" : ","}${JSON.stringify(row)}`);
       first = false;
     }
-    if (rows.length < PAGE_ROWS) break;
+    const last = rows.at(-1);
+    if (!last || rows.length < PAGE_ROWS) return;
+    after = last.at;
   }
-  await tx.execute(sql`close backup_rows`);
 }
 
 /**
@@ -287,13 +225,10 @@ async function keysInBackups(dir: string, schoolId: string) {
   for (const name of names) {
     if (!name.startsWith(`${schoolId}-`) || !name.endsWith(".json")) continue;
     // A damaged file can't be restored anyway; it must not stop today's backup.
-    const path = join(dir, name);
-    const content = await readBackupHead(path)
-      .then(async (head) => head ?? (await readBackup(path)))
-      .catch((error: unknown) => {
-        console.error(`Skipping ${name}: ${errorText(error)}`);
-        return undefined;
-      });
+    const content = await readBackup(join(dir, name)).catch((error: unknown) => {
+      console.error(`Skipping ${name}: ${errorText(error)}`);
+      return undefined;
+    });
     if (content?.schoolId === schoolId) for (const k of content.files) keys.add(k);
   }
   return keys;
@@ -370,7 +305,7 @@ export async function restoreLocked(opts: RestoreOptions) {
   const missing: string[] = [];
   try {
     await db.execute(sql`create schema public`);
-    await rebuild(databaseUrl, backupFile, opts);
+    await rebuild();
     // Before the old data is dropped, so a failure here still puts it back. Restored files are
     // only additions under keys the backup lists.
     const storage = createStorage();
@@ -409,96 +344,45 @@ export async function restoreLocked(opts: RestoreOptions) {
     school: { id: schoolId },
     missingFiles: missing,
   };
-}
 
-/**
- * Builds a backup's school in an empty database: the schema at the current version, then the rows by
- * column name. Columns added since the backup take their defaults, so an older backup restores into a
- * newer server. The weekly restore test runs it on a scratch database.
- */
-export async function rebuild(
-  databaseUrl: string,
-  backupFile: BackupFile,
-  opts: Pick<RestoreOptions, "atBackupVersion" | "migrationsFolder"> = {},
-) {
-  const db = schoolDb(databaseUrl);
-  await migrateSchool(databaseUrl, {
-    folder: opts.migrationsFolder,
-    upTo: opts.atBackupVersion ? backupFile.migrations : undefined,
-  });
-  await db.transaction(async (tx) => {
-    // Rows load in any table order, so drop the foreign keys and add them back afterwards, which
-    // checks every row. Unlike pausing them (session_replication_role), this needs only ownership.
-    const { rows: keys } = await tx.execute<{ owner: string; name: string; definition: string }>(
-      sql`select c.relname as owner, k.conname as name, pg_get_constraintdef(k.oid) as definition
-          from pg_constraint k join pg_class c on c.oid = k.conrelid
-          where k.contype = 'f' and k.connamespace = 'public'::regnamespace`,
-    );
-    for (const k of keys)
-      await tx.execute(sql`alter table ${quote(k.owner)} drop constraint ${quote(k.name)}`);
-    for (const [name, rows] of Object.entries(backupFile.tables)) {
-      if (!rows.length) continue;
-      const { rows: cols } = await tx.execute<{ name: string }>(
-        sql`select column_name as name from information_schema.columns where table_schema = 'public' and table_name = ${name}`,
+  // Rebuild the schema at the current version, then load rows by column name: columns added since
+  // the backup take their defaults, so an older backup restores into a newer server.
+  async function rebuild() {
+    await migrateSchool(databaseUrl, {
+      folder: opts.migrationsFolder,
+      upTo: opts.atBackupVersion ? backupFile.migrations : undefined,
+    });
+    await db.transaction(async (tx) => {
+      // Rows load in any table order, so drop the foreign keys and add them back afterwards, which
+      // checks every row. Unlike pausing them (session_replication_role), this needs only ownership.
+      const { rows: keys } = await tx.execute<{ owner: string; name: string; definition: string }>(
+        sql`select c.relname as owner, k.conname as name, pg_get_constraintdef(k.oid) as definition
+            from pg_constraint k join pg_class c on c.oid = k.conrelid
+            where k.contype = 'f' and k.connamespace = 'public'::regnamespace`,
       );
-      const present = new Set(Object.keys(rows[0] ?? {}));
-      const list = sql.join(
-        cols.filter((c) => present.has(c.name)).map((c) => quote(c.name)),
-        sql`, `,
-      );
-      for (let i = 0; i < rows.length; i += PAGE_ROWS) {
-        const page = JSON.stringify(rows.slice(i, i + PAGE_ROWS));
-        await tx.execute(
-          sql`insert into ${quote(name)} (${list}) select ${list} from json_populate_recordset(null::${quote(name)}, ${page}::json)`,
+      for (const k of keys)
+        await tx.execute(sql`alter table ${quote(k.owner)} drop constraint ${quote(k.name)}`);
+      for (const [name, rows] of Object.entries(backupFile.tables)) {
+        if (!rows.length) continue;
+        const { rows: cols } = await tx.execute<{ name: string }>(
+          sql`select column_name as name from information_schema.columns where table_schema = 'public' and table_name = ${name}`,
         );
+        const present = new Set(Object.keys(rows[0] ?? {}));
+        const list = sql.join(
+          cols.filter((c) => present.has(c.name)).map((c) => quote(c.name)),
+          sql`, `,
+        );
+        for (let i = 0; i < rows.length; i += PAGE_ROWS) {
+          const page = JSON.stringify(rows.slice(i, i + PAGE_ROWS));
+          await tx.execute(
+            sql`insert into ${quote(name)} (${list}) select ${list} from json_populate_recordset(null::${quote(name)}, ${page}::json)`,
+          );
+        }
       }
-    }
-    // A restored school's memo starts again from the week it is first seen, so nothing from before
-    // goes out by itself (issue 858). A backup from before the setting keeps sending off, as the
-    // migration does for a school already here. An upgrade's rollback puts back what it just had.
-    if (!opts.atBackupVersion) {
-      const saved = backupFile.tables["school"]?.[0]?.["memo_settings"];
-      const off = saved ? {} : { auto: false };
-      // From before adding was open to all staff: a school that chose its people keeps that.
-      if (!JSON.stringify(saved ?? null).includes('"allStaff"'))
+      for (const k of keys)
         await tx.execute(
-          sql`update school set memo_settings = memo_settings || jsonb_build_object('allStaff', not exists (select 1 from staff_role where not "full" and 'contributeToMemo' = any(abilities)))`,
+          sql`alter table ${quote(k.owner)} add constraint ${quote(k.name)} ${sql.raw(k.definition)}`,
         );
-      if (!JSON.stringify(saved ?? null).includes('"changeWait"'))
-        await tx.execute(
-          sql`update school set memo_settings = memo_settings || '{"changeWait":10}'::jsonb`,
-        );
-      await tx.execute(
-        sql`update school set memo_settings = (memo_settings - 'since' - 'from') || ${JSON.stringify(off)}::jsonb`,
-      );
-    }
-    // From before 0076: its backfill ran on empty tables, so it runs again on the rows.
-    const results = backupFile.tables["result"] ?? [];
-    if (!opts.atBackupVersion && results[0] && !("handed_in_since" in results[0]))
-      await tx.execute(
-        sql`update result set handed_in_since = true where status = 'missing' and submitted_at > graded_at`,
-      );
-    // From before 0080: its updates ran on empty tables, so they run again on the rows (issue 789).
-    if (!opts.atBackupVersion && !("no_school_contact" in backupFile.tables)) {
-      await tx.execute(
-        sql`update message_thread set children_known = true where other_student_ids <> '{}'`,
-      );
-      await tx.execute(
-        sql`update staff_role set abilities = array_append(abilities, 'setNoContact')
-            where id = 'role-office' and name = 'Office' and 'managePeople' = any(abilities) and not 'setNoContact' = any(abilities)`,
-      );
-    }
-    for (const k of keys)
-      await tx.execute(
-        sql`alter table ${quote(k.owner)} add constraint ${quote(k.name)} ${sql.raw(k.definition)}`,
-      );
-    // Loading explicit numbers does not advance a PostgreSQL sequence. Only
-    // touch sequences in the newly migrated schema, never names from the file.
-    if (backupFile.sequences)
-      await tx.execute(sql`
-        select setval(format('%I.%I', schemaname, sequencename)::regclass, saved.value::bigint)
-        from pg_sequences join jsonb_each_text(${JSON.stringify(backupFile.sequences)}::jsonb) saved
-          on saved.key = sequencename
-        where schemaname = 'public'`);
-  });
+    });
+  }
 }

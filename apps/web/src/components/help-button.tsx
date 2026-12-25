@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useRouterState } from "@tanstack/react-router";
-import { CircleHelpIcon, ExternalLinkIcon, KeyboardIcon } from "lucide-react";
+import { CircleHelpIcon, ExternalLinkIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Button, buttonVariants } from "@school-os/ui/components/button";
 import {
@@ -14,8 +14,6 @@ import {
 
 import { type Block, type Inline, parseHelp } from "../lib/help-markdown.ts";
 import { helpSlugFor } from "../menu.ts";
-import { shortcuts } from "@school-os/ui/lib/shortcuts";
-import type { Listed } from "./keyboard-shortcuts.tsx";
 
 // The help pages ship with the app, so help works offline and before the help site exists (#29).
 const pages = import.meta.glob<string>("../../../help/src/content/docs/**/*.md", {
@@ -26,14 +24,12 @@ const root = "../../../help/src/content/docs";
 
 const helpSite = import.meta.env.VITE_HELP_URL?.replace(/\/$/, "");
 
-/** "?" in the header: how to do what this screen is for, and the keyboard shortcuts. */
-export function HelpButton({ onShortcuts }: { onShortcuts: (listed: Listed) => void }) {
+/** "?" in the header: how to do what this screen is for. */
+export function HelpButton() {
   const { t, i18n } = useTranslation();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const slug = helpSlugFor(pathname);
   const [open, setOpen] = useState(false);
-  // Read as the panel opens: while it is open, the modal panel pauses the screen's shortcuts.
-  const [listed, setListed] = useState<Listed>([]);
   // The page in the viewer's language when it has been translated, else English.
   const translated = pages[`${root}/${i18n.language}/${slug}.md`];
   const lang = translated ? i18n.language : "en";
@@ -64,13 +60,7 @@ export function HelpButton({ onShortcuts }: { onShortcuts: (listed: Listed) => v
 
   const [title, ...body] = blocks ?? [];
   return (
-    <Sheet
-      open={open}
-      onOpenChange={(next) => {
-        if (next) setListed(shortcuts.list());
-        setOpen(next);
-      }}
-    >
+    <Sheet open={open} onOpenChange={setOpen}>
       <SheetTrigger className={buttonVariants({ variant: "ghost", size: "sm" })}>
         <CircleHelpIcon />
         <span className="max-sm:sr-only">{t("help.button")}</span>
@@ -118,20 +108,6 @@ export function HelpButton({ onShortcuts }: { onShortcuts: (listed: Listed) => v
               <ExternalLinkIcon aria-hidden className="size-4" />
             </a>
           )}
-          <Button
-            variant="outline"
-            size="sm"
-            className="self-start"
-            lang={i18n.language}
-            dir={i18n.dir()}
-            onClick={() => {
-              setOpen(false);
-              onShortcuts(listed);
-            }}
-          >
-            <KeyboardIcon data-icon="inline-start" />
-            {t("help.shortcuts")}
-          </Button>
         </div>
       </SheetContent>
     </Sheet>
@@ -147,7 +123,7 @@ function Text({ text }: { text: Inline }) {
 function HelpBlock({ block }: { block: Block }) {
   if (block.type === "heading")
     return (
-      <h3 className="font-heading font-bold">
+      <h3 className="font-heading font-semibold">
         <Text text={block.text} />
       </h3>
     );

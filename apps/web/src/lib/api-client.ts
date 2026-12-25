@@ -3,8 +3,6 @@
 import { createORPCClient, ORPCError, type ClientLink } from "@orpc/client";
 import { RPCLink } from "@orpc/client/fetch";
 import type { ApiClient, ProcedurePath } from "@school-os/contract";
-import type { QueryScope } from "@school-os/contract/react";
-import { finishStaffDraft, staffSessionOnly } from "@school-os/module-staff-hub";
 import {
   createOfflineQueue,
   type OfflineQueue,
@@ -22,21 +20,6 @@ export const isSignedOut = (error: unknown) =>
  */
 export const CALL_TIMEOUT_MS = 20_000;
 
-// textAll sends 20 at a time, up to 15 s each: 380 phones that all time out leave 15 s to save the report.
-const ALERT_TIMEOUT_MS = 5 * 60_000;
-
-/** Runs `call` until the browser goes offline, so a lost alert is told then and not at its long limit. */
-async function whileOnline<T>(call: (offline: AbortSignal) => Promise<T>) {
-  const lost = new AbortController();
-  const drop = () => lost.abort(new TypeError("Went offline"));
-  window.addEventListener("offline", drop);
-  try {
-    return await call(lost.signal);
-  } finally {
-    window.removeEventListener("offline", drop);
-  }
-}
-
 /** A client for the school-os server at `url` (its /rpc endpoint). */
 export function createServerClient(options: {
   url: string;
@@ -52,9 +35,9 @@ export function createServerClient(options: {
   storage: Storage;
   /** The server answered 401 to any call: the session ended or was revoked. */
   onSignedOut?: (() => void) | undefined;
-  /** Queued changes were saved: refresh what screens show (once per flush). */
-  onSent?: ((changes: readonly QueuedChange[]) => Promise<unknown>) | undefined;
-  /** Defaults to CALL_TIMEOUT_MS. `alerts.send` keeps its own. */
+  /** A queued change was saved: refresh what screens show. */
+  onSent?: ((change: QueuedChange) => Promise<unknown>) | undefined;
+  /** Defaults to CALL_TIMEOUT_MS. */
   timeoutMs?: number | undefined;
   /** Defaults to the browser's fetch; the screen tests send to the server in their own process. */
   fetch?: ((input: RequestInfo | URL, init?: RequestInit) => Promise<Response>) | undefined;
@@ -62,16 +45,11 @@ export function createServerClient(options: {
   const timeout = () => AbortSignal.timeout(options.timeoutMs ?? CALL_TIMEOUT_MS);
   const send = (input: RequestInfo | URL, init?: RequestInit) =>
     (options.fetch ?? globalThis.fetch)(input, init);
-  const queueable = new Set<string>(Object.keys(QUEUEABLE));
+  const queueable = new Set<string>(QUEUEABLE);
   const rpc = new RPCLink<{ idempotencyKey?: string }>({
     url: options.url,
-    fetch: (request, init, _options, path) => {
-      const sendWithin = (...limits: AbortSignal[]) =>
-        send(request, { ...init, signal: AbortSignal.any([request.signal, ...limits]) });
-      return path.join(".") === "alerts.send"
-        ? whileOnline((offline) => sendWithin(AbortSignal.timeout(ALERT_TIMEOUT_MS), offline))
-        : sendWithin(timeout());
-    },
+    fetch: (request, init) =>
+      send(request, { ...init, signal: AbortSignal.any([request.signal, timeout()]) }),
     headers: ({ context }) =>
       context.idempotencyKey ? { "idempotency-key": context.idempotencyKey } : {},
   });
@@ -85,8 +63,6 @@ export function createServerClient(options: {
       body: JSON.stringify({ personId }),
       signal: timeout(),
     });
-    // Consume the small response so the browser can release the connection immediately.
-    await res.text();
     if (!res.ok) throw new Error(`Couldn't sign in as ${personId} (${res.status}).`);
   };
   const signedInCall = async (
@@ -114,18 +90,13 @@ export function createServerClient(options: {
   };
   const queue = createOfflineQueue({
     storage: options.storage,
-    onSent: async (changes) => {
-      for (const change of changes) {
-        if (change.path === "staffHub.send") finishStaffDraft(change.input);
-      }
-      await options.onSent?.(changes);
-    },
+    onSent: options.onSent,
     send: ({ key, path, input }) =>
       signedInCall(path.split("."), input, { context: { idempotencyKey: key } }),
   });
   const http: ClientLink<object> = {
     call: (path, input, callOptions) =>
-      queueable.has(path.join(".")) && !(path.join(".") === "staffHub.send" && staffSessionOnly())
+      queueable.has(path.join("."))
         ? queue.call(path.join("."), input)
         : signedInCall(path, input, { ...callOptions, context: {} }),
   };
@@ -138,25 +109,11 @@ export function createServerClient(options: {
  * server handler safe to resend: the server
  * answers a resent Idempotency-Key from its saved result. A queued call resolves to undefined, so
  * add only procedures whose screens don't read the result; other forms keep their text with useDraft.
- * Each lists the data it changes, so sending it refreshes only the screens showing that (issue 445).
  */
-const QUEUEABLE = {
-  "core.setLanguage": ["core.me"],
-  "attendance.take": ["attendance", "home"],
-  "attendance.takeGroup": ["attendance"],
-  "gradebook.setResult": ["gradebook", "assignments", "home"],
-  "assignments.grade": ["assignments", "gradebook", "quizzes", "home"],
-  "messaging.send": ["messaging", "home"],
-  // The live connection waits for the *next* event. It must not hold up a delivered reply.
-  "staffHub.send": [
-    "staffHub.front",
-    "staffHub.inbox",
-    "staffHub.history",
-    "staffHub.activity",
-    "staffHub.scheduled",
-  ],
-} as const satisfies Partial<Record<ProcedurePath, readonly QueryScope[]>>;
-
-/** The data a queued change to `path` alters. */
-export const changedBy = (path: string): readonly QueryScope[] =>
-  Object.entries(QUEUEABLE).find(([p]) => p === path)?.[1] ?? [];
+export const QUEUEABLE: readonly ProcedurePath[] = [
+  "core.setLanguage",
+  "attendance.take",
+  "gradebook.setResult",
+  "assignments.grade",
+  "messaging.send",
+];

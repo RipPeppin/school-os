@@ -14,8 +14,6 @@ type Target = {
   as: As;
   /** Ends a student's enrolment in a class on `endsOn`, as the office's records would. */
   endEnrolment: (sectionId: SectionId, studentId: PersonId, endsOn: string) => Promise<void>;
-  /** Moves a staff link's last day, as if the days had passed. */
-  endLink: (id: string, endsOn: string) => Promise<void>;
   stop: () => Promise<void>;
 };
 
@@ -41,14 +39,6 @@ async function server(): Promise<Target> {
         .where(
           and(eq(t.sectionMember.sectionId, sectionId), eq(t.sectionMember.personId, studentId)),
         );
-    },
-    endLink: async (id, endsOn) => {
-      const t = index.schoolSchema;
-      await index
-        .schoolDb(dbs.url("school"))
-        .update(t.staffLink)
-        .set({ endsOn })
-        .where(eq(t.staffLink.id, id));
     },
     stop: async () => {
       await index.closeAll();
@@ -281,26 +271,6 @@ describePostgres("core contract and refusals", () => {
     expect(await ids(teacher)).not.toContain(b!.id);
   });
 
-  it("conferences: a time already gone today can't be offered or booked (issue 525)", async () => {
-    const { setNow } = await import("./clock.ts");
-    const date = await today(); // 10:00 at the school, on FAKE_SCHOOL_NOW.
-    const teacher = as(DEMO.teacher);
-    const run = { date, time: "09:00", minutes: 15, count: 1 };
-    expect(await code(teacher.conferences.offer(run))).toBe("BAD_REQUEST");
-    const [slot] = await teacher.conferences.offer({ ...run, time: "11:00" });
-    try {
-      setNow(`${date}T20:00:00Z`); // 15:00 at the school: the 11:00 slot has gone.
-      expect(
-        await code(
-          as(DEMO.parent).conferences.book({ slotId: slot!.id, studentId: DEMO.student612 }),
-        ),
-      ).toBe("BAD_REQUEST");
-    } finally {
-      setNow(FAKE_SCHOOL_NOW);
-    }
-    await teacher.conferences.cancel({ slotId: slot!.id });
-  });
-
   it("projects are staff work; alerts and webhooks are the Principal's", async () => {
     expect(await code(as(DEMO.parent).projects.list())).toBe("FORBIDDEN");
     expect(await code(as(DEMO.student612).projects.list())).toBe("FORBIDDEN");
@@ -349,69 +319,6 @@ describePostgres("core contract and refusals", () => {
     expect(await code(as(DEMO.billing).core.sections({ studentId: stranger }))).toBe("FORBIDDEN");
   });
 
-  it("staff links: staff see theirs until the last day, and pins are each person's own (issue 486)", async () => {
-    const office = as(DEMO.office);
-    const titles = async (who: string) => (await as(who).links.list()).links.map((l) => l.title);
-    for (const who of [DEMO.parent, DEMO.student612])
-      expect([who, await code(as(who).links.list())]).toEqual([who, "FORBIDDEN"]);
-    const link = { title: "Teachers only", url: "https://example.org/t" };
-    expect(await code(as(DEMO.teacher).links.create(link))).toBe("FORBIDDEN");
-    expect(await code(office.links.create({ ...link, url: "javascript:alert(1)" }))).toBe(
-      "BAD_REQUEST",
-    );
-    expect(await code(office.links.create({ ...link, groupId: "no-such-group" }))).toBe(
-      "BAD_REQUEST",
-    );
-    const group = await as(DEMO.principal).core.saveGroup({
-      name: "Link test teachers",
-      members: { kind: "teachers" },
-      roles: [],
-    });
-    const forTeachers = await office.links.create({ ...link, groupId: group.id });
-    expect(await code(office.links.create({ ...link, endsOn: day(await today(), -1) }))).toBe(
-      "BAD_REQUEST",
-    );
-    // Ends today: shown today, gone tomorrow.
-    const ended = await office.links.create({
-      title: "Ended",
-      url: "https://example.org/old",
-      endsOn: await today(),
-    });
-    expect(await titles(DEMO.teacher)).toContain("Ended");
-    await target.endLink(ended.id, day(await today(), -1));
-    // A group's link reaches its members only; a link past its last day reaches nobody.
-    expect(await titles(DEMO.teacher)).toContain("Teachers only");
-    expect(await titles(DEMO.billing)).not.toContain("Teachers only");
-    expect(await titles(DEMO.teacher)).not.toContain("Ended");
-    expect(await titles(DEMO.office)).not.toContain("Ended");
-    // The office sees every current link, to take one down, and the groups to send one to.
-    const officeView = await office.links.list();
-    expect(officeView.links.map((l) => l.id)).toContain(forTeachers.id);
-    expect(officeView.groups.map((g) => g.id)).toContain(group.id);
-    expect((await as(DEMO.teacher).links.list()).groups).toEqual([]);
-    // Pinning puts a link first for that person only, and only a link they see.
-    expect(await code(as(DEMO.billing).links.pin({ id: forTeachers.id, pinned: true }))).toBe(
-      "NOT_FOUND",
-    );
-    await as(DEMO.teacher).links.pin({ id: "link-handbook", pinned: true });
-    expect((await as(DEMO.teacher).links.list()).links[0]).toMatchObject({
-      id: "link-handbook",
-      pinned: true,
-    });
-    const other = (await as(DEMO.homeroomTeacher).links.list()).links;
-    expect(other.find((l) => l.id === "link-handbook")?.pinned).toBe(false);
-    await as(DEMO.teacher).links.pin({ id: "link-handbook", pinned: false });
-    await office.links.delete({ id: forTeachers.id });
-    expect(await titles(DEMO.teacher)).not.toContain("Teachers only");
-    expect(await code(office.links.delete({ id: forTeachers.id }))).toBe("NOT_FOUND");
-    await office.links.delete({ id: ended.id });
-    // Deleting a group takes its links with it, so none falls back to all staff.
-    const orphan = await office.links.create({ ...link, groupId: group.id });
-    await as(DEMO.principal).core.deleteGroup({ groupId: group.id });
-    expect((await office.links.list()).links.map((l) => l.id)).not.toContain(orphan.id);
-    expect(await titles(DEMO.billing)).not.toContain("Teachers only");
-  });
-
   it("lists teachers for cover to the office and Principal only", async () => {
     const teachers = await as(DEMO.office).core.teachers();
     expect(teachers.map((p) => p.id)).toContain(DEMO.homeroomTeacher);
@@ -444,96 +351,6 @@ describePostgres("core contract and refusals", () => {
     const own = (await sub.core.sections({})).map((s) => s.id);
     expect(own).not.toContain(expired!.id);
     expect(own).not.toContain(future!.id);
-  });
-
-  it("takes cover back: the substitute is refused at once, and a second grant for the class stays (issue 732)", async () => {
-    const now = await today();
-    const office = as(DEMO.office);
-    const sub = as(DEMO.homeroomTeacher);
-    const before = new Set((await office.core.covers()).map((c) => c.id));
-    const mine = async () => (await office.core.covers()).filter((c) => !before.has(c.id));
-    const taken = new Set((await sub.core.sections({})).map((s) => s.id));
-    const section = (await sectionsOf()).find((s) => !taken.has(s.id))!;
-    const grant = async (from: number, to: number) =>
-      (await office.core.grantCover(cover(section.id, day(now, from), day(now, to)))).id;
-    const over = await grant(-3, -2);
-    const later = await grant(3, 4);
-    const running = await grant(-1, 1);
-    const single = await grant(0, 0);
-
-    // Soonest first, without cover that has ended, and with names only.
-    expect((await mine()).map((c) => c.id)).toEqual([running, single, later]);
-    const [entry] = await mine();
-    expect(entry).toMatchObject({
-      sectionId: section.id,
-      courseName: section.courseName,
-      room: section.room,
-      startsOn: day(now, -1),
-      endsOn: day(now, 1),
-    });
-    const names = ["arabicName", "familyName", "givenName", "id"];
-    expect(Object.keys(entry!.teacher).filter((k) => !names.includes(k))).toEqual([]);
-    expect(Object.keys(entry!.grantedBy).filter((k) => !names.slice(0, 3).includes(k))).toEqual([]);
-
-    // Only people who may arrange cover see it or take it back.
-    for (const who of [DEMO.teacher, DEMO.homeroomTeacher, DEMO.billing, DEMO.parent]) {
-      expect([who, await code(as(who).core.covers())]).toEqual([who, "FORBIDDEN"]);
-      expect([who, await code(as(who).core.takeCoverBack({ id: single }))]).toEqual([
-        who,
-        "FORBIDDEN",
-      ]);
-    }
-
-    const roster = await sub.core.roster({ sectionId: section.id });
-    const take = (date: string) =>
-      code(
-        sub.attendance.take({
-          sectionId: section.id,
-          date,
-          entries: roster.map((r) => ({ studentId: r.id, status: "present" as const })),
-        }),
-      );
-    expect(await take(now)).toBe("ok");
-    expect(await take(day(now, -1))).toBe("ok");
-    // Two grants give today: taking one back leaves the other.
-    expect(await office.core.takeCoverBack({ id: single })).toEqual({ takenBack: true });
-    expect((await mine()).map((c) => c.id)).toEqual([running, later]);
-    expect(await code(sub.core.roster({ sectionId: section.id }))).toBe("ok");
-
-    // The last one for today: list, roster and register close; the saved register stays.
-    expect(await office.core.takeCoverBack({ id: running })).toEqual({ takenBack: true });
-    expect((await sub.core.sections({})).map((s) => s.id)).not.toContain(section.id);
-    expect(await code(sub.core.roster({ sectionId: section.id }))).toBe("FORBIDDEN");
-    expect(await code(sub.attendance.sectionToday({ sectionId: section.id }))).toBe("FORBIDDEN");
-    expect(await take(now)).toBe("FORBIDDEN");
-    expect((await office.attendance.sectionToday({ sectionId: section.id })).taken).toBe(true);
-    // Yesterday closes with it, but cover that ended by itself still lets a late register in.
-    expect(await take(day(now, -1))).toBe("FORBIDDEN");
-    expect(await take(day(now, -2))).toBe("ok");
-
-    // Again, or for cover that has ended: nothing changes and nothing is logged.
-    const log = async () => (await as(DEMO.principal).core.permissions()).log;
-    const entries = (await log()).length;
-    for (const id of [single, running, over, "no-such-cover"])
-      expect([id, await office.core.takeCoverBack({ id })]).toEqual([id, { takenBack: false }]);
-    expect(await log()).toHaveLength(entries);
-
-    // Cover for a later day goes too, and the log keeps who, which class and which days.
-    expect(await office.core.takeCoverBack({ id: later })).toEqual({ takenBack: true });
-    expect(await mine()).toEqual([]);
-    expect((await log()).filter((e) => e.action === "cover.takenBack").slice(0, 3)).toMatchObject(
-      [
-        [3, 4],
-        [-1, 1],
-        [0, 0],
-      ].map(([from, to]) => ({
-        actorId: DEMO.office,
-        subjectId: DEMO.homeroomTeacher,
-        sectionId: section.id,
-        startsOn: day(now, from!),
-        endsOn: day(now, to!),
-      })),
-    );
   });
 
   it("a teacher stops seeing a student once their enrolment ends", async () => {

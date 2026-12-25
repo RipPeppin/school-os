@@ -2,7 +2,6 @@ import * as z from "zod";
 import { api } from "../procedure.ts";
 import { Id, IsoDateTime, SchoolScoped } from "../record.ts";
 import { PersonId } from "../schemas.ts";
-import { AlertTo } from "./announcements.ts";
 
 export const AlertTemplate = z.enum([
   "closure",
@@ -28,12 +27,6 @@ export const Alert = SchoolScoped.extend({
     failed: z.number().int(),
     optedOut: z.number().int(),
     noMobile: z.number().int(),
-    /** Who the notice in the app is for (issue 734). Unset on a test and on older alerts. */
-    inApp: AlertTo.optional(),
-    /** The notice couldn't be posted, so nobody sees the alert in the app. */
-    noticeFailed: z.literal(true).optional(),
-    /** Only on the answer to `send`: this record couldn't be saved, so the answer is its only copy. */
-    recordFailed: z.literal(true).optional(),
     /** Families none of whose phones got the text, so the office can call them. */
     notReached: z.array(
       z.object({
@@ -44,9 +37,6 @@ export const Alert = SchoolScoped.extend({
     ),
   }),
 });
-
-/** The announcement an alert puts in the app. */
-export const alertNoticeId = (alertId: string) => `announcement-${alertId}`;
 
 export type AlertTemplate = z.infer<typeof AlertTemplate>;
 export type Alert = z.infer<typeof Alert>;
@@ -66,8 +56,6 @@ export const alertsProcedures = {
         phones: z.number().int(),
         noMobile: z.number().int(),
         optedOut: z.number().int(),
-        /** Whether staff would see it in the app: the school's setting (issue 734). */
-        staff: z.boolean(),
       }),
     ),
   send: api

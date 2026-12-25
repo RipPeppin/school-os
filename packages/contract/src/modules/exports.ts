@@ -1,8 +1,8 @@
 import * as z from "zod";
-import { postRead } from "../procedure.ts";
+import { api } from "../procedure.ts";
 
 export const exportsProcedures = {
-  oneRoster: postRead
+  oneRoster: api
     .route({
       method: "POST",
       path: "/exports/oneroster",
@@ -12,7 +12,7 @@ export const exportsProcedures = {
     .errors({ FORBIDDEN: {} })
     .input(z.object({ email: z.boolean(), parents: z.boolean() }))
     .output(z.record(z.string(), z.string())),
-  full: postRead
+  full: api
     .route({
       method: "POST",
       path: "/exports/full",

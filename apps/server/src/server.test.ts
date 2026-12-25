@@ -3,17 +3,10 @@
 // recorded when the server still matched the old in-browser fake school (issue 305); after an
 // intended change, check the diff and re-record them with `vitest -u`.
 import { ORPCError } from "@orpc/client";
-import {
-  hasRole,
-  HOME_LIMITS,
-  PersonId,
-  SectionId,
-  starterAccess,
-  unitSources,
-} from "@school-os/contract";
+import { hasRole, PersonId, starterAccess } from "@school-os/contract";
 import type { ApiClient, Section } from "@school-os/contract";
 import { DEMO } from "@school-os/fake-data";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import * as z from "zod";
 import { cookieOf, FAKE_SCHOOL_NOW, serverAs, suiteDatabases } from "./test-databases.ts";
@@ -185,10 +178,6 @@ describePostgres("server on PostgreSQL", () => {
     await expect(
       server(DEMO.parent).gradebook.setFinalGrade({ ...input, percent: 99 }),
     ).rejects.toMatchObject({ code: "FORBIDDEN" });
-    // A grading period the school doesn't have is refused, not saved (issue 524).
-    await expect(
-      grader.gradebook.setFinalGrade({ ...input, gradingPeriodId: "no-such-period", percent: 91 }),
-    ).rejects.toMatchObject({ code: "NOT_FOUND" });
     await grader.gradebook.setFinalGrade({ ...input, percent: 91 });
     try {
       const shown = await student.gradebook.studentGrades({ studentId: DEMO.student612 });
@@ -224,113 +213,6 @@ describePostgres("server on PostgreSQL", () => {
     );
   });
 
-  it("gives a class page only posted results, and never a 0 before anything counts (issue 799)", async () => {
-    const teacher = server(DEMO.teacher);
-    const student = server(DEMO.student612);
-    const studentId = DEMO.student612;
-    const [math] = (await teacher.core.sections({})).filter((c) =>
-      c.studentIds.includes(studentId),
-    );
-    const sectionId = math!.id;
-    const page = () => student.gradebook.classPage({ studentId, sectionId });
-    const nameOf = async (who: typeof teacher) => {
-      const { person } = await who.core.me();
-      return `${person.givenName} ${person.familyName}`;
-    };
-    const author = await nameOf(teacher);
-    const before = await page();
-    expect(before.scores.length).toBeGreaterThan(0);
-    const { lineItem } = before.scores[0]!;
-    const assignmentId = lineItem.id;
-    // Later tests compare the seeded school with its snapshots, so the row goes back exactly.
-    const { schoolDb, schoolSchema: t } = await import("./db/index.ts");
-    const db = schoolDb(seedUrl);
-    const cell = and(eq(t.result.lineItemId, assignmentId), eq(t.result.studentId, studentId));
-    const [seeded] = await db.select().from(t.result).where(cell);
-    await teacher.assignments.grade({ assignmentId, studentId, score: 1, comment: "See me" });
-    try {
-      expect((await page()).scores).toContainEqual(
-        expect.objectContaining({ score: 1, comment: { text: "See me", by: author } }),
-      );
-      // The comment stays its writer's when someone else changes only the score; new words are theirs.
-      const office = server(DEMO.principal);
-      const commentNow = async () =>
-        (await page()).scores.find((s) => s.lineItem.id === assignmentId)?.comment;
-      await office.assignments.grade({ assignmentId, studentId, score: 2, comment: "See me" });
-      expect(await commentNow()).toEqual({ text: "See me", by: author });
-      await office.assignments.grade({ assignmentId, studentId, score: 2, comment: "Well done" });
-      expect(await commentNow()).toEqual({ text: "Well done", by: await nameOf(office) });
-      // An older or imported comment has no known writer, so the page names nobody.
-      await db.update(t.result).set({ commentBy: null }).where(cell);
-      expect(await commentNow()).toEqual({ text: "Well done", by: null });
-      await teacher.assignments.grade({ assignmentId, studentId, score: 1, comment: "See me" });
-      // Held: neither the score nor the comment shows, and the grade is worked out without it.
-      await teacher.assignments.setPosted({ assignmentId, posted: false });
-      const held = await page();
-      expect(held.scores.map((s) => s.lineItem.id)).not.toContain(assignmentId);
-      // The gradebook tells the class's staff which work that is (issue 918).
-      const heldWork = async () => (await teacher.gradebook.section({ sectionId })).held;
-      expect(await heldWork()).toEqual([assignmentId]);
-      expect(JSON.stringify(held)).not.toContain("See me");
-      const [grade] = (await student.gradebook.studentGrades({ studentId })).filter(
-        (g) => g.section.id === sectionId,
-      );
-      expect(held.percent).toBe(grade!.percent);
-      // Missing work shows even while held, without its comment.
-      await teacher.assignments.grade({ assignmentId, studentId, score: null, status: "missing" });
-      expect((await page()).missing).toContainEqual(
-        expect.objectContaining({ comment: null, turnIn: expect.any(String) }),
-      );
-      // Nothing posted: no grade and no letter, never 0.
-      const inClass = and(eq(t.lineItem.sectionId, sectionId), eq(t.lineItem.posted, true));
-      const posted = await db.update(t.lineItem).set({ posted: false }).where(inClass).returning();
-      try {
-        expect(await page()).toMatchObject({ percent: null, letter: null, scores: [] });
-      } finally {
-        await db
-          .update(t.lineItem)
-          .set({ posted: true })
-          .where(
-            inArray(
-              t.lineItem.id,
-              posted.map((p) => p.id),
-            ),
-          );
-      }
-      // The family sees the same page.
-      expect(await server(DEMO.parent).gradebook.classPage({ studentId, sectionId })).toEqual(
-        await page(),
-      );
-    } finally {
-      await db.update(t.result).set(seeded!).where(cell);
-      await teacher.assignments.setPosted({ assignmentId, posted: true });
-    }
-  });
-
-  it("doesn't offer turning in online once the student has left the class (issue 799)", async () => {
-    const { schoolDb, schoolSchema: t } = await import("./db/index.ts");
-    const db = schoolDb(seedUrl);
-    const studentId = PersonId.parse("student-demo-10");
-    const student = server(studentId);
-    const sectionId = SectionId.parse("section-55");
-    const page = () => student.gradebook.classPage({ studentId, sectionId });
-    const missing = (await page()).missing;
-    expect(missing.map((m) => m.turnIn)).toContain("online");
-    const membership = and(
-      eq(t.sectionMember.sectionId, sectionId),
-      eq(t.sectionMember.personId, studentId),
-    );
-    const [seeded] = await db.select().from(t.sectionMember).where(membership);
-    await db.update(t.sectionMember).set({ endsOn: "2026-12-01" }).where(membership);
-    try {
-      const left = (await page()).missing;
-      expect(left).toHaveLength(missing.length);
-      expect(left.map((m) => m.turnIn)).not.toContain("online");
-    } finally {
-      await db.update(t.sectionMember).set(seeded!).where(membership);
-    }
-  });
-
   it("grades by a class's late and missing rules and drop-lowest counts, and audits changing them", async () => {
     const { schoolDb, schoolSchema: t } = await import("./db/index.ts");
     const audit = await import("./audit.ts");
@@ -342,30 +224,30 @@ describePostgres("server on PostgreSQL", () => {
     expect(book.rules).toEqual({ latePercentPerDay: 0, missingPercent: 0 });
     const missing = book.results.find((r) => r.status === "missing" && r.score === null);
     if (!missing) throw new Error("The seeded class has no missing work.");
-    const rules = await teacher.gradebook.gradingRules({ sectionId });
-    const { version, categories } = rules;
+    const none = { sectionId, latePercentPerDay: 0, missingPercent: 0 };
+    const zeros = Object.fromEntries(book.categories.map((c) => [c.id, 0]));
     await expect(
-      server(DEMO.parent).gradebook.setGradingRules({ ...rules, sectionId }),
+      server(DEMO.parent).gradebook.setGradingRules({ ...none, dropLowest: {} }),
     ).rejects.toMatchObject({ code: "FORBIDDEN" });
     try {
-      await teacher.gradebook.setGradingRules({
-        sectionId,
+      const saved = await teacher.gradebook.setGradingRules({
+        ...none,
+        missingPercent: 100,
+        dropLowest: { [book.categories[0]!.id]: 1, "another-class-category": 3 },
+      });
+      expect(saved).toEqual({
         latePercentPerDay: 0,
         missingPercent: 100,
-        categories: categories.map((c, i) => ({ ...c, dropLowest: i === 0 ? 1 : 0 })),
-        version,
-        closedRules: rules.closedRules,
+        dropLowest: { ...zeros, [book.categories[0]!.id]: 1 },
       });
       const after = await teacher.gradebook.section({ sectionId });
       expect(after.rules).toEqual({ latePercentPerDay: 0, missingPercent: 100 });
-      expect(after.categories.map((c) => c.dropLowest)).toEqual([1, 0, 0]);
       expect(after.averages[missing.studentId]).toBeGreaterThan(
         book.averages[missing.studentId] ?? 0,
       );
     } finally {
       // Later tests compare the seeded school with its snapshots, so the rules go back.
-      const now = await teacher.gradebook.gradingRules({ sectionId });
-      await teacher.gradebook.setGradingRules({ ...rules, sectionId, version: now.version });
+      await teacher.gradebook.setGradingRules({ ...none, dropLowest: zeros });
     }
     const [principal] = await db.select().from(t.person).where(eq(t.person.id, DEMO.principal));
     const entries = (
@@ -389,35 +271,6 @@ describePostgres("server on PostgreSQL", () => {
     expect((await post("/rpc/core/me", { padding: csv })).status).toBe(413);
   });
 
-  it("each home screen's one call shows what the separate calls do, cut to what it shows (issue 445)", async () => {
-    const student = server(DEMO.student612);
-    const studentId = DEMO.student612;
-    const home = await student.home.student();
-    expect(home.todo).toEqual(await student.assignments.todo({ studentId }));
-    const announcements = await student.announcements.list({ studentId });
-    expect(home.announcements).toEqual(announcements.slice(0, HOME_LIMITS.announcements));
-    const recent = (await student.gradebook.studentGrades({ studentId })).flatMap((g) => g.recent);
-    expect(recent.length).toBeGreaterThan(HOME_LIMITS.grades);
-    expect(home.recentGrades).toHaveLength(HOME_LIMITS.grades);
-
-    const teacher = server(DEMO.teacher);
-    const day = await teacher.home.teacher();
-    expect(day.meetings.length).toBeGreaterThan(0);
-    const toGrade = await teacher.assignments.toGrade();
-    expect(day.grading.waiting).toBe(toGrade.reduce((n, g) => n + g.waiting, 0));
-    expect(day.grading.oldest?.lineItem.id).toBe(toGrade[0]?.lineItem.id);
-    const threads = await teacher.messaging.threads();
-    expect(day.messages.flatMap((m) => (m.kind === "family" ? [m.threadId] : []))).toEqual(
-      threads.filter((th) => th.unread && !th.archived).map((th) => th.id),
-    );
-    // The student home is only the student's own.
-    const refused = await teacher.home.student().then(
-      () => "ok",
-      (e: unknown) => (e instanceof ORPCError ? e.code : String(e)),
-    );
-    expect(refused).toBe("FORBIDDEN");
-  });
-
   it("saves the viewer's language, only one the school offers", async () => {
     const client = server(DEMO.office);
     await client.core.setLanguage({ language: "ar" });
@@ -435,26 +288,6 @@ describePostgres("server on PostgreSQL", () => {
       await client.core.setLanguage({ language: "en" });
     } finally {
       await db.update(schoolSchema.school).set({ languages: ["en", "ar"] });
-    }
-  });
-
-  it("saves the viewer's single-key shortcuts switch, on by default, for them alone (issue 475)", async () => {
-    const office = server(DEMO.office);
-    expect((await office.core.me()).enterToSend).toBe(true);
-    await office.core.setEnterToSend({ on: false });
-    try {
-      expect((await office.core.me()).enterToSend).toBe(false);
-      expect((await server(DEMO.teacher).core.me()).enterToSend).toBe(true);
-    } finally {
-      await office.core.setEnterToSend({ on: true });
-    }
-    expect((await office.core.me()).singleKeyShortcuts).toBe(true);
-    await office.core.setSingleKeyShortcuts({ on: false });
-    try {
-      expect((await office.core.me()).singleKeyShortcuts).toBe(false);
-      expect((await server(DEMO.teacher).core.me()).singleKeyShortcuts).toBe(true);
-    } finally {
-      await office.core.setSingleKeyShortcuts({ on: true });
     }
   });
 
@@ -513,9 +346,9 @@ describePostgres("server on PostgreSQL", () => {
         const gotAll = await Promise.all(calls.map(([call, u]) => outcome(call(got), u)));
         expect({ studentIds, answers: gotAll }).toMatchSnapshot("answers");
         expect(await outcome(got.assignments.toGrade())).toMatchSnapshot("to grade");
-        // Everyone but Billing and the assistant reads some real grades here, so the comparison isn't of two refusals.
+        // Everyone but Billing reads some real grades here, so the comparison isn't of two refusals.
         const graded = JSON.stringify(gotAll).includes('"status":"graded"');
-        expect(graded).toBe(id !== DEMO.billing && id !== DEMO.assistant);
+        expect(graded).toBe(id !== DEMO.billing);
       },
     );
   });
@@ -562,23 +395,7 @@ describePostgres("server on PostgreSQL", () => {
     it("lets only the class's teacher and the Principal change units, and moves keep one order", async () => {
       const geometry = await course("Geometry");
       const teacher = server(DEMO.teacher);
-      const page = {
-        kind: "page" as const,
-        title: "Notes",
-        body: {
-          type: "doc" as const,
-          content: [
-            {
-              type: "paragraph",
-              content: [
-                { type: "text", text: "Measure the" },
-                { type: "text", text: "altitude", marks: [{ type: "bold" }] },
-                { type: "text", text: "of the triangle." },
-              ],
-            },
-          ],
-        },
-      };
+      const page = { kind: "page" as const, title: "Notes", body: { type: "doc" as const } };
       const draft = { sectionId: geometry.id, title: "Review", hidden: true, items: [page] };
       for (const who of [student, DEMO.parent, DEMO.office, DEMO.billing])
         expect([who, await code(server(who).units.save(draft))]).toEqual([who, "FORBIDDEN"]);
@@ -589,8 +406,6 @@ describePostgres("server on PostgreSQL", () => {
       expect((await titles()).slice(-2)).toEqual(["Review", "Extra"]);
       // Hidden units stay with staff.
       expect(await titles(student)).not.toContain("Review");
-      const phrase = { query: 'type:document "the altitude of"' };
-      expect((await server(student).core.find(phrase)).items).toEqual([]);
 
       // Many moves at once still leave one unit per place.
       await Promise.all(
@@ -610,35 +425,8 @@ describePostgres("server on PostgreSQL", () => {
       await teacher.units.move({ id: d!, direction: "up" });
       expect(await order()).toEqual([a, b, d, c]);
 
-      await teacher.units.save({
-        ...draft,
-        id: added.id,
-        title: "Final review",
-        hidden: false,
-        items: [
-          { kind: "discussion", discussionId: "disc-geometry-congruent" },
-          { ...page, title: "Proof checklist" },
-        ],
-      });
+      await teacher.units.save({ ...draft, id: added.id, title: "Final review", hidden: false });
       expect(await titles(student)).toContain("Final review");
-      // The parent has no discussion link. Both readers must land on the same page.
-      for (const who of [student, DEMO.parent]) {
-        const viewer = server(who);
-        const shown = (await viewer.units.list({ sectionId: geometry.id })).find(
-          (u) => u.id === added.id,
-        )!;
-        expect(shown.items[0]?.kind).toBe(who === student ? "discussion" : "page");
-        const { anchor } = unitSources(shown).find((row) => row.item.kind === "page")!;
-        const result = await viewer.core.find({ query: "type:document Proof checklist" });
-        expect(result.items.map((row) => row.href.split("#")[1])).toEqual([anchor]);
-        expect((await viewer.core.find(phrase)).items).toMatchObject([
-          {
-            title: "Proof checklist",
-            detail: "Measure the altitude of the triangle.",
-            href: result.items[0]!.href,
-          },
-        ]);
-      }
       for (const who of [student, DEMO.office]) {
         expect(await code(server(who).units.move({ id: added.id, direction: "up" }))).toBe(
           "FORBIDDEN",
@@ -680,7 +468,7 @@ describePostgres("server on PostgreSQL", () => {
       const res = await app.fetch(
         new Request("http://localhost/files", {
           method: "POST",
-          body: "After the cedar demonstration, plot the triangle.",
+          body: "hello",
           headers: { cookie, "content-type": "text/plain" },
         }),
       );
@@ -701,26 +489,12 @@ describePostgres("server on PostgreSQL", () => {
         items: [{ kind: "attachment" as const, attachment: file }],
       };
       const unit = await teacher.units.save(draft);
-      const searchFile = (who: string) =>
-        server(who).core.find({ query: "type:document cedar demonstration" });
-      const found = {
-        kind: "FOUND",
-        items: [
-          { title: "notes.txt", detail: "After the cedar demonstration, plot the triangle." },
-        ],
-      };
-      const absent = { kind: "NOT_FOUND", items: [], next: "refine" };
-      expect(await searchFile(DEMO.teacher)).toMatchObject(found);
-      expect(await searchFile(student)).toEqual(absent);
       expect(await download(DEMO.teacher)).toBe(200);
       expect(await download(student)).toBe(404);
       await teacher.units.save({ ...draft, id: unit.id, hidden: false });
       expect(await download(student)).toBe(200);
       expect(await download(DEMO.parent)).toBe(200);
       expect(await download(DEMO.student612)).toBe(404);
-      expect(await searchFile(student)).toMatchObject(found);
-      expect(await searchFile(DEMO.parent)).toMatchObject(found);
-      expect(await searchFile(DEMO.student612)).toEqual(absent);
 
       // A student whose enrolment ended reads the class's units no more.
       const { schoolDb, schoolSchema: t } = await import("./db/index.ts");
@@ -736,7 +510,6 @@ describePostgres("server on PostgreSQL", () => {
         .set({ startsOn: "2020-01-01", endsOn: "2020-01-01" })
         .where(ended);
       try {
-        expect(await searchFile(student)).toEqual(absent);
         expect(await code(server(student).units.list({ sectionId: geometry.id }))).toBe(
           "FORBIDDEN",
         );
@@ -823,7 +596,7 @@ describePostgres("server on PostgreSQL", () => {
         ])
           expect([bad, await outcome(assess(bad))]).toEqual([bad, "BAD_REQUEST"]);
         await assess([2, 2, 2]);
-        expect(await teacher.rubrics.save({ assignmentId, criteria })).toMatchObject({
+        expect(await teacher.rubrics.save({ assignmentId, criteria })).toEqual({
           assignmentId,
           criteria,
         });
@@ -849,7 +622,7 @@ describePostgres("server on PostgreSQL", () => {
       } finally {
         // Later tests compare the seeded school with its snapshots.
         await teacher.assignments.setPosted({ assignmentId, posted: true });
-        await server(DEMO.principal).rubrics.save({ ...seeded, version: undefined });
+        await server(DEMO.principal).rubrics.save(seeded);
         const { schoolDb, schoolSchema: t } = await import("./db/index.ts");
         await schoolDb(seedUrl)
           .delete(t.rubricPicks)
@@ -897,7 +670,7 @@ describePostgres("server on PostgreSQL", () => {
 
         // Quarter 1 ended on 2026-10-23: its points stay, and so does the rubric.
         await db.update(t.lineItem).set({ gradingPeriodId: "q1", pointsPossible: 50 }).where(item);
-        expect(await outcome(server(DEMO.teacher).rubrics.save({ ...save, assignmentId }))).toBe(
+        expect(await outcome(server(DEMO.principal).rubrics.save({ ...save, assignmentId }))).toBe(
           "FORBIDDEN",
         );
         const [after] = await db.select().from(t.lineItem).where(item);
@@ -923,12 +696,12 @@ describePostgres("server on PostgreSQL", () => {
         (e: unknown) => (e instanceof ORPCError ? e.code : String(e)),
       );
     const student = DEMO.student612;
-    const upload = async (who: string, body = "hello") => {
+    const upload = async (who: string) => {
       const cookie = await server.cookie(who);
       const res = await app.fetch(
         new Request("http://localhost/files", {
           method: "POST",
-          body,
+          body: "hello",
           headers: { cookie, "content-type": "text/plain" },
         }),
       );
@@ -954,9 +727,7 @@ describePostgres("server on PostgreSQL", () => {
         s.studentIds.includes(student),
       )!;
       const { categories } = await teacher.assignments.list({ sectionId: section.id });
-      // Work in a closed quarter is for the people the school picks (issue 893).
-      const { assignments } = server(DEMO.principal);
-      const { lineItem } = await assignments.save({
+      const { lineItem } = await teacher.assignments.save({
         sectionId: section.id,
         categoryId: categories[0]!.id,
         title: "Long overdue",
@@ -968,14 +739,12 @@ describePostgres("server on PostgreSQL", () => {
         attachments: [],
       });
       const assignmentId = lineItem.id;
-      // Due before Quarter 1 starts, so it belongs to Quarter 1, not the last period (issue 524).
-      expect(lineItem.gradingPeriodId).toBe("q1");
       const own = "2099-01-01T23:59:00";
       await expect(
         server(student).assignments.setDueDate({ assignmentId, studentId: student, dueAt: own }),
       ).rejects.toMatchObject({ code: "FORBIDDEN" });
       expect(
-        await assignments.setDueDate({ assignmentId, studentId: student, dueAt: own }),
+        await teacher.assignments.setDueDate({ assignmentId, studentId: student, dueAt: own }),
       ).toEqual({
         dueAt: own,
       });
@@ -992,10 +761,7 @@ describePostgres("server on PostgreSQL", () => {
       });
       expect(handIn.result.status).toBe("submitted");
       // The gradebook counts the late penalty from the same date (issue 265).
-      const book = await teacher.gradebook.section({
-        sectionId: section.id,
-        gradingPeriodId: "q1",
-      });
+      const book = await teacher.gradebook.section({ sectionId: section.id });
       expect(book.dueDates).toContainEqual({
         lineItemId: assignmentId,
         studentId: student,
@@ -1003,7 +769,7 @@ describePostgres("server on PostgreSQL", () => {
       });
 
       expect(
-        await assignments.setDueDate({ assignmentId, studentId: student, dueAt: null }),
+        await teacher.assignments.setDueDate({ assignmentId, studentId: student, dueAt: null }),
       ).toEqual({ dueAt: lineItem.dueAt });
       const again = await server(student).assignments.submit({
         assignmentId,
@@ -1137,7 +903,7 @@ describePostgres("server on PostgreSQL", () => {
         ),
       ).toContain(assignmentId);
 
-      const work = await upload(student, "Graph the cedar seedling heights.");
+      const work = await upload(student);
       const handIn = await server(student).assignments.submit({
         assignmentId,
         text: "My answers",
@@ -1149,29 +915,6 @@ describePostgres("server on PostgreSQL", () => {
       expect(await download(DEMO.billing, work)).toBe(404);
       const classmate = section.studentIds.find((id) => id !== student)!;
       expect(await download(classmate, work)).toBe(404);
-      const input = { query: "type:document cedar seedling" };
-      const byName = { query: "type:document answers.txt" };
-      expect((await teacher.core.find(byName)).items.map((item) => item.id)).toContain(
-        "attachment:" + work,
-      );
-      expect((await server(classmate).core.find(byName)).items).toEqual([]);
-      const recent = [{ kind: "document", id: "attachment:" + work }] as const;
-      expect((await teacher.core.find(input)).items).toMatchObject([
-        {
-          title: "answers.txt",
-          detail: "Graph the cedar seedling heights.",
-          href: "/work/" + assignmentId + "?student=" + student,
-        },
-      ]);
-      expect(
-        (await server(student).core.find({ query: "", recent: [...recent] })).items.map(
-          (item) => item.id,
-        ),
-      ).toEqual([recent[0].id]);
-      expect((await server(classmate).core.find(input)).items).toEqual([]);
-      expect((await server(classmate).core.find({ query: "", recent: [...recent] })).items).toEqual(
-        [],
-      );
       // A former teacher, left with no role, downloads nothing (issue 284).
       const principal = server(DEMO.principal);
       await principal.core.setTeacher({ personId: DEMO.teacher, teacher: false });
@@ -1676,8 +1419,8 @@ describePostgres("server on PostgreSQL", () => {
       expect((await mark(0, [{ questionId: "why", points: 3 }])).score).toBe(5);
       const result = async () =>
         (await teacher.assignments.get({ assignmentId, studentId: layla })).result;
-      // Her last attempt was over time, but the first is the one that counts.
-      expect([(await result())?.score, (await result())?.status]).toEqual([5, "graded"]);
+      // Her last attempt was over time, so the score counts late.
+      expect([(await result())?.score, (await result())?.status]).toEqual([5, "late"]);
 
       // A score the teacher typed stays through later marks, and only staff are told.
       await teacher.assignments.grade({ assignmentId, studentId: layla, score: 4 });

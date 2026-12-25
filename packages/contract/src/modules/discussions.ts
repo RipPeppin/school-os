@@ -40,22 +40,6 @@ export type Attachment = z.infer<typeof Attachment>;
 export type Discussion = z.infer<typeof Discussion>;
 export type DiscussionReply = z.infer<typeof DiscussionReply>;
 
-/** A new discussion as a teacher writes it. */
-export const DiscussionDraft = z.object({
-  sectionId: SectionId,
-  title: z.string().trim().min(1).max(200),
-  prompt: RichText,
-  minWords: z.number().int().min(0).max(5000),
-  postFirst: z.boolean(),
-  graded: z
-    .object({
-      categoryId: id,
-      pointsPossible: z.number().positive().max(10_000),
-      dueAt: IsoDateTime,
-    })
-    .nullable(),
-});
-
 export const discussionsProcedures = {
   list: api
     .route({
@@ -98,8 +82,23 @@ export const discussionsProcedures = {
       summary:
         "Start a discussion in a class the teacher teaches. A graded one adds an assignment, handed in by replying",
     })
-    .errors({ FORBIDDEN: apiErrors.FORBIDDEN, NOT_FOUND: {}, BAD_REQUEST: apiErrors.BAD_REQUEST })
-    .input(DiscussionDraft)
+    .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
+    .input(
+      z.object({
+        sectionId: SectionId,
+        title: z.string().trim().min(1).max(200),
+        prompt: RichText,
+        minWords: z.number().int().min(0).max(5000),
+        postFirst: z.boolean(),
+        graded: z
+          .object({
+            categoryId: id,
+            pointsPossible: z.number().positive().max(10_000),
+            dueAt: z.string().describe("ISO 8601 date and time"),
+          })
+          .nullable(),
+      }),
+    )
     .output(Discussion),
   reply: api
     .route({

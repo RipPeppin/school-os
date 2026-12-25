@@ -1,12 +1,25 @@
-import { useEffect, useId } from "react";
+import { useId, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { Link } from "@tanstack/react-router";
-import { DiscussionDraft, errorKind, wordCount, type SectionId } from "@school-os/contract";
+import { wordCount, type RichText, type SectionId } from "@school-os/contract";
 import { Button } from "@school-os/ui/components/button";
 import { Card, CardContent } from "@school-os/ui/components/card";
-import { Field, FieldError, FieldGroup, FieldLabel } from "@school-os/ui/components/field";
-import { Form, Mistake, typedNumber, useSchoolForm } from "@school-os/ui/components/form";
+import { Checkbox } from "@school-os/ui/components/checkbox";
+import {
+  Field,
+  FieldDescription,
+  FieldError,
+  FieldGroup,
+  FieldLabel,
+} from "@school-os/ui/components/field";
+import { Input } from "@school-os/ui/components/input";
 import { RichTextEditor } from "@school-os/ui/components/rich-text-editor";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@school-os/ui/components/select";
 import { EMPTY, useEditorLabels } from "../editor.ts";
 import { useCategories, useCreateDiscussion } from "../hooks.ts";
 
@@ -22,126 +35,172 @@ export function NewDiscussion({
   const labels = useEditorLabels();
   const create = useCreateDiscussion();
   const promptLabel = useId();
-  const promptError = useId();
-  const form = useSchoolForm({
-    values: {
-      title: "",
-      prompt: EMPTY,
-      minWords: "0",
-      postFirst: false,
-      isGraded: false,
-      categoryId: "",
-      pointsPossible: "10",
-      dueAt: "",
-    },
-    schema: DiscussionDraft,
-    toInput: ({ minWords, isGraded, categoryId, pointsPossible, dueAt, ...typed }) => ({
-      ...typed,
-      sectionId,
-      minWords: typedNumber(minWords) ?? 0,
-      graded: isGraded ? { categoryId, pointsPossible: typedNumber(pointsPossible), dueAt } : null,
-    }),
-    check: (typed) => ({
-      title: typed.title.trim() ? undefined : t("discussions.form.titleMissing"),
-      prompt: wordCount(typed.prompt) ? undefined : t("discussions.form.promptMissing"),
-    }),
-    onSubmit: (draft) => create.mutateAsync(draft, { onSuccess: onClose }),
-  });
-  const { isGraded, categoryId } = form.values;
-  const categories = useCategories(sectionId, isGraded);
-  const first = categories.data?.[0]?.id;
-  const { set } = form;
-  // The first category is the usual one; the list arrives after "Graded" is ticked.
-  useEffect(() => {
-    if (first && !categoryId) set("categoryId", first);
-  }, [first, categoryId, set]);
+  const [title, setTitle] = useState("");
+  const [prompt, setPrompt] = useState<RichText>(EMPTY);
+  const [minWords, setMinWords] = useState("0");
+  const [postFirst, setPostFirst] = useState(false);
+  const [graded, setGraded] = useState(false);
+  const categories = useCategories(sectionId, graded);
+  const [categoryId, setCategoryId] = useState<string | null>(null);
+  const [points, setPoints] = useState("10");
+  const [dueAt, setDueAt] = useState("");
+  const [tried, setTried] = useState(false);
+  const titleMissing = title.trim() === "";
+  const promptMissing = wordCount(prompt) === 0;
+  const category = categoryId ?? categories.data?.[0]?.id ?? null;
+  const pointsBad = !(Number(points) > 0);
+  const gradedBad = graded && (!category || pointsBad || !dueAt);
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (create.isPending) return;
+    setTried(true);
+    if (titleMissing || promptMissing || gradedBad) return;
+    create.mutate(
+      {
+        sectionId,
+        title: title.trim(),
+        prompt,
+        minWords: Math.max(0, Number(minWords) || 0),
+        postFirst,
+        graded:
+          graded && category
+            ? { categoryId: category, pointsPossible: Number(points), dueAt }
+            : null,
+      },
+      { onSuccess: onClose },
+    );
+  };
 
   return (
     <Card>
       <CardContent>
-        <Form of={form}>
+        <form onSubmit={submit} noValidate>
           <FieldGroup>
-            <form.Text
-              name="title"
-              label={t("discussions.form.title")}
-              inputProps={{ dir: "auto" }}
-            />
-            <form.Control name="prompt">
-              {({ error }) => (
-                <Field data-invalid={error ? true : undefined}>
-                  <FieldLabel id={promptLabel}>{t("discussions.form.prompt")}</FieldLabel>
-                  <RichTextEditor
-                    labels={labels}
-                    placeholder={t("discussions.form.promptPlaceholder")}
-                    aria-labelledby={promptLabel}
-                    aria-invalid={!!error}
-                    {...(error && { "aria-describedby": promptError })}
-                    onChange={(prompt) => form.set("prompt", prompt)}
-                  />
-                  {error && <Mistake id={promptError}>{error}</Mistake>}
-                </Field>
+            <Field data-invalid={tried && titleMissing}>
+              <FieldLabel htmlFor="discussion-title">{t("discussions.form.title")}</FieldLabel>
+              <Input
+                id="discussion-title"
+                dir="auto"
+                value={title}
+                maxLength={200}
+                aria-invalid={tried && titleMissing}
+                onChange={(e) => setTitle(e.target.value)}
+              />
+              {tried && titleMissing && (
+                <FieldError>{t("discussions.form.titleMissing")}</FieldError>
               )}
-            </form.Control>
-            <form.Number
-              name="minWords"
-              label={t("discussions.form.minWords")}
-              help={t("discussions.form.minWordsHelp")}
-              className="max-w-48"
-            />
-            <form.Checkbox name="postFirst" label={t("discussions.form.postFirst")} />
-            <form.Checkbox name="isGraded" label={t("discussions.form.graded")} />
-            {isGraded && (
+            </Field>
+            <Field data-invalid={tried && promptMissing}>
+              <FieldLabel id={promptLabel}>{t("discussions.form.prompt")}</FieldLabel>
+              <RichTextEditor
+                labels={labels}
+                placeholder={t("discussions.form.promptPlaceholder")}
+                aria-labelledby={promptLabel}
+                aria-invalid={tried && promptMissing}
+                onChange={setPrompt}
+              />
+              {tried && promptMissing && (
+                <FieldError>{t("discussions.form.promptMissing")}</FieldError>
+              )}
+            </Field>
+            <Field className="max-w-48">
+              <FieldLabel htmlFor="discussion-min">{t("discussions.form.minWords")}</FieldLabel>
+              <Input
+                id="discussion-min"
+                type="number"
+                inputMode="numeric"
+                min={0}
+                max={5000}
+                value={minWords}
+                aria-describedby="discussion-min-help"
+                onChange={(e) => setMinWords(e.target.value)}
+              />
+              <FieldDescription id="discussion-min-help">
+                {t("discussions.form.minWordsHelp")}
+              </FieldDescription>
+            </Field>
+            <Field orientation="horizontal">
+              <Checkbox
+                id="discussion-post-first"
+                checked={postFirst}
+                onCheckedChange={setPostFirst}
+              />
+              <FieldLabel htmlFor="discussion-post-first" className="font-normal">
+                {t("discussions.form.postFirst")}
+              </FieldLabel>
+            </Field>
+            <Field orientation="horizontal">
+              <Checkbox id="discussion-graded" checked={graded} onCheckedChange={setGraded} />
+              <FieldLabel htmlFor="discussion-graded" className="font-normal">
+                {t("discussions.form.graded")}
+              </FieldLabel>
+            </Field>
+            {graded && (
               <div className="grid gap-4 sm:grid-cols-3">
-                <form.Choice
-                  name="categoryId"
-                  label={t("discussions.form.category")}
-                  options={(categories.data ?? []).map((c) => ({ value: c.id, label: c.name }))}
-                />
-                <form.Number
-                  name="pointsPossible"
-                  label={t("discussions.form.points")}
-                  inputProps={{ inputMode: "decimal" }}
-                />
-                <form.DateTime name="dueAt" label={t("discussions.form.due")} />
-                {categories.data?.length === 0 && (
+                <Field data-invalid={(tried && !category) || undefined}>
+                  <FieldLabel htmlFor="discussion-category">
+                    {t("discussions.form.category")}
+                  </FieldLabel>
+                  <Select
+                    items={(categories.data ?? []).map((c) => ({ value: c.id, label: c.name }))}
+                    value={category}
+                    onValueChange={(v) => typeof v === "string" && setCategoryId(v)}
+                  >
+                    <SelectTrigger id="discussion-category" className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {(categories.data ?? []).map((c) => (
+                        <SelectItem key={c.id} value={c.id}>
+                          {c.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </Field>
+                <Field data-invalid={(tried && pointsBad) || undefined}>
+                  <FieldLabel htmlFor="discussion-points">
+                    {t("discussions.form.points")}
+                  </FieldLabel>
+                  <Input
+                    id="discussion-points"
+                    type="number"
+                    inputMode="decimal"
+                    min={1}
+                    value={points}
+                    aria-invalid={(tried && pointsBad) || undefined}
+                    onChange={(e) => setPoints(e.target.value)}
+                  />
+                </Field>
+                <Field data-invalid={(tried && !dueAt) || undefined}>
+                  <FieldLabel htmlFor="discussion-due">{t("discussions.form.due")}</FieldLabel>
+                  <Input
+                    id="discussion-due"
+                    type="datetime-local"
+                    value={dueAt.slice(0, 16)}
+                    aria-invalid={(tried && !dueAt) || undefined}
+                    onChange={(e) => setDueAt(e.target.value ? `${e.target.value}:00` : "")}
+                  />
+                </Field>
+                {tried && gradedBad && (
                   <FieldError className="sm:col-span-3">
-                    {t("work.noCategories")}{" "}
-                    <Link
-                      to="/classes/$sectionId/grades"
-                      params={{ sectionId }}
-                      className="underline underline-offset-4"
-                    >
-                      {t("work.addCategories")}
-                    </Link>
+                    {t("discussions.form.gradedBad")}
                   </FieldError>
                 )}
               </div>
             )}
-            {create.isError && (
-              <p role="alert">
-                {t(
-                  errorKind(create.error) === "categoryNotInPeriod"
-                    ? "errors.categoryNotInPeriod"
-                    : errorKind(create.error) === "periodClosed"
-                      ? "errors.periodClosed"
-                      : "discussions.form.failed",
-                )}
-              </p>
-            )}
+            {create.isError && <p role="alert">{t("discussions.form.failed")}</p>}
             <div className="flex justify-end gap-2">
               <Button type="button" variant="outline" onClick={onClose}>
                 {t("discussions.form.cancel")}
               </Button>
-              {/* Pressed before the categories arrive, the refusal would vanish as one is picked. */}
-              <Button
-                type="submit"
-                disabled={create.isPending || (isGraded && categories.isLoading)}
-              >
+              <Button type="submit" disabled={create.isPending}>
                 {t("discussions.form.post")}
               </Button>
             </div>
           </FieldGroup>
-        </Form>
+        </form>
       </CardContent>
     </Card>
   );

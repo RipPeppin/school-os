@@ -74,44 +74,31 @@ export async function journalLength(db: Pick<SchoolDb, "execute">) {
   return rows[0]?.n ?? 0;
 }
 
-/** A school's own database on the control database's server, named after its ID. */
-export function defaultDatabaseUrl(id: string) {
-  const url = new URL(CONTROL_DATABASE_URL);
-  url.pathname = `/school_os_${id.replaceAll("-", "_")}`;
-  return url.toString();
-}
-
 /** Fixed key for the advisory lock that serializes schema changes and restores across processes. */
 const SCHEMA_LOCK = 0x5c4001;
-/** The same for backup runs, which may go on while a school is migrated or restored. */
-export const BACKUP_LOCK = 0x5c4002;
 
 /**
  * Runs `run` while holding the schema lock in the control database, so two starts or CLI runs of
  * migrate, upgrade or restore never change a schema at the same time. A second run is refused.
  */
-export async function exclusive<T>(
-  command: string,
-  run: () => Promise<T>,
-  lock = SCHEMA_LOCK,
-): Promise<T> {
+export async function exclusive<T>(command: string, run: () => Promise<T>): Promise<T> {
   await ensureDatabase(CONTROL_DATABASE_URL);
   const client = await controlDb.$client.connect();
   try {
     const { rows } = await client.query<{ ok: boolean }>("select pg_try_advisory_lock($1) as ok", [
-      lock,
+      SCHEMA_LOCK,
     ]);
     if (!rows[0]?.ok) {
       throw new AdminError(
         "busy",
-        `Another ${lock === SCHEMA_LOCK ? "migrate, upgrade or restore" : command} is running, so ${command} did not start. Nothing was changed.`,
+        `Another migrate, upgrade or restore is running, so ${command} did not start. Nothing was changed.`,
         `Wait for it to finish, then run school-os ${command} again.`,
       );
     }
     try {
       return await run();
     } finally {
-      await client.query("select pg_advisory_unlock($1)", [lock]);
+      await client.query("select pg_advisory_unlock($1)", [SCHEMA_LOCK]);
     }
   } finally {
     client.release();

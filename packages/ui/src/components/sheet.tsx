@@ -1,7 +1,6 @@
 "use client";
 
 import * as React from "react";
-import { useTranslation } from "react-i18next";
 import * as SheetPrimitive from "@ui-sdk/react/dialog";
 import { cn } from "@school-os/ui/lib/utils";
 
@@ -47,7 +46,6 @@ function SheetContent({
   side?: "top" | "right" | "bottom" | "left";
   showCloseButton?: boolean;
 }) {
-  const { t } = useTranslation();
   return (
     <>
       <SheetOverlay />
@@ -65,7 +63,7 @@ function SheetContent({
             render={<Button variant="ghost" className="absolute top-3 end-3" size="icon-sm" />}
           >
             <XIcon />
-            <span className="sr-only">{t("common.close")}</span>
+            <span className="sr-only">Close</span>
           </SheetPrimitive.DialogClose>
         )}
       </SheetPrimitive.DialogContent>
@@ -99,7 +97,7 @@ function SheetTitle({
 }: React.ComponentProps<typeof SheetPrimitive.DialogTitle>) {
   return (
     <SheetPrimitive.DialogTitle
-      className={cn("font-heading text-base font-bold text-foreground", className)}
+      className={cn("font-heading text-base font-medium text-foreground", className)}
       {...props}
     />
   );

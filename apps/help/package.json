@@ -7,15 +7,10 @@
     "dev": "astro dev --host",
     "build": "astro build",
     "preview": "astro preview --host",
-    "typecheck": "astro sync && tsc --noEmit",
-    "deploy": "astro build && wrangler deploy"
+    "typecheck": "astro sync && tsc --noEmit"
   },
   "dependencies": {
     "@astrojs/starlight": "0.43.2",
-    "@school-os/ui": "workspace:*",
     "astro": "7.4.14"
-  },
-  "devDependencies": {
-    "wrangler": "^4.173.1"
   }
 }

@@ -4,15 +4,7 @@ import { mkdir, mkdtemp, readdir, rm, utimes } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import {
-  createStorage,
-  type FileStorage,
-  FileRejected,
-  MAX_FILE_BYTES,
-  sniff,
-  requestedBytes,
-  OutsideFile,
-} from "./storage.ts";
+import { createStorage, type FileStorage, FileRejected, MAX_FILE_BYTES, sniff } from "./storage.ts";
 
 const text = (s: string) => new TextEncoder().encode(s);
 const pdf = text("%PDF-1.7 fake report card");
@@ -52,21 +44,6 @@ function behavesLikeStorage(make: () => Promise<FileStorage>) {
     expect(await storage.list("school-a")).toContain(key);
   });
 
-  it("streams a bounded range, the remaining bytes or a suffix for media players", async () => {
-    const storage = await make();
-    const { key } = await storage.put("school-a", { type: "application/pdf", body: stream(pdf) });
-    const get = (value: string) => storage.get("school-a", key, requestedBytes(value));
-    const first = await get("bytes=0-3");
-    expect(first?.contentRange).toBe(`bytes 0-3/${pdf.length}`);
-    expect(first?.size).toBe(4);
-    expect(await read(first?.body)).toBe("%PDF");
-    expect(await read((await get("bytes=9-"))?.body)).toBe("fake report card");
-    expect(await read((await get("bytes=-4"))?.body)).toBe("card");
-    expect(await read((await get("bytes=21-100"))?.body)).toBe("card");
-    expect(requestedBytes("bytes=5-7,11-12")).toBeUndefined();
-    expect(requestedBytes("bytes=-")).toBeUndefined();
-    await expect(get("bytes=100-")).rejects.toBeInstanceOf(OutsideFile);
-  });
   it("refuses files that are too large or of an unsafe type, and stores nothing", async () => {
     const storage = await make();
     const big = new Uint8Array(MAX_FILE_BYTES + 1);

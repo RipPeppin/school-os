@@ -1,5 +1,0 @@
-{
-  "extends": "../../../tsconfig.json",
-  "compilerOptions": { "lib": ["ES2024"], "types": ["@cloudflare/workers-types"] },
-  "include": ["index.ts", "env.d.ts"]
-}

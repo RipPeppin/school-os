@@ -1,26 +1,16 @@
 import { cva, type VariantProps } from "class-variance-authority";
-import { MeadowPetals } from "@school-os/ui/components/meadow";
 import { cn } from "@school-os/ui/lib/utils";
 
-/** `petals={false}` for an error, where decoration would be out of place. */
-function Empty({
-  className,
-  petals = true,
-  children,
-  ...props
-}: React.ComponentProps<"div"> & { petals?: boolean }) {
+function Empty({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="empty"
       className={cn(
-        "relative isolate flex w-full min-w-0 flex-1 flex-col items-center justify-center gap-4 rounded-xl border-dashed p-6 text-center text-balance",
+        "flex w-full min-w-0 flex-1 flex-col items-center justify-center gap-4 rounded-xl border-dashed p-6 text-center text-balance",
         className,
       )}
       {...props}
-    >
-      {petals && <MeadowPetals className="inset-0 m-auto size-44 max-h-full max-w-full" />}
-      {children}
-    </div>
+    />
   );
 }
 
@@ -68,7 +58,7 @@ function EmptyTitle({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="empty-title"
-      className={cn("font-heading text-sm font-bold", className)}
+      className={cn("font-heading text-sm font-medium tracking-tight", className)}
       {...props}
     />
   );

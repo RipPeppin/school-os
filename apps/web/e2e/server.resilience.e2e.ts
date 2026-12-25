@@ -28,159 +28,6 @@ function rpcCalls(page: Page, procedure: string) {
   return calls;
 }
 
-test("Staff Hub cancels offline replies and retries a lost receipt without duplicating the message", async ({
-  page,
-  context,
-}) => {
-  await signIn(page, TEACHER);
-  await page.goto("/staff-hub?topic=demo-cover");
-  const reply = page.getByRole("textbox", { name: "Reply to Lunch duty" });
-  const send = page.getByRole("button", { name: "Send", exact: true });
-  const outbox = page.getByRole("button", { name: "Outbox (1)", exact: true });
-  const modal = page.getByRole("dialog", { name: "Pending and scheduled" });
-  const article = page.locator("article");
-  const posts = rpcCalls(page, "staffHub/send");
-  await reply.fill("Cancel this before reconnecting.");
-  await context.setOffline(true);
-  await send.click();
-  await expect(reply).toHaveValue("");
-  await outbox.click();
-  await expect(modal).toContainText("Cancel this before reconnecting.");
-  await modal.getByRole("button", { name: "Cancel retry" }).click();
-  await expect(modal).not.toContainText("Cancel this before reconnecting.");
-  await page.keyboard.press("Escape");
-  await context.setOffline(false);
-  await expect(outbox).toHaveCount(0);
-  await expect(article.filter({ hasText: "Cancel this before reconnecting." })).toHaveCount(0);
-
-  const accepted = "Only one teacher is needed at the west gate.";
-  const before = posts.length;
-  let acceptedStatus = 0;
-  await page.route(
-    "**/rpc/staffHub/send",
-    async (route) => {
-      const response = await route.fetch();
-      acceptedStatus = response.status();
-      await route.abort("connectionreset");
-    },
-    { times: 1 },
-  );
-  await reply.fill(accepted);
-  await send.click();
-  await expect(reply).toHaveValue("");
-  await expect(outbox).toBeVisible();
-  expect(acceptedStatus).toBe(200);
-  await outbox.click();
-  await expect(modal).toContainText(accepted);
-  await modal.getByRole("button", { name: "Try again", exact: true }).click();
-  await expect(outbox).toHaveCount(0, { timeout: 20_000 });
-  await page.keyboard.press("Escape");
-  await page.reload();
-  await expect(article.filter({ hasText: accepted })).toHaveCount(1);
-  await expect(article.filter({ hasText: "Cancel this before reconnecting." })).toHaveCount(0);
-  const attempts = posts.slice(before);
-  expect(attempts).toHaveLength(2);
-  const keys = attempts.map((r) => r.headers()["idempotency-key"]);
-  expect(keys[0]).toBeTruthy();
-  expect(keys[1]).toBe(keys[0]);
-});
-
-test("a delayed send receipt clears only the submitted draft after a topic switch", async ({
-  page,
-}) => {
-  await signIn(page, TEACHER);
-  await page.goto("/staff-hub?topic=demo-cover");
-  const reply = page.getByRole("textbox", { name: "Reply to Lunch duty" });
-  const send = page.getByRole("button", { name: "Send", exact: true });
-  // The side list unfolds one channel, so switching goes through the channel; the page never reloads.
-  const places = page.getByRole("navigation", { name: "Staff Hub places" });
-  const switchTo = async (channel: string, title: string) => {
-    await places.getByRole("button", { name: new RegExp(`^${channel}`) }).click();
-    await places
-      .getByRole("list", { name: `Open in ${channel}` })
-      .getByRole("button", { name: new RegExp(`^${title}`) })
-      .click();
-  };
-  const holdReceipt = async (body: string) => {
-    let deliver = () => {};
-    const gate = new Promise<void>((resolve) => {
-      deliver = resolve;
-    });
-    await page.route(
-      "**/rpc/staffHub/send",
-      async (route) => {
-        const response = await route.fetch();
-        await gate;
-        await route.fulfill({ response });
-      },
-      { times: 1 },
-    );
-    await reply.fill(body);
-    await send.click();
-    await switchTo("All staff", "Library returns");
-    await expect(page.getByRole("heading", { name: "Library returns" })).toBeVisible();
-    return async () => {
-      const received = page.waitForResponse((r) => r.url().endsWith("/staffHub/send") && r.ok());
-      deliver();
-      await received;
-      await expect(page.getByRole("button", { name: "Outbox (1)" })).toHaveCount(0);
-    };
-  };
-  const first = "Confirm the east entrance.";
-  const release = await holdReceipt(first);
-  await release();
-  await switchTo("Grade 6 team", "Lunch duty");
-  await expect(page.locator("article").filter({ hasText: first })).toHaveCount(1);
-  await expect(reply).toHaveValue("");
-  const late = await holdReceipt("I can cover the west entrance.");
-  await switchTo("Grade 6 team", "Lunch duty");
-  const next = "New draft while waiting on the previous one.";
-  await reply.fill(next);
-  await late();
-  await expect(reply).toHaveValue(next);
-  await page.reload();
-  await expect(reply).toHaveValue(next);
-  await send.click();
-  await expect(page.locator("article").filter({ hasText: next })).toHaveCount(1);
-  await expect(reply).toHaveValue("");
-});
-
-test("Staff Hub asks before overwriting another tab's draft and forgets it at sign-out", async ({
-  page,
-  context,
-}) => {
-  await signIn(page, TEACHER);
-  const url = "/staff-hub?topic=demo-cover";
-  const tab = await context.newPage();
-  await Promise.all([page.goto(url), tab.goto(url)]);
-  const reply = (screen: Page) => screen.getByRole("textbox", { name: "Reply to Lunch duty" });
-  await expect(reply(tab)).toBeVisible();
-  await reply(page).fill("Watch the north gate.");
-  await expect(tab.getByText("Another tab changed this draft.")).toBeVisible();
-  await reply(tab).fill("Watch the east gate.");
-  await expect(tab.getByRole("button", { name: "Send", exact: true })).toBeDisabled();
-  await tab.getByRole("button", { name: "Use the other version" }).click();
-  await expect(reply(tab)).toHaveValue("Watch the north gate.");
-  await reply(tab).fill("Watch the garden.");
-  await page.getByRole("button", { name: "Keep this version" }).click();
-  await tab.close();
-  await page.reload();
-  await expect(reply(page)).toHaveValue("Watch the north gate.");
-  await page
-    .getByRole("button", { name: /Sara Mansour/ })
-    .filter({ hasNot: page.locator("bdi") })
-    .first()
-    .click();
-  await page.getByRole("menuitem", { name: "Sign out" }).click();
-  await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
-  expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain(
-    "Watch the north gate.",
-  );
-  await signIn(page, TEACHER);
-  await page.goto(url);
-  await expect(reply(page)).toHaveValue("");
-});
-
 test("a change made offline waits on the device and is sent once when the connection returns", async ({
   page,
   context,
@@ -285,9 +132,11 @@ test("an ended session shows the sign-in screen without a storm of retries", asy
   expect(refused.filter((key) => refused.filter((k) => k === key).length > 2)).toEqual([]);
 });
 
-async function interrupt(page: Page, procedure: string) {
+test("a server error shows a message in the reader's language, and Try again recovers", async ({
+  page,
+}) => {
   let failing = true;
-  await page.route("**/rpc/" + procedure, (route) =>
+  await page.route("**/rpc/messaging/threads", (route) =>
     failing
       ? route.fulfill({
           status: 500,
@@ -303,99 +152,16 @@ async function interrupt(page: Page, procedure: string) {
         })
       : route.fallback(),
   );
-  return () => {
-    failing = false;
-  };
-}
-
-test("Staff Hub reloads the attachment list and draft destinations without losing an unsent reply", async ({
-  page,
-}) => {
-  test.setTimeout(60_000);
-  const files = await interrupt(page, "staffHub/activity");
-  const destinations = await interrupt(page, "staffHub/destinations");
-  await signIn(page, TEACHER);
-  await page.goto("/staff-hub?topic=demo-cover");
-  const editor = page.getByRole("textbox", { name: "Reply to Lunch duty" });
-  const note = "I am still preparing the list.";
-  await editor.fill(note);
-  const modal = page.getByRole("dialog");
-  const retry = modal.getByRole("button", { name: "Try again" });
-  const problem = modal.getByText("The school system had a problem. Try again in a moment.");
-  await page.getByRole("button", { name: /Conversation details$/ }).click();
-  await expect(problem).toBeVisible({ timeout: 25_000 });
-  files();
-  await retry.click();
-  await expect(problem).toBeHidden();
-  await expect(modal.getByText("Nothing to show yet")).toBeVisible();
-  await modal.getByRole("button", { name: "Close", exact: true }).click();
-  await page.getByRole("button", { name: "More options", exact: true }).click();
-  await page.getByRole("menuitem", { name: "Drafts", exact: true }).click();
-  await expect(problem).toBeVisible({ timeout: 25_000 });
-  destinations();
-  await retry.click();
-  await expect(modal.getByRole("button", { name: /^Grade 6 team · Lunch duty/ })).toBeVisible();
-  await modal.getByRole("button", { name: "Close", exact: true }).click();
-  await expect(editor).toHaveValue(note);
-});
-
-test("a server error shows a message in the reader's language, and Try again recovers", async ({
-  page,
-}) => {
-  const restore = await interrupt(page, "messaging/inbox");
   await signIn(page, TEACHER);
   await page.goto("/inbox");
   const problem = page.getByText("The school system had a problem. Try again in a moment.");
   // After the query's own retries give up.
   await expect(problem).toBeVisible({ timeout: 30_000 });
 
-  restore();
+  failing = false;
   await page.getByRole("button", { name: "Try again" }).click();
   await expect(page.getByRole("main").getByRole("listitem").first()).toBeVisible();
   await expect(problem).toBeHidden();
-});
-
-test("Try again loads the app after its first request failed, also when it fails twice (issue 864)", async ({
-  page,
-}) => {
-  test.setTimeout(60_000);
-  const restore = await interrupt(page, "core/me");
-  const calls = rpcCalls(page, "core/me");
-  await signIn(page, TEACHER);
-  await page.goto("/classes");
-  const failed = page.getByRole("heading", { name: "school-os didn't load" });
-  const retry = page.getByRole("button", { name: "Try again" });
-  // After the query's own retries give up.
-  await expect(failed).toBeVisible({ timeout: 25_000 });
-  const first = calls.length;
-
-  await retry.click();
-  await expect(failed).toBeHidden();
-  await expect(failed).toBeVisible({ timeout: 25_000 });
-  // It asked the server as often as the first time, then waits for the person.
-  await page.waitForTimeout(2_000);
-  expect(calls).toHaveLength(2 * first);
-
-  restore();
-  await retry.click();
-  await expect(page.getByRole("main").getByRole("link", { name: "Math 7" }).first()).toBeVisible();
-  await expect(failed).toBeHidden();
-});
-
-test("Try again shows the sign-in screen when the session ended meanwhile (issue 864)", async ({
-  page,
-  context,
-}) => {
-  test.setTimeout(60_000);
-  const restore = await interrupt(page, "core/me");
-  await signIn(page, TEACHER);
-  await page.goto("/");
-  const retry = page.getByRole("button", { name: "Try again" });
-  await expect(retry).toBeVisible({ timeout: 25_000 });
-  await context.clearCookies();
-  restore();
-  await retry.click();
-  await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
 });
 
 test("an unknown address shows the not-found page", async ({ page }) => {

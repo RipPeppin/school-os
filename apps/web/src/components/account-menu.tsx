@@ -78,29 +78,26 @@ export function AccountMenu({ person }: { person: Person }) {
                 ))}
               </DropdownMenuRadioGroup>
             </DropdownMenuGroup>
-            {!import.meta.env.VITE_DEMO && <DropdownMenuSeparator />}
+            <DropdownMenuSeparator />
           </>
         )}
-        {/* The demo has no sign-in page to go to; its bar switches people (apps/demo). */}
-        {!import.meta.env.VITE_DEMO && (
-          <DropdownMenuItem
-            onClick={() =>
-              void signOut(queryClient).then(
-                (done) =>
-                  done ||
-                  toast.add({
-                    title: t("account.signOutFailedTitle"),
-                    description: t("account.signOutFailed"),
-                    type: "error",
-                    duration: Infinity,
-                  }),
-              )
-            }
-          >
-            <LogOutIcon aria-hidden />
-            {t("account.signOut")}
-          </DropdownMenuItem>
-        )}
+        <DropdownMenuItem
+          onClick={() =>
+            void signOut(queryClient).then(
+              (done) =>
+                done ||
+                toast.add({
+                  title: t("account.signOutFailedTitle"),
+                  description: t("account.signOutFailed"),
+                  type: "error",
+                  duration: Infinity,
+                }),
+            )
+          }
+        >
+          <LogOutIcon aria-hidden />
+          {t("account.signOut")}
+        </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   );

@@ -2,8 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import type { FormEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { groupOfEvent, type CalendarEvent } from "@school-os/contract";
-import { Badge } from "@school-os/ui/components/badge";
+import type { CalendarEvent } from "@school-os/contract";
 import { Button } from "@school-os/ui/components/button";
 import {
   Dialog,
@@ -31,15 +30,12 @@ export function EventDialog({
   fmt,
   staff,
   onClose,
-  onEdit,
 }: {
   event: CalendarEvent | null;
   calOf: (e: CalendarEvent) => Cal;
   fmt: Formats;
   staff: boolean;
   onClose: () => void;
-  /** Set when the viewer may change this shared event (issue 360). */
-  onEdit?: (() => void) | undefined;
 }) {
   const { t } = useTranslation();
   const timeLabel = useTimeLabel(fmt);
@@ -57,41 +53,18 @@ export function EventDialog({
               <DialogDescription className="flex items-center gap-2">
                 <KindTile event={event} size="sm" />
                 {t(`calendar.kind.${event.kind}`)}
-                {event.calledOff && <Badge variant="warning">{t("calendar.calledOff")}</Badge>}
               </DialogDescription>
             </DialogHeader>
-            <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm large-text:grid-cols-1">
+            <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
               <dt className="text-muted-foreground">{t("calendar.detail.when")}</dt>
               <dd>
                 <time dateTime={event.startsAt}>{when(event)}</time>
               </dd>
-              {event.calledOff?.reason && (
-                <>
-                  <dt className="text-muted-foreground">{t("calendar.detail.why")}</dt>
-                  <dd dir="auto" className="break-words">
-                    {event.calledOff.reason}
-                  </dd>
-                </>
-              )}
               <dt className="text-muted-foreground">{t("calendar.detail.calendar")}</dt>
               <dd className="flex items-center gap-2">
                 <span aria-hidden="true" className={cn("size-3 rounded-full", calOf(event).bg)} />
                 <bdi>{calOf(event).label}</bdi>
               </dd>
-              {groupOfEvent(event.id) && (
-                <>
-                  <dt className="text-muted-foreground">{t("calendar.detail.group")}</dt>
-                  <dd>
-                    <Link
-                      to="/groups/$groupId"
-                      params={{ groupId: groupOfEvent(event.id) ?? "" }}
-                      className="font-medium underline underline-offset-4"
-                    >
-                      {t("calendar.detail.openGroup")}
-                    </Link>
-                  </dd>
-                </>
-              )}
               {/* Another teacher's class: no link, since the teacher can't open it. */}
               {event.audience.scope === "section" &&
                 calOf(event).key !== OTHER_TEACHERS_CAL_KEY && (
@@ -116,13 +89,6 @@ export function EventDialog({
                   </>
                 )}
             </dl>
-            {onEdit && (
-              <DialogFooter>
-                <Button variant="outline" onClick={onEdit}>
-                  {t("calendar.schoolEvent.edit")}
-                </Button>
-              </DialogFooter>
-            )}
           </>
         )}
       </DialogContent>
@@ -165,6 +131,7 @@ export function DayDialog({
             calOf={calOf}
             fmt={fmt}
             onSelect={onSelect}
+            groupOtherTeachers={groupOtherTeachers}
             onOpenOtherTeachers={onOpenOtherTeachers}
           />
         )}
@@ -190,7 +157,7 @@ export function OtherTeachersDialog({
   const { t } = useTranslation();
   return (
     <Dialog open={events !== null} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
+      <DialogContent>
         <DialogHeader>
           <DialogTitle>{t("calendar.calendars.otherTeachers")}</DialogTitle>
           <DialogDescription>
@@ -264,7 +231,7 @@ export function AddEventDialog({
               />
               {noTitle && <ErrorText>{t("calendar.newEvent.needTitle")}</ErrorText>}
             </Field>
-            <div className="grid grid-cols-2 gap-3 large-text:grid-cols-1">
+            <div className="grid grid-cols-2 gap-3">
               <Field>
                 <FieldLabel htmlFor="event-date">{t("calendar.newEvent.date")}</FieldLabel>
                 <Input

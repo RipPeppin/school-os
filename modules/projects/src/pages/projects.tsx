@@ -20,13 +20,13 @@ import { ProjectSheet } from "./project-sheet.tsx";
  * A board (a column per stage, cards dragged by handle or keyboard) or a list sorted by due date;
  * the list is the default on a phone. Every card also has a "…" menu to move it.
  */
-export function ProjectsPage({ initialProject }: { initialProject?: string | undefined }) {
+export function ProjectsPage() {
   const { t } = useTranslation();
   const me = useMe();
   const data = useProjects();
   const [mine, setMine] = useState(false);
   const [creating, setCreating] = useState(false);
-  const [openId, setOpenId] = useState(initialProject);
+  const [openId, setOpenId] = useState<string>();
   const [pending, setPending] = useState<PendingMove>();
   const [view, setView] = useState<"board" | "list">(() =>
     window.matchMedia("(min-width: 64rem)").matches ? "board" : "list",

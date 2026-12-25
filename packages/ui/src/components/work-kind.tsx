@@ -4,9 +4,9 @@ import { workKindIcon } from "@school-os/ui/lib/icons";
 // Same values as WorkKind in the contract; packages/ui doesn't depend on it.
 type Kind = keyof typeof workKindIcon;
 
-// Tests and quizzes need preparing for; daily work is quiet.
+// Tests need preparing for, so they get the most contrast; quizzes less; daily work is quiet.
 export const workKindEmphasis = {
-  test: "medium",
+  test: "strong",
   quiz: "medium",
   homework: "quiet",
   classwork: "quiet",

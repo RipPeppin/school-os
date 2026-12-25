@@ -5,8 +5,6 @@ packages:
 
 allowBuilds:
   esbuild: true
-  # `wrangler dev`, which the site's browser tests use, runs without this install script.
-  workerd: false
 
 patchedDependencies:
   "@shadcn/registry@0.3.1": patches/@shadcn__registry@0.3.1.patch

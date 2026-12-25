@@ -2,7 +2,6 @@ export const rubrics = {
   title: "Rubric",
   back: "Back to the assignment",
   builderTitle: "Rubric",
-  none: "This assignment has no rubric yet.",
   total_one: "{{count}} point in total",
   total_other: "{{count}} points in total",
   picked: "{{points}} of {{total}} points",
@@ -30,8 +29,6 @@ export const rubrics = {
   down: "Move criterion {{n}} down",
   remove: "Remove criterion {{n}}",
   noPoints: "Give at least one level some points.",
-  mineNote:
-    "If you save yours, picked levels that don't fit your rubric are cleared from students' work.",
   pointsNote:
     "The assignment will be out of the rubric's total: the best level of each criterion. When you grade, the levels you pick fill in the score, which you can still change.",
 };

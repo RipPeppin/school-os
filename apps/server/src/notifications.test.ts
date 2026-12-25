@@ -117,31 +117,6 @@ describePostgres("notifications on PostgreSQL", () => {
     expect(queued).toHaveLength(1);
   });
 
-  it("stores several notices at once, each to its own recipients", async () => {
-    const { createNotifications } = await import("./notifications.ts");
-    const quiet = createNotifications({
-      schoolFor: async () => school,
-      enqueue: async () => undefined,
-      email: async () => undefined,
-      signInLink: async () => "",
-    });
-    const ids = await quiet.store(school, [
-      { title: "Ordinary", body: "Hi", guardiansOf: [kid] },
-      { title: "Urgent", body: "Now", guardiansOf: [kid], emergency: true },
-    ]);
-    // Queued, so the recovery test below never finds them.
-    await quiet.enqueue(school, ids);
-    const { notice } = await import("./db/school-schema.ts");
-    const rows = (await school.db.select().from(notice)).filter((r) => ids.includes(r.id));
-    const to = (title: string) =>
-      rows
-        .filter((r) => r.title === title)
-        .map((r) => r.recipientId)
-        .toSorted();
-    expect(to("Ordinary")).toEqual([mum]);
-    expect(to("Urgent")).toEqual([dad, mum].toSorted());
-  });
-
   it("emails each recipient alone, with a sign-in link, and sends no SMS for ordinary notices", async () => {
     await deliverQueued();
     expect(mails).toHaveLength(1);
@@ -324,7 +299,7 @@ describePostgres("notifications on PostgreSQL", () => {
       signInLink: async () => "",
     });
     // The process stopped after the change committed, before the notice was queued.
-    const [id] = await sweeper.store(school, [{ title: "Lost", body: "Crash", people: [mum] }]);
+    const [id] = await sweeper.store(school, { title: "Lost", body: "Crash", people: [mum] });
     expect(await sweeper.recover(school)).toBe(0); // under a minute old: maybe still being queued
     await school.db
       .update(t.notice)

@@ -5,10 +5,8 @@ import {
   type CalendarEvent,
   type FeedEvent,
   hasNoRole,
-  isSchoolEvent,
   onOwnDueDates,
   type PersonId,
-  SchoolEventKind,
   SectionId,
   toICalendar,
 } from "@school-os/contract";
@@ -16,7 +14,6 @@ import { and, asc, eq, gte, inArray, lt, or, sql } from "drizzle-orm";
 import {
   type SignedIn,
   type Viewing,
-  type Reach,
   can,
   factsOf,
   inForceOn,
@@ -29,14 +26,9 @@ import {
 import * as audit from "./audit.ts";
 import { addDays, school, schoolNow as stamp, schoolToday } from "./clock.ts";
 import { conferenceMeetings } from "./conferences.ts";
-import { noteEventChange } from "./memo-changes.ts";
 import { peopleById, sectionsWhere } from "./core.ts";
-import { studentDueDates } from "./assignments.ts";
-import { shared } from "./db/share.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
-import { groupMeetings } from "./groups.ts";
 
-import { recordMatch, rankedText, type SearchTerms } from "./search-query.ts";
 const os = authed;
 type PersonRow = typeof t.person.$inferSelect;
 type EventRow = typeof t.calendarEvent.$inferSelect;
@@ -51,20 +43,6 @@ const toEvent = ({ public: _public, workKind, ownerId, ...e }: EventRow): Calend
 const lineItemIdOf = (e: { id: string; kind: string }) =>
   e.kind === "due" || e.kind === "exam" ? e.id.replace(/^(due|event)-/, "") : undefined;
 
-/** Events in the window, and the work events of line items moved to a student's own date. */
-const eventRows = shared((db: SchoolDb, from: string, to: string, movedIds: string[]) => {
-  // Times are "YYYY-MM-DDTHH:MM:SS" text, so plain comparisons match whole days and use the index.
-  const inWindow = and(
-    gte(t.calendarEvent.endsAt, from),
-    lt(t.calendarEvent.startsAt, addDays(to, 1)),
-  );
-  const moved = movedIds.flatMap((id) => [`due-${id}`, `event-${id}`]);
-  return db
-    .select()
-    .from(t.calendarEvent)
-    .where(moved.length ? or(inWindow, inArray(t.calendarEvent.id, moved)) : inWindow);
-});
-
 /**
  * Calendar events the person sees on school dates from..to, both inclusive, each with the
  * children it is for when that is only some of them (see onOwnDueDates).
@@ -74,8 +52,7 @@ async function datedFor(
   from: string,
   to: string,
   studentId?: PersonId,
-  includeOtherSections = false,
-  otherSectionIds?: readonly SectionId[],
+  otherSectionGrades: readonly number[] = [],
 ) {
   const { db, viewer: person } = v;
   if (otherSectionGrades.length) can.seeOtherCalendarSections(person);
@@ -97,9 +74,36 @@ async function datedFor(
   const { teaches } = await factsOf(v);
   const studentIds = reach.students.map((s) => s.id);
   // Each child's work sits on their own due date, siblings in one class too (issues 197, 309).
-  const dueDates = (await Promise.all(studentIds.map((id) => studentDueDates(db, id)))).flat();
+  const dueDates = studentIds.length
+    ? await db
+        .select({
+          lineItemId: t.dueDate.lineItemId,
+          studentId: t.dueDate.studentId,
+          dueAt: t.dueDate.dueAt,
+        })
+        .from(t.dueDate)
+        .where(inArray(t.dueDate.studentId, studentIds))
+    : [];
   const movedIds = [...new Set(dueDates.map((d) => d.lineItemId))];
-  const rows = await eventRows(db, from, to, movedIds.toSorted());
+  // Times are "YYYY-MM-DDTHH:MM:SS" text, so plain comparisons match whole days and use the index.
+  const inWindow = and(
+    gte(t.calendarEvent.endsAt, from),
+    lt(t.calendarEvent.startsAt, addDays(to, 1)),
+  );
+  const rows = await db
+    .select()
+    .from(t.calendarEvent)
+    .where(
+      movedIds.length
+        ? or(
+            inWindow,
+            inArray(
+              t.calendarEvent.id,
+              movedIds.flatMap((id) => [`due-${id}`, `event-${id}`]),
+            ),
+          )
+        : inWindow,
+    );
   const items = movedIds.length
     ? await db
         .select({ id: t.lineItem.id, dueAt: t.lineItem.dueAt, sectionId: t.lineItem.sectionId })
@@ -122,7 +126,11 @@ async function datedFor(
         )
     : [];
   return rows
-    .filter((e) => seesEvent(person, e, reach, studentId, includeOtherSections, otherSectionIds))
+    .filter((e) => seesEvent(person, e, reach, studentId, allowedOtherIds.size > 0))
+    .filter((e) => {
+      if (e.audience.scope !== "section" || reach.sectionIds.has(e.audience.sectionId)) return true;
+      return allowedOtherIds.has(e.audience.sectionId);
+    })
     .flatMap((row): { event: CalendarEvent; studentIds?: PersonId[] }[] => {
       const event = toEvent(row);
       const li = items.find((x) => x.id === lineItemIdOf(row));
@@ -135,38 +143,20 @@ async function datedFor(
       return onOwnDueDates(event, li, ids, dueDates, classToo);
     })
     .filter(({ event: e }) => e.endsAt.slice(0, 10) >= from && e.startsAt.slice(0, 10) <= to)
-    .concat(
-      [
-        ...(await conferenceMeetings(v, from, to, studentId)),
-        ...(await groupMeetings(v, from, to, studentId)),
-      ].map((event) => ({ event })),
-    )
+    .concat((await conferenceMeetings(v, from, to, studentId)).map((event) => ({ event })))
     .sort((a, b) => a.event.startsAt.localeCompare(b.event.startsAt));
 }
 
-export const eventsFor = async (
+const eventsFor = async (
   v: Viewing,
   from: string,
   to: string,
   studentId?: PersonId,
-  includeOtherSections = false,
-  otherSectionIds?: readonly SectionId[],
+  otherSectionGrades: readonly number[] = [],
 ) =>
-  (await datedFor(v, from, to, studentId, includeOtherSections, otherSectionIds)).map(
-    ({ event, studentIds }) => (studentIds ? { ...event, studentIds } : event),
+  (await datedFor(v, from, to, studentId, otherSectionGrades)).map(({ event, studentIds }) =>
+    studentIds ? { ...event, studentIds } : event,
   );
-
-/** Which of these ids are shared events (the kind staff add by hand) this person sees. */
-export async function seenSchoolEvents(v: Viewing, ids: string[], as?: Reach) {
-  if (!ids.length) return new Map<string, CalendarEvent>();
-  const rows = await v.db.select().from(t.calendarEvent).where(inArray(t.calendarEvent.id, ids));
-  const reach = as ?? (await reachOf(v));
-  return new Map(
-    rows
-      .filter((row) => isSchoolEvent(toEvent(row)) && seesEvent(v.viewer, row, reach))
-      .map((row) => [row.id, toEvent(row)]),
-  );
-}
 
 /** sectionId "" is the person's own feed; each class feed has its own token and its own reset. */
 async function feedTokenOf(db: SchoolDb, personId: PersonId, sectionId: string, reset: boolean) {
@@ -220,9 +210,6 @@ const toFeed = (e: CalendarEvent | EventRow, title = e.title): FeedEvent => ({
   allDay: e.allDay,
 });
 
-/** Some phones show a cancelled event like any other, so its title says it too (issue 964). */
-const CALLED_OFF = { en: "Called off: ", ar: "أُلغي: " };
-
 async function buildFeed(db: SchoolDb, name: string, filename: string, events: FeedEvent[]) {
   const s = await school(db);
   return {
@@ -246,22 +233,20 @@ async function personalFeed(v: Viewing) {
   const { teaches } = await factsOf(v);
   const sections = await sectionsWhere(db, [...sectionIds]);
   const dated = await datedFor(v, addDays(today, -30), addDays(today, 365));
-  const own = await school(db);
-  const calledOff = CALLED_OFF[person.language ?? own.defaultLanguage];
   const events = dated.flatMap(({ event: e, studentIds: only }) => {
     const a = e.audience;
     const section = a.scope === "section" ? sections.find((s) => s.id === a.sectionId) : undefined;
     // A class the parent teaches shows as the teacher sees it, unless the date is their child's own.
-    if (e.calledOff) return [{ ...toFeed(e, `${calledOff}${e.title}`), cancelled: true }];
     if (!forChildren || !section || (!only?.length && teaches.has(section.id))) return [toFeed(e)];
     return students
       .filter((st) => section.studentIds.includes(st.id))
       .filter((st) => !only || only.includes(st.id))
       .map((st) => ({ ...toFeed(e, `${st.givenName}: ${e.title}`), id: `${e.id}-${st.id}` }));
   });
+  const s = await school(db);
   return buildFeed(
     db,
-    `${own.shortName}: ${person.givenName} ${person.familyName}`,
+    `${s.shortName}: ${person.givenName} ${person.familyName}`,
     "my-school-calendar.ics",
     events,
   );
@@ -330,60 +315,20 @@ async function classFeed(db: SchoolDb, section: Awaited<ReturnType<typeof classO
   );
 }
 
-/** A shared event staff added by hand, read inside the change's transaction; NOT_FOUND for anything else. */
-async function schoolEventOf(tx: SchoolDb, id: string) {
-  const [row] = await tx
-    .select()
-    .from(t.calendarEvent)
-    .where(eq(t.calendarEvent.id, id))
-    .for("update");
-  if (!row || !isSchoolEvent(toEvent(row))) throw new ORPCError("NOT_FOUND");
-  return row;
-}
-
-const recordOf = ({ title, kind, startsAt, endsAt, allDay, audience }: EventRow) => ({
-  title,
-  kind: SchoolEventKind.parse(kind),
-  startsAt,
-  endsAt,
-  allDay,
-  audience,
-});
-
-/** Classes the teacher doesn't teach: what they may pick under "Other teachers' events". */
-async function otherSectionsOf(v: Viewing) {
-  can.seeOtherCalendarSections(v.viewer);
-  const { sectionIds: own } = await reachOf(v);
-  const sections = await v.db
-    .select({
-      id: t.section.id,
-      courseName: t.section.courseName,
-      gradeLevel: t.section.gradeLevel,
-    })
-    .from(t.section)
-    .orderBy(asc(t.section.gradeLevel), asc(t.section.courseName));
-  return sections
-    .map((section) => ({ ...section, id: SectionId.parse(section.id) }))
-    .filter((section) => !own.has(section.id));
-}
-
 export const calendar = {
-  events: os.calendar.events.handler(async ({ context, input }) => {
-    if (input.otherSectionIds?.length) {
-      const allowed = new Set((await otherSectionsOf(context)).map((section) => section.id));
-      if (input.otherSectionIds.some((sectionId) => !allowed.has(sectionId)))
-        throw new ORPCError("FORBIDDEN");
-    }
-    return eventsFor(
-      context,
-      input.from,
-      input.to,
-      input.studentId,
-      input.includeOtherSections,
-      input.otherSectionIds,
-    );
+  events: os.calendar.events.handler(async ({ context, input }) =>
+    eventsFor(context, input.from, input.to, input.studentId, input.otherSectionGrades),
+  ),
+  otherGradeLevels: os.calendar.otherGradeLevels.handler(async ({ context }) => {
+    can.seeOtherCalendarSections(context.viewer);
+    const { sectionIds } = await reachOf(context);
+    const sections = await context.db
+      .select({ id: t.section.id, gradeLevel: t.section.gradeLevel })
+      .from(t.section);
+    return [
+      ...new Set(sections.filter((s) => !sectionIds.has(s.id)).map((s) => s.gradeLevel)),
+    ].sort((a, b) => a - b);
   }),
-  otherSections: os.calendar.otherSections.handler(({ context }) => otherSectionsOf(context)),
   sections: os.calendar.sections.handler(async ({ context }) => {
     const { students, sectionIds } = await reachOf(context);
     const sections = await sectionsWhere(context.db, [...sectionIds]);
@@ -411,69 +356,6 @@ export const calendar = {
       })
       .returning();
     return toEvent(mustExist(row));
-  }),
-  saveSchoolEvent: os.calendar.saveSchoolEvent.handler(async ({ context, input }) => {
-    can.manageCalendar(context.viewer);
-    const { id, audience, allDay, ...rest } = input;
-    if (audience.scope === "section" && !(await sectionsWhere(context.db, [audience.sectionId]))[0])
-      throw new ORPCError("NOT_FOUND");
-    const values = {
-      ...rest,
-      allDay,
-      audience,
-      // All day keeps only the dates, as seeded and personal events do.
-      ...(allDay && {
-        startsAt: `${rest.startsAt.slice(0, 10)}T00:00:00`,
-        endsAt: `${rest.endsAt.slice(0, 10)}T23:59:00`,
-      }),
-      // School-wide events go on the public feed, which shows only when the principal turns it on (#36).
-      public: audience.scope === "school",
-    };
-    return audit.change(context.db, async (tx) => {
-      const before = id ? await schoolEventOf(tx, id) : null;
-      const [row] = before
-        ? await tx
-            .update(t.calendarEvent)
-            .set(values)
-            .where(eq(t.calendarEvent.id, before.id))
-            .returning()
-        : await tx
-            .insert(t.calendarEvent)
-            .values({ ...values, id: `event-${crypto.randomUUID()}`, schoolId: context.schoolId })
-            .returning();
-      const saved = mustExist(row);
-      // A sent memo item follows its event: the change waits from now (issue 859).
-      await noteEventChange(tx, saved.id);
-      return {
-        result: toEvent(saved),
-        audit: {
-          schoolId: context.schoolId,
-          actorId: context.viewer.id,
-          subjectId: saved.id,
-          action: "calendarEvent.saved",
-          before: before && recordOf(before),
-          after: recordOf(saved),
-        },
-      };
-    });
-  }),
-  deleteSchoolEvent: os.calendar.deleteSchoolEvent.handler(async ({ context, input }) => {
-    can.manageCalendar(context.viewer);
-    return audit.change(context.db, async (tx) => {
-      const before = await schoolEventOf(tx, input.id);
-      await tx.delete(t.calendarEvent).where(eq(t.calendarEvent.id, before.id));
-      await noteEventChange(tx, before.id);
-      return {
-        result: { id: before.id },
-        audit: {
-          schoolId: context.schoolId,
-          actorId: context.viewer.id,
-          subjectId: before.id,
-          action: "calendarEvent.deleted",
-          before: recordOf(before),
-        },
-      };
-    });
   }),
   feed: os.calendar.feed.handler(async ({ context, input }) => {
     const { db } = context;
@@ -518,27 +400,3 @@ export const calendar = {
     return input;
   }),
 };
-
-/** Search real events only. Assignments, projects and groups have their own, more specific links. */
-export async function searchEvents(c: SignedIn, q: SearchTerms) {
-  const e = t.calendarEvent;
-  const rows = await c.db
-    .select()
-    .from(e)
-    .where(recordMatch(q, "event", e.id, e.title))
-    .orderBy(asc(e.startsAt), asc(e.id));
-  if (!rows.length) return [];
-  const reach = await reachOf(c);
-  return rows
-    .filter((row) => (row.ownerId || isSchoolEvent(row)) && seesEvent(c.viewer, row, reach))
-    .map((row) =>
-      rankedText(q, {
-        kind: "event",
-        id: row.id,
-        title: row.title,
-        detail: row.startsAt.slice(0, 10),
-        href:
-          "/calendar?event=" + encodeURIComponent(row.id) + "&date=" + row.startsAt.slice(0, 10),
-      }),
-    );
-}

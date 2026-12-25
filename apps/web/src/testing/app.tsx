@@ -1,26 +1,22 @@
 // Renders the whole app at a path, as one fake person, wired the way main.tsx wires it, so a test
 // drives the screens as a user would: real routes, shell, English text, and the school-os server
 // on PostgreSQL seeded with the fake school, one school per test file (issue 305). Like the server's
-// suites, these need PostgreSQL: wrap a file's tests in `describeServer`, which skips with SKIP_DB_TESTS=1.
+// suites, these need PostgreSQL: wrap a file's tests in `describeServer`, which skips without it.
 // The helpers below find things by what a person sees (text, labels, button names), not by markup.
 import { type ApiClient } from "@school-os/contract";
-import { ApiProvider, createApiUtils } from "@school-os/contract/react";
-import { toast, Toaster } from "@school-os/ui/components/toast";
-import { MutationCache, QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
+import { ApiProvider } from "@school-os/contract/react";
+import { Toaster } from "@school-os/ui/components/toast";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { I18nextProvider } from "react-i18next";
-import { afterAll, afterEach, beforeAll, vi } from "vitest";
+import { afterAll, afterEach, beforeAll } from "vitest";
 import { cookieOf, FAKE_SCHOOL_NOW, suiteDatabases } from "../../../server/src/test-databases.ts";
 import { describePostgres } from "../../../server/src/testing.ts";
 import { createServerClient } from "../lib/api-client.ts";
-import { shownOnScreens } from "../lib/device.ts";
-import { offerReport } from "../lib/error-report.ts";
-import type { OfflineQueue } from "../lib/offline-queue.ts";
-import { queryCache } from "../lib/query-cache.ts";
 import i18n from "../lib/i18n.ts";
-import { createAppRouter } from "../router.tsx";
+import { router as appRouter } from "../router.tsx";
 
 /** The fake school's people these tests view as (DEMO in packages/fake-data, which the app never imports). */
 export const DEMO = {
@@ -38,7 +34,6 @@ Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
 type Server = { fetch: (request: Request) => Response | Promise<Response> };
 let server: Server | undefined;
-const inFlight = new Set<Promise<Response>>();
 if (process.env["CONTROL_DATABASE_URL"]) {
   const dbs = suiteDatabases("web");
   let closeAll = async () => {};
@@ -46,37 +41,21 @@ if (process.env["CONTROL_DATABASE_URL"]) {
     process.env["CONTROL_DATABASE_URL"] = dbs.url("control");
     // The fake school's fixed day, so "today" matches its seeded records.
     (await import("../../../server/src/clock.ts")).setNow(FAKE_SCHOOL_NOW);
-    // A file's tests are a few people making hundreds of calls a minute. security.test.ts checks the limits.
-    vi.doMock(import("../../../server/src/request-guards.ts"), async (original) => ({
-      ...(await original()),
-      rateLimit: () => () => true,
-    }));
     ({ app: server } = await import("../../../server/src/app.ts"));
-    const index = await import("../../../server/src/db/index.ts");
-    // A test file that imports the server at its top loads it with the shared control database.
-    if (index.CONTROL_DATABASE_URL !== dbs.url("control"))
-      throw new Error("Import the server's modules in beforeAll.");
-    ({ closeAll } = index);
+    ({ closeAll } = await import("../../../server/src/db/index.ts"));
     const { seed } = await import("../../../server/src/db/seed.ts");
     await seed({ hostname: "localhost", databaseUrl: dbs.url("school") });
   }, 120_000);
   afterAll(async () => {
-    // Unmount cancels the browser request, but the in-process handler may still be
-    // finishing its SQL. In particular, live Staff Hub reads overlap navigation.
-    await Promise.allSettled(inFlight);
     await closeAll();
     await dbs.drop();
   }, 60_000);
 }
 
-type SentRefresh = { refresh: () => Promise<unknown> };
-
 let root: Root | undefined;
 afterEach(async () => {
   await act(async () => root?.unmount());
   root = undefined;
-  // Toasts outlive the page that showed them.
-  toast.dismiss();
   document.body.replaceChildren();
   localStorage.clear();
   await i18n.changeLanguage("en");
@@ -86,95 +65,39 @@ afterEach(async () => {
  * The seeded school as `viewerId`, through the app's own client, so View as signs in with the
  * server's development picker as it does in the browser. `viewAs` switches the person, so a test
  * can set things up as one person and look as another.
- *
- * `network` is the connection, for tests of what a screen shows before and after the server
- * answers: `held` delays every answer until it settles or the app stops waiting,
- * `offline` fails calls as a dropped connection does, and `refuse` names one procedure (such as "attendance/take") the server turns
- * away with a 403, and `broken` one that fails with a 500. `calls` lists what was asked. `lost` names one the server does, but whose answer never arrives. `queue` is the offline queue; `queue.setOwner(id)` turns it on as the shell does.
  */
 export function fakeSchool(viewerId: string = DEMO.teacher) {
   let viewer = viewerId;
   let cookie = "";
-  const network: {
-    held?: Promise<void> | undefined;
-    /** Holds only this procedure. */
-    heldOnly?: string | undefined;
-    offline?: boolean | undefined;
-    refuse?: string | undefined;
-    broken?: string | undefined;
-    calls: string[];
-    lost?: string | undefined;
-  } = { calls: [] };
   // The browser's cookie jar, in front of the server in this process.
   const send = async (input: RequestInfo | URL, init?: RequestInit) => {
     if (!server) throw new Error("No server: screen tests need PostgreSQL (describeServer).");
     const request = new Request(input, init);
-    network.calls.push(new URL(request.url).pathname.replace("/rpc/", ""));
-    if (
-      network.held &&
-      (!network.heldOnly || new URL(request.url).pathname === `/rpc/${network.heldOnly}`)
-    )
-      await Promise.race([
-        network.held,
-        new Promise((_, reject) => {
-          const { signal } = request;
-          signal.addEventListener("abort", () => reject(signal.reason));
-        }),
-      ]);
-    if (network.offline) throw new TypeError("Failed to fetch");
-    if (network.refuse && new URL(request.url).pathname === `/rpc/${network.refuse}`)
-      return Response.json(
-        { json: { defined: false, code: "FORBIDDEN", status: 403, message: "Refused." } },
-        { status: 403 },
-      );
-    if (network.broken && new URL(request.url).pathname === `/rpc/${network.broken}`)
-      return Response.json(
-        { json: { defined: false, code: "INTERNAL_SERVER_ERROR", status: 500, message: "Broke." } },
-        { status: 500 },
-      );
     if (cookie) request.headers.set("cookie", cookie);
-    const response = Promise.resolve(server.fetch(request));
-    inFlight.add(response);
-    try {
-      const received = await response;
-      cookie = cookieOf(received) || cookie;
-      if (network.lost && new URL(request.url).pathname === `/rpc/${network.lost}`)
-        throw new TypeError("Failed to fetch");
-      return received;
-    } finally {
-      inFlight.delete(response);
-    }
+    const response = await server.fetch(request);
+    cookie = cookieOf(response) || cookie;
+    return response;
   };
-  // A queued change was saved: renderApp refreshes the screens, as main.tsx does.
-  const sent = { refresh: async (): Promise<unknown> => undefined };
-  const { client, queue } = createServerClient({
+  const { client } = createServerClient({
     url: "http://localhost/rpc",
     getViewerId: () => viewer,
     storage: localStorage,
     fetch: send,
-    onSent: () => sent.refresh(),
   });
-  return { client, queue, network, sent, viewAs: (id: string) => (viewer = id) };
+  return { client, viewAs: (id: string) => (viewer = id) };
 }
 
 export async function renderApp(
   path: string,
-  school: { client: ApiClient; queue?: OfflineQueue; sent?: SentRefresh } | string = DEMO.teacher,
+  school: { client: ApiClient } | string = DEMO.teacher,
 ) {
-  const { client, queue, sent } = typeof school === "string" ? fakeSchool(school) : school;
+  const { client } = typeof school === "string" ? fakeSchool(school) : school;
   // No retries: a refused call shows its error at once instead of waiting out the backoff.
-  const queryClient = new QueryClient({
-    queryCache: queryCache(),
-    mutationCache: new MutationCache({
-      onError: (error, _input, _context, mutation) => offerReport(error, mutation.meta),
-    }),
-    defaultOptions: { queries: { retry: false } },
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const router = createRouter({
+    ...appRouter.options,
+    history: createMemoryHistory({ initialEntries: [path] }),
   });
-  if (sent) sent.refresh = () => shownOnScreens(queryClient.invalidateQueries());
-  const router = createAppRouter(
-    { api: createApiUtils(client), queryClient },
-    createMemoryHistory({ initialEntries: [path] }),
-  );
   const container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -182,16 +105,7 @@ export async function renderApp(
   await act(async () =>
     r.render(
       <I18nextProvider i18n={i18n}>
-        <ApiProvider
-          client={client}
-          pending={
-            queue && {
-              subscribe: (l) => queue.subscribe(l),
-              get: () => queue.pending(),
-              kept: () => queue.kept(),
-            }
-          }
-        >
+        <ApiProvider client={client}>
           <QueryClientProvider client={queryClient}>
             <Toaster>
               <RouterProvider router={router} />
@@ -201,17 +115,12 @@ export async function renderApp(
       </I18nextProvider>,
     ),
   );
-  return { router, client, queryClient };
+  return { router, client };
 }
 
 /** Retries `find` while the screen loads and settles, until it returns something. */
-export async function waitFor<T extends (object & { then?: never }) | string | number | boolean>(
-  // Never a promise: it isn't awaited, so it would pass at once.
-  find: () => T | null | undefined | false,
-  what: string,
-  ms = 4000,
-) {
-  const until = Date.now() + ms;
+export async function waitFor<T>(find: () => T | null | undefined | false, what: string) {
+  const until = Date.now() + 4000;
   for (;;) {
     const found = find();
     if (found) return found;
@@ -225,11 +134,8 @@ const squash = (s: string | null | undefined) => (s ?? "").replace(/\s+/g, " ").
 const accessibleName = (el: Element) =>
   squash(
     el.getAttribute("aria-label") ??
-      el
-        .getAttribute("aria-labelledby")
-        ?.split(/\s+/)
-        .map((id) => document.getElementById(id)?.textContent)
-        .join(" ") ??
+      (el.getAttribute("aria-labelledby") &&
+        document.getElementById(el.getAttribute("aria-labelledby") ?? "")?.textContent) ??
       el.textContent,
   );
 const matches = (text: string, want: string | RegExp) =>

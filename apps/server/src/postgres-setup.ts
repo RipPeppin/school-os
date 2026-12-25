@@ -1,41 +1,63 @@
 // Vitest global setup, run once in the main process before any test file. Without
-// CONTROL_DATABASE_URL it points the PostgreSQL suites at the `pnpm db:up` server. If that doesn't
-// answer, the run fails, so it can't pass with those suites skipped unless someone asked for that.
+// CONTROL_DATABASE_URL it points the PostgreSQL suites at the `pnpm db:up` server when one answers;
+// with neither it warns here, because Vitest hides console output from skipped suites in workers,
+// or fails when apps/server has changed against origin/main.
+import { spawnSync } from "node:child_process";
 import { Client } from "pg";
 
 const DB_UP_URL = "postgres://postgres:postgres@localhost:5432/school_os_control";
 
 export default async function setup() {
   if (process.env["CONTROL_DATABASE_URL"] || process.env["CI"]) return;
-  if (process.env["SKIP_DB_TESTS"] === "1") {
-    // Not log.ts: this is a message for the developer's terminal, not a server log line.
-    process.stderr.write("\n!!! SKIP_DB_TESTS=1: server and screen suites are NOT tested. !!!\n");
+  if (await answers(DB_UP_URL)) {
+    // Workers start after this and inherit the environment.
+    process.env["CONTROL_DATABASE_URL"] = DB_UP_URL;
     return;
   }
-  try {
-    await connect(DB_UP_URL);
-  } catch (cause) {
+  // Changed server code must not pass on skipped suites; frontend-only work may skip them.
+  const changed = changedServerFiles();
+  if (changed.length) {
     throw new Error(
-      "PostgreSQL didn't answer, so the server and screen suites can't run. " +
-        `Run \`pnpm db:up\`, or set CONTROL_DATABASE_URL (default ${DB_UP_URL}). ` +
-        "To run only the other tests, set SKIP_DB_TESTS=1 and say so in your pull request.",
-      { cause },
+      "No PostgreSQL, but these server files differ from origin/main, " +
+        "so their suites can't be skipped:\n" +
+        `  ${changed.join("\n  ")}\n` +
+        `Run \`pnpm db:up\`, or set CONTROL_DATABASE_URL (default ${DB_UP_URL}), ` +
+        "then run the tests again.",
     );
   }
-  // Workers start after this and inherit the environment.
-  process.env["CONTROL_DATABASE_URL"] = DB_UP_URL;
+  // Not log.ts: this is a message for the developer's terminal, not a server log line.
+  process.stderr.write(
+    "\n!!! Server suites SKIPPED: no PostgreSQL, so server changes are NOT tested. !!!\n" +
+      `!!! Run \`pnpm db:up\`, or set CONTROL_DATABASE_URL (default ${DB_UP_URL}). !!!\n`,
+  );
 }
 
-async function connect(target: string) {
+/** apps/server files changed against origin/main: committed, staged, unstaged or new. */
+function changedServerFiles(): string[] {
+  const git = (...args: string[]) => {
+    const run = spawnSync("git", args, { encoding: "utf8" });
+    return run.status === 0 ? run.stdout.split("\n").filter(Boolean) : [];
+  };
+  // shortcut: without an origin/main ref (a fresh clone of a fork) nothing counts as changed.
+  const base = git("merge-base", "origin/main", "HEAD")[0];
+  if (!base) return [];
+  return [
+    ...new Set([
+      ...git("diff", "--name-only", base, "--", "apps/server"),
+      ...git("ls-files", "--others", "--exclude-standard", "--", "apps/server"),
+    ]),
+  ];
+}
+
+async function answers(target: string) {
   const server = new URL(target);
   server.pathname = "/postgres";
-  // A missing server refuses at once; a busy one can take seconds.
-  const client = new Client({
-    connectionString: server.toString(),
-    connectionTimeoutMillis: 15_000,
-  });
+  const client = new Client({ connectionString: server.toString(), connectionTimeoutMillis: 2000 });
   try {
     await client.connect();
+    return true;
+  } catch {
+    return false;
   } finally {
     await client.end().catch(() => {});
   }

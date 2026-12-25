@@ -76,7 +76,6 @@ export function AttachmentsField({
   upload,
   hrefFor,
   onUploadingChange,
-  describedBy,
   labels,
 }: {
   value: AttachmentItem[];
@@ -84,8 +83,6 @@ export function AttachmentsField({
   upload: (file: File) => Promise<{ key: string }>;
   hrefFor: (key: string) => string | undefined;
   onUploadingChange?: (uploading: boolean) => void;
-  /** The form's refusal of the list, read with the link box. */
-  describedBy?: string;
   labels: {
     addFile: string;
     uploading: string;
@@ -160,13 +157,12 @@ export function AttachmentsField({
           <PaperclipIcon data-icon="inline-start" />
           {busy ? labels.uploading : labels.addFile}
         </Button>
-        <div className="flex flex-1 flex-wrap items-center gap-2">
+        <div className="flex min-w-0 flex-1 items-center gap-2">
           <label htmlFor={linkId} className="sr-only">
             {labels.link}
           </label>
           <Input
             id={linkId}
-            aria-describedby={describedBy}
             type="url"
             inputMode="url"
             dir="ltr"
@@ -179,7 +175,7 @@ export function AttachmentsField({
                 addLink();
               }
             }}
-            className="min-w-24 flex-1"
+            className="min-w-0 flex-1"
           />
           <Button type="button" variant="outline" size="sm" onClick={addLink}>
             <LinkIcon data-icon="inline-start" />

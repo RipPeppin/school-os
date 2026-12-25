@@ -18,7 +18,7 @@ const steps: [name: string, command: string | null][] = [
       ? `oxlint --type-aware --deny-warnings --report-unused-disable-directives ${quoted(code)}`
       : null,
   ],
-  ["types", "pnpm --silent typecheck:fast"],
+  ["types", "tsc --noEmit"],
   [
     "tests",
     files.length
