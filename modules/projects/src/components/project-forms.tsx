@@ -52,12 +52,9 @@ function PrivacyNote() {
 function VisibilityPicker({
   value,
   onChange,
-  note,
 }: {
   value: ProjectVisibility;
   onChange: (value: ProjectVisibility) => void;
-  /** What saving this choice does to who can open it. */
-  note?: string | undefined;
 }) {
   const { t } = useTranslation();
   const id = useId();
@@ -78,7 +75,6 @@ function VisibilityPicker({
         </label>
       ))}
       <FieldDescription id={`${id}-help`}>{t("projects.visibility.peopleHelp")}</FieldDescription>
-      <output className="block text-sm font-medium">{note}</output>
     </FieldSet>
   );
 }
@@ -178,17 +174,7 @@ export function EditForm({
             </SelectContent>
           </Select>
         </Field>
-        <VisibilityPicker
-          value={visibility}
-          onChange={setChosen}
-          note={
-            losesIt
-              ? t("projects.visibility.losesIt")
-              : p.visibility === "people" && visibility === "staff"
-                ? t("projects.visibility.opensUp")
-                : undefined
-          }
-        />
+        <VisibilityPicker value={visibility} onChange={setChosen} />
         <Field>
           <FieldLabel htmlFor="ep-due">
             {t("projects.dueLabel")}{" "}
@@ -208,6 +194,14 @@ export function EditForm({
         />
         {update.isError && <ErrorText>{t("projects.notSaved")}</ErrorText>}
       </div>
+      {/* Below the part that scrolls, so what saving does is on screen beside Save on a phone too. */}
+      <output className="block px-4 text-sm font-medium not-empty:py-3">
+        {losesIt
+          ? t("projects.visibility.losesIt")
+          : p.visibility === "people" && visibility === "staff"
+            ? t("projects.visibility.opensUp")
+            : null}
+      </output>
       <DialogFooter className="mx-0 mb-0">
         <Button type="button" variant="outline" onClick={onDone}>
           {t("projects.cancel")}

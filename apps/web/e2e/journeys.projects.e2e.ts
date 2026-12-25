@@ -151,11 +151,20 @@ test("on an Arabic phone the office picks who can see a project, and a refused l
   });
 
   await sheet.getByRole("button", { name: "عدّل التفاصيل" }).click();
+  // What saving does is on screen beside Save, wherever the form is scrolled to.
+  const says = popup.getByRole("status");
+  await popup.getByLabel("المسؤول").click();
+  await page.getByRole("option", { name: "Sara Mansour" }).click();
+  await expect(says).toHaveText(
+    "عند الحفظ لن تكون من المشاركين في هذا المشروع، فلن تتمكن من فتحه.",
+  );
+  await expect(says).toBeInViewport({ ratio: 1 });
   await choice.getByRole("radio", { name: "كل الموظفين" }).check();
-  await expect(choice.getByRole("status")).toBeInViewport({ ratio: 1 });
-  await expect(choice.getByRole("status")).toHaveText(
+  await expect(says).toHaveText(
     "عند الحفظ سيرى كل الموظفين هذا المشروع بملفاته وخطواته وتعليقاته وسجله.",
   );
+  await expect(says).toBeInViewport({ ratio: 1 });
+  await expect(popup.getByRole("button", { name: "احفظ" })).toBeInViewport({ ratio: 1 });
   await fits();
   await popup.getByRole("button", { name: "احفظ" }).click();
   await expect(sheet.getByText("يمكن لكل الموظفين رؤية هذا.")).toBeVisible();
