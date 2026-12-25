@@ -244,7 +244,7 @@ Defaults from ADR 0007. A school can shorten any period and lengthen it within l
 | Emergency alert reports | 2 school years, like messages |
 | A called-off group meeting (#964): the day, the reason as typed, and the IDs of the people who were told | Not deleted yet: they come with the purge job. In the full school export |
 | A deleted group (#963), with its student list and nicknames, kept so Undo can bring it back; and the last change to each student's place in a group | Not deleted yet: they come with the purge job. No screen shows them, and they are not in the full school export |
-| A deleted calendar event (#819), a person's own or a shared one, kept so Undo can bring it back | 30 days; the server deletes older ones at the next delete. No screen shows them, and they are not in the full school export |
+| A deleted calendar event (#819), a person's own or a shared one, kept so Undo can bring it back | 30 days; the server's regular sweep, every five minutes, then deletes it. No screen shows them, and they are not in the full school export |
 | Safety drills and training log (#485) | Not deleted yet: accreditation and state reports ask about past years. A school-set period comes with the purge job. A drill staff remove (#542) is hidden at once with its attendance, keeping who removed it and when, until the purge job erases it. The full school export still includes it, with `removed_at` and `removed_by_id` set |
 | Drill and training attendance and follow-up actions (#541) | Kept with the drill it belongs to, as the log is |
 | Photos and media | 1 school year, unless saved to a yearbook album |

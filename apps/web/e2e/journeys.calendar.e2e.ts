@@ -77,6 +77,8 @@ test("a parent looks at an event over the calendar and saves it to their phone",
   await expect(popup(page).getByRole("heading", { name: title })).toBeVisible();
   await popup(page).getByRole("button", { name: "Close" }).click();
   await expect(row(page, title)).toBeVisible();
+  // Nothing was pressed after the reload, so focus goes to the range's name, not the page's body.
+  await expect(page.locator("#calendar-range")).toBeFocused();
 
   // One they may not see is answered like one that isn't there.
   const theirs = z
@@ -222,4 +224,147 @@ test("an event fills a small phone in Arabic", async ({ as }) => {
   await shown.getByRole("button", { name: "إغلاق" }).click();
   await expect(shown).toBeHidden();
   await expect(page).toHaveURL(/\/calendar$/);
+});
+
+/** Lets 31 seconds pass and comes back to the tab, which fetches what is on screen again. */
+async function comeBack(page: Page) {
+  await page.clock.fastForward(31_000);
+  const again = page.waitForResponse((r) => r.url().endsWith("/rpc/calendar/event"));
+  await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+  await again;
+}
+
+test("a change made meanwhile is asked about, even after the open event was fetched again", async ({
+  as,
+}) => {
+  const page = await as("staff-office", { refused: 400 });
+  await page.clock.install();
+  await open(page, "/calendar");
+  const id = await shared(page, "Journey: fun run", "2027-02-09");
+  const own = Saved.parse(
+    await call(page, "calendar/createPersonal", { title: "Journey: call", date: "2027-02-09" }),
+  ).id;
+  const elsewhere = {
+    [id]: () => shared(page, "Journey: fun run moved", "2027-02-09", { id }),
+    [own]: () =>
+      call(page, "calendar/updatePersonal", {
+        id: own,
+        title: "Journey: call moved",
+        date: "2027-02-09",
+      }),
+  };
+  for (const [event, change] of Object.entries(elsewhere)) {
+    await open(page, `/calendar?event=${event}&date=2027-02-09`);
+    await popup(page).getByRole("button", { name: "Change" }).click();
+    await change();
+    await comeBack(page);
+    await popup(page).getByLabel("Title").fill("Journey: typed here");
+    await popup(page).getByRole("button", { name: "Save changes" }).click();
+    await expect(popup(page).getByRole("group", { name: /changed/i })).toBeVisible();
+    await popup(page).getByRole("button", { name: "load the other version" }).click();
+    await expect(popup(page).getByLabel("Title")).toHaveValue(/ moved$/);
+  }
+});
+
+test("what was typed stays when the event is deleted meanwhile", async ({ as }) => {
+  const page = await as("staff-office", { refused: 404 });
+  await page.clock.install();
+  await open(page, "/calendar");
+  const id = await shared(page, "Journey: car wash", "2027-02-10");
+  await open(page, `/calendar?event=${id}&date=2027-02-10`);
+  await popup(page).getByRole("button", { name: "Change" }).click();
+  await popup(page).getByLabel("Title").fill("Journey: car wash at noon");
+  await call(page, "calendar/deleteEvent", { id });
+  await comeBack(page);
+  await popup(page).getByRole("button", { name: "Save changes" }).click();
+  await expect(popup(page).getByText(/^This was deleted while you were editing/)).toBeVisible();
+  await expect(popup(page).getByLabel("Title")).toHaveValue("Journey: car wash at noon");
+});
+
+test("a delete answered after the pop-up is closed still offers Undo, or says it failed", async ({
+  as,
+}) => {
+  const page = await as("staff-office", { refused: 500 });
+  await open(page, "/calendar");
+  await shared(page, "Journey: slow fair", "2027-02-11");
+  await agenda(page, "2027-02-11");
+  let answer: (fail: boolean) => void = () => {};
+  await page.route("**/rpc/calendar/deleteEvent", async (route) => {
+    const fail = await new Promise<boolean>((resolve) => (answer = resolve));
+    await (fail ? route.fulfill({ status: 500, body: "{}" }) : route.continue());
+  });
+  const deleteAndLeave = async () => {
+    await row(page, "Journey: slow fair").click();
+    const sent = page.waitForRequest("**/rpc/calendar/deleteEvent");
+    await popup(page).getByRole("button", { name: "Delete for everyone" }).click();
+    await sent;
+    await page.keyboard.press("Escape");
+    await expect(popup(page)).toBeHidden();
+  };
+  await deleteAndLeave();
+  answer(true);
+  await expect(page.getByText("“Journey: slow fair” was not deleted. Try again.")).toBeVisible();
+  await deleteAndLeave();
+  answer(false);
+  await expect(page.getByText("Deleted “Journey: slow fair” for everyone.")).toBeVisible();
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(row(page, "Journey: slow fair")).toBeVisible();
+});
+
+/** Every button is inside the pop-up, and nothing in it scrolls sideways. */
+async function expectFits(page: Page) {
+  await expect
+    .poll(() =>
+      popup(page).evaluate((el) => {
+        const edge = el.getBoundingClientRect();
+        const out = [...el.querySelectorAll("button")].filter((button) => {
+          const box = button.getBoundingClientRect();
+          return box.left < edge.left - 1 || box.right > edge.right + 1;
+        });
+        return [...out.map((b) => b.textContent), el.scrollWidth > el.clientWidth ? "wide" : ""]
+          .filter(Boolean)
+          .join();
+      }),
+    )
+    .toBe("");
+}
+
+test("an event's buttons and long words stay inside the pop-up, at any size", async ({ as }) => {
+  const office = await as("staff-office");
+  await open(office, "/calendar");
+  const Sections = z.array(z.object({ id: z.string(), gradeLevel: z.number() }));
+  const page = await as("staff-math");
+  await open(page, "/calendar");
+  const mine = Sections.parse(await call(page, "calendar/sections"))[0];
+  const long = "Journey-" + "unbroken".repeat(14);
+  const test = { kind: "exam", audience: { scope: "section", sectionId: mine?.id } };
+  const night = await shared(office, `${long}-night`, "2027-02-12", {
+    ...test,
+    startsAt: "2027-02-12T20:00:00",
+    endsAt: "2027-02-13T06:00:00",
+  });
+  await shared(office, long, "2027-02-12", test);
+  for (const [who, language] of [
+    ["staff-office", "en"],
+    ["staff-office", "ar"],
+    ["staff-math", "en"],
+  ] as const) {
+    const viewer = await as(who, { language });
+    for (const [width, text] of [
+      [1280, 100],
+      [1280, 200],
+      [320, 100],
+      [320, 200],
+    ] as const) {
+      await viewer.setViewportSize({ width, height: 800 });
+      await open(viewer, `/calendar?event=${night}&date=2027-02-12`);
+      await viewer.addStyleTag({ content: `html { font-size: ${text}% }` });
+      await expect(popup(viewer).locator("time")).toBeVisible();
+      if (language === "en")
+        await expect(popup(viewer).locator("time")).toHaveText(
+          "Friday, February 12, 8:00 PM – Saturday, February 13, 6:00 AM",
+        );
+      await expectFits(viewer);
+    }
+  }
 });

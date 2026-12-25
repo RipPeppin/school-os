@@ -21,6 +21,7 @@ import { runMemo } from "./memo-schedule.ts";
 import { createStorage } from "./storage.ts";
 import { startJobs, type Jobs } from "./jobs.ts";
 import { purgeOldSurveys } from "./surveys.ts";
+import { purgeDeletedEvents } from "./calendar.ts";
 import { devPrint, errorKind, log } from "./log.ts";
 import {
   type DeliveryJob,
@@ -103,7 +104,7 @@ jobs = await startJobs(CONTROL_DATABASE_URL, {
 });
 
 // The outbox sweep: queues notices a crash or a queue outage left stored but unqueued, at start
-// and every five minutes. It also deletes surveys past their retention period.
+// and every five minutes. It also deletes surveys and deleted events past their retention period.
 const RECOVER_EVERY_MS = 5 * 60_000;
 const fileStorage = createStorage();
 async function sweepSchool(id: string) {
@@ -112,6 +113,7 @@ async function sweepSchool(id: string) {
   if (queued) log.warn("recovered unqueued notices", { schoolId: id, queued });
   const purged = await purgeOldSurveys(school.db);
   if (purged) log.info("deleted old surveys", { schoolId: id, purged });
+  await purgeDeletedEvents(school.db);
   await indexAttachments(fileStorage, school);
 }
 async function recoverNotices() {

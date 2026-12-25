@@ -27,7 +27,7 @@ import { cn } from "@school-os/ui/lib/utils";
 import { endDay, startDay } from "../calendar-model.ts";
 import { parseLocal } from "../dates.ts";
 import { useTimeLabel, type Formats } from "../formats.ts";
-import { useCalendarEvent, useCalendarSections, useDeleteEvent, useMe } from "../hooks.ts";
+import { useCalendarEvent, useCalendarSections, useMe } from "../hooks.ts";
 import { useDownloadCalendar } from "./add-to-calendar.tsx";
 import { KindTile } from "./calendar-views.tsx";
 import { PersonalEventForm } from "./personal-event-form.tsx";
@@ -37,6 +37,13 @@ import { SchoolEventForm } from "./school-event-dialog.tsx";
 export type EventAt = { id: string; date?: string | undefined };
 
 export type Deleted = { id: string; title: string; shared: boolean };
+
+/** Run by the page, so the answer still counts after this pop-up is closed. */
+type Delete = {
+  onDelete: (gone: Deleted) => void;
+  deleting: string | undefined;
+  failed: string | undefined;
+};
 
 /**
  * One event over Calendar (issue 819). Changing it swaps what is inside; nothing opens on top.
@@ -49,7 +56,7 @@ export function EventPopup({
   finalFocus,
   onClose,
   onSaved,
-  onDeleted,
+  ...remove
 }: {
   at: EventAt | undefined;
   fmt: Formats;
@@ -57,21 +64,15 @@ export function EventPopup({
   finalFocus: () => HTMLElement | null;
   onClose: () => void;
   onSaved: (day: Date) => void;
-  onDeleted: (deleted: Deleted) => void;
-}) {
+} & Delete) {
   return (
     <Dialog open={at !== undefined} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className={cn("sm:max-w-md", PHONE_FULL)} finalFocus={finalFocus}>
-        {at && (
-          <Opened
-            key={at.id}
-            at={at}
-            fmt={fmt}
-            staff={staff}
-            onSaved={onSaved}
-            onDeleted={onDeleted}
-          />
-        )}
+      {/* A long word wraps rather than widening the pop-up. */}
+      <DialogContent
+        className={cn("grid-cols-[minmax(0,1fr)] wrap-anywhere sm:max-w-lg", PHONE_FULL)}
+        finalFocus={finalFocus}
+      >
+        {at && <Opened key={at.id} at={at} fmt={fmt} staff={staff} onSaved={onSaved} {...remove} />}
       </DialogContent>
     </Dialog>
   );
@@ -82,25 +83,39 @@ function Opened({
   fmt,
   staff,
   onSaved,
-  onDeleted,
+  ...remove
 }: {
   at: EventAt;
   fmt: Formats;
   staff: boolean;
   onSaved: (day: Date) => void;
-  onDeleted: (deleted: Deleted) => void;
-}) {
+} & Delete) {
   const { t } = useTranslation();
   const query = useCalendarEvent(at);
   // Names which children it is for; late, it would push the buttons down.
   const sections = useCalendarSections();
-  const [editing, setEditing] = useState(false);
+  // As it was when Change was pressed: a later refetch must not pass for what the person read.
+  const [editing, setEditing] = useState<CalendarEventDetail>();
   const [changed, setChanged] = useState(false);
   // Only what was fetched for this opening: buttons never appear from an older answer.
-  const detail = query.isFetchedAfterMount && !sections.isPending ? query.data : undefined;
+  const gone = errorKind(query.error) === "notFound";
+  const detail = query.isFetchedAfterMount && !sections.isPending && !gone ? query.data : undefined;
+
+  // Before the rest: what was typed stays on screen even if the event is deleted meanwhile.
+  if (editing) {
+    const done = (day?: Date) => {
+      setEditing(undefined);
+      setChanged(true);
+      if (day) onSaved(day);
+    };
+    return editing.event.ownerId ? (
+      <PersonalEventForm detail={editing} onDone={done} />
+    ) : (
+      <SchoolEventForm detail={editing} onDone={done} />
+    );
+  }
 
   if (!detail) {
-    const gone = errorKind(query.error) === "notFound";
     return (
       <>
         <DialogHeader>
@@ -122,19 +137,6 @@ function Opened({
     );
   }
 
-  if (editing) {
-    const done = (day?: Date) => {
-      setEditing(false);
-      setChanged(true);
-      if (day) onSaved(day);
-    };
-    return detail.event.ownerId ? (
-      <PersonalEventForm detail={detail} onDone={done} />
-    ) : (
-      <SchoolEventForm detail={detail} onDone={done} />
-    );
-  }
-
   return (
     <Details
       detail={detail}
@@ -142,8 +144,8 @@ function Opened({
       fmt={fmt}
       staff={staff}
       focusChange={changed}
-      onChange={() => setEditing(true)}
-      onDeleted={onDeleted}
+      onChange={() => setEditing(detail)}
+      {...remove}
     />
   );
 }
@@ -169,7 +171,7 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
     <>
       <dt className="text-muted-foreground">{label}</dt>
-      <dd className="min-w-0 break-words">{children}</dd>
+      <dd className="min-w-0">{children}</dd>
     </>
   );
 }
@@ -186,7 +188,9 @@ function Details({
   staff,
   focusChange,
   onChange,
-  onDeleted,
+  onDelete,
+  deleting,
+  failed,
 }: {
   detail: CalendarEventDetail;
   at: EventAt;
@@ -194,8 +198,7 @@ function Details({
   staff: boolean;
   focusChange: boolean;
   onChange: () => void;
-  onDeleted: (deleted: Deleted) => void;
-}) {
+} & Delete) {
   const { t } = useTranslation();
   const { event, section, sameDay, mayChange } = detail;
   const timeLabel = useTimeLabel(fmt);
@@ -203,16 +206,18 @@ function Details({
   const students = useMe().students;
   const mine = useCalendarSections().data;
   const file = useDownloadCalendar();
-  const remove = useDeleteEvent();
   const shared = !event.ownerId;
   const group = groupOfEvent(event.id);
   const conference = event.id.startsWith(CONFERENCE_EVENT);
   const audience = event.audience;
 
   const time = (wallTime: string) => fmt.time.format(parseLocal(wallTime));
+  const moment = (wallTime: string) => `${fmt.day.format(parseLocal(wallTime))}, ${time(wallTime)}`;
   const when =
     startDay(event) !== endDay(event)
-      ? fmt.range.formatRange(parseLocal(event.startsAt), parseLocal(event.endsAt))
+      ? event.allDay
+        ? fmt.range.formatRange(parseLocal(event.startsAt), parseLocal(event.endsAt))
+        : `${moment(event.startsAt)} – ${moment(event.endsAt)}`
       : `${fmt.day.format(parseLocal(event.startsAt))}, ${
           event.allDay || event.startsAt === event.endsAt
             ? timeLabel(event)
@@ -243,7 +248,7 @@ function Details({
     <>
       {/* Room for the close button on the dialog's own side, whatever the title's language. */}
       <DialogHeader className="pe-8">
-        <DialogTitle dir="auto" className="leading-snug break-words">
+        <DialogTitle dir="auto" className="leading-snug">
           {event.title}
         </DialogTitle>
         <DialogDescription className="flex flex-wrap items-center gap-2">
@@ -252,7 +257,7 @@ function Details({
           {event.calledOff && <Badge variant="warning">{t("calendar.calledOff")}</Badge>}
         </DialogDescription>
       </DialogHeader>
-      <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 large-text:grid-cols-1">
+      <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-2 large-text:grid-cols-1">
         <Row label={t("calendar.detail.when")}>
           <time dateTime={event.startsAt}>{when}</time>
           <span className="block text-muted-foreground">{howFar(event)}</span>
@@ -323,7 +328,7 @@ function Details({
             <ul className="flex flex-col divide-y rounded-lg border">
               {sameDay.tests.map((test) => (
                 <li key={test.id} className="flex flex-col px-3 py-2">
-                  <bdi className="font-medium break-words">{test.title}</bdi>
+                  <bdi className="font-medium">{test.title}</bdi>
                   <span className="text-muted-foreground">
                     {test.courseName && (
                       <>
@@ -340,19 +345,17 @@ function Details({
         </section>
       )}
       {file.isError && <ErrorText>{t("calendar.add.failed")}</ErrorText>}
-      {remove.isError && <ErrorText>{t("calendar.popup.deleteFailed")}</ErrorText>}
-      <DialogFooter className="max-sm:[&>button]:min-h-11">
+      {failed === event.id && (
+        <ErrorText>{t("calendar.popup.deleteFailed", { title: event.title })}</ErrorText>
+      )}
+      {/* Buttons wrap, and their words too: three don't fit one line in every language or size. */}
+      <DialogFooter className="sm:flex-wrap max-sm:[&>button]:min-h-11 [&>button]:h-auto [&>button]:min-h-8 [&>button]:py-1 [&>button]:whitespace-normal">
         {mayChange && (
           <Button
             variant="destructive"
             className="sm:me-auto"
-            disabled={remove.isPending}
-            onClick={() =>
-              remove.mutate(
-                { id: event.id },
-                { onSuccess: () => onDeleted({ id: event.id, title: event.title, shared }) },
-              )
-            }
+            disabled={deleting === event.id}
+            onClick={() => onDelete({ id: event.id, title: event.title, shared })}
           >
             <Trash2Icon data-icon="inline-start" aria-hidden="true" />
             {t(shared ? "calendar.popup.deleteAll" : "calendar.popup.delete")}

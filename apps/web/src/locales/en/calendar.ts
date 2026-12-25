@@ -94,7 +94,7 @@ export const calendar = {
     save: "Save changes",
     delete: "Delete",
     deleteAll: "Delete for everyone",
-    deleteFailed: "The event was not deleted. Try again.",
+    deleteFailed: "“{{title}}” was not deleted. Try again.",
     deleted: "Deleted “{{title}}”.",
     deletedAll: "Deleted “{{title}}” for everyone.",
     undo: "Undo",

@@ -106,7 +106,7 @@ export const calendar = {
     save: "حفظ التغييرات",
     delete: "حذف",
     deleteAll: "حذف للجميع",
-    deleteFailed: "لم يُحذف الحدث. حاول مرة أخرى.",
+    deleteFailed: "لم يُحذف «{{title}}». حاول مرة أخرى.",
     deleted: "حُذف «{{title}}».",
     deletedAll: "حُذف «{{title}}» للجميع.",
     undo: "تراجع",

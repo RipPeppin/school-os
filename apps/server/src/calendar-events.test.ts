@@ -271,4 +271,28 @@ describePostgres("a calendar event on PostgreSQL", () => {
     expect(seen.event.place).toBeDefined();
     expect(await code(as(DEMO.office).calendar.deleteEvent({ id: meeting.id }))).toBe("NOT_FOUND");
   });
+
+  it("keeps a deleted event for 30 days, then the server's sweep purges it", async () => {
+    const { purgeDeletedEvents } = await import("./calendar.ts");
+    const { setNow } = await import("./clock.ts");
+    const t = index.schoolSchema;
+    const db = index.schoolDb(dbs.url("school"));
+    const { id } = await add({ title: "Purged concert" });
+    await as(DEMO.office).calendar.deleteEvent({ id });
+    const kept = () =>
+      db.select().from(t.deletedCalendarEvent).where(eq(t.deletedCalendarEvent.id, id));
+    const later = (days: number) =>
+      setNow(new Date(Date.parse(FAKE_SCHOOL_NOW) + days * 86_400_000).toISOString());
+    try {
+      later(29);
+      await purgeDeletedEvents(db);
+      expect(await kept()).toHaveLength(1);
+      later(31);
+      await purgeDeletedEvents(db);
+      expect(await kept()).toEqual([]);
+    } finally {
+      setNow(FAKE_SCHOOL_NOW);
+    }
+    expect(await code(as(DEMO.office).calendar.restoreEvent({ id }))).toBe("NOT_FOUND");
+  });
 });

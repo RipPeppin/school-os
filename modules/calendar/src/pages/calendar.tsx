@@ -43,6 +43,7 @@ import {
   useCalendarEvents,
   useCalendarOtherSections,
   useCalendarSections,
+  useDeleteEvent,
   useMe,
   useRestoreEvent,
 } from "../hooks.ts";
@@ -86,6 +87,14 @@ export function CalendarPage({
   const opener = useRef<HTMLElement>(null);
   const [deleted, setDeleted] = useState<Deleted>();
   const restore = useRestoreEvent();
+  const remove = useDeleteEvent();
+  const [notDeleted, setNotDeleted] = useState<Deleted>();
+  /** The event open now, for an answer that comes after another was opened or this one closed. */
+  const openId = useRef(eventId);
+  useEffect(() => {
+    openId.current = eventId;
+  }, [eventId]);
+  const heading = useRef<HTMLHeadingElement>(null);
   const [openDay, setOpenDay] = useState<Date | null>(null);
   const [openOtherTeacherEvents, setOpenOtherTeacherEvents] = useState<CalendarEvent[] | null>(
     null,
@@ -209,6 +218,20 @@ export function CalendarPage({
     if (Place.safeParse(router.history.location.state).success) router.history.back();
     else void navigate({ to: "/calendar", search: {}, replace: true, resetScroll: false });
   };
+  // Not `mutate`'s callbacks: a second delete would drop the first one's.
+  const deleteEvent = (gone: Deleted) => {
+    setNotDeleted(undefined);
+    remove.mutateAsync({ id: gone.id }).then(
+      () => {
+        setDeleted(gone);
+        if (openId.current !== gone.id) return;
+        // The pressed event is gone, so focus goes to the Undo line instead.
+        opener.current = null;
+        close();
+      },
+      () => setNotDeleted(gone),
+    );
+  };
   /** The day button that opened the day's list, which is gone by the time an event opens. */
   const dayButton = useRef<HTMLElement>(null);
   const rememberDay = () => {
@@ -275,6 +298,9 @@ export function CalendarPage({
         />
       )}
       {restore.isError && <ErrorText>{t(`errors.${errorKind(restore.error)}`)}</ErrorText>}
+      {notDeleted && notDeleted.id !== eventId && (
+        <ErrorText>{t("calendar.popup.deleteFailed", { title: notDeleted.title })}</ErrorText>
+      )}
       <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_17rem]">
         <section aria-labelledby="calendar-range" className="flex min-w-0 flex-col gap-4">
           <div className="flex flex-wrap items-center gap-2">
@@ -300,6 +326,8 @@ export function CalendarPage({
               </Button>
             </div>
             <h2
+              ref={heading}
+              tabIndex={-1}
               id="calendar-range"
               aria-live="polite"
               className="me-auto font-heading text-lg font-bold"
@@ -485,15 +513,13 @@ export function CalendarPage({
         at={eventId ? { id: eventId, date } : undefined}
         fmt={fmt}
         staff={staff}
-        finalFocus={() => (opener.current?.isConnected ? opener.current : null)}
+        // After a reload nothing was pressed here: the range's name, rather than the page's body.
+        finalFocus={() => (opener.current?.isConnected ? opener.current : heading.current)}
         onClose={close}
         onSaved={setCursor}
-        onDeleted={(gone) => {
-          // The pressed event is gone, so focus goes to the Undo line instead.
-          opener.current = null;
-          setDeleted(gone);
-          close();
-        }}
+        onDelete={deleteEvent}
+        deleting={remove.isPending ? remove.variables.id : undefined}
+        failed={notDeleted?.id}
       />
       <DayDialog
         day={openDay}

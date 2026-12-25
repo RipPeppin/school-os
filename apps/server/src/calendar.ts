@@ -45,6 +45,19 @@ import { groupMeetings } from "./groups.ts";
 import { recordMatch, rankedText, type SearchTerms } from "./search-query.ts";
 const os = authed;
 const KEEP_DELETED = 30 * 86_400_000;
+
+/**
+ * Purges events deleted over 30 days ago, far longer than Undo is on screen. The server's sweep
+ * (main.ts) runs it for every school.
+ */
+export async function purgeDeletedEvents(db: SchoolDb) {
+  const old = new Date(now().getTime() - KEEP_DELETED).toISOString();
+  const gone = await db
+    .delete(t.deletedCalendarEvent)
+    .where(lt(t.deletedCalendarEvent.deletedAt, old))
+    .returning({ id: t.deletedCalendarEvent.id });
+  return gone.length;
+}
 type PersonRow = typeof t.person.$inferSelect;
 type EventRow = typeof t.calendarEvent.$inferSelect;
 
@@ -586,9 +599,7 @@ export const calendar = {
         await findEvent({ ...context, db: tx }, before.id);
         throw new ORPCError("FORBIDDEN");
       }
-      // Hidden now, purged after 30 days: far longer than Undo is on screen.
-      const old = new Date(now().getTime() - KEEP_DELETED).toISOString();
-      await tx.delete(t.deletedCalendarEvent).where(lt(t.deletedCalendarEvent.deletedAt, old));
+      // Hidden now, purged later (purgeDeletedEvents).
       const kept = { schoolId, event: before, deletedAt: now().toISOString() };
       await tx
         .insert(gone)
