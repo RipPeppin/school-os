@@ -55,6 +55,7 @@ import {
   type Project,
   type ProjectLabel,
   type ProjectStage,
+  type ProjectVisibility,
   DEFAULT_GROUP_KINDS,
   type GroupKind,
   type GroupSchedule,
@@ -1221,12 +1222,15 @@ export const project = pgTable(
     /** School-local wall time, as the contract has it. */
     changedAt: text("changed_at").notNull(),
     labels: jsonb().$type<ProjectLabel[]>().notNull(),
+    /** All staff, or only its owner and helpers (issue 843). `knowsProject` in access.ts reads it. */
+    visibility: text().$type<ProjectVisibility>().notNull().default("staff"),
     position: integer().notNull(),
   },
   (t) => [
     unique().on(t.stage, t.position),
     check("project_stage", sql`${t.stage} in ('idea', 'doing', 'waiting', 'done')`),
     check("project_position", sql`${t.position} >= 0`),
+    check("project_visibility", sql`${t.visibility} in ('staff', 'people')`),
   ],
 );
 

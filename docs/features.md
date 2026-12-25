@@ -518,6 +518,7 @@ A board for staff work, such as events, trips, accreditation and fundraising.
 | Feature | What it does | Roles | Found in | Stage | Status |
 |---|---|---|---|---|---|
 | Project board | Each project has a stage (Idea, Doing, Waiting on someone, Done), a next step, an owner and a due date. | T, A | new | beta or later | Working |
+| Who can see a project | All staff, or only the people on it: its owner and helpers. The principal can open every project. | T, A | new | beta or later | Working |
 | Due dates on the calendar | A project's due date shows on the school calendar. | T, A | new | beta or later | Working |
 | Stale flag | A project with no change for 14 days is flagged. | T, A | new | beta or later | Working |
 

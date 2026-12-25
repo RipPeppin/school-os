@@ -44,6 +44,21 @@ export const projects = {
   history: "History",
   logMoved: "{{who}} moved {{title}} from {{from}} to {{to}}",
   logDeleted: "{{who}} deleted {{title}}",
+  logOpened: "{{who}} let all staff see {{title}}",
+  logClosed: "{{who}} limited {{title}} to the people on it",
+  visibility: {
+    ask: "Who can see it?",
+    staff: "All staff",
+    people: "Only the people on it",
+    peopleHelp: "The people on it are the owner and helpers. The principal can open every project.",
+    opensUp:
+      "When you save, all staff will see this project with its files, steps, comments and history.",
+    losesIt: "When you save, you won't be on this project, so you won't be able to open it.",
+    staffSee: "All staff can see this.",
+    peopleSee: "Only the people on it can see this. The principal can open it too.",
+  },
+  cannotOpen:
+    "You can't open that project. It may have been deleted, or only the people on it can see it.",
   delete: "Delete project",
   deleteConfirm:
     "Delete {{title}} for everyone? Its comments go too. The deletion is recorded under Recent changes.",

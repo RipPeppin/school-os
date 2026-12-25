@@ -52,6 +52,8 @@ export function ProjectsPage({ initialProject }: { initialProject?: string | und
   const isMine = (p: Project) => p.ownerId === person.id || p.helperIds.includes(person.id);
   const shown = mine ? all.filter(isMine) : all;
   const open = all.find((p) => p.id === openId);
+  // The same words whether it was deleted or closed to them, so a link never tells which.
+  const cannotOpen = !!openId && openId === initialProject && data.isSuccess && !open;
   const canEdit = (p: Project) => isMine(p) || holds(person, "manageProjects");
   const show = (id?: string, move?: PendingMove) => {
     setPending(move);
@@ -113,6 +115,12 @@ export function ProjectsPage({ initialProject }: { initialProject?: string | und
           </p>
         )}
       </div>
+
+      {cannotOpen && (
+        <output className="mb-6 block max-w-2xl rounded-xl border bg-muted p-4 text-sm">
+          {t("projects.cannotOpen")}
+        </output>
+      )}
 
       {!data.data ? (
         data.isError ? (

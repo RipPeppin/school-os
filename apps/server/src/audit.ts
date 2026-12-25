@@ -2,12 +2,13 @@
 // it follows docs/privacy.md: the principal sees everything, other staff only their own actions.
 import {
   AuditEntry,
+  hasFullAccess,
   PERMISSION_LOG_ACTIONS,
   type Person,
   type PersonId,
 } from "@school-os/contract";
-import { and, desc, eq, inArray, ne, or, sql } from "drizzle-orm";
-import { can, closedByOffice, knowsAbsenceReason, knowsNoContact } from "./access.ts";
+import { and, desc, eq, inArray, ne, notInArray, or, sql } from "drizzle-orm";
+import { can, closedByOffice, knowsAbsenceReason, knowsNoContact, knowsProject } from "./access.ts";
 import { inBatches, type SchoolDb } from "./db/index.ts";
 import { auditEntry, messageThread } from "./db/school-schema.ts";
 
@@ -65,9 +66,37 @@ export async function read(
   return newest(db, scope === "all" ? undefined : viewer.id, actions, viewer);
 }
 
+const PROJECT_ACTIONS = ["project.moved", "project.visibility", "project.deleted"] as const;
+
+/**
+ * SQL: is this entry about a project the person may know of (issue 843)? The project as it stands now
+ * decides, for older entries too. Once it is deleted, the people its last entry names do.
+ */
+const knowsProjectEntry = (viewer: AuditViewer) =>
+  and(
+    knowsProject(viewer, auditEntry.subjectId),
+    sql`(${hasFullAccess(viewer)}::boolean or not exists (
+      select 1 from ${auditEntry} gone
+      where gone.subject_id = ${auditEntry.subjectId} and gone.action = 'project.deleted'
+        and not gone.details->'people' @> ${JSON.stringify([viewer.id])}::jsonb
+    ))`,
+  );
+
+/** The projects' own log: the newest changes to projects this staff member may know of. */
+export async function readProjectLog(db: SchoolDb, viewer: AuditViewer) {
+  const rows = await db
+    .select()
+    .from(auditEntry)
+    .where(and(inArray(auditEntry.action, [...PROJECT_ACTIONS]), knowsProjectEntry(viewer)))
+    .orderBy(desc(auditEntry.at), desc(auditEntry.id))
+    .limit(AUDIT_LIMIT);
+  return rows.map(toEntry);
+}
+
 /**
  * SQL: the entries this person may know of (issue 789): "No school contact" only as access.ts allows,
- * no other guardian's reason for the viewer's own child being away (issue 769), and none about opening a conversation it closes to them, whose reason can quote it.
+ * no other guardian's reason for the viewer's own child being away (issue 769), nothing about a project
+ * closed to them (issue 843), and none about opening a conversation it closes to them, whose reason can quote it.
  */
 export const mayKnow = (viewer: AuditViewer) =>
   and(
@@ -81,6 +110,7 @@ export const mayKnow = (viewer: AuditViewer) =>
       sql`not exists (select 1 from ${messageThread}
         where ${messageThread.id} = ${auditEntry.subjectId} and ${closedByOffice(viewer.id)})`,
     ),
+    or(notInArray(auditEntry.action, [...PROJECT_ACTIONS]), knowsProjectEntry(viewer)),
   );
 
 async function newest(

@@ -18,6 +18,7 @@ const project = (over: Partial<Project>): Project => ({
   comments: [],
   changedAt: "2026-12-09T09:00:00",
   labels: [],
+  visibility: "staff",
   position: 0,
   ...over,
 });
