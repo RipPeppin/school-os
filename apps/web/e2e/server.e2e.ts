@@ -56,7 +56,7 @@ test("dev sign-in sets a session that survives a full reload", async ({ page, co
   await signIn(page, TEACHER);
   await page.goto("/");
   const account = page
-    .locator('[data-sidebar="footer"], [data-slot="sidebar-footer"]')
+    .locator('[data-slot="sidebar-footer"]')
     .getByRole("button", { name: /Sara Mansour/ });
   await expect(account).toBeVisible();
   await page.reload();
@@ -203,7 +203,7 @@ test("signing out clears the session and refuses later API calls", async ({ page
   await signIn(page, TEACHER);
   await page.goto("/");
   await page
-    .locator('[data-sidebar="footer"], [data-slot="sidebar-footer"]')
+    .locator('[data-slot="sidebar-footer"]')
     .getByRole("button", { name: /Sara Mansour/ })
     .click();
   await page.getByRole("menuitem", { name: "Sign out" }).click();

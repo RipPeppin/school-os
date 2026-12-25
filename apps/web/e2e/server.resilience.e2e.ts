@@ -243,7 +243,7 @@ test("a draft survives a reload and never shows to the next person on the device
 
   // Signing out wipes it from the device.
   await page
-    .locator('[data-sidebar="footer"], [data-slot="sidebar-footer"]')
+    .locator('[data-slot="sidebar-footer"]')
     .getByRole("button", { name: /Sara Mansour/ })
     .click();
   await page.getByRole("menuitem", { name: "Sign out" }).click();
