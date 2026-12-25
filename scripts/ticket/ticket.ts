@@ -261,6 +261,24 @@ export type ClaimResult =
   | { kind: "refused"; reason: "open_pr"; pr: string }
   | { kind: "race_lost"; winner: Lease };
 
+/**
+ * The label and assignee only mark a claim; the comment trail is the claim. GitHub refuses them to
+ * a contributor without write access to the repository, so a failure warns and the command goes on.
+ * shortcut: `board` finds claims by the label, so an unlabelled claim is missing from `next` and
+ * `status` and only `claim` refuses it; read the trail of every ready issue if that causes collisions.
+ */
+function setClaimed(github: GitHub, issue: number, claimed: boolean): void {
+  try {
+    github.setClaimed(issue, claimed);
+  } catch (error) {
+    process.stderr.write(
+      `Could not ${claimed ? "add" : "remove"} the ${CLAIMED_LABEL} label and assignee on #${issue}; ` +
+        `you may not have write access to the repository. The claim comment is what counts, so carry on.\n` +
+        `${error instanceof Error ? error.message : String(error)}\n`,
+    );
+  }
+}
+
 export function claim(deps: Deps, issue: number, scope: string[]): ClaimResult {
   const { github } = deps;
   const prs = github.openPullRequests();
@@ -290,7 +308,7 @@ export function claim(deps: Deps, issue: number, scope: string[]): ClaimResult {
     if (after.kind === "none") throw new Error(`Claim comment on #${issue} did not read back.`);
     return { kind: "race_lost", winner: after.lease };
   }
-  github.setClaimed(issue, true);
+  setClaimed(github, issue, true);
   const others = readLeases(deps, openPrs).flatMap((s) =>
     s.kind === "live" && s.lease.issue !== issue ? [leaseWork(s.lease)] : [],
   );
@@ -338,7 +356,7 @@ function releaseLease(deps: Deps, lease: Lease, reason: string): void {
 
 export function release(deps: Deps, issue: number, reason: string): void {
   releaseLease(deps, ownLease(deps, issue), reason);
-  deps.github.setClaimed(issue, false);
+  setClaimed(deps.github, issue, false);
 }
 
 /** Releases every claim whose lease ran out with no open PR. Returns the reaped issue numbers. */
@@ -353,7 +371,7 @@ export function reap(deps: Deps): number[] {
     // Someone may have claimed it since we read; only unlabel if it is still free.
     const now = leaseState(issue.number, deps.github.comments(issue.number), openPrs, deps.now());
     if (now.kind === "live") continue;
-    deps.github.setClaimed(issue.number, false);
+    setClaimed(deps.github, issue.number, false);
     reaped.push(issue.number);
   }
   return reaped;
