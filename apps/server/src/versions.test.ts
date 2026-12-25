@@ -335,7 +335,8 @@ describePostgres("saves from an older editor on PostgreSQL", () => {
     const { form, id, stored } = await newWork({ assignedAt: LATER });
     const { version: _v, ...unversioned } = form;
     const show = { ...form, assignedAt: null };
-    await teacher.assignments.save(show);
+    // The answer says the version it made, for a form that stays open.
+    expect((await teacher.assignments.save(show)).version).toBe((await stored()).version);
     expect(await sees(id)).toBe(true);
     await principal.assignments.save(unversioned);
     const told = String(await outcome(teacher.assignments.save(show)));

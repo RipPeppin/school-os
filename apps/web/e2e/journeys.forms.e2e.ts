@@ -76,6 +76,47 @@ test("a saved assignment draft clears after closing the form during the save", a
   await expect(editor.getByLabel("Title")).toHaveValue(updated);
 });
 
+test("a field changed while an assignment saves adds no second copy and no false warning", async ({
+  as,
+}) => {
+  const teacher = await as("staff-math");
+  await open(teacher, "/classes/section-49/assignments");
+  await teacher.getByRole("button", { name: "New assignment" }).click();
+  const form = teacher.getByRole("dialog", { name: "New assignment" });
+  const title = `Journey: changed while saving ${crypto.randomUUID()}`;
+  await form.getByLabel("Title").fill(title);
+  await form.getByLabel("Due").fill("2026-12-11T15:00");
+  const save = await holdSave(teacher, "assignments/save");
+  try {
+    await form.getByRole("button", { name: "Save assignment" }).click();
+    expect(await save.saved).toBe(200);
+    await form.getByLabel("Due").fill("2026-12-12T15:00");
+  } finally {
+    save.release();
+  }
+  await expect(form).toBeHidden();
+  const link = teacher.getByRole("link", { name: title, exact: true });
+  await expect(link).toHaveCount(1);
+
+  await link.click();
+  await teacher.getByRole("button", { name: "Edit", exact: true }).click();
+  const editor = teacher.getByRole("dialog", { name: "Edit assignment" });
+  await editor.getByLabel("Title").fill(`${title} A`);
+  const update = await holdSave(teacher, "assignments/save");
+  try {
+    await editor.getByRole("button", { name: "Save assignment" }).click();
+    expect(await update.saved).toBe(200);
+    await editor.getByLabel("Title").fill(`${title} AB`);
+  } finally {
+    update.release();
+  }
+  await expect(toast(teacher, "Assignment saved").first()).toBeVisible();
+  await expect(editor.getByLabel("Title")).toHaveValue(`${title} AB`);
+  await editor.getByRole("button", { name: "Save assignment" }).click();
+  await expect(editor).toBeHidden();
+  await expect(teacher.getByRole("heading", { name: `${title} AB` })).toBeVisible();
+});
+
 test("a posted announcement draft clears after leaving the page during the save", async ({
   as,
 }) => {

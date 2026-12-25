@@ -165,7 +165,7 @@ export function AssignmentForm({
     }),
     onSubmit: async (checked, over: string | undefined, unchanged) => {
       let mounted = false;
-      const { draftUnchanged } = await saveWithDraft(
+      const { result, draftUnchanged } = await saveWithDraft(
         {
           [`${draftKey}:title`]: title,
           [`${draftKey}:description`]: description,
@@ -180,7 +180,9 @@ export function AssignmentForm({
       );
       if (!mounted) return;
       toast.add({ title: t("work.saved"), type: "success" });
-      if (draftUnchanged && unchanged()) onOpenChange(false);
+      // New work left open would be added again by the next save. An edit changed since stays open.
+      if (!editing || (draftUnchanged && unchanged())) onOpenChange(false);
+      else versioned.saved(result.version);
     },
   });
   useDraftReceipt(`${draftKey}:title`, () => {
