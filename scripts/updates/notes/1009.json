@@ -1,0 +1,12 @@
+{
+  "date": "2026-12-24",
+  "kind": "fixed",
+  "en": {
+    "title": "Saved work no longer comes back as a draft",
+    "detail": "On a slow connection, teachers can close a new assignment or announcement while it saves. Once it is saved, its text no longer comes back as a draft, so it isn't sent twice. If a save fails, the text stays."
+  },
+  "ar": {
+    "title": "لم يعد العمل المحفوظ يظهر كمسودة",
+    "detail": "عند بطء الاتصال، يمكن للمعلم إغلاق واجب أو إعلان جديد أثناء حفظه. وبعد الحفظ لا يعود النص كمسودة، فلا يُرسل مرتين. وإذا تعذّر الحفظ، يبقى النص."
+  }
+}
