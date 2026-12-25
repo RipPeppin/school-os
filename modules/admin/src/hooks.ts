@@ -5,9 +5,10 @@ import {
   useQuery,
   useQueryClient,
   useSuspenseQuery,
+  useMutationState,
 } from "@tanstack/react-query";
 import { errorKind } from "@school-os/contract";
-import { useApi } from "@school-os/contract/react";
+import { useApi, readNow } from "@school-os/contract/react";
 import { forgetAlerts, noteAlertStarted } from "./alert-marker.ts";
 
 /** Who is signed in. The shell has already loaded it, so this never waits. */
@@ -56,14 +57,34 @@ export function useDeleteRole() {
   );
 }
 
+/** One staff group as it is stored now; null once it is gone. */
+export function useLoadStaffGroup() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return async (groupId: string) => {
+    const now = await readNow(queryClient, api.core.permissions.queryOptions());
+    return now.groups.find((g) => g.id === groupId) ?? null;
+  };
+}
+
+/** The groups whose save is on its way: until then the list shows them from before it. */
+export function useSavingGroups() {
+  const mutationKey = useApi().core.saveGroup.mutationKey();
+  return useMutationState({
+    filters: { mutationKey, status: "pending" },
+    select: ({ state: { variables: v } }) =>
+      typeof v === "object" && v && "id" in v ? v.id : undefined,
+  });
+}
+
 /** Makes a staff group, or changes who is in one and the roles they get. */
 export function useSaveGroup() {
   const api = useApi();
   const queryClient = useQueryClient();
   return useMutation(
     api.core.saveGroup.mutationOptions({
-      // The announcement form lists staff groups too.
-      onSuccess: () =>
+      // The announcement form lists staff groups too. After a failure too: an answer can be lost.
+      onSettled: () =>
         Promise.all([
           queryClient.invalidateQueries({ queryKey: api.core.key() }),
           queryClient.invalidateQueries({ queryKey: api.announcements.staffGroups.key() }),
@@ -572,4 +593,11 @@ export function useSetPrintSettings() {
       },
     }),
   );
+}
+
+/** The school's standard categories as stored now. */
+export function useLoadStandardCategories() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return () => readNow(queryClient, api.gradebook.standardCategories.queryOptions());
 }

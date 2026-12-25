@@ -292,7 +292,10 @@ export const coreProcedures = {
         roles: z.array(StaffRole),
         grants: z.array(RoleGrant),
         /** Staff groups, with who is in each today. */
-        groups: z.array(StaffGroup.extend({ memberIds: z.array(PersonId) })),
+        /** `version` only on the groups the viewer may change: send it with a save. */
+        groups: z.array(
+          StaffGroup.extend({ memberIds: z.array(PersonId), version: z.string().optional() }),
+        ),
         /** Every class, to limit a role to some of them. */
         sections: z.array(
           Section.pick({ id: true, courseName: true, gradeLevel: true, room: true }),
@@ -348,7 +351,7 @@ export const coreProcedures = {
         "Make a staff group, or change one by its id: who is in it and the roles they get. Needs manageRoles; logged (issue 382)",
     })
     .errors({ FORBIDDEN: {}, NOT_FOUND: {}, BAD_REQUEST: apiErrors.BAD_REQUEST })
-    .input(StaffGroup.partial({ id: true }))
+    .input(StaffGroup.partial({ id: true }).extend({ version: z.string().optional() }))
     .output(StaffGroup),
   deleteGroup: api
     .route({

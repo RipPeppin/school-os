@@ -174,16 +174,19 @@ describeServer("a class's coverage when a refresh fails", () => {
     const school = fakeSchool(DEMO.teacher);
     await renderApp(`/classes/${sectionId}/units/coverage`, school);
     await findText(lines.code);
-    school.network.refuse = "standards/coverage";
+    school.network.broken = "standards/coverage";
     await act(async () => {
       await school.sent.refresh();
     });
-    await findText("You don't have permission to do that.");
+    await findText("The school system had a problem. Try again in a moment.");
     await findText("What you see below may be out of date.");
     expect(queryText(lines.code)).toBe(true);
-    school.network.refuse = undefined;
+    school.network.broken = undefined;
     await click(await findButton("Try again"));
-    await waitFor(() => !queryText("You don't have permission to do that."), "the error to go");
+    await waitFor(
+      () => !queryText("The school system had a problem. Try again in a moment."),
+      "the error to go",
+    );
     expect(queryText("What you see below may be out of date.")).toBe(false);
     expect(queryText(lines.code)).toBe(true);
   });
@@ -376,16 +379,16 @@ describeServer("more standards than one page", () => {
     await waitFor(again.waiting, "the list to load again");
     expect(listed()).toEqual(z(0, 25));
     expect(queryText(forClass(63))).toBe(true);
-    school.network.refuse = "standards/choices";
+    school.network.broken = "standards/choices";
     await again.arrive();
-    await findText("You don't have permission to do that.");
+    await findText("The school system had a problem. Try again in a moment.");
     expect(listed()).toEqual(z(0, 25));
     expect(queryText(forClass(63))).toBe(true);
-    school.network.refuse = undefined;
+    school.network.broken = undefined;
     await click(await findButton("Show more"));
     await waitFor(() => listed().length > 25, "the next page");
     expect(listed()).toEqual(["N.1", ...z(0, 49)]);
-    expect(queryText("You don't have permission to do that.")).toBe(false);
+    expect(queryText("The school system had a problem. Try again in a moment.")).toBe(false);
   });
 
   it.each([
@@ -511,12 +514,12 @@ describeServer("more standards than one page", () => {
       await waitFor(() => calls > 1, "the second load to start");
       expect(queryText("Z.110")).toBe(false);
       expect(taught()).toBe(before);
-      school.network.refuse = "standards/coverage";
+      school.network.broken = "standards/coverage";
       await act(async () => fail());
       await findText("What you see below may be out of date.");
       expect(queryText("Z.110")).toBe(false);
       expect(taught()).toBe(before);
-      school.network.refuse = undefined;
+      school.network.broken = undefined;
       let usedMixed = false;
       if (then === "pressing it again") await click(await findButton("Show more"));
       else {
@@ -537,4 +540,26 @@ describeServer("more standards than one page", () => {
       await untag();
     },
   );
+
+  it("drops the old rows when loading again is refused", async () => {
+    const { school, tag } = await openCoverage("C403");
+    const untag = await tag("Z.110");
+    let calls = 0;
+    let fail = () => {};
+    const second = new Promise<void>((resolve) => (fail = resolve));
+    Object.defineProperty(school.network, "held", {
+      configurable: true,
+      get: () => (++calls > 1 ? second : undefined),
+    });
+    await click(await findButton("Show more"));
+    await waitFor(() => calls > 1, "the second load to start");
+    school.network.refuse = "standards/coverage";
+    await act(async () => fail());
+    await findText("You don't have permission to do that.");
+    await findButton("Try again");
+    expect(queryText("Z.99")).toBe(false);
+    expect(queryText("Loading…")).toBe(false);
+    school.network.refuse = undefined;
+    await untag();
+  });
 });

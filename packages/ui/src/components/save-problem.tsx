@@ -161,7 +161,15 @@ export function SaveProblem({
             theirs.failed && <ErrorText>{t("saveProblem.loadFailed")}</ErrorText>
           )}
           <div className="flex flex-wrap gap-2">
-            <Button type="button" variant="outline" onClick={saveMine}>
+            {/* Off, not silent, while theirs loads: a save then does nothing. */}
+            <Button
+              type="button"
+              variant="outline"
+              disabled={theirs.pending}
+              focusableWhenDisabled
+              className="aria-disabled:opacity-50"
+              onClick={saveMine}
+            >
               {t("saveProblem.saveMine")}
             </Button>
             <Button type="button" variant="outline" onClick={theirs.load}>

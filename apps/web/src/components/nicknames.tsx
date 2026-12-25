@@ -39,7 +39,7 @@ export function Nicknames({ record, onClose }: { record: Naming; onClose: () => 
           <DialogDescription>{t("palette.nameHint")}</DialogDescription>
         </DialogHeader>
         {names.isPending && <output>{t("common.loading")}</output>}
-        {names.isSuccess && (
+        {names.data && (
           <>
             <ul className="max-h-48 space-y-2 overflow-y-auto empty:hidden">
               {names.data.map((row) => (

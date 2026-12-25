@@ -1,7 +1,12 @@
 // Core procedures the server serves so far: who is signed in, View as, and classes with their rosters.
 // The access rules are ADR 0007's and docs/privacy.md's.
 import { ORPCError } from "@orpc/server";
-import { type PersonId, type SectionId, seesGroupsByRole } from "@school-os/contract";
+import {
+  type PersonId,
+  type SectionId,
+  seesGroupsByRole,
+  mayManageGroup,
+} from "@school-os/contract";
 import {
   limitsCustody,
   Person,
@@ -38,7 +43,7 @@ import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
 import { batched, both, byId, shared } from "./db/share.ts";
 import * as audit from "./audit.ts";
 import { runsAnyGroup } from "./groups.ts";
-import { STAFF_ROLE, staffRoles } from "./staff-roles.ts";
+import { STAFF_ROLE, staffRoles, versionOfGroup } from "./staff-roles.ts";
 import { config } from "./config.ts";
 import { inbox, savePushSubscription } from "./notifications.ts";
 
@@ -442,7 +447,17 @@ export const core = {
       .from(t.section)
       .orderBy(asc(t.section.gradeLevel), asc(t.section.courseName));
     const members = await membersOf(db, groupRows, [...admins, ...staff]);
-    const groups = groupRows.map((g) => ({ ...g, memberIds: [...(members.get(g.id) ?? [])] }));
+    const groups = groupRows.map((g) => {
+      const memberIds = members.get(g.id) ?? new Set<PersonId>();
+      const given = roles.filter((r) => g.roles.some((held) => held.roleId === r.id));
+      return {
+        ...g,
+        memberIds: [...memberIds],
+        ...(mayManageGroup(context.viewer, given, memberIds) && {
+          version: versionOfGroup(g).version,
+        }),
+      };
+    });
     return {
       roles,
       grants,

@@ -47,8 +47,6 @@ import { eatersOf } from "./lunch.ts";
 import {
   addByAt,
   awaitingCheck,
-  seenGroups,
-  toldAbout,
   changeNotice,
   dateTrouble,
   lockMemo,
@@ -64,6 +62,7 @@ import {
   weekRow,
   withinLate,
 } from "./memo-schedule.ts";
+import { inGroups, seenGroups, toldAbout } from "./groups.ts";
 import { initTold, noteChanges, reachOfParts, seesDay } from "./memo-changes.ts";
 import { guardianLinks } from "./notifications.ts";
 import { refuseStaleList } from "./versions.ts";
@@ -102,9 +101,7 @@ async function groupMustExist(
 /** The rows of an audience column that name no group hidden from this person. Undefined: all. */
 async function unhidden(context: SignedIn, a: Column | SQL) {
   const ids = await seenGroups(context);
-  return (
-    ids && or(sql`${a}->>'scope' is distinct from 'group'`, inArray(sql`${a}->>'groupId'`, ids))
-  );
+  return ids && inGroups(a, ids);
 }
 
 /** A new link must be to a shared event its writer sees; a kept one may since have gone. */
@@ -128,11 +125,7 @@ async function placesFor(context: SignedIn, children?: Viewer[]) {
 async function found(context: SignedIn, id: string, removed = false) {
   const [row] = await context.db.select().from(t.memoItem).where(eq(t.memoItem.id, id));
   if (!row || (row.removedAt && !removed)) throw new ORPCError("NOT_FOUND");
-  const { audience, authorId } = row;
-  if (audience.scope === "group" && authorId !== context.viewer.id) {
-    const ids = await seenGroups(context);
-    if (ids && !ids.includes(audience.groupId)) throw new ORPCError("NOT_FOUND");
-  }
+  if (!(await toldAbout(context, [row])).length) throw new ORPCError("NOT_FOUND");
   return row;
 }
 
@@ -430,7 +423,7 @@ async function groupsNamed(context: SignedIn, rows: Pick<Row, "audience">[]) {
   return (id: string) => {
     const group = groups.find((f) => f.id === id);
     return {
-      name: !told || told.includes(id) ? group?.name : undefined,
+      name: !told || told.families.includes(id) ? group?.name : undefined,
       // A deleted group, or a kind since removed, counts as private.
       private: kinds.find((k) => k.id === group?.kindId)?.private !== false,
     };

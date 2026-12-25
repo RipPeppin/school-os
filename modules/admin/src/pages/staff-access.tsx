@@ -40,7 +40,7 @@ import { draftOf, finishScope, ScopePicker } from "./scope-picker.tsx";
 export type School = {
   roles: StaffRole[];
   grants: RoleGrant[];
-  groups: (StaffGroup & { memberIds: string[] })[];
+  groups: (StaffGroup & { memberIds: string[]; version?: string | undefined })[];
   sections: RoleSection[];
 };
 

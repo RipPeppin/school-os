@@ -785,6 +785,7 @@ test.describe("announcements on Home", () => {
 
   test("group announcement: the office posts to a group's families and its staff, each reaches only them (issue 509)", async ({
     page,
+    browser,
   }) => {
     const notice = "Journey: soccer kit day";
     const staffNotice = "Journey: soccer coaches meet";
@@ -814,6 +815,29 @@ test.describe("announcements on Home", () => {
     await expect(page.getByText(staffNotice)).toHaveCount(0);
     await go(page, "/?student=student-demo-k5");
     await expect(page.getByText(notice)).toHaveCount(0);
+
+    // A private group's notice (issue 1005): its family reads it, Billing doesn't find it.
+    const support = "Journey: reading folder day";
+    await viewAs(page, office);
+    await go(page, "/");
+    await post("Reading intervention families", /famil(y|ies) will see this in the app/, support);
+    await viewAs(page, parent);
+    await go(page, "/?student=student-demo-k5");
+    await expect(page.getByText(support)).toBeVisible();
+
+    const billing = await browser.newPage();
+    try {
+      await start(billing, "staff-billing");
+      const notices = billing.getByRole("region", { name: "Announcements" });
+      await expect(notices.getByText(notice).first()).toBeVisible();
+      await expect(billing.getByRole("main")).not.toContainText(support);
+      await billing.keyboard.press("ControlOrMeta+k");
+      const palette = billing.getByRole("dialog");
+      await palette.getByRole("combobox").fill("type:announcement reading folder day");
+      await expect(palette.getByText("No results", { exact: true }).first()).toBeVisible();
+    } finally {
+      await billing.close();
+    }
   });
 
   test("staff group notice: the palette drops a former member's result and recent link", async ({
@@ -3788,6 +3812,18 @@ test.describe("Staff Hub", () => {
       await writer.route(history, (route) => route.fulfill({ status: 500 }));
       receipt.release();
       const retry = writer.locator("button", { hasText: "Try again" });
+      // Also in a busy school, where a new channel makes every open conversation load again (issue 998).
+      const busy = await browser.newPage();
+      await start(busy, "staff-principal");
+      let channels = 0;
+      await expect(async () => {
+        if (await retry.count()) return;
+        channels += 1;
+        const name = `${source} ${channels}`;
+        await postToOwnChannel(busy, name, name, "Please check today.");
+        expect(await retry.count()).toBe(1);
+      }).toPass({ intervals: [0], timeout: 20_000 });
+      await busy.close();
       await expect(retry).toHaveCount(1);
       await stays();
       await expect(rows).not.toContainText("Sending…");

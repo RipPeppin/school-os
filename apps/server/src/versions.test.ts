@@ -801,4 +801,100 @@ describePostgres("saves from an older editor on PostgreSQL", () => {
     expect(await save("Mine", now)).toBe("saved");
     expect(await save("Old app")).toBe("saved");
   });
+
+  it("refuses an older announcement edit, and gives the version only to who may edit", async () => {
+    const audience = { scope: "section" as const, sectionId };
+    const { id } = await teacher.announcements.create({ audience, title: "Trip", body: "Friday" });
+    const seenBy = async (who: typeof teacher) =>
+      (await who.announcements.list({ announcementId: id }))[0]!;
+    expect((await seenBy(student)).version).toBeUndefined();
+    const opened = String((await seenBy(teacher)).version);
+    const mine = { id, title: "Trip", body: "Mine", version: opened };
+
+    await principal.announcements.update({ id, title: "Trip", body: "Theirs", urgent: true });
+    const told = String((await seenBy(teacher)).version);
+    expect(await outcome(teacher.announcements.update(mine))).toBe(told);
+    expect(await seenBy(teacher)).toMatchObject({ body: "Theirs", urgent: true });
+    // Who may not edit is told nothing of the version.
+    expect(await outcome(student.announcements.update(mine))).toBe("FORBIDDEN");
+    // The urgent mark was taken off meanwhile: the person is asked, not refused outright.
+    expect(await outcome(teacher.announcements.update({ ...mine, urgent: true }))).toBe(told);
+    expect(await outcome(teacher.announcements.update({ ...mine, version: told }))).toBe("saved");
+    // Sent again after a lost reply, and from a client that sends no version.
+    expect(await outcome(teacher.announcements.update({ ...mine, title: " Trip " }))).toBe("saved");
+    expect(await outcome(teacher.announcements.update({ id, title: "Old", body: "app" }))).toBe(
+      "saved",
+    );
+
+    const t = index.schoolSchema.announcement;
+    expect(
+      await whileChanging(
+        (tx) => tx.update(t).set({ body: "Changing" }).where(eq(t.id, id)),
+        () => teacher.announcements.update({ ...mine, version: opened }),
+      ),
+    ).not.toBe("saved");
+    await teacher.announcements.delete({ id });
+    expect(await outcome(teacher.announcements.update(mine))).toBe("NOT_FOUND");
+  });
+
+  it("refuses an older staff group editor, and no version for who may not change it", async () => {
+    const form = {
+      name: "Hall duty",
+      members: {
+        kind: "people" as const,
+        personIds: [DEMO.office, DEMO.teacher].map((id) => PersonId.parse(id)),
+      },
+      roles: [],
+    };
+    const { id } = await principal.core.saveGroup(form);
+    const stored = async () =>
+      (await principal.core.permissions()).groups.find((g) => g.id === id)!;
+    const opened = String((await stored()).version);
+    const mine = { ...form, id, name: "Mine", version: opened };
+
+    await principal.core.saveGroup({ ...form, id, members: { kind: "teachers" } });
+    const told = String((await stored()).version);
+    expect(await outcome(principal.core.saveGroup(mine))).toBe(told);
+    expect((await stored()).members).toEqual({ kind: "teachers" });
+    expect(await outcome(principal.core.saveGroup({ ...mine, version: told }))).toBe("saved");
+    // Sent again with the people in another order, and from a client that sends no version.
+    const members = { kind: "people" as const, personIds: form.members.personIds.toReversed() };
+    expect(await outcome(principal.core.saveGroup({ ...mine, members }))).toBe("saved");
+    expect(await outcome(principal.core.saveGroup({ ...form, id }))).toBe("saved");
+
+    // Someone who manages roles may not change a group they are in, so gets no version for it.
+    const role = await principal.core.saveRole({
+      name: "Role keeper",
+      abilities: ["manageRoles"],
+      confirmed: true,
+    });
+    await principal.core.giveRole({
+      roleId: role.id,
+      personId: PersonId.parse(DEMO.office),
+      scope: { kind: "school" },
+    });
+    const theirs = (await as(DEMO.office).core.permissions()).groups.find((g) => g.id === id)!;
+    expect(theirs.version).toBeUndefined();
+    expect(await outcome(as(DEMO.office).core.saveGroup(mine))).toBe("FORBIDDEN");
+    // Forbidden for what it sends, so never told it changed, however old its version.
+    await principal.core.saveGroup({ ...form, id, members: { kind: "teachers" } });
+    expect(await outcome(as(DEMO.office).core.saveGroup(mine))).toBe("FORBIDDEN");
+    await principal.core.deleteGroup({ groupId: id });
+    expect(await outcome(principal.core.saveGroup(mine))).toBe("NOT_FOUND");
+  });
+
+  it("keeps who read a staff notice when an older edit is refused", async () => {
+    const notice = { title: "Keys", body: "Return them" };
+    const audience = { scope: "staff" as const };
+    const { id } = await principal.announcements.create({ audience, ...notice });
+    const { version } = (await principal.announcements.list({ announcementId: id }))[0]!;
+    await principal.announcements.update({ id, ...notice, body: "By Friday" });
+    await teacher.announcements.markRead({ id });
+    const before = await principal.announcements.readers({ id });
+    expect(before.read.map((p) => p.id)).toContain(DEMO.teacher);
+    expect(await outcome(principal.announcements.update({ id, ...notice, version }))).not.toBe(
+      "saved",
+    );
+    expect(await principal.announcements.readers({ id })).toEqual(before);
+  });
 });

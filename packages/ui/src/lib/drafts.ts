@@ -159,3 +159,24 @@ export function useDraft(key: string, initial = "") {
   const forget = () => saveDraft(deviceStorage(), key, "");
   return [text, set, forget] as const;
 }
+
+/**
+ * A form's draft as one value, so its parts are written and dropped together. `keep` also takes a
+ * function of what is stored now, for an answer that arrives after the form has closed.
+ */
+export function useKept<T extends object>(key: string, schema: { parse: (stored: unknown) => T }) {
+  const [text, setText] = useDraft(key);
+  const read = (json: string) => {
+    try {
+      return schema.parse(JSON.parse(json));
+    } catch {
+      return undefined;
+    }
+  };
+  const keep = (next: T | undefined | ((saved: T | undefined) => T | undefined)) =>
+    setText((saved) => {
+      const value = typeof next === "function" ? next(read(saved)) : next;
+      return value === undefined ? "" : JSON.stringify(value);
+    });
+  return [read(text), keep] as const;
+}

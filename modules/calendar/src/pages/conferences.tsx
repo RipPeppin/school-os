@@ -69,10 +69,12 @@ export function ConferencesPage() {
       />
       {!teacher && !parent ? (
         <p className="text-muted-foreground">{t("conferences.notForYou")}</p>
-      ) : slots.isPending ? (
-        <Skeleton className="h-40" />
-      ) : slots.isError ? (
-        <p role="alert">{t("conferences.loadFailed")}</p>
+      ) : !slots.data ? (
+        slots.isError ? (
+          <p role="alert">{t("conferences.loadFailed")}</p>
+        ) : (
+          <Skeleton className="h-40" />
+        )
       ) : (
         <>
           {parent && (
