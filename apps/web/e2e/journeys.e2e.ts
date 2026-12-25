@@ -2282,7 +2282,9 @@ test.describe("Staff Hub", () => {
     });
     await sent.hover();
     await sent.getByRole("button", { name: "Quote", exact: true }).click();
-    await expect(page.locator("fieldset")).toContainText("schedule from Sara");
+    await expect(page.locator("fieldset").filter({ has: entry })).toContainText(
+      "schedule from Sara",
+    );
     await entry.fill("I can help.");
     await button(page, "Send").click();
     const quoted = button(page, "Jump to quote");
