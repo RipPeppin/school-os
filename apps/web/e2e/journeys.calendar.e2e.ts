@@ -286,18 +286,26 @@ test("a delete answered after the pop-up is closed still offers Undo, or says it
 }) => {
   const page = await as("staff-office", { refused: 500 });
   await open(page, "/calendar");
-  await shared(page, "Journey: slow fair", "2027-02-11");
+  const Sections = z.array(z.object({ id: z.string() }));
+  const sectionId = Sections.parse(await call(page, "core/sections"))[0]?.id;
+  await shared(page, "Journey: slow fair", "2027-02-11", {
+    audience: { scope: "section", sectionId },
+  });
+  await shared(page, "Journey: other fair", "2027-02-11");
   await agenda(page, "2027-02-11");
   let answer: (fail: boolean) => void = () => {};
   await page.route("**/rpc/calendar/deleteEvent", async (route) => {
     const fail = await new Promise<boolean>((resolve) => (answer = resolve));
     await (fail ? route.fulfill({ status: 500, body: "{}" }) : route.continue());
   });
-  const deleteAndLeave = async () => {
+  const press = async () => {
     await row(page, "Journey: slow fair").click();
     const sent = page.waitForRequest("**/rpc/calendar/deleteEvent");
     await popup(page).getByRole("button", { name: "Delete for everyone" }).click();
     await sent;
+  };
+  const deleteAndLeave = async () => {
+    await press();
     await page.keyboard.press("Escape");
     await expect(popup(page)).toBeHidden();
   };
@@ -307,8 +315,40 @@ test("a delete answered after the pop-up is closed still offers Undo, or says it
   await deleteAndLeave();
   answer(false);
   await expect(page.getByText("Deleted “Journey: slow fair” for everyone.")).toBeVisible();
-  await page.getByRole("button", { name: "Undo" }).click();
+  const undo = page.getByRole("button", { name: "Undo" });
+  await expect(undo).toBeFocused();
+  await undo.click();
   await expect(row(page, "Journey: slow fair")).toBeVisible();
+
+  // Answered while the pop-up waits for it: the pop-up closes and Undo takes focus.
+  await press();
+  answer(false);
+  await expect(undo).toBeFocused();
+  await undo.click();
+
+  // Answered while another event is being changed: typing there goes on.
+  await deleteAndLeave();
+  await row(page, "Journey: other fair").click();
+  await popup(page).getByRole("button", { name: "Change" }).click();
+  const title = popup(page).getByLabel("Title");
+  await title.fill("Journey: typing");
+  answer(false);
+  await expect(page.getByText("Deleted “Journey: slow fair” for everyone.")).toBeVisible();
+  // Past the moment Undo would take focus.
+  await page.waitForTimeout(500);
+  await expect(title).toBeFocused();
+  await page.keyboard.press("Escape");
+  await undo.click();
+
+  // Answered after leaving Calendar: the person stays where they went.
+  await press();
+  await popup(page).getByRole("link", { name: "Open the class" }).click();
+  await expect(page).toHaveURL(/\/classes\//);
+  const answered = page.waitForResponse("**/rpc/calendar/deleteEvent");
+  answer(false);
+  await answered;
+  await page.waitForTimeout(500);
+  await expect(page).toHaveURL(/\/classes\//);
 });
 
 /** Every button is inside the pop-up, and nothing in it scrolls sideways. */

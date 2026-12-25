@@ -85,7 +85,7 @@ export function CalendarPage({
   });
   const [hidden, setHidden] = useState<ReadonlySet<string>>(() => new Set(place?.hidden));
   const opener = useRef<HTMLElement>(null);
-  const [deleted, setDeleted] = useState<Deleted>();
+  const [deleted, setDeleted] = useState<Deleted & { closedPopup: boolean }>();
   const restore = useRestoreEvent();
   const remove = useDeleteEvent();
   const [notDeleted, setNotDeleted] = useState<Deleted>();
@@ -93,6 +93,10 @@ export function CalendarPage({
   const openId = useRef(eventId);
   useEffect(() => {
     openId.current = eventId;
+    // Left Calendar: a late answer must not bring the person back.
+    return () => {
+      openId.current = undefined;
+    };
   }, [eventId]);
   const heading = useRef<HTMLHeadingElement>(null);
   const [openDay, setOpenDay] = useState<Date | null>(null);
@@ -223,8 +227,9 @@ export function CalendarPage({
     setNotDeleted(undefined);
     remove.mutateAsync({ id: gone.id }).then(
       () => {
-        setDeleted(gone);
-        if (openId.current !== gone.id) return;
+        const closedPopup = openId.current === gone.id;
+        setDeleted({ ...gone, closedPopup });
+        if (!closedPopup) return;
         // The pressed event is gone, so focus goes to the Undo line instead.
         opener.current = null;
         close();
@@ -277,6 +282,7 @@ export function CalendarPage({
       {deleted && (
         <Undo
           key={deleted.id}
+          takeFocus={deleted.closedPopup}
           text={t(deleted.shared ? "calendar.popup.deletedAll" : "calendar.popup.deleted", {
             title: deleted.title,
           })}
@@ -566,15 +572,28 @@ export function CalendarPage({
   );
 }
 
-/** What was just deleted, with its Undo, which gets focus: what was focused is gone. */
-function Undo({ text, onUndo, busy }: { text: string; onUndo: () => void; busy: boolean }) {
+/** What was just deleted, with its Undo, which gets focus if what was focused is gone. */
+function Undo({
+  text,
+  onUndo,
+  busy,
+  takeFocus,
+}: {
+  text: string;
+  onUndo: () => void;
+  busy: boolean;
+  takeFocus: boolean;
+}) {
   const { t } = useTranslation();
   const button = useRef<HTMLButtonElement>(null);
   // After the closing pop-up has given focus back.
   useEffect(() => {
-    const later = setTimeout(() => button.current?.focus(), 150);
+    const later = setTimeout(() => {
+      // A late answer doesn't pull focus from another pop-up or a field.
+      if (takeFocus || document.activeElement === document.body) button.current?.focus();
+    }, 150);
     return () => clearTimeout(later);
-  }, []);
+  }, [takeFocus]);
   return (
     <div className="flex flex-wrap items-center gap-3 rounded-lg border bg-card p-3">
       <output className="min-w-0 break-words">
