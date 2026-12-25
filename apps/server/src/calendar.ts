@@ -28,6 +28,7 @@ import {
   inForceOn,
   mustExist,
   reachOf,
+  knowsProjectDate,
   seesEvent,
   authed,
   withAccess,
@@ -138,8 +139,17 @@ async function datedFor(
           ),
         )
     : [];
+  // A project for only the people on it keeps its date to them (issue 843).
+  const projectDates = rows.flatMap((e) => (e.kind === "project" ? [e.id] : []));
+  const known = projectDates.length
+    ? await db
+        .select({ id: t.calendarEvent.id })
+        .from(t.calendarEvent)
+        .where(and(inArray(t.calendarEvent.id, projectDates), knowsProjectDate(person)))
+    : [];
   return rows
     .filter((e) => seesEvent(person, e, reach, studentId, includeOtherSections, otherSectionIds))
+    .filter((e) => e.kind !== "project" || known.some((k) => k.id === e.id))
     .flatMap((row): { event: CalendarEvent; studentIds?: PersonId[] }[] => {
       const event = toEvent(row);
       const li = items.find((x) => x.id === lineItemIdOf(row));

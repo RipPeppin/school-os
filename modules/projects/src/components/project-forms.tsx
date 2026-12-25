@@ -1,10 +1,22 @@
 import { ShieldAlertIcon } from "lucide-react";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { type Person, type Project, type ProjectLabel } from "@school-os/contract";
+import {
+  hasFullAccess,
+  type Person,
+  type Project,
+  type ProjectLabel,
+  type ProjectVisibility,
+} from "@school-os/contract";
 import { ErrorText } from "@school-os/ui/components/error-text";
 import { Button } from "@school-os/ui/components/button";
-import { Field, FieldDescription, FieldLabel } from "@school-os/ui/components/field";
+import {
+  Field,
+  FieldDescription,
+  FieldLabel,
+  FieldLegend,
+  FieldSet,
+} from "@school-os/ui/components/field";
 import { Input } from "@school-os/ui/components/input";
 import {
   Select,
@@ -22,7 +34,7 @@ import {
   DialogTitle,
 } from "@school-os/ui/components/dialog";
 import { Textarea } from "@school-os/ui/components/textarea";
-import { useCreateProject, useUpdateProject } from "../hooks.ts";
+import { useCreateProject, useMe, useUpdateProject } from "../hooks.ts";
 import { personName } from "../labels.ts";
 import { LabelPicker } from "./labels.tsx";
 
@@ -33,6 +45,41 @@ function PrivacyNote() {
       <ShieldAlertIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
       <span>{t("projects.privacy")}</span>
     </p>
+  );
+}
+
+/** Who can see the project, and that the Principal always can, so nobody thinks it is secret from them. */
+function VisibilityPicker({
+  value,
+  onChange,
+  note,
+}: {
+  value: ProjectVisibility;
+  onChange: (value: ProjectVisibility) => void;
+  /** What saving this choice does to who can open it. */
+  note?: string | undefined;
+}) {
+  const { t } = useTranslation();
+  const id = useId();
+  return (
+    <FieldSet className="gap-2">
+      <FieldLegend variant="label">{t("projects.visibility.ask")}</FieldLegend>
+      {(["staff", "people"] as const).map((option) => (
+        <label key={option} className="flex min-h-6 items-center gap-2 text-sm">
+          <input
+            type="radio"
+            name={id}
+            className="size-4 accent-primary"
+            checked={value === option}
+            onChange={() => onChange(option)}
+            aria-describedby={option === "people" ? `${id}-help` : undefined}
+          />
+          {t(`projects.visibility.${option}`)}
+        </label>
+      ))}
+      <FieldDescription id={`${id}-help`}>{t("projects.visibility.peopleHelp")}</FieldDescription>
+      <output className="block text-sm font-medium">{note}</output>
+    </FieldSet>
   );
 }
 
@@ -48,6 +95,10 @@ export function EditForm({
 }) {
   const { t, i18n } = useTranslation();
   const update = useUpdateProject();
+  const me = useMe().data?.person;
+  // Sent only once chosen, so an old form never opens up a project someone else closed meanwhile.
+  const [chosen, setChosen] = useState<ProjectVisibility>();
+  const visibility = chosen ?? p.visibility;
   const [form, setForm] = useState({
     title: p.title,
     description: p.description ?? "",
@@ -55,6 +106,11 @@ export function EditForm({
     dueOn: p.dueOn ?? "",
     labels: p.labels,
   });
+  const losesIt =
+    visibility === "people" &&
+    !!me &&
+    ![form.ownerId, ...p.helperIds].includes(me.id) &&
+    !hasFullAccess(me);
   const people = staff.map((s) => ({ value: s.id, label: personName(s, i18n.language) }));
 
   return (
@@ -63,7 +119,15 @@ export function EditForm({
       onSubmit={(e) => {
         e.preventDefault();
         if (update.isPending) return;
-        update.mutate({ id: p.id, ...form, dueOn: form.dueOn || null }, { onSuccess: onDone });
+        update.mutate(
+          {
+            id: p.id,
+            ...form,
+            dueOn: form.dueOn || null,
+            ...(chosen && { visibility: chosen }),
+          },
+          { onSuccess: onDone },
+        );
       }}
     >
       <DialogHeader className="gap-0.5 p-4 pe-12">
@@ -114,6 +178,17 @@ export function EditForm({
             </SelectContent>
           </Select>
         </Field>
+        <VisibilityPicker
+          value={visibility}
+          onChange={setChosen}
+          note={
+            losesIt
+              ? t("projects.visibility.losesIt")
+              : p.visibility === "people" && visibility === "staff"
+                ? t("projects.visibility.opensUp")
+                : undefined
+          }
+        />
         <Field>
           <FieldLabel htmlFor="ep-due">
             {t("projects.dueLabel")}{" "}
@@ -161,6 +236,7 @@ export function NewProjectSheet({
   const empty = { title: "", description: "", nextStep: "", dueOn: "" };
   const [form, setForm] = useState(empty);
   const [labels, setLabels] = useState<ProjectLabel[]>([]);
+  const [visibility, setVisibility] = useState<ProjectVisibility>("staff");
   const set =
     (key: keyof typeof empty) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
       setForm((f) => ({ ...f, [key]: e.target.value }));
@@ -175,11 +251,12 @@ export function NewProjectSheet({
             if (create.isPending) return;
             // shortcut: the creator owns the project; another owner is chosen with Edit details.
             create.mutate(
-              { ...form, ownerId, labels },
+              { ...form, ownerId, labels, visibility },
               {
                 onSuccess: (p) => {
                   setForm(empty);
                   setLabels([]);
+                  setVisibility("staff");
                   onClose();
                   onCreated(p.id);
                 },
@@ -233,6 +310,7 @@ export function NewProjectSheet({
                 onChange={set("dueOn")}
               />
             </Field>
+            <VisibilityPicker value={visibility} onChange={setVisibility} />
             <LabelPicker value={labels} onChange={setLabels} />
             {create.isError && <ErrorText>{t("projects.notSaved")}</ErrorText>}
           </div>

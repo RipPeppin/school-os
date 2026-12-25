@@ -85,6 +85,7 @@ export function Details({
             </Button>
           </form>
         )}
+        <p className="text-muted-foreground">{t(`projects.visibility.${p.visibility}See`)}</p>
         <LabelChips labels={p.labels} />
         {p.description && <p dir="auto">{p.description}</p>}
         <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2">

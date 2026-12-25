@@ -22,6 +22,7 @@ export function projects(): Project[] {
     comments: [],
     changedAt: `${addDays(TODAY, -changedDaysAgo)}T09:00:00`,
     labels: [],
+    visibility: "staff",
     position: 0,
     ...extra,
   });

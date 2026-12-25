@@ -1,0 +1,2 @@
+ALTER TABLE "project" ADD COLUMN "visibility" text DEFAULT 'staff' NOT NULL;--> statement-breakpoint
+ALTER TABLE "project" ADD CONSTRAINT "project_visibility" CHECK ("project"."visibility" in ('staff', 'people'));

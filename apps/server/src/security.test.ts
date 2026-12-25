@@ -2969,7 +2969,7 @@ describePostgres("forbidden calls on PostgreSQL", () => {
     "projects.list": "read",
     "projects.delete": "project.deleted",
     "projects.create": "not-logged",
-    "projects.update": "not-logged",
+    "projects.update": "project.visibility", // Only a change to who can see it.
     "projects.move": "project.moved", // Only a change of stage; a reorder within one isn't logged.
     "projects.comment": "not-logged",
     "groups.list": "read",
@@ -3970,6 +3970,11 @@ describePostgres("forbidden calls on PostgreSQL", () => {
       "projects.move": {
         actor: DEMO.principal,
         call: (c) => c.projects.move({ id: "project-science-fair", stage: "doing", nextStep: "x" }),
+        subject: "project-science-fair",
+      },
+      "projects.update": {
+        actor: DEMO.principal,
+        call: (c) => c.projects.update({ id: "project-science-fair", visibility: "people" }),
         subject: "project-science-fair",
       },
       "projects.delete": {
