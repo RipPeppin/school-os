@@ -391,7 +391,7 @@ for (const phone of [false, true])
       await school;
       await route.continue();
     });
-    await button(teacher, "React with 👍").click();
+    await teacher.getByRole("dialog").getByRole("button", { name: "React with 👍" }).click();
     await expect(target.getByRole("button", { name: "👍 · 1 reaction" })).toBeVisible();
     const below = await teacher
       .locator("section", { has: teacher.getByRole("article") })
