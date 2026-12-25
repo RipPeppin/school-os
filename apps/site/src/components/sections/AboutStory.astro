@@ -1,0 +1,85 @@
+---
+import { IconTile } from "@school-os/ui/components/icon-tile";
+import { BadgeDollarSign, Bot, CalendarX2, Code, Copy, EyeOff, School, Split } from "lucide-react";
+import { inlineLink } from "@/components/ui/link";
+import Steps from "@/components/ui/Steps.astro";
+import { stages } from "@/data/roadmap";
+import { site } from "@/data/site";
+import { ourValues } from "@/data/values";
+
+// Facts from README.md "Why we are building it". Never name the pilot school.
+const problems = [
+  { title: "Grades entered twice", text: "Once in Google Classroom, again in the records system.", icon: Copy },
+  { title: "Parents can't see grades", text: "Google Classroom has no parent logins.", icon: EyeOff },
+  { title: "Notices split", text: "Email and WhatsApp, with no single record of what was sent.", icon: Split },
+  { title: "Schedules copied by hand", text: "And the copies disagree.", icon: CalendarX2 },
+];
+const heading = "text-2xl tracking-[-0.02em] sm:text-3xl";
+---
+
+<section aria-label="Our story" class="mx-auto max-w-6xl space-y-20 px-5 sm:px-8">
+  <article aria-labelledby="why">
+    <h2 id="why" class={heading}>Why it exists</h2>
+    <p class="mt-4 max-w-[65ch] text-lg">{ourValues}</p>
+    <p class="mt-4 max-w-[65ch] text-lg">Today, a local school's work is spread across tools that don't connect.</p>
+    <ul class="mt-8 grid gap-x-10 gap-y-6 border-t-2 border-paper-foreground pt-6 sm:grid-cols-2">
+      {
+        problems.map((p) => (
+          <li class="flex gap-4">
+            <IconTile icon={p.icon} tone="medium" size="lg" />
+            <p>
+              <strong class="block text-lg">{p.title}</strong>
+              <span class="text-muted-foreground">{p.text}</span>
+            </p>
+          </li>
+        ))
+      }
+    </ul>
+    <p class="mt-8 flex items-center gap-3 text-lg">
+      <BadgeDollarSign className="size-6 shrink-0 text-primary" aria-hidden="true" />
+      The platforms that do the whole job charge every year, per student or per staff member.
+      <a href="/plans/" class={inlineLink}>See our prices</a>
+    </p>
+  </article>
+
+  <article aria-labelledby="how">
+    <h2 id="how" class={heading}>Who builds it, and how</h2>
+    <ul class="mt-8 grid gap-4 md:grid-cols-3">
+      <li class="rounded-xl border bg-card p-5">
+        <IconTile icon={Code} tone="strong" size="lg" />
+        <p class="mt-4 text-lg">
+          <strong class="block">In the open</strong>
+          On <a href={site.repoUrl} class={inlineLink}>GitHub</a>, under the{" "}
+          <a href={site.licenseUrl} class={inlineLink}>AGPL-3.0 licence</a>. Anyone can read, run
+          or change it.
+        </p>
+      </li>
+      <li class="rounded-xl border bg-card p-5">
+        <IconTile icon={School} tone="strong" size="lg" />
+        <p class="mt-4 text-lg">
+          <strong class="block">With a pilot school</strong>
+          Its staff, parents and students shape what we build.
+        </p>
+      </li>
+      <li class="rounded-xl border bg-card p-5">
+        <IconTile icon={Bot} tone="strong" size="lg" />
+        <p class="mt-4 text-lg">
+          <strong class="block">With AI coding agents</strong>
+          Every change runs the same automated checks and tests before it joins.
+        </p>
+      </li>
+    </ul>
+  </article>
+
+  <article aria-labelledby="status">
+    <h2 id="status" class={heading}>Where it is today</h2>
+    <p class="mt-4 max-w-[65ch] text-lg">
+      Grades, attendance, messages and the calendar are built and tested on a made-up school. The
+      pilot starts when the school approves it.
+    </p>
+    <Steps steps={stages} class="mt-10" />
+    <p class="mt-8 text-lg">
+      <a href={`${site.repoUrl}/blob/main/docs/roadmap.md`} class={inlineLink}>Read the roadmap</a>
+    </p>
+  </article>
+</section>

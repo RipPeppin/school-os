@@ -27,19 +27,9 @@ Within each stage, modules are in order of the pain they remove at the pilot sch
 - Two fake schools on one install cannot see each other's data.
 - A fake parent, student, teacher and admin each see only their own menus.
 
-## Self-test
+## Browser tests
 
-The last step of alpha, before the pilot. It replaces the walkthroughs with school users ([#116](https://github.com/Today20092/school-os/issues/116)).
-
-**Who uses it:** the owner, acting as a teacher, a student, a parent and the principal, with fake data only. First on the development app, then on the server the pilot will use.
-
-**Done means:**
-
-- The owner has completed a full school day as each of the four roles, on a phone and on a computer, with part of it in Arabic.
-- Every problem found is fixed or has an issue, and none that blocks a daily task is still open.
-- On the pilot server, email sign-in links and Google sign-in work, and a backup has been restored.
-
-The owner already knows the app, so this finds broken steps, not what confuses a new user. The pilot therefore starts with one teacher and two or three families. The privacy review, the Arabic review and the principal's approval ([#133](https://github.com/Today20092/school-os/issues/133)) still come before any real student data.
+The last step of alpha. Agents check every task, not the owner: each feature has a browser test that does its tasks as each role, on the fake school, and CI runs them all on every change (see `AGENTS.md`). There is no separate owner rehearsal or sign-off.
 
 ## Pilot
 
@@ -54,10 +44,10 @@ The owner already knows the app, so this finds broken steps, not what confuses a
 | 1 | `gradebook`, `assignments`, `courses` | Enter each grade once; weighted categories and the school's grading scale; grades by quarter; live grades for parents; simple class pages | Teachers enter grades twice |
 | 2 | Core: people, families and sign-in | Google sign-in for staff and students; email-link sign-in for parents; sibling switcher; a home screen for each role; import of students, families, classes and grades from School Pro, Classroom and CSV | Separate logins; no parent login in Classroom; retyping records |
 | 3 | `attendance` | Daily and class attendance; alerts to parents; the office's list of today's absences | Attendance in two places; the office phones parents |
-| 4 | `messaging`, `announcements` | Parent and teacher conversations the office can see; notices to a class, grade or school, by email and push | Notices split between email and WhatsApp |
+| 4 | `messaging`, `announcements` | Household conversations with audited, authorised oversight; notices to a class, grade or school, by email and push | Notices split between email and WhatsApp |
 | 5 | `calendar` | School and class calendars; a to-do list of due work; a calendar feed for Google Calendar | Nobody knows where to check for assignments and events |
 
-Also in the pilot: emergency text alerts to every parent; the privacy rules (who can see what, retention and deletion, photo consent, breach plan, no student data to AI vendors without a contract); translation-ready text and right-to-left layouts; the feedback button on every screen, the pilot school's logo and colours, the installable web app, mixed Arabic and English text, backups before each upgrade, and full data export.
+Also in the pilot: a small lesson plan on each class's Today tab ([#794](https://github.com/Today20092/school-os/issues/794)); emergency text alerts to every parent; the privacy rules (who can see what, retention and deletion, photo consent, breach plan, no student data to AI vendors without a contract); translation-ready text and right-to-left layouts; the feedback button on every screen, the pilot school's logo and colours, the installable web app, mixed Arabic and English text, backups before each upgrade, and full data export.
 
 **Rollout:** short workshops for pilot teachers and for pilot parents, covering sign-in, adding the app to the home screen and turning on alerts.
 
@@ -127,7 +117,8 @@ Also in 1.0: agent-ready actions through an MCP server, "ask about my class", bu
 
 - **Learning tools:** more LTI 1.3 tools, course and quiz import and export, question banks, discussions, standards-based grading, group assignments.
 - **Google and Microsoft:** Google Classroom sync, Google Calendar push, the `microsoft-365` module, other sign-in providers.
-- **Messages:** the `sms-whatsapp` module for ordinary texts and WhatsApp, and the `zulip` module for staff chat.
+- **Editing files in the app:** possibly, free open-source editors for documents, sheets and slides (the ArtCraft apps), if a trial passes ([#1014](https://github.com/Today20092/school-os/issues/1014)).
+- **Messages:** the `sms-whatsapp` module for ordinary texts and WhatsApp, and an optional Zulip connector. [Staff Hub](communications/README.md) is the planned built-in staff workspace.
 - **Attendance:** pickup and early dismissal notices, if the school wants them.
 - **Staff work:** the `projects` board, if it is decided (it may come in beta instead).
 - **School-specific:** Hifdh page markup.

@@ -1,5 +1,5 @@
 // Generated people only. Never load real student, parent or staff data (AGENTS.md).
-import { type RichText, type School, PersonId } from "@school-os/contract";
+import { DEFAULT_PRINT_SETTINGS, type RichText, type School, PersonId } from "@school-os/contract";
 
 export const SCHOOL_ID = "school-cedar-hill";
 /** The day the fake school is "on": a Wednesday in quarter 2. */
@@ -20,6 +20,8 @@ export const DEMO = {
   billing: PersonId.parse("staff-billing"),
   // Added by a staff import; the principal hasn't given them a role yet (issue 284).
   newStaff: PersonId.parse("staff-new"),
+  // A teaching assistant in one class, Math 7 (issue 383).
+  assistant: PersonId.parse("staff-assistant"),
 };
 
 export const Q2 = {
@@ -34,8 +36,8 @@ export function addDays(date: string, days: number) {
   d.setUTCDate(d.getUTCDate() + days);
   return d.toISOString().slice(0, 10);
 }
-export const weekday = (date: string) => new Date(`${date}T00:00:00Z`).getUTCDay();
-export const holidays = new Set(["2026-11-25", "2026-11-26", "2026-11-27"]);
+const weekday = (date: string) => new Date(`${date}T00:00:00Z`).getUTCDay();
+const holidays = new Set(["2026-11-25", "2026-11-26", "2026-11-27"]);
 export function schoolDays(from: string, to: string) {
   const days: string[] = [];
   for (let d = from; d <= to; d = addDays(d, 1)) {
@@ -52,6 +54,8 @@ export const school: School = {
   name: "Cedar Hill Academy",
   shortName: "Cedar Hill",
   accentHue: 165,
+  print: DEFAULT_PRINT_SETTINGS,
+  staffAlerts: true,
   timeZone: "America/New_York",
   languages: ["en", "ar"],
   defaultLanguage: "en",

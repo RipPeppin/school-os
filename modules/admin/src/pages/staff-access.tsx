@@ -8,6 +8,7 @@ import {
   type Person,
   type RoleGrant,
   type RoleScope,
+  type StaffGroup,
   type StaffRole,
 } from "@school-os/contract";
 import { Button } from "@school-os/ui/components/button";
@@ -20,7 +21,7 @@ import {
   DialogTitle,
 } from "@school-os/ui/components/dialog";
 import { ErrorText } from "@school-os/ui/components/error-text";
-import { Field, FieldLabel, FieldLegend, FieldSet } from "@school-os/ui/components/field";
+import { Field, FieldLabel } from "@school-os/ui/components/field";
 import {
   Select,
   SelectContent,
@@ -34,8 +35,31 @@ import { useTranslation } from "react-i18next";
 import { useFormat } from "../format.ts";
 import { useGiveRole, useMe, useTakeRole } from "../hooks.ts";
 import { ABILITY_AREAS, AREAS, useRoleText, type RoleSection } from "../role-text.ts";
+import { draftOf, finishScope, ScopePicker } from "./scope-picker.tsx";
 
-export type School = { roles: StaffRole[]; grants: RoleGrant[]; sections: RoleSection[] };
+export type School = {
+  roles: StaffRole[];
+  grants: RoleGrant[];
+  groups: (StaffGroup & { memberIds: string[]; version?: string | undefined })[];
+  sections: RoleSection[];
+};
+
+/** A role someone has, given to them or to a group they are in. */
+type Held = { role: StaffRole; scope: RoleScope; group?: string };
+
+const heldBy = (person: Person, { roles, grants, groups }: School): Held[] =>
+  roles.flatMap((role) => [
+    ...grants
+      .filter((g) => g.roleId === role.id && g.personId === person.id)
+      .map(({ scope }) => ({ role, scope })),
+    ...groups
+      .filter((g) => g.memberIds.includes(person.id))
+      .flatMap((g) =>
+        g.roles
+          .filter((r) => r.roleId === role.id)
+          .map(({ scope }) => ({ role, scope, group: g.name })),
+      ),
+  ]);
 
 /** One person: the roles they hold, and what those let them do (issue 381). */
 export function StaffCard({ person, school }: { person: Person; school: School }) {
@@ -45,10 +69,11 @@ export function StaffCard({ person, school }: { person: Person; school: School }
   const me = useMe();
   const [changing, setChanging] = useState<RoleGrant | null>(null);
   const name = personName(person);
-  const held = school.roles.flatMap((role) => {
-    const grant = school.grants.find((g) => g.roleId === role.id && g.personId === person.id);
-    return grant ? [{ role, grant }] : [];
-  });
+  const held = heldBy(person, school);
+  const grantOf = ({ role, group }: Held) =>
+    group === undefined
+      ? school.grants.find((g) => g.roleId === role.id && g.personId === person.id)
+      : undefined;
   return (
     <section
       aria-label={name}
@@ -67,41 +92,43 @@ export function StaffCard({ person, school }: { person: Person; school: School }
         <p className="text-sm text-muted-foreground">{t("permissions.noRole")}</p>
       ) : (
         <ul className="flex flex-col divide-y border-y">
-          {held.map(({ role, grant }) => (
-            <li key={role.id} className="flex items-center justify-between gap-3 py-2">
-              <p className="min-w-0">
-                <span className="font-medium">
-                  <bdi>{text.roleName(role)}</bdi>
-                </span>
-                <span className="block text-sm text-muted-foreground">
-                  {text.scope(grant.scope, school.sections)}
-                </span>
-              </p>
-              {mayManageRole(me.person, role) && mayChangeAccessOf(me.person, person.id) && (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  aria-label={t("permissions.changeRole", { role: text.roleName(role), name })}
-                  onClick={() => setChanging(grant)}
-                >
-                  {t("permissions.change")}
-                </Button>
-              )}
-            </li>
-          ))}
+          {held.map((h) => {
+            const grant = grantOf(h);
+            const role = text.roleName(h.role);
+            return (
+              <li
+                key={`${h.role.id} ${h.group ?? ""}`}
+                className="flex items-center justify-between gap-3 py-2"
+              >
+                <p className="min-w-0">
+                  <span className="font-medium">
+                    <bdi>{role}</bdi>
+                  </span>
+                  <span className="block text-sm text-muted-foreground">
+                    {text.scope(h.scope, school.sections)}
+                    {h.group !== undefined && (
+                      <> · {t("permissions.throughGroup", { group: h.group })}</>
+                    )}
+                  </span>
+                </p>
+                {grant &&
+                  mayManageRole(me.person, h.role) &&
+                  mayChangeAccessOf(me.person, person.id) && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      aria-label={t("permissions.changeRole", { role, name })}
+                      onClick={() => setChanging(grant)}
+                    >
+                      {t("permissions.change")}
+                    </Button>
+                  )}
+              </li>
+            );
+          })}
         </ul>
       )}
-      {held.length > 0 && (
-        <details className="text-sm">
-          <summary className="cursor-pointer py-1 font-medium">
-            {t("permissions.canDo", { name })}
-          </summary>
-          <AccessList held={held} sections={school.sections} />
-          {(hasRole(person, "teacher") || hasRole(person, "parent")) && (
-            <p className="pt-2 text-muted-foreground">{t("permissions.ownOnTop")}</p>
-          )}
-        </details>
-      )}
+      <AccessDetails person={person} school={school} />
       {changing && (
         <GiveRoleDialog
           person={person}
@@ -114,18 +141,35 @@ export function StaffCard({ person, school }: { person: Person; school: School }
   );
 }
 
-/** Each thing the person can do, and which role gives it and where. */
-function AccessList({
-  held,
-  sections,
-}: {
-  held: { role: StaffRole; grant: RoleGrant }[];
-  sections: RoleSection[];
-}) {
+/** What the person can do and which role gives it, folded away; nothing when no role does. */
+export function AccessDetails({ person, school }: { person: Person; school: School }) {
+  const { t } = useTranslation();
+  const { personName } = useFormat();
+  const held = heldBy(person, school);
+  if (held.length === 0) return null;
+  return (
+    <details className="text-sm">
+      <summary className="cursor-pointer py-1 font-medium">
+        {t("permissions.canDo", { name: personName(person) })}
+      </summary>
+      <AccessList held={held} sections={school.sections} />
+      {(hasRole(person, "teacher") || hasRole(person, "parent")) && (
+        <p className="pt-2 text-muted-foreground">{t("permissions.ownOnTop")}</p>
+      )}
+    </details>
+  );
+}
+
+function AccessList({ held, sections }: { held: Held[]; sections: RoleSection[] }) {
   const { t } = useTranslation();
   const text = useRoleText();
-  const from = ({ role, grant }: (typeof held)[number]) =>
-    t("permissions.from", { role: text.roleName(role), scope: text.scope(grant.scope, sections) });
+  const from = ({ role, scope, group }: Held) => {
+    const own = t("permissions.from", {
+      role: text.roleName(role),
+      scope: text.scope(scope, sections),
+    });
+    return group === undefined ? own : `${own} (${t("permissions.throughGroup", { group })})`;
+  };
   const full = held.find((h) => h.role.full);
   if (full)
     return (
@@ -134,7 +178,7 @@ function AccessList({
       </p>
     );
   const rows = AREAS.flatMap((area) => ABILITY_AREAS[area]).flatMap((ability) => {
-    const givers = held.filter((h) => roleAllows(h.role, h.grant.scope).includes(ability));
+    const givers = held.filter((h) => roleAllows(h.role, h.scope).includes(ability));
     return givers.length > 0 ? [{ ability, givers }] : [];
   });
   if (rows.length === 0) return <p>{t("permissions.nothing")}</p>;
@@ -195,19 +239,13 @@ function GiveRoleDialog({
   onClose: () => void;
 }) {
   const { t } = useTranslation();
-  const { personName, gradeName } = useFormat();
+  const { personName } = useFormat();
   const text = useRoleText();
   const me = useMe();
   const give = useGiveRole();
   const take = useTakeRole();
   const [roleId, setRoleId] = useState(grant?.roleId ?? "");
-  const [kind, setKind] = useState(grant?.scope.kind ?? "school");
-  const [levels, setLevels] = useState(
-    grant?.scope.kind === "grades" ? grant.scope.gradeLevels : [],
-  );
-  const [classes, setClasses] = useState(
-    grant?.scope.kind === "classes" ? grant.scope.sectionIds : [],
-  );
+  const [draft, setDraft] = useState(draftOf(grant?.scope));
   const [missing, setMissing] = useState<string>();
   const name = personName(person);
   const { roles, grants, sections } = school;
@@ -215,30 +253,27 @@ function GiveRoleDialog({
     ? roles.filter((r) => r.id === grant.roleId)
     : spareRoles(me.person, person, school);
   const role = options.find((r) => r.id === roleId);
-  const grades = [...new Set(sections.map((s) => s.gradeLevel))];
-  const limited = !!role && !role.full && kind !== "school";
-  const allowed = role ? roleAllows(role, { kind: role.full ? "school" : kind }) : [];
+  const limited = !!role && !role.full && draft.kind !== "school";
+  const allowed = role ? roleAllows(role, { kind: role.full ? "school" : draft.kind }) : [];
   const lost = limited ? role.abilities.filter(isSchoolAbility) : [];
   const onlyFull =
     !!grant && !!role?.full && grants.filter((g) => g.roleId === role.id).length === 1;
 
   const submit = () => {
-    if (!role) return setMissing(t("permissions.pickRole"));
-    if (limited && allowed.length === 0) return setMissing(undefined);
-    if (limited && kind === "grades" && levels.length === 0)
-      return setMissing(t("permissions.pickGrade"));
-    if (limited && kind === "classes" && classes.length === 0)
-      return setMissing(t("permissions.pickClass"));
-    const scope: RoleScope = !limited
-      ? { kind: "school" }
-      : kind === "grades"
-        ? { kind, gradeLevels: levels }
-        : { kind: "classes", sectionIds: classes };
+    if (!role) {
+      setMissing(t("permissions.pickRole"));
+      return;
+    }
+    const { scope, missing: pick } = finishScope(role.full ? draftOf() : draft);
+    if (!scope) {
+      setMissing(t(pick));
+      return;
+    }
     give.mutate(
       { roleId: role.id, personId: person.id, scope },
       {
         onSuccess: () => {
-          toast.add({ title: t("permissions.saved", { name }) });
+          toast.add({ title: t("permissions.saved", { name }), type: "success" });
           onClose();
         },
       },
@@ -289,43 +324,14 @@ function GiveRoleDialog({
             </Field>
           )}
           {role && !role.full && (
-            <FieldSet>
-              <FieldLegend variant="label">{t("permissions.where")}</FieldLegend>
-              {(["school", "grades", "classes"] as const).map((k) => (
-                <label key={k} className="flex min-h-6 items-center gap-3">
-                  <input
-                    type="radio"
-                    name="role-scope"
-                    className="size-4 accent-primary"
-                    checked={kind === k}
-                    onChange={() => {
-                      setKind(k);
-                      setMissing(undefined);
-                    }}
-                  />
-                  {t(`permissions.where_${k}`)}
-                </label>
-              ))}
-            </FieldSet>
-          )}
-          {limited && kind === "grades" && (
-            <Choices
-              legend={t("permissions.grades")}
-              options={grades.map((g) => ({ value: g, label: gradeName(g) }))}
-              chosen={levels}
-              onChange={setLevels}
-            />
-          )}
-          {limited && kind === "classes" && (
-            <Choices
-              legend={t("permissions.classes")}
-              options={sections.map((s) => ({
-                value: s.id,
-                label: s.courseName,
-                detail: s.room,
-              }))}
-              chosen={classes}
-              onChange={setClasses}
+            <ScopePicker
+              legend={t("permissions.where")}
+              draft={draft}
+              sections={sections}
+              onChange={(next) => {
+                setDraft(next);
+                setMissing(undefined);
+              }}
             />
           )}
           {role && (
@@ -366,7 +372,7 @@ function GiveRoleDialog({
                     { roleId: grant.roleId, personId: person.id },
                     {
                       onSuccess: () => {
-                        toast.add({ title: t("permissions.saved", { name }) });
+                        toast.add({ title: t("permissions.saved", { name }), type: "success" });
                         onClose();
                       },
                     },
@@ -388,41 +394,5 @@ function GiveRoleDialog({
         </form>
       </DialogContent>
     </Dialog>
-  );
-}
-
-function Choices<T extends string | number>({
-  legend,
-  options,
-  chosen,
-  onChange,
-}: {
-  legend: string;
-  options: { value: T; label: string; detail?: string }[];
-  chosen: T[];
-  onChange: (chosen: T[]) => void;
-}) {
-  return (
-    <FieldSet>
-      <FieldLegend variant="label">{legend}</FieldLegend>
-      <div className="grid max-h-56 gap-2 overflow-y-auto rounded-lg border p-3 sm:grid-cols-2">
-        {options.map(({ value, label, detail }) => (
-          <label key={value} className="flex min-h-6 items-start gap-3">
-            <input
-              type="checkbox"
-              className="mt-0.5 size-4 shrink-0 accent-primary"
-              checked={chosen.includes(value)}
-              onChange={(e) =>
-                onChange(e.target.checked ? [...chosen, value] : chosen.filter((c) => c !== value))
-              }
-            />
-            <span>
-              <bdi>{label}</bdi>
-              {detail && <span className="block text-muted-foreground">{detail}</span>}
-            </span>
-          </label>
-        ))}
-      </div>
-    </FieldSet>
   );
 }

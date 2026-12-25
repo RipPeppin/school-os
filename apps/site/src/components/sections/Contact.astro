@@ -1,0 +1,36 @@
+---
+import { buttonVariants } from "@school-os/ui/components/button";
+import { cn } from "@school-os/ui/lib/utils";
+import Section from "@/components/ui/Section.astro";
+import { site } from "@/data/site";
+
+const action = "h-auto min-h-11 max-w-full px-5 py-2 text-center text-base whitespace-normal";
+---
+
+<Section id="contact" title="Talk to us">
+  <p class="mt-4 max-w-[36rem] text-lg text-muted-foreground">
+    We're looking for 3 to 5 founding schools. Apply for a short call about what your school needs,
+    or email us with a question.
+  </p>
+  <div class="mt-7 flex flex-col flex-wrap gap-3 sm:flex-row">
+    <a href="/plans/#apply" class={cn(buttonVariants({ size: "lg" }), action)}>
+      Apply to be a founding school
+    </a>
+    {
+      site.contactEmail && (
+        <a
+          href={`mailto:${site.contactEmail}`}
+          class={cn(buttonVariants({ variant: "outline", size: "lg" }), action, "bg-transparent wrap-anywhere")}
+        >
+          Email {site.contactEmail}
+        </a>
+      )
+    }
+  </div>
+  <p class="mt-6 text-muted-foreground">
+    Developers: ask or help on <a
+      href={site.discussionsUrl}
+      class="text-primary underline underline-offset-4">GitHub Discussions</a
+    >.
+  </p>
+</Section>

@@ -1,6 +1,6 @@
 import * as z from "zod";
 import { apiErrors } from "../errors.ts";
-import { api, id } from "../procedure.ts";
+import { api, id, postRead } from "../procedure.ts";
 import { QuizAnswer } from "../quizzes.ts";
 import { RichText, SectionId } from "../schemas.ts";
 import { ShownUnit, Unit, UnitDraft } from "../units.ts";
@@ -39,7 +39,7 @@ export const unitsProcedures = {
     .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
     .input(z.object({ id }))
     .output(z.object({ ok: z.boolean() })),
-  practice: api
+  practice: postRead
     .route({
       method: "POST",
       path: "/units/{id}/practice",

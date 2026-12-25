@@ -3,6 +3,9 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
+  "exports": {
+    "./main.tsx": "./src/main.tsx"
+  },
   "scripts": {
     "dev": "vite --host",
     "build": "vite build",
@@ -10,13 +13,14 @@
     "speed": "playwright test --project desktop --project phone --workers 1",
     "layout": "playwright test --project layout",
     "e2e:server": "playwright test --project server --workers 1",
-    "journeys": "playwright test --project journeys"
+    "journeys": "playwright test --project journeys --project journeys-staffing"
   },
   "dependencies": {
     "@orpc/client": "^1.17.3",
     "@school-os/contract": "workspace:*",
     "@school-os/module-admin": "workspace:*",
     "@school-os/module-attendance": "workspace:*",
+    "@school-os/module-cafeteria": "workspace:*",
     "@school-os/module-calendar": "workspace:*",
     "@school-os/module-discussions": "workspace:*",
     "@school-os/module-gradebook": "workspace:*",
@@ -26,6 +30,9 @@
     "@school-os/module-quizzes": "workspace:*",
     "@school-os/module-roster": "workspace:*",
     "@school-os/module-rubrics": "workspace:*",
+    "@school-os/module-staff-hub": "workspace:*",
+    "@school-os/module-standards": "workspace:*",
+    "@school-os/module-surveys": "workspace:*",
     "@school-os/module-units": "workspace:*",
     "@school-os/ui": "workspace:*",
     "@tanstack/react-query": "^5.108.7",

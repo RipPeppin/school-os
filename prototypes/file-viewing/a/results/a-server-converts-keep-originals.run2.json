@@ -1,0 +1,182 @@
+{
+  "pipeline": "a-server-converts-keep-originals",
+  "uploadedBytes": 178035277,
+  "acceptedBytes": 178035277,
+  "storedBytes": 188185024,
+  "inApp": 8,
+  "rejected": 0,
+  "files": [
+    {
+      "name": "gradebook.xlsx",
+      "original": 10219,
+      "ms": 493,
+      "outcome": {
+        "kind": "stored",
+        "stored": [
+          {
+            "key": "f10e6231-426c-4058-9a9e-db48facacdbb",
+            "bytes": 20511
+          },
+          {
+            "key": "cd60490b-c448-4fb7-8c15-43d9a95e9941",
+            "bytes": 10219
+          }
+        ],
+        "firstViewBytes": 20511,
+        "view": "in-app"
+      }
+    },
+    {
+      "name": "lesson-slides.pptx",
+      "original": 18413910,
+      "ms": 9674,
+      "outcome": {
+        "kind": "stored",
+        "stored": [
+          {
+            "key": "36160899-a15b-45f8-82fa-d27e0c593f88",
+            "bytes": 817773
+          },
+          {
+            "key": "ac97e7aa-3ebf-42ce-bbde-62aa99681a3f",
+            "bytes": 18413910
+          }
+        ],
+        "firstViewBytes": 834156,
+        "view": "in-app"
+      }
+    },
+    {
+      "name": "photo-12mp.jpg",
+      "original": 2519375,
+      "ms": 1703,
+      "outcome": {
+        "kind": "stored",
+        "stored": [
+          {
+            "key": "d8b8d0d2-2b5e-429f-b8b2-533a0adb7e96",
+            "bytes": 458848
+          },
+          {
+            "key": "0a37adee-e144-4fd4-beb3-c8d646e9dff7",
+            "bytes": 14248
+          },
+          {
+            "key": "020fa195-9e8a-433c-b30d-48513cdce40c",
+            "bytes": 2519375
+          }
+        ],
+        "firstViewBytes": 458848,
+        "view": "in-app"
+      }
+    },
+    {
+      "name": "reading-text.pdf",
+      "original": 7257592,
+      "ms": 679,
+      "outcome": {
+        "kind": "stored",
+        "stored": [
+          {
+            "key": "e50e2188-b343-4ff0-921f-e64ffcb8d1da",
+            "bytes": 325612
+          },
+          {
+            "key": "d2c54795-b323-4a37-bf34-7736c927b1b3",
+            "bytes": 7257592
+          }
+        ],
+        "firstViewBytes": 341996,
+        "view": "in-app"
+      }
+    },
+    {
+      "name": "scanned-letter.pdf",
+      "original": 2419779,
+      "ms": 1249,
+      "outcome": {
+        "kind": "stored",
+        "stored": [
+          {
+            "key": "7bd6ef10-7dda-40e6-98b9-23901badb8c0",
+            "bytes": 598622
+          },
+          {
+            "key": "ed62e9a1-98a4-421d-b7e7-00bcd266babf",
+            "bytes": 2419779
+          }
+        ],
+        "firstViewBytes": 352862,
+        "view": "in-app"
+      }
+    },
+    {
+      "name": "screenshot-phone.png",
+      "original": 195045,
+      "ms": 259,
+      "outcome": {
+        "kind": "stored",
+        "stored": [
+          {
+            "key": "7a48f389-c5fc-4ac6-8b1f-59d37715aa4c",
+            "bytes": 63630
+          },
+          {
+            "key": "dbc11a37-6abd-41ca-b258-f6827e1750e0",
+            "bytes": 9942
+          },
+          {
+            "key": "0c6474a8-fc30-4988-b484-2b9dfab6d444",
+            "bytes": 195045
+          }
+        ],
+        "firstViewBytes": 63630,
+        "view": "in-app"
+      }
+    },
+    {
+      "name": "video-1080p-30s.mp4",
+      "original": 64312934,
+      "ms": 7750,
+      "outcome": {
+        "kind": "stored",
+        "stored": [
+          {
+            "key": "3e33d0a4-d175-4f12-876a-bfe1c7f816c0",
+            "bytes": 5421477
+          },
+          {
+            "key": "189a4c0a-2d8d-447d-9e1e-05fce35c78e9",
+            "bytes": 78624
+          },
+          {
+            "key": "519aa1dc-fd20-4d4e-8725-c7a1e6c5bdf4",
+            "bytes": 64312934
+          }
+        ],
+        "firstViewBytes": 78624,
+        "view": "in-app"
+      }
+    },
+    {
+      "name": "worksheet.docx",
+      "original": 10775211,
+      "ms": 3389,
+      "outcome": {
+        "kind": "stored",
+        "stored": [
+          {
+            "key": "47edff5f-5219-4789-9dd5-d19f4997f3f4",
+            "bytes": 207603
+          },
+          {
+            "key": "384a8f37-f907-429c-a7f3-c2650cb54305",
+            "bytes": 10775211
+          }
+        ],
+        "firstViewBytes": 223986,
+        "view": "in-app"
+      }
+    }
+  ]
+}

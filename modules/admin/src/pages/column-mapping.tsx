@@ -1,3 +1,9 @@
+import type {
+  IMPORT_COLUMNS,
+  IMPORT_OPTIONAL_COLUMNS,
+  RECORD_TEMPLATES,
+  RecordKind,
+} from "@school-os/contract";
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@school-os/ui/components/button";
@@ -11,7 +17,15 @@ import {
   SelectValue,
 } from "@school-os/ui/components/select";
 
-export type TemplateField = { name: string; required: boolean };
+type Template = (typeof RECORD_TEMPLATES)[RecordKind];
+export type TemplateField = {
+  name:
+    | (typeof IMPORT_COLUMNS)[number]
+    | (typeof IMPORT_OPTIONAL_COLUMNS)[number]
+    | Template["required"][number]
+    | Template["optional"][number];
+  required: boolean;
+};
 export type Mapping = Record<string, string>;
 
 const NONE = "__none";
@@ -44,7 +58,9 @@ export function guessMapping(kind: string, fields: TemplateField[], headers: str
     const column = find(last[f.name] ?? "") ?? find(f.name);
     if (column !== undefined) mapping[f.name] = column;
   }
-  return { mapping, complete: fields.every((f) => !f.required || f.name in mapping) };
+  // An empty file has no columns to match: it goes on, and the preview says that it is empty.
+  const complete = !headers.length || fields.every((f) => !f.required || f.name in mapping);
+  return { mapping, complete };
 }
 
 /** Step 3 of #22: say which column holds each field. The choice is remembered for next time. */

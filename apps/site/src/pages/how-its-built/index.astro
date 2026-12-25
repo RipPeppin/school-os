@@ -1,0 +1,24 @@
+---
+import Architecture from "@/components/sections/Architecture.astro";
+import PageIntro from "@/components/sections/PageIntro.astro";
+import Performance from "@/components/sections/Performance.astro";
+import { inlineLink } from "@/components/ui/link";
+import BaseLayout from "@/layouts/BaseLayout.astro";
+---
+
+<BaseLayout
+  title="How it's built"
+  description="Follow an attendance mark through school-os, see how the server handled a classroom rush and try the same tasks on your school's devices."
+>
+  <PageIntro title="How it's built">
+    <p>
+      school-os is an open-source web app in alpha. Your school can run it on its own server
+      and take its records with it if it moves.
+    </p>
+    <a class:list={[inlineLink, "mt-4 inline-flex min-h-11 items-center text-base"]} href="#performance">
+      See performance tests and results
+    </a>
+  </PageIntro>
+  <Architecture />
+  <Performance />
+</BaseLayout>

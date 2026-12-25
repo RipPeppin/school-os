@@ -1,29 +1,39 @@
 import {
   FileDownIcon,
   FileUpIcon,
+  ListTreeIcon,
   ShieldCheckIcon,
+  SchoolIcon,
+  SirenIcon,
   UserRoundCheckIcon,
   WebhookIcon,
 } from "lucide-react";
-import { holds, type ModuleManifest } from "@school-os/contract";
+import { hasRole, holds, type ModuleManifest } from "@school-os/contract";
+import { feedbackIcon } from "@school-os/ui/lib/icons";
 
-// Admin staff only; each screen narrows further by permission (#26, docs/privacy.md).
+// Admin staff, and teachers for drills and training only (issue 541); each screen narrows further by
+// permission (issue 26, docs/privacy.md). A teacher holds no admin ability, so the other entries stay hidden.
 export const manifest = {
   id: "admin",
   name: "Admin",
-  roles: ["admin"],
+  roles: ["admin", "teacher"],
   pages: [
-    { path: "/import", title: "Import" },
-    { path: "/exports", title: "Data exports" },
-    { path: "/permissions", title: "Staff permissions" },
-    { path: "/cover", title: "Cover", helpSlug: "arrange-cover" },
-    { path: "/webhooks", title: "Webhooks" },
-    { path: "/alerts", title: "Emergency alert", helpSlug: "send-emergency-alert" },
+    { path: "/import" },
+    { path: "/exports" },
+    { path: "/permissions" },
+    { path: "/cover", helpSlug: "arrange-cover" },
+    { path: "/webhooks" },
+    { path: "/feedback" },
+    { path: "/alerts", helpSlug: "send-emergency-alert" },
+    { path: "/drills", helpSlug: "record-drills" },
+    { path: "/standards", helpSlug: "curriculum-standards" },
+    { path: "/school-settings", helpSlug: "school-settings" },
   ],
   nav: [
     {
       to: "/import",
       labelKey: "nav.import",
+      hintKey: "navHint.import",
       icon: FileUpIcon,
       helpSlug: "import-students",
       visible: (p) => holds(p, "managePeople"),
@@ -31,6 +41,7 @@ export const manifest = {
     {
       to: "/exports",
       labelKey: "nav.exports",
+      hintKey: "navHint.exports",
       icon: FileDownIcon,
       helpSlug: "export-rosters",
       visible: (p) => holds(p, "exportRecords"),
@@ -38,6 +49,7 @@ export const manifest = {
     {
       to: "/permissions",
       labelKey: "nav.permissions",
+      hintKey: "navHint.permissions",
       icon: ShieldCheckIcon,
       helpSlug: "staff-permissions",
       visible: (p) => holds(p, "manageRoles"),
@@ -45,6 +57,7 @@ export const manifest = {
     {
       to: "/cover",
       labelKey: "nav.cover",
+      hintKey: "navHint.cover",
       icon: UserRoundCheckIcon,
       helpSlug: "arrange-cover",
       visible: (p) => holds(p, "grantCover"),
@@ -52,11 +65,64 @@ export const manifest = {
     {
       to: "/webhooks",
       labelKey: "nav.webhooks",
+      hintKey: "navHint.webhooks",
       icon: WebhookIcon,
       helpSlug: "webhooks",
       visible: (p) => holds(p, "manageWebhooks"),
     },
+    {
+      to: "/feedback",
+      labelKey: "nav.feedback",
+      hintKey: "navHint.feedback",
+      icon: feedbackIcon,
+      helpSlug: "read-feedback",
+      visible: (p) => holds(p, "readFeedback"),
+    },
+    {
+      to: "/drills",
+      labelKey: "nav.drills",
+      hintKey: "navHint.drills",
+      icon: SirenIcon,
+      helpSlug: "record-drills",
+      // Every staff member marks their own attendance and follow-up (issue 541).
+      visible: (p) => hasRole(p, "admin") || hasRole(p, "teacher"),
+    },
+    {
+      to: "/standards",
+      labelKey: "nav.standards",
+      hintKey: "navHint.standards",
+      icon: ListTreeIcon,
+      helpSlug: "curriculum-standards",
+      visible: (p) => holds(p, "manageStandards"),
+    },
+    {
+      to: "/school-settings",
+      labelKey: "nav.schoolSettings",
+      hintKey: "navHint.schoolSettings",
+      icon: SchoolIcon,
+      helpSlug: "school-settings",
+      visible: (p) => holds(p, "changeSchoolSettings"),
+    },
   ],
+  commands: [
+    {
+      kind: "navigate",
+      to: "/permissions",
+      labelKey: "palette.command.giveRole",
+      keywordsKey: "palette.command.giveRoleKeywords",
+      icon: ShieldCheckIcon,
+      visible: (p) => holds(p, "manageRoles"),
+    },
+    {
+      kind: "navigate",
+      to: "/cover",
+      labelKey: "palette.command.arrangeCover",
+      keywordsKey: "palette.command.arrangeCoverKeywords",
+      icon: UserRoundCheckIcon,
+      visible: (p) => holds(p, "grantCover"),
+    },
+  ],
+  records: { note: "palette.notes", staffGroup: "palette.staffGroups" },
   permissions: ["people.write", "people.read", "admin.permissions", "alerts.send"],
   events: { sends: ["student.enrolled", "alert.sent"], receives: [] },
 } as const satisfies ModuleManifest;

@@ -3,9 +3,12 @@
 import { randomUUID } from "node:crypto";
 import { PersonId } from "@school-os/contract";
 import { and, eq, inArray, sql } from "drizzle-orm";
+import * as z from "zod";
 import { isStaffAdmin } from "../access.ts";
 import { record } from "../audit.ts";
 import { schoolSchema, type SchoolDb } from "../db/index.ts";
+import { changeLeaving } from "../leaving.ts";
+import { storeNotices } from "../notifications.ts";
 import { AdminError, connect, HOST, logHostAccess } from "./context.ts";
 
 /**
@@ -47,7 +50,8 @@ export async function addPrincipal(opts: {
     await giveFullAccess(tx, schoolId, id);
   });
   return {
-    message: `${opts.givenName} ${opts.familyName} (${email}) is a Principal of ${schoolId} and can sign in.`,
+    // No name or email: with --idempotency-key this message is kept in the control database.
+    message: `${id} is a Principal of ${schoolId} and can sign in with the email given.`,
     person: { id },
   };
 }
@@ -111,6 +115,41 @@ export async function grantPrincipal(opts: { school: string; person: string; rea
 }
 
 /**
+ * Records the day a student leaves (issue 925): from that day, the school's, neither they nor
+ * anyone through them gets news, and conferences and lunches from then are cancelled, as on the
+ * office's screen. It doesn't sign anyone out; `disable-person` does, and `enable-person` clears
+ * the date.
+ */
+export async function setLeavingDate(opts: {
+  school: string;
+  person: string;
+  on: string;
+  reason: string;
+}) {
+  const on = z.iso.date().safeParse(opts.on);
+  if (!on.success)
+    throw new AdminError("bad_date", `Not a date: ${opts.on}.`, "Write it as YYYY-MM-DD.");
+  const { db, schoolId } = await connect(opts.school);
+  const personId = PersonId.parse(opts.person);
+  await db.transaction(async (tx) => {
+    // The same change as the office's screen: bookings from that day are cancelled too.
+    const done = await changeLeaving(tx, { actorId: HOST, studentId: personId, leftOn: on.data });
+    if (!done || done === "changed")
+      throw new AdminError(
+        "unknown_student",
+        `No student ${opts.person} in ${schoolId}.`,
+        "Only a student has a leaving date; lock anyone else out with disable-person.",
+      );
+    if (done.notices.length) await storeNotices({ schoolId, db: tx }, done.notices);
+    await logHostAccess(tx, schoolId, `set-leaving-date ${on.data}: ${opts.reason}`);
+  });
+  return {
+    message: `${opts.person} leaves ${schoolId} on ${on.data}: no news from that day.`,
+    person: { id: personId, leftOn: on.data },
+  };
+}
+
+/**
  * Locks out a person who left the school, or lets them back in. Their records stay; a disabled
  * person can't sign in, and their sessions and calendar feed links end now (privacy.md).
  */
@@ -134,6 +173,12 @@ export async function setPersonDisabled(opts: {
         `No person ${opts.person} in ${schoolId}.`,
         "Check the person's ID in the school's people list.",
       );
+    // Coming back also ends a dated departure (issue 948: the same change as the screen's).
+    if (!opts.disabled) {
+      const done = await changeLeaving(tx, { actorId: HOST, studentId: personId, leftOn: null });
+      if (done && done !== "changed" && done.notices.length)
+        await storeNotices({ schoolId, db: tx }, done.notices);
+    }
     if (opts.disabled) {
       const users = tx
         .select({ id: schoolSchema.authUser.id })

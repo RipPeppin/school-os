@@ -14,7 +14,7 @@ let signedIn = false;
 export function startOfflineQueue(q: OfflineQueue) {
   queue = q;
   globalThis.addEventListener("online", () => void q.flush());
-  globalThis.addEventListener("storage", (event) => q.storageChanged(event.key));
+  globalThis.addEventListener("storage", (event) => q.storageChanged(event));
   // A server error (a deploy, an outage) leaves changes queued while the browser stays online.
   setInterval(() => void q.flush(), 30_000);
   void q.flush();
@@ -26,6 +26,14 @@ export function setQueueOwner(personId: string) {
   queue?.setOwner(personId);
   void queue?.flush();
 }
+
+/**
+ * After queued changes are saved, before they leave the queue: waits for the refetch, then for
+ * React Query to tell screens, which it does on the next task. Without the wait a sent reply or mark
+ * vanishes for a moment before the server's copy shows (issue 452).
+ */
+export const shownOnScreens = (refreshing: Promise<unknown>) =>
+  refreshing.then(() => new Promise((resolve) => setTimeout(resolve)));
 
 /**
  * The server said nobody is signed in (the session expired or was revoked) while someone was. Drops
@@ -50,10 +58,21 @@ const usePending = () =>
   );
 /** How many changes are saved only on this device. */
 export const useUnsentCount = () => usePending().length;
+/** False when an unsent change couldn't be stored, so closing the page loses it. */
+export const useUnsentKept = () =>
+  useSyncExternalStore(
+    subscribe,
+    () => queue?.kept() ?? true,
+    () => true,
+  );
 /** Unsent changes, for screens to keep showing until the server has them (ApiProvider's `pending`). */
 export const pendingChanges: PendingChanges = {
   subscribe,
   get: () => queue?.pending() ?? noChanges,
+  kept: () => queue?.kept() ?? true,
+  cancel: (key) => queue?.cancel(key),
+  retry: () => void queue?.flush(),
+  retained: (path) => queue?.retained(path),
 };
 
 const noRefusals: readonly RefusedChange[] = [];
@@ -64,7 +83,7 @@ export const useRefusedChanges = () =>
     () => queue?.refused() ?? noRefusals,
     () => noRefusals,
   );
-export const dismissRefused = (key: string) => queue?.dismissRefused(key);
+export const dismissRefused = (keys: readonly string[]) => queue?.dismissRefused(keys);
 export const retryRefused = (key: string) => queue?.retryRefused(key);
 
 /**

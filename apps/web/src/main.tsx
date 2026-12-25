@@ -1,19 +1,33 @@
 import "@school-os/ui/globals.css";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  MutationCache,
+  onlineManager,
+  QueryClient,
+  QueryClientProvider,
+} from "@tanstack/react-query";
 import { RouterProvider } from "@tanstack/react-router";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { I18nextProvider } from "react-i18next";
-import { ApiProvider } from "@school-os/contract/react";
+import {
+  ApiProvider,
+  createApiUtils,
+  FRESH_FOR,
+  refresh,
+  setFreshness,
+} from "@school-os/contract/react";
 import { Toaster, toast } from "@school-os/ui/components/toast";
-import { RootErrorBoundary } from "./components/app-error.tsx";
+import { watchLargeText } from "@school-os/ui/lib/large-text";
+import { isChunkLoadError, RootErrorBoundary } from "./components/app-error.tsx";
 import { forgetViewerId, storedViewerId, storeViewerId, viewerFromUrl } from "./core/hooks.ts";
-import { retryQuery } from "@school-os/contract";
-import { createServerClient, isSignedOut } from "./lib/api-client.ts";
-import { pendingChanges, sessionEnded, startOfflineQueue } from "./lib/device.ts";
+import { offerReport, reportCrash } from "./lib/error-report.ts";
+import { errorKind, retryQuery } from "@school-os/contract";
+import { changedBy, createServerClient, isSignedOut } from "./lib/api-client.ts";
+import { pendingChanges, sessionEnded, shownOnScreens, startOfflineQueue } from "./lib/device.ts";
 import { browserStorage } from "./lib/offline-queue.ts";
+import { queryCache } from "./lib/query-cache.ts";
 import i18n from "./lib/i18n.ts";
-import { router } from "./router.tsx";
+import { createAppRouter } from "./router.tsx";
 
 // Every call goes to the school-os server on this origin (issue 305). A development server (pnpm dev,
 // the browser checks) also offers View as: ?as=<personId> or the account menu picks the person, and
@@ -24,15 +38,29 @@ if (viewAs) storeViewerId(viewAs);
 // The Vite dev server opens as the fake school's demo teacher (DEMO.teacher) until View as picks another.
 const viewer = () => storedViewerId() ?? (import.meta.env.DEV ? "staff-math" : undefined);
 const queryClient = new QueryClient({
+  queryCache: queryCache(),
+  mutationCache: new MutationCache({
+    onError: (error, _input, _context, mutation) => offerReport(error, mutation.meta),
+  }),
   defaultOptions: {
     // Only a network or server failure is worth retrying; signed out, forbidden or not found is final.
-    queries: { staleTime: 30_000, retry: retryQuery },
+    queries: {
+      staleTime: FRESH_FOR.changing,
+      // A call that failed while the browser says it is offline (the app opened from the cached
+      // shell, sw.js) waits for the connection instead of failing, and the shell says why
+      // (shell.tsx), which offers Try again. Only after a failure: Chromium can say offline when it isn't.
+      retry: (count, error) => {
+        if (!navigator.onLine && errorKind(error) === "network") onlineManager.setOnline(false);
+        return retryQuery(count, error);
+      },
+    },
     // Run changes even when the browser says it is offline: a queueable change then waits in the
     // offline queue and the screen says so, and any other change fails with a message. By default
     // TanStack Query pauses them, leaving the button busy and the change only in memory.
     mutations: { networkMode: "always" },
   },
 });
+setFreshness(queryClient);
 const { client, queue } = createServerClient({
   url: `${location.origin}/rpc`,
   getViewerId: viewer,
@@ -40,17 +68,24 @@ const { client, queue } = createServerClient({
   storage: browserStorage,
   onSignedOut: () => sessionEnded(queryClient),
   // Screens then show what the server saved before the change leaves the queue.
-  onSent: () => queryClient.invalidateQueries(),
+  onSent: (changes) =>
+    shownOnScreens(refresh(queryClient, [...new Set(changes.flatMap((c) => changedBy(c.path)))])),
 });
 startOfflineQueue(queue);
+// Route loaders start a screen's data under the same keys its hooks read.
+const router = createAppRouter({ api: createApiUtils(client), queryClient });
 // The server's file storage.
 const files = {
-  upload: async (file: File) => {
+  upload: async (file: File, options?: { staffHub: boolean; signal: AbortSignal }) => {
     // The body is the file itself, so the server can stream it instead of parsing a form.
     const res = await fetch("/files", {
       method: "POST",
       body: file,
-      headers: { "content-type": file.type || "application/octet-stream" },
+      headers: {
+        "content-type": file.type || "application/octet-stream",
+        ...(options?.staffHub && { "x-staff-hub": "1" }),
+      },
+      signal: options?.signal ?? null,
       credentials: "include",
     });
     const json: unknown = await res.json();
@@ -74,13 +109,25 @@ window.addEventListener("vite:preloadError", () => {
   });
 });
 
+// The app-shell service worker (apps/web/sw.js), built only for production. After the page loads,
+// so caching the shell never competes with the first visit.
+if (import.meta.env.PROD && "serviceWorker" in navigator)
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("/sw.js").catch(reportError);
+  });
+
+watchLargeText();
+
 const root = document.getElementById("root");
 if (!root) throw new Error("index.html is missing #root");
 
 createRoot(root, {
   // React logs every error a boundary catches. Signed out is how the sign-in screen opens, not a fault.
   onCaughtError: (error) => {
-    if (!isSignedOut(error)) reportError(error);
+    if (isSignedOut(error)) return;
+    reportError(error);
+    // A deploy replaced this tab's files; a reload fixes it, so it isn't a fault to look into.
+    if (!isChunkLoadError(error)) reportCrash(client, error);
   },
 }).render(
   <StrictMode>
@@ -88,7 +135,8 @@ createRoot(root, {
       <RootErrorBoundary>
         <ApiProvider client={client} files={files} pending={pendingChanges}>
           <QueryClientProvider client={queryClient}>
-            <Toaster>
+            {/* Leave room for the chat's reply controls without subscribing the app root to navigation. */}
+            <Toaster className="bottom-[min(calc(var(--phone-bar,0px)+var(--phone-dock,0px)+var(--reply-box,0px)+1rem),calc(100dvh-var(--toast-front-height,0px)-0.5rem))] [body:has([data-staff-hub])_&]:bottom-[calc(min(21rem,45dvh)+var(--phone-bar,0px))]">
               <RouterProvider router={router} />
             </Toaster>
           </QueryClientProvider>

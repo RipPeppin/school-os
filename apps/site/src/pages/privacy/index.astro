@@ -1,0 +1,23 @@
+---
+import PageIntro from "@/components/sections/PageIntro.astro";
+import PrivacyQuestions from "@/components/sections/PrivacyQuestions.astro";
+import { inlineLink } from "@/components/ui/link";
+import BaseLayout from "@/layouts/BaseLayout.astro";
+import { site } from "@/data/site";
+---
+
+<BaseLayout
+  title="Privacy"
+  description="Where school-os keeps student records, who can see them, and what happens after a breach."
+>
+  <PageIntro title="Privacy">
+    <p>What school-os does with student and family records, in plain words.</p>
+    <p class="mt-4 text-base">
+      These rules are a draft, and an attorney must review them before the pilot. The <a
+        href={`${site.repoUrl}/blob/main/docs/privacy.md`}
+        class={inlineLink}>full privacy rules</a
+      > are on GitHub.
+    </p>
+  </PageIntro>
+  <PrivacyQuestions />
+</BaseLayout>

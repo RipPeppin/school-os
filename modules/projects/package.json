@@ -3,8 +3,10 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
+  "sideEffects": false,
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./pages/*": "./src/pages/*"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",

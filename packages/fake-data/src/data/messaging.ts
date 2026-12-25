@@ -3,7 +3,7 @@ import { type Family, type Section, type Thread, PersonId, SectionId } from "@sc
 import { SCHOOL_ID, DEMO } from "./base.ts";
 
 /** Each line is [author, text, sent at]. */
-export type Lines = [PersonId, string, string][];
+type Lines = [PersonId, string, string][];
 
 export function buildThreads(sections: Section[], families: Family[]): Thread[] {
   const course = (name: string) => sections.find((s) => s.courseName === name)!;
@@ -12,6 +12,7 @@ export function buildThreads(sections: Section[], families: Family[]): Thread[] 
   const thread = (
     id: string,
     subject: string,
+    /** The staff member first, as when they start one. */
     participants: PersonId[],
     studentId: PersonId | undefined,
     sectionId: SectionId | undefined,
@@ -77,7 +78,7 @@ export function buildThreads(sections: Section[], families: Family[]): Thread[] 
     return thread(
       `thread-everyday-${i}`,
       subject,
-      [...family.guardianIds, DEMO.teacher],
+      [DEMO.teacher, ...family.guardianIds],
       studentId,
       section.id,
       messages,
@@ -90,7 +91,7 @@ export function buildThreads(sections: Section[], families: Family[]): Thread[] 
     thread(
       "thread-missing-work",
       `${math7.courseName}: two missing assignments`,
-      [DEMO.parent, DEMO.teacher],
+      [DEMO.teacher, DEMO.parent],
       DEMO.student612,
       math7.id,
       [
@@ -105,7 +106,7 @@ export function buildThreads(sections: Section[], families: Family[]): Thread[] 
     thread(
       "thread-geometry",
       "Geometry project question",
-      [DEMO.parent, DEMO.teacher],
+      [DEMO.teacher, DEMO.parent],
       DEMO.studentHigh,
       geometry.id,
       [
@@ -129,7 +130,7 @@ export function buildThreads(sections: Section[], families: Family[]): Thread[] 
     thread(
       "thread-office-absence",
       "Maryam absent today",
-      [DEMO.parent, DEMO.office],
+      [DEMO.office, DEMO.parent],
       DEMO.studentK5,
       undefined,
       [
@@ -144,7 +145,7 @@ export function buildThreads(sections: Section[], families: Family[]): Thread[] 
     thread(
       "thread-teacher-1",
       "Algebra II test retake",
-      [PersonId.parse("guardian-7"), DEMO.teacher],
+      [DEMO.teacher, PersonId.parse("guardian-7")],
       undefined,
       course("Algebra II").id,
       [
@@ -159,7 +160,7 @@ export function buildThreads(sections: Section[], families: Family[]): Thread[] 
     thread(
       "thread-teacher-2",
       `${geometry.courseName}: calculator`,
-      [PersonId.parse("guardian-12"), DEMO.teacher],
+      [DEMO.teacher, PersonId.parse("guardian-12")],
       undefined,
       geometry.id,
       [
@@ -180,7 +181,7 @@ export function buildThreads(sections: Section[], families: Family[]): Thread[] 
     thread(
       "thread-principal-arabic",
       "موعد اجتماع أولياء الأمور",
-      [PersonId.parse("guardian-3"), DEMO.principal],
+      [DEMO.principal, PersonId.parse("guardian-3")],
       undefined,
       undefined,
       [

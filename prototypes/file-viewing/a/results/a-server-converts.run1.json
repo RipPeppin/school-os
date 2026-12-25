@@ -1,0 +1,162 @@
+{
+  "pipeline": "a-server-converts",
+  "uploadedBytes": 178035277,
+  "acceptedBytes": 178035277,
+  "storedBytes": 82449925,
+  "inApp": 8,
+  "rejected": 0,
+  "files": [
+    {
+      "name": "gradebook.xlsx",
+      "original": 10219,
+      "ms": 4622,
+      "outcome": {
+        "kind": "stored",
+        "stored": [
+          {
+            "key": "b218512a-caf6-42d9-b9e0-4c8f7d3b01cf",
+            "bytes": 20511
+          },
+          {
+            "key": "4eb3998d-1b52-4e6d-99ec-e39e05c6d61f",
+            "bytes": 10219
+          }
+        ],
+        "firstViewBytes": 20511,
+        "view": "in-app"
+      }
+    },
+    {
+      "name": "lesson-slides.pptx",
+      "original": 18413910,
+      "ms": 12121,
+      "outcome": {
+        "kind": "stored",
+        "stored": [
+          {
+            "key": "9f9b46d7-3e5f-47f5-bf98-12fee4d2f4af",
+            "bytes": 817773
+          },
+          {
+            "key": "3e8585d3-1997-4177-a2e3-ec35228c8291",
+            "bytes": 18413910
+          }
+        ],
+        "firstViewBytes": 834156,
+        "view": "in-app"
+      }
+    },
+    {
+      "name": "photo-12mp.jpg",
+      "original": 2519375,
+      "ms": 2147,
+      "outcome": {
+        "kind": "stored",
+        "stored": [
+          {
+            "key": "ad5c4ea1-7ed2-427d-8990-a8f7b8413056",
+            "bytes": 458848
+          },
+          {
+            "key": "1205b910-1b37-4902-a43b-d510f68ed7a3",
+            "bytes": 14248
+          }
+        ],
+        "firstViewBytes": 458848,
+        "view": "in-app"
+      }
+    },
+    {
+      "name": "reading-text.pdf",
+      "original": 7257592,
+      "ms": 799,
+      "outcome": {
+        "kind": "stored",
+        "stored": [
+          {
+            "key": "ff1509d5-3bb1-4ec8-b9d4-2cb0e338ab11",
+            "bytes": 325612
+          }
+        ],
+        "firstViewBytes": 341996,
+        "view": "in-app"
+      }
+    },
+    {
+      "name": "scanned-letter.pdf",
+      "original": 2419779,
+      "ms": 1237,
+      "outcome": {
+        "kind": "stored",
+        "stored": [
+          {
+            "key": "471a9d0a-7e8c-409f-a407-790042557bcc",
+            "bytes": 598622
+          }
+        ],
+        "firstViewBytes": 352862,
+        "view": "in-app"
+      }
+    },
+    {
+      "name": "screenshot-phone.png",
+      "original": 195045,
+      "ms": 546,
+      "outcome": {
+        "kind": "stored",
+        "stored": [
+          {
+            "key": "50a0eacf-be42-4844-913a-bd69b87b9c06",
+            "bytes": 63630
+          },
+          {
+            "key": "10924194-1304-488e-b018-23d91cd72daf",
+            "bytes": 9942
+          }
+        ],
+        "firstViewBytes": 63630,
+        "view": "in-app"
+      }
+    },
+    {
+      "name": "video-1080p-30s.mp4",
+      "original": 64312934,
+      "ms": 7485,
+      "outcome": {
+        "kind": "stored",
+        "stored": [
+          {
+            "key": "9b0895aa-e533-4148-a3c4-d199cebd585b",
+            "bytes": 5421477
+          },
+          {
+            "key": "627712d6-c40f-4008-94fb-9a04d55ab79d",
+            "bytes": 78624
+          }
+        ],
+        "firstViewBytes": 78624,
+        "view": "in-app"
+      }
+    },
+    {
+      "name": "worksheet.docx",
+      "original": 10775211,
+      "ms": 2699,
+      "outcome": {
+        "kind": "stored",
+        "stored": [
+          {
+            "key": "55a525c2-08eb-4846-ac74-6ab75d96a215",
+            "bytes": 207602
+          },
+          {
+            "key": "080fce29-37ce-4a9f-ae51-9fc0389a0115",
+            "bytes": 10775211
+          }
+        ],
+        "firstViewBytes": 223986,
+        "view": "in-app"
+      }
+    }
+  ]
+}

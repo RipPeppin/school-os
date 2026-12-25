@@ -7,8 +7,7 @@ import {
   withNeeded,
   withoutAbility,
   type Ability,
-  type RoleGrant,
-  type StaffRole,
+  StaffRole,
 } from "@school-os/contract";
 import { Alert, AlertDescription, AlertTitle } from "@school-os/ui/components/alert";
 import { Button } from "@school-os/ui/components/button";
@@ -21,32 +20,33 @@ import {
   DialogTitle,
 } from "@school-os/ui/components/dialog";
 import { ErrorText } from "@school-os/ui/components/error-text";
-import {
-  Field,
-  FieldDescription,
-  FieldError,
-  FieldLabel,
-  FieldLegend,
-  FieldSet,
-} from "@school-os/ui/components/field";
-import { Input } from "@school-os/ui/components/input";
+import { FieldDescription, FieldLegend, FieldSet } from "@school-os/ui/components/field";
+import { Form, useSchoolForm } from "@school-os/ui/components/form";
 import { PageSection } from "@school-os/ui/components/page";
 import { toast } from "@school-os/ui/components/toast";
 import { useTranslation } from "react-i18next";
 
 import { useDeleteRole, useMe, useSaveRole } from "../hooks.ts";
 import { ABILITY_AREAS, AREAS, useRoleText } from "../role-text.ts";
+import type { School } from "./staff-access.tsx";
 
 /** What the editor opens with: a new role, a copy, or a role to change. */
 type Draft = { id?: string; name: string; abilities: Ability[]; full: boolean };
 
 /** The school's roles: make, copy, rename and change them (issue 381). */
-export function RolesSection({ roles, grants }: { roles: StaffRole[]; grants: RoleGrant[] }) {
+export function RolesSection({ school }: { school: School }) {
   const { t } = useTranslation();
   const { roleName, abilities } = useRoleText();
   const me = useMe();
   const [draft, setDraft] = useState<Draft | null>(null);
-  const holders = (id: string) => grants.filter((g) => g.roleId === id).length;
+  const { roles, grants, groups } = school;
+  const holders = (id: string) =>
+    new Set([
+      ...grants.filter((g) => g.roleId === id).map((g) => g.personId),
+      ...groups.filter((g) => g.roles.some((r) => r.roleId === id)).flatMap((g) => g.memberIds),
+    ]).size;
+  const inUse = (id: string) =>
+    holders(id) > 0 || groups.some((g) => g.roles.some((r) => r.roleId === id));
   return (
     <PageSection title={t("permissions.roles")} description={t("permissions.rolesHelp")}>
       <ul className="flex flex-col divide-y rounded-xl border bg-card">
@@ -113,6 +113,7 @@ export function RolesSection({ roles, grants }: { roles: StaffRole[]; grants: Ro
           draft={draft}
           roles={roles}
           holders={draft.id ? holders(draft.id) : 0}
+          inUse={!!draft.id && inUse(draft.id)}
           onClose={() => setDraft(null)}
         />
       )}
@@ -124,11 +125,14 @@ function RoleDialog({
   draft,
   roles,
   holders,
+  inUse,
   onClose,
 }: {
   draft: Draft;
   roles: StaffRole[];
   holders: number;
+  /** Held by a person or a group, even one with nobody in it. */
+  inUse: boolean;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
@@ -136,56 +140,49 @@ function RoleDialog({
   const me = useMe();
   const save = useSaveRole();
   const remove = useDeleteRole();
-  const [name, setName] = useState(draft.name);
-  const [abilities, setAbilities] = useState(draft.abilities);
-  const [nameError, setNameError] = useState<string>();
   const before = roles.find((r) => r.id === draft.id);
-  // The server asks for a yes only to what this change adds, so the warning shows the same.
-  const beyond = beyondPrivacyTable(abilities).filter((a) => !before?.abilities.includes(a));
   const title = before
     ? t("permissions.editRole", { role: roleName(before) })
     : t("permissions.newRole");
-
-  const submit = () => {
-    const wanted = name.trim();
-    const taken = roles.some(
-      (r) =>
-        r.id !== draft.id &&
-        [r.name, roleName(r)].some((n) => n.toLowerCase() === wanted.toLowerCase()),
-    );
-    if (!wanted || taken) {
-      setNameError(t(wanted ? "permissions.nameTaken" : "permissions.nameNeeded"));
-      document.getElementById("role-name")?.focus();
-      return;
-    }
-    save.mutate(
-      {
-        ...(draft.id !== undefined && { id: draft.id }),
-        // An unchanged starting role keeps its stored name, so it stays translated.
-        name: before && wanted === roleName(before) ? before.name : wanted,
-        abilities: draft.full ? [] : abilities,
-        confirmed: beyond.length > 0,
-      },
-      {
-        onSuccess: () => {
-          toast.add({ title: t("permissions.roleSaved", { role: wanted }) });
-          onClose();
+  // The server asks for a yes only to what this change adds, so the warning shows the same.
+  const beyondBefore = (chosen: Ability[]) =>
+    beyondPrivacyTable(chosen).filter((a) => !before?.abilities.includes(a));
+  const form = useSchoolForm({
+    values: { name: draft.name, abilities: draft.abilities },
+    schema: StaffRole.pick({ name: true, abilities: true }),
+    toInput: (typed) => typed,
+    check: ({ name }) => {
+      const wanted = name.trim().toLowerCase();
+      const taken = roles.some(
+        (r) => r.id !== draft.id && [r.name, roleName(r)].some((n) => n.toLowerCase() === wanted),
+      );
+      if (wanted && !taken) return {};
+      return { name: t(wanted ? "permissions.nameTaken" : "permissions.nameNeeded") };
+    },
+    onSubmit: ({ name: wanted, abilities }) =>
+      save.mutateAsync(
+        {
+          ...(draft.id !== undefined && { id: draft.id }),
+          // An unchanged starting role keeps its stored name, so it stays translated.
+          name: before && wanted === roleName(before) ? before.name : wanted,
+          abilities: draft.full ? [] : abilities,
+          confirmed: beyondBefore(abilities).length > 0,
         },
-      },
-    );
-  };
+        {
+          onSuccess: () => {
+            toast.add({ title: t("permissions.roleSaved", { role: wanted }), type: "success" });
+            onClose();
+          },
+        },
+      ),
+  });
+  const { abilities } = form.values;
+  const beyond = beyondBefore(abilities);
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-xl">
-        <form
-          noValidate
-          className="flex flex-col gap-5"
-          onSubmit={(e) => {
-            e.preventDefault();
-            submit();
-          }}
-        >
+        <Form of={form} className="flex flex-col gap-5">
           <DialogHeader>
             <DialogTitle>{title}</DialogTitle>
             <DialogDescription>
@@ -194,22 +191,7 @@ function RoleDialog({
                 : t("permissions.newRoleHelp")}
             </DialogDescription>
           </DialogHeader>
-          <Field data-invalid={!!nameError || undefined}>
-            <FieldLabel htmlFor="role-name">{t("permissions.roleName")}</FieldLabel>
-            <Input
-              id="role-name"
-              dir="auto"
-              maxLength={60}
-              value={name}
-              aria-invalid={!!nameError || undefined}
-              aria-describedby={nameError ? "role-name-error" : undefined}
-              onChange={(e) => {
-                setName(e.target.value);
-                setNameError(undefined);
-              }}
-            />
-            <FieldError id="role-name-error">{nameError}</FieldError>
-          </Field>
+          <form.Text name="name" label={t("permissions.roleName")} inputProps={{ dir: "auto" }} />
           {draft.full ? (
             <p className="text-muted-foreground">{t("permissions.fullFixed")}</p>
           ) : (
@@ -226,7 +208,8 @@ function RoleDialog({
                         className="mt-0.5 size-4 shrink-0 accent-primary"
                         checked={abilities.includes(a)}
                         onChange={(e) =>
-                          setAbilities(
+                          form.set(
+                            "abilities",
                             e.target.checked
                               ? withNeeded([...abilities, a])
                               : withoutAbility(abilities, a),
@@ -262,11 +245,11 @@ function RoleDialog({
             )}
           </div>
           {(save.isError || remove.isError) && <ErrorText>{t("permissions.saveFailed")}</ErrorText>}
-          {before && !before.full && holders > 0 && (
+          {before && !before.full && inUse && (
             <FieldDescription>{t("permissions.deleteHeld")}</FieldDescription>
           )}
           <DialogFooter>
-            {before && !before.full && holders === 0 && (
+            {before && !before.full && !inUse && (
               <Button
                 type="button"
                 variant="destructive"
@@ -296,7 +279,7 @@ function RoleDialog({
               {t(beyond.length > 0 ? "permissions.saveBeyond" : "permissions.saveRole")}
             </Button>
           </DialogFooter>
-        </form>
+        </Form>
       </DialogContent>
     </Dialog>
   );

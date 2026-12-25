@@ -1,0 +1,59 @@
+---
+import { nav, site } from "@/data/site";
+
+const groups = [
+  { title: "For schools", links: nav },
+  {
+    title: "About school-os",
+    links: [
+      { label: "About", href: "/about/" },
+      { label: "Privacy", href: "/privacy/" },
+      { label: "What's new", href: "/changes/" },
+      { label: "Support the project", href: "/support/" },
+    ],
+  },
+  {
+    title: "Open source",
+    links: [
+      { label: "How it’s built", href: "/how-its-built/" },
+      { label: "Source code", href: site.repoUrl },
+      { label: "Discussions", href: site.discussionsUrl },
+    ],
+  },
+];
+---
+
+<footer class="@container border-t">
+  <div
+    class="mx-auto flex max-w-6xl flex-col gap-10 px-5 py-12 text-sm text-muted-foreground sm:px-8 @min-[64rem]:flex-row @min-[64rem]:justify-between"
+  >
+    <p class="max-w-prose text-pretty @min-[64rem]:max-w-xs">
+      school-os is free and open source under the <a
+        href={site.licenseUrl}
+        class="underline underline-offset-4 hover:text-foreground">AGPL-3.0 licence</a
+      >. It is in alpha, and every screen on this site shows a made-up school.
+    </p>
+    <nav aria-label="Footer" class="grid gap-6 @min-[20rem]:grid-cols-2 @min-[40rem]:grid-cols-3 @min-[64rem]:gap-14">
+      {
+        groups.map(({ title, links }) => (
+          <div>
+            <h2 class="mb-2 text-base text-foreground">{title}</h2>
+            <ul>
+              {links.map((item) => (
+                <li>
+                  <a
+                    href={item.href}
+                    aria-current={Astro.url.pathname === item.href ? "page" : undefined}
+                    class="inline-flex min-h-11 items-center font-medium underline-offset-4 hover:text-foreground hover:underline aria-[current=page]:underline"
+                  >
+                    {item.label}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))
+      }
+    </nav>
+  </div>
+</footer>

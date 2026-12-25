@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Viewer (prototype)</title>
+<style>body{margin:0;background:#666}canvas,img,video{display:block;width:100%;height:auto}</style>
+<main></main>
+<script type="module">
+// Minimal viewer: pdf.js for documents, <img>/<video> for the rest. Sets window.painted (ms since
+// navigation) once page 1, the picture or the poster is on screen. No text layer: see the README risks.
+const q = new URLSearchParams(location.search);
+const file = q.get("f"), main = document.querySelector("main");
+const done = () => requestAnimationFrame(() => requestAnimationFrame(() => (window.painted = performance.now())));
+const fail = (e) => (window.failed = String(e));
+addEventListener("unhandledrejection", (e) => fail(e.reason));
+if (file.endsWith(".pdf")) {
+  const base = "/pdfjs/";
+  const pdfjs = await import(base + "legacy/build/pdf.min.mjs");
+  pdfjs.GlobalWorkerOptions.workerSrc = base + "legacy/build/pdf.worker.min.mjs";
+  const doc = await pdfjs.getDocument({
+    url: file, disableAutoFetch: true, disableStream: true, rangeChunkSize: 65536,
+    cMapUrl: base + "cmaps/", cMapPacked: true, standardFontDataUrl: base + "standard_fonts/", wasmUrl: base + "wasm/",
+  }).promise;
+  const page = await doc.getPage(1);
+  const scale = (innerWidth * devicePixelRatio) / page.getViewport({ scale: 1 }).width;
+  const viewport = page.getViewport({ scale });
+  const canvas = document.createElement("canvas");
+  canvas.width = viewport.width; canvas.height = viewport.height;
+  canvas.setAttribute("role", "img"); canvas.setAttribute("aria-label", `Page 1 of ${doc.numPages}`);
+  main.append(canvas);
+  await page.render({ canvas, viewport }).promise;
+  done();
+} else if (file.endsWith(".mp4")) {
+  const video = Object.assign(document.createElement("video"), { controls: true, playsInline: true, muted: true, preload: "none" });
+  const poster = new Image();
+  poster.src = q.get("poster") ?? "";
+  if (q.get("poster")) { await poster.decode(); video.poster = poster.src; video.width = poster.width; video.height = poster.height; }
+  else { video.preload = "auto"; video.addEventListener("loadeddata", done); }
+  video.addEventListener("error", () => fail(video.error?.message));
+  video.src = file;
+  main.append(video);
+  if (q.get("poster")) done();
+} else {
+  const img = new Image(); img.alt = "Shared picture"; img.src = file;
+  main.append(img); await img.decode(); done();
+}
+</script>
+</html>

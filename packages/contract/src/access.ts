@@ -19,7 +19,8 @@ export type ViewerFacts = {
   /** Classes they cover today as a substitute. */
   covers: ReadonlySet<SectionId>;
   /** Their guardianships, whether or not they hold the parent role. */
-  children: readonly { studentId: PersonId; seesGrades: boolean }[];
+  /** `left`: that child has left the school; access stays, news stops (issue 925). */
+  children: readonly { studentId: PersonId; seesGrades: boolean; left?: true }[];
 };
 
 /** Staff who are also parents never use staff powers on their own child's record (issue 119). */
@@ -29,21 +30,32 @@ export const isOwnChild = ({ person, children }: ViewerFacts, studentId: PersonI
 const isSelf = ({ person }: ViewerFacts, studentId: PersonId) =>
   hasRole(person, "student") && person.id === studentId;
 
-/**
- * Can this viewer see this student's classes and attendance? The student, their guardians,
- * Principal and Office, and a teacher of a class the student is enrolled in today. Billing can't.
- */
+/** Students visible directly, or through a current enrolment. A school-wide
+ * grant covers every section. Covering a class does not grant student pages. */
+export function studentScope(v: ViewerFacts) {
+  const { person, children, teaches } = v;
+  return {
+    students: [
+      ...(hasRole(person, "student") ? [person.id] : []),
+      ...(hasRole(person, "parent") ? children.map((child) => child.studentId) : []),
+    ],
+    sections: holds(person, "viewStudents")
+      ? null
+      : [...sectionsHeld(person, "viewStudents"), ...(hasRole(person, "teacher") ? teaches : [])],
+  };
+}
+
+/** Can this viewer see this student's classes and attendance? */
 export function canSeeStudent(
   v: ViewerFacts,
   studentId: PersonId,
   enrolledToday: readonly SectionId[],
 ) {
-  // A teacher-parent sees their own child as a parent, never through the teacher rule.
-  if (isSelf(v, studentId) || isOwnChild(v, studentId) || holds(v.person, "viewStudents"))
-    return true;
-  return enrolledToday.some(
-    (id) =>
-      holds(v.person, "viewStudents", id) || (hasRole(v.person, "teacher") && v.teaches.has(id)),
+  const { students, sections } = studentScope(v);
+  return (
+    sections === null ||
+    students.includes(studentId) ||
+    enrolledToday.some((id) => sections.includes(id))
   );
 }
 
@@ -87,6 +99,8 @@ export type Reach<S> = {
   everything: boolean;
   /** The students are the person's children, so class dates name the child. */
   forChildren: boolean;
+  /** A family with no student still at the school: school-wide news stops too (issue 925). */
+  familyGone?: boolean;
 };
 
 /**
@@ -103,7 +117,7 @@ export const reachOf = <S>(
   students,
   sectionIds: new Set([
     ...v.teaches,
-    ...sectionsHeld(v.person, "viewWork"),
+    ...sectionsHeld(v.person, "viewAssignments"),
     ...studentClassesToday,
   ]),
   everything: holds(v.person, "readNotices") && !asked,
@@ -116,9 +130,14 @@ export const audienceIncludes = (
   {
     students,
     sectionIds,
-  }: Pick<Reach<{ gradeLevel?: number | null | undefined }>, "students" | "sectionIds">,
+    familyGone,
+  }: Pick<
+    Reach<{ gradeLevel?: number | null | undefined }>,
+    "students" | "sectionIds" | "familyGone"
+  >,
 ) =>
-  a.scope === "school" ||
-  (a.scope === "grade"
-    ? students.some((s) => s.gradeLevel === a.gradeLevel)
-    : sectionIds.has(a.sectionId));
+  a.scope === "school"
+    ? !familyGone
+    : a.scope === "grade"
+      ? students.some((s) => s.gradeLevel === a.gradeLevel)
+      : sectionIds.has(a.sectionId);

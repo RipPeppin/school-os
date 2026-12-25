@@ -31,7 +31,10 @@ export function Page({
   );
 }
 
-/** The page's single h1, with an optional description and actions (primary action last). */
+/**
+ * The page's single h1, with an optional description and actions (primary action last). On a phone
+ * the filled action sits just above the bottom menu (globals.css, `data-page-actions`).
+ */
 export function PageHeader({
   title,
   description,
@@ -49,10 +52,16 @@ export function PageHeader({
       className={cn("flex flex-wrap items-end justify-between gap-4", className)}
     >
       <div className="flex min-w-0 flex-col gap-1">
-        <h1 className="font-heading text-2xl font-semibold tracking-tight text-balance">{title}</h1>
+        <h1 className="font-heading text-2xl font-bold sm:text-[1.6875rem] text-balance">
+          {title}
+        </h1>
         {description && <p className="max-w-prose text-muted-foreground">{description}</p>}
       </div>
-      {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
+      {actions && (
+        <div data-page-actions className="flex flex-wrap gap-2 large-text:min-w-0">
+          {actions}
+        </div>
+      )}
     </header>
   );
 }
@@ -64,10 +73,13 @@ export function PageSection({
   actions,
   children,
   className,
+  mainAction,
 }: {
   title: React.ReactNode;
   description?: React.ReactNode;
   actions?: React.ReactNode;
+  /** This section is the page (a class tab), so its filled action docks like a page header's. */
+  mainAction?: boolean;
   children: React.ReactNode;
   className?: string;
 }) {
@@ -80,12 +92,19 @@ export function PageSection({
     >
       <div className="flex flex-wrap items-end justify-between gap-2">
         <div className="flex min-w-0 flex-col gap-1">
-          <h2 id={id} className="font-heading text-lg font-semibold">
+          <h2 id={id} className="font-heading text-lg font-bold">
             {title}
           </h2>
           {description && <p className="text-sm text-muted-foreground">{description}</p>}
         </div>
-        {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
+        {actions && (
+          <div
+            data-page-actions={mainAction || undefined}
+            className="flex flex-wrap gap-2 large-text:min-w-0"
+          >
+            {actions}
+          </div>
+        )}
       </div>
       {children}
     </section>

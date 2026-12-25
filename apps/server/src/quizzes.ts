@@ -4,6 +4,7 @@
 // scores belong to the gradebook: they change through gradebook.ts, in the attempt's transaction.
 import { ORPCError } from "@orpc/server";
 import {
+  countedAttempt,
   dueAtFor,
   inQuizOrder,
   isScheduled,
@@ -20,20 +21,33 @@ import {
   quizStats,
   shownQuestions,
 } from "@school-os/contract";
-import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, getTableColumns, inArray, isNull, sql } from "drizzle-orm";
 import { authed, can } from "./access.ts";
 import { dueDatesOf } from "./assignments.ts";
 import * as audit from "./audit.ts";
 import { now, schoolNow } from "./clock.ts";
 import { studentsOn } from "./core.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
-import { lineItemFor, recordQuizScore, resultOf, setLineItemPoints } from "./gradebook.ts";
+import {
+  type Grader,
+  graderOf,
+  lineItemFor,
+  lockWork,
+  lockWorkToChange,
+  guardClosed,
+  savesGrading,
+  recordQuizScore,
+  refuseAfterLeaving,
+  resultOf,
+  setLineItemPoints,
+} from "./gradebook.ts";
+import { contentsVersion, NONE, refuseStaleList } from "./versions.ts";
 
 const os = authed;
 type LineItemRow = typeof t.lineItem.$inferSelect;
 type AttemptRow = typeof t.quizAttempt.$inferSelect;
 type HandedIn = AttemptRow & { submittedAt: string };
-const handedIn = (a: AttemptRow): a is HandedIn => a.submittedAt !== null;
+const handedIn = <A extends AttemptRow>(a: A): a is A & HandedIn => a.submittedAt !== null;
 
 /** A quiz assignment, or NOT_FOUND for any other work. */
 async function quizWork(db: SchoolDb, id: string) {
@@ -49,11 +63,19 @@ async function quizOf(db: SchoolDb, lineItemId: string): Promise<Quiz | null> {
   return { assignmentId, ...quiz };
 }
 
-/** One student's attempts at a quiz in their order, the started one last. */
+/** What the builder saves, as stored, is its version (issue 983). Attempts aren't part of it. */
+const versionOfQuiz = ({ assignmentId: _id, ...saved }: Quiz) => contentsVersion(saved);
+
+/**
+ * One student's attempts at a quiz in their order, the started one last. Each carries the work's
+ * posted flag from the same statement: read apart, a teacher who holds the work and changes a score
+ * in between would have the new score shown as posted.
+ */
 const attemptsOf = (db: SchoolDb, lineItemId: string, studentId: PersonId) =>
   db
-    .select()
+    .select({ ...getTableColumns(t.quizAttempt), posted: t.lineItem.posted })
     .from(t.quizAttempt)
+    .innerJoin(t.lineItem, eq(t.lineItem.id, t.quizAttempt.lineItemId))
     .where(and(eq(t.quizAttempt.lineItemId, lineItemId), eq(t.quizAttempt.studentId, studentId)))
     .orderBy(asc(t.quizAttempt.place));
 
@@ -130,13 +152,21 @@ async function typedScore(db: SchoolDb, lineItemId: string, studentId: PersonId)
 
 /**
  * Puts the best marked attempt on the student's result through the gradebook, late after the time
- * limit or their own due date (an accommodation's first). Runs in the caller's transaction.
+ * limit or their own due date (an accommodation's first). The time is that attempt's too: a worse one
+ * later doesn't make it late. Runs in the caller's transaction, after lockTaker. `grader` marked it, or
+ * is null when the student handed it in; `complete` is whether that gave the attempt its score.
  */
-async function scoreResult(tx: SchoolDb, row: LineItemRow, studentId: PersonId) {
+async function scoreResult(
+  tx: SchoolDb,
+  found: LineItemRow,
+  studentId: PersonId,
+  grader: Grader | null,
+  complete = false,
+) {
+  const row = await lockWork(tx, found.id, grader);
   const attempts = (await attemptsOf(tx, row.id, studentId)).filter(handedIn);
-  const last = attempts.at(-1);
-  if (!last) return null;
-  const scores = attempts.flatMap((a) => (a.score === null ? [] : [a.score]));
+  const counts = countedAttempt(attempts);
+  if (!counts) return null;
   const quiz = await quizOf(tx, row.id);
   const own = ownDueDates(await dueDatesOf(tx, row.id, studentId), quiz ? [quiz] : []);
   const placed = await placedScore(tx, row.id, studentId);
@@ -144,10 +174,13 @@ async function scoreResult(tx: SchoolDb, row: LineItemRow, studentId: PersonId) 
     schoolId: row.schoolId,
     lineItemId: row.id,
     studentId,
-    submittedAt: last.submittedAt,
-    score: scores.length > 0 ? Math.max(...scores) : null,
-    late: last.late || last.submittedAt > dueAtFor(row, studentId, own),
+    submittedAt: counts.submittedAt,
+    score: counts.score,
+    late: counts.late || counts.submittedAt > dueAtFor(row, studentId, own),
     placed,
+    gradingPeriodId: row.gradingPeriodId,
+    grader,
+    complete,
   });
   if (done && done.placed !== null && done.placed !== placed)
     await tx
@@ -164,33 +197,44 @@ export const quizzes = {
   get: os.quizzes.get.handler(async ({ context, input }) => {
     const row = await quizWork(context.db, input.assignmentId);
     await can.readWork(context, row.sectionId);
-    return quizOf(context.db, row.id);
+    const quiz = await quizOf(context.db, row.id);
+    // Only for those who may save over it.
+    if (!quiz || !(await savesGrading(context, row))) return quiz;
+    return { ...quiz, version: versionOfQuiz(quiz) };
   }),
 
   save: os.quizzes.save.handler(async ({ context, input }) => {
     const { db, schoolId, today } = context;
     const found = await quizWork(db, input.assignmentId);
     await can.gradeWork(context, found.sectionId);
-    const register = new Set((await studentsOn(db, found.sectionId, today)).map((p) => p.id));
+    // Those with an accommodation already keep it after leaving the class or school (issue 947).
+    const register = new Set([
+      ...(await studentsOn(db, found.sectionId, today)).map((p) => p.id),
+      ...((await quizOf(db, found.id))?.accommodations.map((a) => a.studentId) ?? []),
+    ]);
     if (input.accommodations.some((a) => !register.has(a.studentId)))
       throw new ORPCError("BAD_REQUEST", {
         message: "Accommodations are only for students in this class.",
       });
-    const { assignmentId: _a, ...fields } = input;
+    const { assignmentId: _a, version, ...fields } = input;
+    const grader = graderOf(context);
     return db.transaction(async (tx) => {
       // Saves of one quiz take turns.
-      const [row] = await tx
-        .select()
-        .from(t.lineItem)
-        .where(eq(t.lineItem.id, found.id))
-        .for("update");
-      if (!row) throw new ORPCError("NOT_FOUND");
-      await setLineItemPoints(tx, today, row, quizPoints(input.questions));
+      const row = await lockWorkToChange(tx, found.id);
+      // Before the comparison: who may not change a closed quarter is told that, and no version.
+      await guardClosed(tx, grader, row.sectionId, row.gradingPeriodId);
+      const mine = contentsVersion(fields);
+      if (version !== undefined) {
+        const stored = await quizOf(tx, row.id);
+        const held = stored ? versionOfQuiz(stored) : NONE;
+        refuseStaleList({ version: held, contents: held }, mine, version);
+      }
+      await setLineItemPoints(tx, grader, row, quizPoints(input.questions));
       await tx
         .insert(t.quiz)
         .values({ lineItemId: row.id, schoolId, ...fields })
         .onConflictDoUpdate({ target: t.quiz.lineItemId, set: fields });
-      return { assignmentId: row.id, ...fields };
+      return { assignmentId: row.id, ...fields, version: mine };
     });
   }),
 
@@ -203,7 +247,6 @@ export const quizzes = {
     // Work scheduled for a later day stays hidden from students and parents (issue 198).
     if (!view.seesHeld && isScheduled(row, context.today)) throw new ORPCError("NOT_FOUND");
     const quiz = await quizOf(db, row.id);
-    const shown = view.seesHeld || row.posted;
     // seesHeld is the class's staff: only they see when a student left the tab.
     const staff = view.seesHeld;
     const attempts = await attemptsOf(db, row.id, studentId);
@@ -217,7 +260,9 @@ export const quizzes = {
       dueAt: own.dueAt,
       oneAtATime: quiz?.oneAtATime ?? false,
       needsCode: Boolean(quiz?.accessCode),
-      attempts: attempts.filter(handedIn).map((a) => attemptView(a, shown, staff)),
+      attempts: attempts
+        .filter(handedIn)
+        .map((a) => attemptView(a, view.seesHeld || a.posted, staff)),
       typedScore: staff ? await typedScore(db, row.id, studentId) : null,
       open: open ? openView(open) : null,
     };
@@ -296,8 +341,10 @@ export const quizzes = {
         .where(eq(t.quizAttempt.id, open.id))
         .returning();
       if (!done || !handedIn(done)) throw new ORPCError("INTERNAL_SERVER_ERROR");
-      await scoreResult(tx, row, viewer.id);
-      return attemptView(done, row.posted, false);
+      await scoreResult(tx, row, viewer.id, null);
+      // Read after the score: a hold saved since the request began hides it.
+      const { posted } = await lineItemFor(tx, row.id);
+      return attemptView(done, posted, false);
     });
   }),
 
@@ -321,6 +368,8 @@ export const quizzes = {
     const { db, schoolId, viewer } = context;
     const row = await quizWork(db, input.assignmentId);
     await can.gradeWork(context, row.sectionId, input.studentId);
+    await refuseAfterLeaving(db, { lineItemId: row.id, studentId: input.studentId });
+    const grader = graderOf(context);
     return audit.change(db, async (tx) => {
       await lockTaker(tx, row.id, input.studentId);
       const attempt = (await attemptsOf(tx, row.id, input.studentId))
@@ -348,15 +397,18 @@ export const quizzes = {
         .where(eq(t.quizAttempt.id, attempt.id))
         .returning();
       if (!done || !handedIn(done)) throw new ORPCError("INTERNAL_SERVER_ERROR");
-      const scored = await scoreResult(tx, row, input.studentId);
+      const scored = await scoreResult(tx, row, input.studentId, grader, done.score !== null);
       // The score a mark puts in the gradebook is a teacher's grade change (ADR 0007).
       const before = scored?.before ?? null;
       const after = scored?.after;
       const statusChanged = after !== undefined && (before?.status ?? null) !== after.status;
+      const [wasIn, isIn] = [before?.submittedAt ?? null, after?.submittedAt ?? null];
+      const timeChanged = isIn !== null && wasIn !== isIn;
       return {
-        result: attemptView(done, true, true),
+        result: { ...attemptView(done, true, true), result: after ?? null },
         audit:
-          after !== undefined && (statusChanged || (before?.score ?? null) !== after.score)
+          after !== undefined &&
+          (statusChanged || timeChanged || (before?.score ?? null) !== after.score)
             ? {
                 schoolId,
                 actorId: viewer.id,
@@ -368,6 +420,7 @@ export const quizzes = {
                 ...(statusChanged && {
                   status: { before: before?.status ?? null, after: after.status },
                 }),
+                ...(timeChanged && { submittedAt: { before: wasIn, after: isIn } }),
               }
             : null,
       };

@@ -6,15 +6,18 @@ export const manifest = {
   id: "projects",
   name: "Projects",
   roles: ["teacher", "admin"],
-  pages: [{ path: "/projects", title: "Projects" }],
+  pages: [{ path: "/projects" }],
   nav: [
     {
       to: "/projects",
       labelKey: "nav.projects",
+      hintKey: "navHint.projects",
       icon: eventKindIcon.project,
       helpSlug: "projects",
     },
   ],
+  commands: [],
+  records: { project: "palette.projects" },
   permissions: ["projects.read", "projects.write"],
   events: { sends: [], receives: [] },
 } as const satisfies ModuleManifest;

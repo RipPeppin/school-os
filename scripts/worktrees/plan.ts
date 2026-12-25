@@ -40,6 +40,12 @@ export function latestPrs(prs: PullRequest[]): Map<string, PullRequest> {
   return byBranch;
 }
 
+/** Whether these `git status --porcelain` lines say only that every tracked file is deleted. */
+export const isEmptied = (changes: string[], tracked: number) =>
+  changes.length > 0 &&
+  changes.length === tracked &&
+  changes.every((line) => line.startsWith(" D "));
+
 /** Why a branch's commits are or aren't safely merged. */
 function merged(tip: string, pr: PullRequest | undefined): Verdict {
   if (!pr) return { kind: "keep", reason: "no pull request" };
@@ -70,4 +76,15 @@ export function branchVerdicts(
   return branches
     .filter((b) => b.gone && !used.has(b.name))
     .map((branch) => ({ branch, verdict: merged(branch.tip, prs.get(branch.name)) }));
+}
+
+/**
+ * `pnpm dev` databases whose worktree is gone: removed by T3, git or by hand rather than by prune.
+ * `kept` holds the dev database name of every worktree that still exists.
+ */
+export function orphanDevDatabases(databases: Iterable<string>, kept: ReadonlySet<string>) {
+  return [...databases].filter((name) => {
+    const base = /^(school_os_dev_[0-9a-f]{8})(?:_control)?$/.exec(name)?.[1];
+    return base !== undefined && !kept.has(base);
+  });
 }

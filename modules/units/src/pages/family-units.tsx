@@ -1,7 +1,6 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import { hasRole, type Section } from "@school-os/contract";
 import { BookOpenIcon } from "lucide-react";
-import { useId } from "react";
 import { useTranslation } from "react-i18next";
 import {
   Empty,
@@ -17,6 +16,7 @@ import { ChildSwitcher } from "@school-os/module-home";
 
 import { useMe, useStudentSections, useUnits } from "../hooks.ts";
 import { SyllabusView } from "./syllabus.tsx";
+import { useSourceTarget } from "@school-os/ui/lib/source-target";
 import { UnitView } from "./unit-view.tsx";
 
 /** Units for a student, or a parent's child (?student=), one class at a time (?class=). */
@@ -31,7 +31,15 @@ export function FamilyUnitsPage({
   const me = useMe();
   const navigate = useNavigate();
   const student = me.students.find((s) => s.id === wanted) ?? me.students[0];
-  if (!student) return null;
+  if (!student)
+    return (
+      <div className="flex flex-col gap-8">
+        <PageHeader title={t("units.titleSelf")} />
+        <p className="text-muted-foreground">
+          {hasRole(me.person, "parent") ? t("home.parent.noChildren") : t("units.notAllowed")}
+        </p>
+      </div>
+    );
   const isParent = !hasRole(me.person, "student");
   return (
     <div className="flex flex-col gap-8">
@@ -45,12 +53,25 @@ export function FamilyUnitsPage({
         value={student.id}
         onChange={(id) => void navigate({ to: "/units", search: { student: id } })}
       />
-      <Classes
-        key={student.id}
-        studentId={student.id}
-        selected={classId}
-        childId={isParent ? student.id : undefined}
-      />
+      {student.left ? (
+        <p className="text-muted-foreground">
+          {isParent ? t("units.leftChild", { name: firstName(student) }) : t("units.leftSelf")}{" "}
+          <Link
+            to="/grades"
+            search={{ student: isParent ? student.id : undefined }}
+            className="underline underline-offset-4"
+          >
+            {t("units.seeGrades")}
+          </Link>
+        </p>
+      ) : (
+        <Classes
+          key={student.id}
+          studentId={student.id}
+          selected={classId}
+          childId={isParent ? student.id : undefined}
+        />
+      )}
     </div>
   );
 }
@@ -97,11 +118,11 @@ function Classes({
 function ClassUnits({ section, childId }: { section: Section; childId: string | undefined }) {
   const { t } = useTranslation();
   const units = useUnits(section.id);
-  const syllabusId = useId();
+  const target = useSourceTarget();
   return (
     <PageSection title={section.courseName}>
-      <section aria-labelledby={syllabusId} className="flex flex-col gap-2">
-        <h3 id={syllabusId} className="font-heading text-lg font-semibold">
+      <section aria-labelledby="syllabus" className="flex flex-col gap-2">
+        <h3 {...target("syllabus")} className="font-heading text-lg font-bold">
           {t("units.syllabus.title")}
         </h3>
         <SyllabusView sectionId={section.id} />

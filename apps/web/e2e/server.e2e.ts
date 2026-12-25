@@ -72,7 +72,9 @@ test("attendance is saved and comes back after a reload", async ({ page }) => {
   const mark = (await absent.getAttribute("aria-pressed")) === "true" ? "Late" : "Absent";
   await row.getByRole("button", { name: mark }).click();
   await page.getByRole("button", { name: /^Save/ }).click();
-  await expect(page.getByText("Attendance saved")).toBeVisible();
+  await expect(
+    page.getByRole("region", { name: "Notifications" }).getByText("Attendance saved"),
+  ).toBeVisible();
 
   await page.reload();
   await expect(page.getByText(/Already taken today/)).toBeVisible();
@@ -110,7 +112,9 @@ test("a message is sent and comes back after a reload", async ({ page }) => {
   await compose.getByLabel("Subject").fill("Signed form");
   await compose.getByLabel("Message").fill(body);
   await compose.getByRole("button", { name: "Send" }).click();
-  await expect(page.getByText("Sent to 1 family")).toBeVisible();
+  await expect(
+    page.getByRole("region", { name: "Notifications" }).getByText("Sent in 1 conversation"),
+  ).toBeVisible();
   await expect(page).toHaveURL(/[?&]c=/);
 
   await page.reload();
@@ -222,10 +226,10 @@ test("the principal makes a role, gives it for one class, and that person sees o
   await editor.getByLabel("Role name").fill("Class helper");
   // Changing grades needs the work and the class list, so those tick themselves.
   await editor.getByLabel("Set work and change grades").check();
-  await expect(editor.getByLabel("See assignments and grades")).toBeChecked();
+  await expect(editor.getByLabel("See students' work and grades")).toBeChecked();
   await expect(editor.getByLabel("See class lists and student records")).toBeChecked();
   await expect(editor.getByText("This goes past the usual privacy limits")).toBeVisible();
-  await editor.getByLabel("See assignments and grades").uncheck();
+  await editor.getByLabel("See students' work and grades").uncheck();
   await expect(editor.getByLabel("Set work and change grades")).not.toBeChecked();
   await expect(editor.getByText("This goes past the usual privacy limits")).toHaveCount(0);
   await editor.getByLabel("Take attendance").check();
@@ -263,4 +267,94 @@ test("the principal makes a role, gives it for one class, and that person sees o
   await page.getByRole("button", { name: "Edit Class helper" }).click();
   await page.getByRole("button", { name: "Delete role" }).click();
   await expect(page.getByRole("button", { name: "Edit Class helper" })).toHaveCount(0);
+});
+
+test("a role given to all teachers shows why each has it, and goes with the group (issue 382)", async ({
+  page,
+  browser,
+}) => {
+  await signIn(page, "staff-principal");
+  await page.goto("/permissions");
+  await page.getByRole("button", { name: "New group" }).click();
+  const dialog = page.getByRole("dialog", { name: "New group" });
+  await dialog.getByLabel("Group name").fill("Notice readers");
+  await dialog.getByLabel("All teachers").check();
+  await dialog.getByRole("checkbox", { name: "Billing" }).check();
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await expect(dialog).toHaveCount(0);
+
+  await page.reload();
+  await page.getByText("What Sara Mansour can do").click();
+  await expect(
+    page
+      .getByRole("group")
+      .filter({ hasText: "What Sara Mansour can do" })
+      .getByText("Billing: the whole school (from the group Notice readers)"),
+  ).toBeVisible();
+
+  // The teacher keeps their own home and messages next to the extra role.
+  const teacher = await personPage(browser, TEACHER);
+  await teacher.page.goto("/");
+  await expect(teacher.page.getByRole("link", { name: "Messages" }).first()).toBeVisible();
+  expect(teacher.problems).toEqual([]);
+  await teacher.page.close();
+
+  await page.getByRole("button", { name: "Edit Notice readers" }).click();
+  await page.getByRole("button", { name: "Delete group" }).click();
+  await expect(page.getByText("What Sara Mansour can do")).toHaveCount(0);
+});
+
+test("a teaching assistant takes attendance in their class and gets no grades or other classes (issue 383)", async ({
+  page,
+}) => {
+  await signIn(page, "staff-assistant");
+  await page.goto("/");
+  const main = page.getByRole("main");
+  await expect(main.getByRole("link", { name: "Math 7", exact: true })).toBeVisible();
+  await expect(main.getByText("Billing stays in your current tool for now")).toHaveCount(0);
+  const nav = page.locator('[data-sidebar="sidebar"], [data-slot="sidebar"]').first();
+  await expect(nav.getByRole("link", { name: "Classes" })).toBeVisible();
+  await expect(nav.getByRole("link", { name: "Messages" })).toHaveCount(0);
+
+  // Without grades, the class opens on its people.
+  await main.getByRole("link", { name: "Math 7", exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`/classes/${SECTION}/people`));
+  const tabs = main.getByRole("navigation", { name: /Math 7/ });
+  await expect(tabs.getByRole("link", { name: "Attendance" })).toBeVisible();
+  await expect(tabs.getByRole("link", { name: "Gradebook" })).toHaveCount(0);
+
+  await tabs.getByRole("link", { name: "Attendance" }).click();
+  const row = page.getByRole("group", { name: STUDENT_NAME });
+  const absent = row.getByRole("button", { name: "Absent" });
+  const mark = (await absent.getAttribute("aria-pressed")) === "true" ? "Late" : "Absent";
+  await row.getByRole("button", { name: mark }).click();
+  await page.getByRole("button", { name: /^Save/ }).click();
+  await expect(
+    page.getByRole("region", { name: "Notifications" }).getByText("Attendance saved"),
+  ).toBeVisible();
+
+  await page.goto(`/classes/${SECTION}/assignments`);
+  await expect(main.getByText(/turned in/i).first()).toBeVisible();
+  await expect(main.getByRole("button")).toHaveCount(0);
+  for (const path of ["grades", "assignments/" + ASSIGNMENT]) {
+    await page.goto(`/classes/${SECTION}/${path}`);
+    await expect(main.getByText("Your role doesn't include this part of the class.")).toBeVisible();
+  }
+  // Opening another class asks for its roster, which the server refuses.
+  allowed.push(/Failed to load resource: the server responded with a status of 403/);
+  await page.goto("/classes/section-37/attendance");
+  await expect(main.getByRole("heading", { name: "Class not found" })).toBeVisible();
+});
+
+// A notice email links to one conversation (issue 790). Signing in again keeps it.
+test("signing in from a conversation link asks to come back to that conversation", async ({
+  page,
+}) => {
+  allowed.push(SIGNED_OUT_401);
+  await page.goto("/inbox?c=thread-journey&error=INVALID_TOKEN");
+  await page.getByLabel("Email address").fill("nobody@example.test");
+  const sent = page.waitForRequest("**/auth/sign-in/magic-link");
+  await page.getByRole("button", { name: "Email me a sign-in link" }).click();
+  expect((await sent).postDataJSON()).toMatchObject({ callbackURL: "/inbox?c=thread-journey" });
+  await expect(page.getByText("Check your email")).toBeVisible();
 });

@@ -1,0 +1,41 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  // Internal packages: a file under an `exports` wildcard counts only once something imports it.
+  "includeSubpathExports": true,
+  "ignore": [
+    // Throwaway prototypes with their own dependencies, kept for the record (docs/research).
+    "prototypes/**",
+    // Run by path from a hook, not imported.
+    "scripts/guard/main.ts",
+    // Piped into the app container by scripts/smoke.sh, where the S3 client is.
+    "scripts/smoke-storage.mjs",
+    // Loaded by path from scripts/bench-files/run.ts, as every benchmark pipeline is.
+    "scripts/bench-files/baseline.ts",
+  ],
+  "ignoreDependencies": [
+    // Loaded by @tailwindcss/vite from CSS `@import "tailwindcss"`, which knip doesn't follow.
+    "tailwindcss",
+    // A vitest environment name aliased in vitest.config.ts, not a package.
+    "happy-dom-server",
+    // scripts/app-browser.mjs resolves it from apps/web on purpose.
+    "@playwright/test",
+  ],
+  // tailscale is a system program; restic is in the Docker image; drizzle-kit runs inside apps/server, which lists it.
+  "ignoreBinaries": ["tailscale", "restic", "drizzle-kit"],
+  "workspaces": {
+    "apps/demo": {
+      // Stand-ins for Node's modules, named only as aliases in vite.config.ts.
+      "entry": [
+        "src/server/{crypto,node}.ts",
+        "seed/*.ts",
+        "e2e/*.e2e.ts",
+        "src/main.tsx",
+        "src/worker.ts",
+      ],
+    },
+    "apps/help": {
+      // astro.config.mjs names its stylesheets as customCss strings, which knip does not follow.
+      "ignoreDependencies": ["@school-os/ui"],
+    },
+  },
+}

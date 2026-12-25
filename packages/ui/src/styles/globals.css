@@ -1,17 +1,24 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
-@import "@fontsource-variable/geist";
-@import "@fontsource-variable/noto-sans-arabic";
+@import "./fonts.css";
 @import "./tokens.css";
 @import "./typeset.css";
 
 @custom-variant dark (&:where(.dark, .dark *)); /* design-system-allow: defines the dark variant itself */
+/* Set on <html> by lib/large-text.ts. Anything only large text needs goes here. */
+@custom-variant large-text (&:where([data-large-text] *));
 @source "../../../../apps";
 @source "../../../../modules";
 @source "..";
 
 @theme inline {
+  --animate-petal: petal 1s infinite ease-in-out;
+  @keyframes petal {
+    50% {
+      opacity: 0.25;
+    }
+  }
   --animate-skeleton: skeleton 2s -1s infinite linear;
   @keyframes skeleton {
     to {
@@ -32,6 +39,52 @@
   .no-transitions * {
     transition: none !important;
   }
+  /* A print-only report (data-print-report, a child of <body>) prints alone: the app and any
+     open sheet stay off the paper, and the text prints dark on white even in the dark theme. */
+  @media print {
+    /* An open sheet locks scrolling, which would cut the report to one page. */
+    :root:has(body > [data-print-report]),
+    body:has(> [data-print-report]) {
+      overflow: visible !important;
+      block-size: auto !important;
+      color-scheme: light !important; /* beats the dark theme rule in tokens.css, which is outside any layer */
+      background: Canvas;
+    }
+    body:has(> [data-print-report]) > :not([data-print-report]) {
+      display: none !important;
+    }
+    [data-print-report] {
+      /* Set here too: the report inherits body's colour, which the dark theme makes near-white. */
+      color: CanvasText;
+      --foreground: CanvasText;
+      --muted-foreground: CanvasText;
+      --color-foreground: CanvasText;
+      --color-muted-foreground: CanvasText;
+      --color-border: GrayText;
+    }
+    /* A table row stays on one page, and a heading stays with what follows it. */
+    /* Contents print only when the Print button has just refreshed them (print.tsx). */
+    body:not([data-print-verified]) [data-print-content],
+    body[data-print-verified] [data-print-unverified] {
+      display: none !important;
+    }
+    [data-print-report] tr {
+      break-inside: avoid;
+    }
+    [data-print-report] :is(h2, h3) {
+      break-after: avoid;
+    }
+  }
+}
+
+/* Paper gets the page alone: no menu, top bar or footer (the weekly memo's Print, issue 481), also
+   for a screen with no print report, printed with Ctrl+P. */
+@media print {
+  [data-slot="sidebar"],
+  [data-slot="sidebar-inset"] > header,
+  [data-slot="sidebar-inset"] > footer {
+    display: none;
+  }
 }
 
 @layer components {
@@ -40,5 +93,162 @@
   }
   .calendar-day-button {
     @apply relative flex size-(--cell-size) text-base sm:text-sm items-center justify-center rounded-lg text-foreground not-in-data-selected:hover:bg-accent disabled:pointer-events-none disabled:opacity-64 [&_svg:not([class*='opacity-'])]:opacity-80 [&_svg:not([class*='size-'])]:size-4.5 sm:[&_svg:not([class*='size-'])]:size-4 [&_svg]:pointer-events-none [&_svg]:shrink-0 in-data-disabled:pointer-events-none in-[.range-middle]:rounded-none in-[.range-end:not(.range-start)]:rounded-s-none in-[.range-start:not(.range-end)]:rounded-e-none in-[.range-middle]:in-data-selected:bg-accent in-data-selected:bg-primary in-[.range-middle]:in-data-selected:text-foreground in-data-disabled:text-muted-foreground/72 in-data-outside:text-muted-foreground in-data-selected:in-data-outside:text-primary-foreground in-data-selected:text-primary-foreground in-data-disabled:line-through outline-none in-[[data-selected]:not(.range-middle)]:transition-[color,background-color,border-radius,box-shadow] focus-visible:z-1 focus-visible:ring-[3px] focus-visible:ring-ring/50;
+  }
+}
+
+/*
+ * Large text (issue 894). Everything here is under `[data-large-text]` (lib/large-text.ts), so a page
+ * at normal size is untouched.
+ */
+@layer utilities {
+  /* Nothing may ask for more width than the screen has. A field's or a fieldset's own width and a
+     grid's `auto` column both do, unless told they may shrink. */
+  [data-large-text] {
+    :where(input, select, textarea) {
+      max-width: 100%;
+    }
+    :where(fieldset, form, .grid > *) {
+      min-width: 0;
+    }
+    /* A name or title someone typed: one long word breaks rather than widen the page. */
+    :where(bdi) {
+      overflow-wrap: break-word;
+    }
+    /* A screen-reader label is absolute, so where its text would have been it can poke past the
+       screen and widen the page, even from inside a clipped line. */
+    :where(.sr-only) {
+      inset-inline-start: 0;
+    }
+  }
+  /* Side padding is in rem, so it doubles with the text and left a field a third of the screen.
+     `--gutter` shrinks from 1rem to 8px as the text reaches 200%. */
+  @media (width < 40rem) {
+    [data-large-text] {
+      --gutter: clamp(8px, 32px - 1rem, 1rem);
+      main > .max-w-6xl,
+      [data-slot="page"],
+      :where(.border).p-4 {
+        padding-inline: var(--gutter);
+      }
+      :where(.border).p-3 {
+        padding-inline: min(0.75rem, var(--gutter));
+      }
+      [data-slot="card"] {
+        --card-spacing: var(--gutter);
+      }
+      /* The top bar's gaps grew too and pushed Help half off the screen. */
+      [data-slot="sidebar-inset"] > header {
+        gap: 0.125rem;
+        padding-inline: 0.5rem;
+      }
+      [data-slot="sidebar-inset"] > header > div {
+        gap: 0.125rem;
+      }
+      /* A pop-up's margins and padding, and its footer that bleeds to its edges. */
+      [data-slot="dialog-content"]:not(.p-0) {
+        max-width: calc(100% - 2 * var(--gutter));
+        padding-inline: var(--gutter);
+      }
+      /* The title stops short of the close button. */
+      [data-slot="dialog-header"] > :first-child {
+        padding-inline-end: 1.75rem;
+      }
+      [data-slot="dialog-content"]:not(.p-0) [data-slot="dialog-footer"] {
+        margin-inline: calc(-1 * var(--gutter));
+        padding-inline: var(--gutter);
+      }
+      :where(input, textarea).px-2\.5 {
+        padding-inline: min(0.625rem, var(--gutter));
+      }
+      /* A date and time that don't fit side by side go on two lines, not out of sight. The width
+         cap makes the break fall between the date and the time. */
+      input[type="datetime-local"] {
+        height: auto;
+        min-height: 2rem;
+        padding-block: 0.25rem;
+      }
+      input[type="datetime-local"]::-webkit-datetime-edit,
+      input[type="datetime-local"]::-webkit-datetime-edit-fields-wrapper {
+        display: flex;
+        flex-wrap: wrap;
+      }
+      input[type="datetime-local"]::-webkit-datetime-edit {
+        max-width: 6.4em;
+      }
+    }
+  }
+}
+
+/*
+ * Phones (issue 840). `--phone-bar` is the bottom menu's measured height (app-shell.tsx); 0 when it is
+ * hidden or on wider screens. A page's one main button docks just above it (`--phone-dock` is its room).
+ */
+@media (width < 48rem) {
+  /* A short window keeps a page's main button in the page: docked, it and the two bars took half. */
+  @media (height >= 30rem) {
+    :root:has([data-dock], [data-page-actions] > [data-variant="default"]:not([data-no-dock])) {
+      --phone-dock: 4.5rem;
+    }
+    [data-dock],
+    [data-page-actions] > [data-variant="default"]:not([data-no-dock]) {
+      position: fixed;
+      inset-inline: 0.75rem;
+      bottom: calc(var(--phone-bar, 0px) + 0.75rem);
+      z-index: 20;
+    }
+    [data-page-actions] > [data-variant="default"]:not([data-no-dock]) {
+      min-height: 3rem;
+      box-shadow: 0 0 0 0.75rem var(--background);
+    }
+    [data-dock] {
+      background: var(--background);
+      border-radius: var(--radius-lg);
+      box-shadow: 0 0 0 0.75rem var(--background);
+    }
+  }
+  html {
+    scroll-padding-bottom: calc(var(--phone-bar, 0px) + var(--phone-dock, 0px));
+  }
+  /* Under a dialog or sheet there is nowhere to go. */
+  body:has([aria-modal="true"], :modal) [data-phone-bar] {
+    display: none;
+  }
+  /* An open Staff Hub conversation has the whole screen (issue 905). Its back arrow brings both bars back. */
+  :root:has([data-staff-hub="conversation"]) {
+    --app-bar: 0px;
+  }
+  body:has([data-staff-hub="conversation"]) :is([data-app-bar], [data-phone-bar]) {
+    display: none;
+  }
+  /* While typing on a touch keyboard the screen needs the room. */
+  @media (pointer: coarse) {
+    body:has(
+        :is(
+          textarea,
+          [contenteditable="true"],
+          input:not(
+            [type="checkbox"],
+            [type="radio"],
+            [type="button"],
+            [type="submit"],
+            [type="range"],
+            [type="file"],
+            [type="color"]
+          )
+        ):focus
+      )
+      [data-phone-bar] {
+      display: none;
+    }
+  }
+  /* A word too long for a phone at large text sizes would widen the page and push the menu off. */
+  h1,
+  h2,
+  h3 {
+    overflow-wrap: anywhere;
+  }
+  /* Set while a press that began without the menu is still on (app-shell.tsx). */
+  [data-phone-bar][data-held] {
+    display: none;
   }
 }

@@ -13,24 +13,21 @@ export function periodOn(periods: School["gradingPeriods"], day: string) {
   );
 }
 
-/**
- * Would this change to a line item break a closed grading period? A closed period's grades are
- * read-only, so its points possible, which scale them, are too (issue 22). Its line items stay in it,
- * so a due date moved to an open period can't unlock the points.
- */
-export function lockedByClosedPeriod(
+/** A grading period is closed once its last day has passed. Who may still change its grades is the school's choice (issue 893). */
+export const periodClosed = (
   periods: readonly { id: string; endsOn: string }[],
+  id: string | undefined,
   today: string,
-  was: Pick<LineItem, "gradingPeriodId" | "pointsPossible">,
-  next: Pick<LineItem, "gradingPeriodId" | "pointsPossible">,
-) {
-  const closed = (id: string) => periods.some((p) => p.id === id && p.endsOn < today);
-  return (
-    (closed(was.gradingPeriodId) && next.gradingPeriodId !== was.gradingPeriodId) ||
-    (next.pointsPossible !== was.pointsPossible &&
-      (closed(was.gradingPeriodId) || closed(next.gradingPeriodId)))
-  );
-}
+) => periods.some((p) => p.id === id && p.endsOn < today);
+
+/**
+ * Where the work itself stands: handed in, waiting for a score, or still to come. To-do lists, "turned in" and "to
+ * grade" counts and the grading screens ask this. Work handed in after its grading period closed keeps its missing
+ * mark until someone the school lets decides (issue 893), but nobody is waiting for the student any more. What the
+ * grade counts, and so what a family is told is missing, is `status` itself.
+ */
+export const workStatus = (r: Pick<Result, "status" | "handedInSince">): Result["status"] =>
+  r.status === "missing" && r.handedInSince ? "submitted" : r.status;
 
 /** Does this result count toward the grade? Missing work counts as zero; excused and ungraded work don't count. */
 export function counts(result: Result) {
@@ -72,6 +69,30 @@ export function countedScore(
 }
 
 /**
+ * One score as people read it, which is as the average counts it: the late penalty taken off, what the teacher
+ * gave before that (null without a penalty), and whether it was late. Null for excused or ungraded work.
+ */
+export function scoreAsCounted(
+  result: Result,
+  item: LineItem,
+  rules: GradingRules,
+  dueDates: readonly DueDate[],
+) {
+  const score = countedScore(result, item, rules, dueDates);
+  const given = result.score;
+  const penalised =
+    score !== null &&
+    given !== null &&
+    score !== given &&
+    daysLate(result, dueAtFor(item, result.studentId, dueDates)) > 0;
+  return {
+    score,
+    beforePenalty: penalised ? given : null,
+    late: result.status === "late" || penalised,
+  };
+}
+
+/**
  * Weighted percent for one student in one section. Each category drops its lowest scores (by percent,
  * always keeping one), then categories with nothing graded yet drop out and the other weights scale
  * up. Null when nothing counts yet.
@@ -105,7 +126,7 @@ export function weightedPercent(
   return weightUsed === 0 ? null : Math.round((weighted / weightUsed) * 1000) / 10;
 }
 
-/** Statuses that count as handed in for a class's "turned in" count. */
+/** Values of `workStatus` that count as handed in for a class's "turned in" count. */
 export const TURNED_IN = ["submitted", "graded", "late"] as const satisfies Result["status"][];
 
 /**
@@ -125,11 +146,12 @@ export type TodoState = "done" | "overdue" | "dueToday" | "upcoming";
 
 /** Where work due on `due` (a day) stands for a student: anything but not handed in or missing is done. */
 export function todoState(
-  result: Pick<Result, "status"> | null,
+  result: Pick<Result, "status" | "handedInSince"> | null,
   due: string,
   today: string,
 ): TodoState {
-  if (result && result.status !== "notSubmitted" && result.status !== "missing") return "done";
+  const status = result ? workStatus(result) : "notSubmitted";
+  if (status !== "notSubmitted" && status !== "missing") return "done";
   return due < today ? "overdue" : due === today ? "dueToday" : "upcoming";
 }
 
@@ -186,6 +208,33 @@ export function recentGrades(results: Result[], lineItems: LineItem[]) {
 }
 
 /**
+ * How far work due in the last two weeks moved a grade, in percentage points; null when nothing that
+ * counts was due before, or when a teacher's final grade replaces the calculated one. Both sides use
+ * today's scores, so a regraded old score is never a move.
+ */
+export function gradeMove(
+  book: SectionBook,
+  own: Result[],
+  final: number | undefined,
+  today: string,
+) {
+  if (final !== undefined) return null;
+  const { categories, lineItems, rules, dueDates } = book;
+  const from = new Date(`${today}T00:00:00Z`);
+  from.setUTCDate(from.getUTCDate() - 14);
+  const cutoff = from.toISOString().slice(0, 10);
+  const percentOf = (results: Result[]) =>
+    weightedPercent(categories, lineItems, results, rules, dueDates);
+  const older = own.filter((r) => {
+    const li = lineItems.find((x) => x.id === r.lineItemId);
+    return li && dueAtFor(li, r.studentId, dueDates).slice(0, 10) <= cutoff;
+  });
+  const now = percentOf(own);
+  const before = percentOf(older);
+  return now === null || before === null ? null : Math.round((now - before) * 10) / 10;
+}
+
+/**
  * A student's average in one class on each day it changed, from the results they may see. A teacher's
  * final grade is the whole line instead, ending `today`, so the line never jumps to it (issue 203).
  */
@@ -231,7 +280,10 @@ export function classGlance<S extends { id: string }>(
   scale: School["scoreScale"],
   finalOf: (studentId: string) => number | undefined,
 ) {
-  const { categories, lineItems, results, rules, dueDates } = book;
+  const { categories, lineItems, rules, dueDates } = book;
+  // Only these students' work counts, not that of one who left (issue 947).
+  const ids = new Set(students.map((s) => s.id));
+  const results = book.results.filter((r) => ids.has(r.studentId));
   const perStudent = students.map((student) => {
     const own = results.filter((r) => r.studentId === student.id);
     return {

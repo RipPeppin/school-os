@@ -13,10 +13,11 @@ import {
 import { Field, FieldGroup, FieldLabel, FieldSeparator } from "@school-os/ui/components/field";
 import { Input } from "@school-os/ui/components/input";
 import { googleSignInOffered, sendSignInLink, signInWithGoogle } from "../lib/auth.ts";
+import { WelcomeFrame } from "./welcome-frame.tsx";
 
 /** Shown instead of the app when nobody is signed in (production server only). */
 export function SignIn() {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const [email, setEmail] = useState("");
   const [sentTo, setSentTo] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -32,8 +33,11 @@ export function SignIn() {
   const [error, setError] = useState<string | undefined>(() =>
     new URLSearchParams(location.search).has("sign-in-error") ? t("signIn.notLinked") : undefined,
   );
-  // Back to the page they opened, without the error flag.
-  const callbackURL = location.pathname;
+  // Back to the page they opened, such as one conversation, without the error flags.
+  const opened = new URL(location.href);
+  opened.searchParams.delete("error");
+  opened.searchParams.delete("sign-in-error");
+  const callbackURL = opened.pathname + opened.search;
 
   // The server's own error text is English-only and technical, so each action has its own message.
   const run = async (action: () => Promise<void>, failed: string) => {
@@ -59,11 +63,11 @@ export function SignIn() {
   };
 
   return (
-    <main dir={i18n.dir()} className="flex min-h-svh items-center justify-center bg-muted p-4">
+    <WelcomeFrame>
       <Card className="w-full max-w-sm">
         <CardHeader>
           <CardTitle>
-            <h1>{t("signIn.title")}</h1>
+            <h1 className="text-2xl sm:text-[1.6875rem]">{t("signIn.title")}</h1>
           </CardTitle>
           <CardDescription>
             {t(google ? "signIn.description" : "signIn.descriptionEmail")}
@@ -121,6 +125,6 @@ export function SignIn() {
           )}
         </CardContent>
       </Card>
-    </main>
+    </WelcomeFrame>
   );
 }

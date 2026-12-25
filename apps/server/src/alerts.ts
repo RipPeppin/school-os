@@ -3,12 +3,14 @@
 // use one that sends nothing, and production with no provider set up refuses before anything is
 // saved. Which provider a school uses is #23's decision; this file only takes the configured one.
 import { ORPCError } from "@orpc/server";
-import { type Alert, smsSegments } from "@school-os/contract";
-import { and, asc, desc, eq, inArray, isNotNull } from "drizzle-orm";
-import { authed, can } from "./access.ts";
-import { schoolNow } from "./clock.ts";
+import { type Alert, alertNoticeId, type ErrorData, smsSegments } from "@school-os/contract";
+import { and, asc, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
+import { atSchool, authed, can } from "./access.ts";
+import { school, schoolToday, wallTimeIn } from "./clock.ts";
 import { config, type Config } from "./config.ts";
 import { schoolSchema as t, type SchoolDb } from "./db/index.ts";
+import { errorKind, log } from "./log.ts";
 import { type SmsSender, twilioSms } from "./notifications.ts";
 import { emit } from "./webhooks.ts";
 
@@ -29,14 +31,28 @@ export function alertSms(c: Config): SmsSender | undefined {
   return undefined;
 }
 
-const sms = alertSms(config);
-
 type Reached = { id: string; name: string; phones: string[] };
 
 /** Every family and the mobile phones of its guardians who receive notices. */
 async function reach(db: SchoolDb): Promise<Reached[]> {
   const fm = t.familyMember;
-  const families = await db.select().from(t.family).orderBy(asc(t.family.id));
+  const student = alias(t.person, "student");
+  const today = await schoolToday(db);
+  // A family whose students have all left gets no alert and isn't counted (issue 925).
+  const gone = new Set(
+    (
+      await db
+        .select({ id: fm.familyId })
+        .from(fm)
+        .innerJoin(t.person, eq(t.person.id, fm.personId))
+        .where(eq(fm.kind, "student"))
+        .groupBy(fm.familyId)
+        .having(sql`not bool_or(${atSchool(today)})`)
+    ).map((f) => f.id),
+  );
+  const families = (await db.select().from(t.family).orderBy(asc(t.family.id))).filter(
+    (f) => !gone.has(f.id),
+  );
   const phones = await db
     .selectDistinct({ familyId: fm.familyId, phone: t.person.phone })
     .from(fm)
@@ -45,12 +61,15 @@ async function reach(db: SchoolDb): Promise<Reached[]> {
       and(
         eq(fm.kind, "guardian"),
         isNotNull(t.person.phone),
+        // A guardian who left the school is texted nothing more (issue 537).
+        atSchool(today),
         inArray(
           t.person.id,
           db
             .select({ id: t.guardianship.guardianId })
             .from(t.guardianship)
-            .where(eq(t.guardianship.receivesNotices, true)),
+            .innerJoin(student, eq(student.id, t.guardianship.studentId))
+            .where(and(eq(t.guardianship.receivesNotices, true), atSchool(today, student))),
         ),
       ),
     );
@@ -69,6 +88,7 @@ async function reach(db: SchoolDb): Promise<Reached[]> {
 async function textAll(sender: SmsSender, phones: string[], text: string) {
   const accepted = new Set<string>();
   for (let i = 0; i < phones.length; i += 20)
+    // oxlint-disable-next-line no-await-in-loop -- 20 texts at a time, so the SMS provider isn't flooded
     await Promise.all(
       phones.slice(i, i + 20).map(async (to) => {
         const outcome = await sender(to, text).catch(() => undefined);
@@ -87,18 +107,24 @@ export const alerts = {
       phones: families.reduce((n, f) => n + f.phones.length, 0),
       noMobile: families.filter((f) => f.phones.length === 0).length,
       optedOut: 0,
+      staff: (await school(context.db)).staffAlerts,
     };
   }),
 
   send: os.alerts.send.handler(async ({ context, input }) => {
     const { db, schoolId, viewer: me } = context;
     can.sendAlerts(me);
+    const sms = alertSms(config);
     if (!sms)
       throw new ORPCError("SERVICE_UNAVAILABLE", {
         message:
           "No text was sent: no SMS provider is set up. Set TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN and TWILIO_FROM.",
+        data: { reason: "smsNotSetUp" } satisfies ErrorData,
       });
-    const sentAt = await schoolNow(db);
+    // Read before the first text, so a failed read stops here and the sender may safely try again.
+    const { timeZone, staffAlerts } = await school(db);
+    const sentAt = wallTimeIn(timeZone);
+    const alertTo = staffAlerts ? "familiesAndStaff" : "families";
     // A test goes only to the sender's own phone.
     const families = input.test
       ? [{ id: me.id, name: me.familyName, phones: me.phone ? [me.phone] : [] }]
@@ -129,12 +155,28 @@ export const alerts = {
           })),
       },
     };
-    await db.transaction(async (tx) => {
-      await tx.insert(t.alert).values(alert);
-      // Families also see it at the top of the app, so a missed text still reaches them.
-      if (!input.test)
-        await tx.insert(t.announcement).values({
-          id: `announcement-${alert.id}`,
+    // The texts are out by now, so nothing below may throw: an error would tell the sender to send
+    // again. Each step is its own transaction (a savepoint in a resendable request).
+    const attempt = async (step: string, run: (tx: SchoolDb) => Promise<unknown>) => {
+      try {
+        await db.transaction(run);
+        return true;
+      } catch (error) {
+        log.error("a step after an alert's texts failed", {
+          step,
+          alertId: alert.id,
+          error: errorKind(error),
+        });
+        return false;
+      }
+    };
+    // Families, and staff when the school shows them alerts, also see it at the top of the app, so a
+    // missed text still reaches them.
+    if (!input.test) {
+      alert.report.inApp = alertTo;
+      const posted = await attempt("notice", (tx) =>
+        tx.insert(t.announcement).values({
+          id: alertNoticeId(alert.id),
           schoolId,
           authorId: me.id,
           audience: { scope: "school" },
@@ -142,9 +184,17 @@ export const alerts = {
           body: input.message,
           publishedAt: sentAt,
           urgent: true,
-        });
-    });
-    if (!input.test) await emit(db, "alert.sent", { alertId: alert.id, template: input.template });
+          alertTo,
+        }),
+      );
+      if (!posted) alert.report.noticeFailed = true;
+    }
+    if (!(await attempt("record", (tx) => tx.insert(t.alert).values(alert))))
+      alert.report.recordFailed = true;
+    if (!input.test)
+      await attempt("webhooks", (tx) =>
+        emit(tx, "alert.sent", { alertId: alert.id, template: input.template }),
+      );
     return alert;
   }),
 

@@ -69,10 +69,12 @@ export function ConferencesPage() {
       />
       {!teacher && !parent ? (
         <p className="text-muted-foreground">{t("conferences.notForYou")}</p>
-      ) : slots.isPending ? (
-        <Skeleton className="h-40" />
-      ) : slots.isError ? (
-        <p role="alert">{t("conferences.loadFailed")}</p>
+      ) : !slots.data ? (
+        slots.isError ? (
+          <p role="alert">{t("conferences.loadFailed")}</p>
+        ) : (
+          <Skeleton className="h-40" />
+        )
       ) : (
         <>
           {parent && (
@@ -90,13 +92,21 @@ export function ConferencesPage() {
   );
 }
 
-function FamilySection({ students, slots }: { students: Person[]; slots: ConferenceSlot[] }) {
+export function FamilySection({
+  students,
+  slots,
+}: {
+  students: (Person & { left?: true | undefined })[];
+  slots: ConferenceSlot[];
+}) {
+  const allLeft = students.length > 0 && students.every((s) => s.left);
   const { t } = useTranslation();
   const fmt = useFormat();
   const { book, cancel } = useConferenceChange();
   const busy = book.isPending || cancel.isPending;
+  const bookKind = errorKind(book.error);
   // Another family may have taken the time a moment ago.
-  const taken = ["conflict", "notFound"].includes(errorKind(book.error));
+  const taken = ["conflict", "notFound"].includes(bookKind);
   // Or the family already has a meeting then; the server names which one.
   const clashWith = ConferenceClash.safeParse(
     book.error && "data" in book.error ? book.error.data : undefined,
@@ -125,14 +135,25 @@ function FamilySection({ students, slots }: { students: Person[]; slots: Confere
                 day: fmt.day(clash),
                 time: fmt.time(clash),
               })
-            : t(taken ? "conferences.family.taken" : "conferences.failed")}
+            : t(
+                taken
+                  ? "conferences.family.taken"
+                  : // The time started while the page was open (issue 525).
+                    bookKind === "badRequest"
+                    ? "conferences.family.passed"
+                    : "conferences.failed",
+              )}
         </ErrorText>
       )}
       {!rows.length ? (
         <Empty>
           <EmptyHeader>
-            <EmptyTitle>{t("conferences.family.none")}</EmptyTitle>
-            <EmptyDescription>{t("conferences.family.noneHint")}</EmptyDescription>
+            <EmptyTitle>
+              {t(allLeft ? "conferences.family.noneLeft" : "conferences.family.none")}
+            </EmptyTitle>
+            <EmptyDescription>
+              {t(allLeft ? "conferences.family.noneLeftHint" : "conferences.family.noneHint")}
+            </EmptyDescription>
           </EmptyHeader>
         </Empty>
       ) : (
@@ -262,9 +283,9 @@ function TeacherSection({ slots }: { slots: ConferenceSlot[] }) {
         title={t("conferences.offer.title")}
         description={t("conferences.offer.description")}
       >
-        <form onSubmit={submit} className="rounded-xl border bg-card p-4">
+        <form onSubmit={submit} className="@container rounded-xl border bg-card p-4">
           <FieldGroup>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-2 gap-3 large-text:@max-[12em]:grid-cols-1">
               <Field>
                 <FieldLabel htmlFor={`${ids}-date`}>{t("conferences.offer.date")}</FieldLabel>
                 <Input
@@ -330,7 +351,10 @@ function TeacherSection({ slots }: { slots: ConferenceSlot[] }) {
                 <h3 className="mb-2 font-medium">{list[0] && fmt.day(list[0])}</h3>
                 <ul className="divide-y rounded-xl border bg-card">
                   {list.map((s) => (
-                    <li key={s.id} className="flex items-center justify-between gap-3 px-4 py-2">
+                    <li
+                      key={s.id}
+                      className="flex items-center justify-between gap-3 px-4 py-2 large-text:flex-wrap"
+                    >
                       <span>
                         <span className="tabular-nums">{fmt.time(s)}</span>{" "}
                         <span className={s.booking ? "" : "text-muted-foreground"}>

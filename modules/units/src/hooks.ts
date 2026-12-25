@@ -1,11 +1,21 @@
 // The only file in this module that talks to the API (ADR 0002).
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
-import { useApi } from "@school-os/contract/react";
+import { mayInClass } from "@school-os/contract";
+import { useApi, readNow } from "@school-os/contract/react";
 
 /** The viewer, the students they see (themself or their children) and the school's today. */
 export function useMe() {
   const api = useApi();
   return useSuspenseQuery(api.core.me.queryOptions()).data;
+}
+
+/** May the viewer do this in this class? */
+export function useMayInClass(sectionId: string, ability: "changeGrades" | "viewWork") {
+  const api = useApi();
+  const { person } = useMe();
+  const sections = useQuery(api.core.sections.queryOptions({ input: {} }));
+  const section = sections.data?.find((s) => s.id === sectionId);
+  return !!section && mayInClass(person, section, ability);
 }
 
 /** One student's classes, for the family's Units page. */
@@ -39,7 +49,24 @@ function useRefresh() {
 
 export function useSaveUnit() {
   const api = useApi();
-  return useMutation(api.units.save.mutationOptions({ onSuccess: useRefresh() }));
+  const refresh = useRefresh();
+  // Refused, the unit may have changed or gone; unanswered, it may be saved. The list catches up.
+  return useMutation(
+    api.units.save.mutationOptions({ onSuccess: refresh, onError: () => void refresh() }),
+  );
+}
+
+/** The unit as it is now, for an editor whose save was refused; null once it is deleted. */
+export function useLoadUnit(sectionId: string) {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return async (id: string) => {
+    // It may link work this screen hasn't heard of.
+    void queryClient.invalidateQueries({ queryKey: api.assignments.list.key() });
+    void queryClient.invalidateQueries({ queryKey: api.discussions.list.key() });
+    const units = await readNow(queryClient, api.units.list.queryOptions({ input: { sectionId } }));
+    return units.find((u) => u.id === id) ?? null;
+  };
 }
 
 export function useMoveUnit() {

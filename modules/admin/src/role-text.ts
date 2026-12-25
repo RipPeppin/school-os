@@ -14,16 +14,25 @@ export type RoleSection = Pick<Section, "id" | "courseName" | "gradeLevel" | "ro
 
 /** Abilities in the order and groups people think of them. The typed check below keeps it complete. */
 export const ABILITY_AREAS = {
-  students: ["viewStudents", "managePeople", "grantCover"],
+  students: ["viewStudents", "managePeople", "manageGroups", "grantCover"],
   attendance: ["takeAttendance", "keepRegister"],
-  work: ["viewWork", "changeGrades", "importGrades"],
+  work: ["viewAssignments", "viewWork", "changeGrades", "changeClosedGrades", "importGrades"],
   messages: [
     "startConversations",
     "overseeMessages",
+    "setNoContact",
     "readNotices",
     "sendAnnouncements",
+    "postAllStaff",
+    "postStaffChannel",
+    "createStaffChannels",
+    "moderateStaffChat",
     "changeAnnouncements",
+    "contributeToMemo",
+    "reviewMemo",
     "sendAlerts",
+    "shareLinks",
+    "runSurveys",
   ],
   school: [
     "manageRoles",
@@ -31,8 +40,13 @@ export const ABILITY_AREAS = {
     "exportRecords",
     "readFeedback",
     "manageProjects",
+    "manageCalendar",
     "manageCalendarFeeds",
     "manageWebhooks",
+    "manageLunch",
+    "recordDrills",
+    "changeSchoolSettings",
+    "manageStandards",
   ],
 } as const satisfies Record<string, readonly Ability[]>;
 

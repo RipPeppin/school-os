@@ -1,0 +1,1 @@
+ALTER TABLE "person" ADD COLUMN "single_key_shortcuts" boolean DEFAULT true NOT NULL;

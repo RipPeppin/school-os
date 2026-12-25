@@ -21,6 +21,8 @@ export const work = {
   title: "Title",
   kindLabel: "Type",
   category: "Category",
+  noCategories: "This class has no grade categories yet, so it can't take graded work.",
+  addCategories: "Add one in the gradebook, under Grading rules",
   due: "Due",
   points: "Points",
   instructions: "Instructions",
@@ -29,6 +31,16 @@ export const work = {
   save: "Save assignment",
   saved: "Assignment saved",
   notSaved: "Couldn't save. Check the fields and try again.",
+  unit: "Unit (optional)",
+  noUnit: "Not in a unit",
+  unitHint: "Puts the assignment last in the unit and ticks the unit's standards below.",
+  unitHidden: "{{title}} (hidden from students)",
+  unitHiddenHint:
+    "This unit is hidden, but the assignment won't be: students see it in their work. To hide it for now, set a later day above.",
+  unitGone:
+    '"{{title}}" can\'t take this assignment any more: it was deleted or is full. Choose another unit, or "Not in a unit".',
+  mineShows:
+    'Yours has no later day in "Show to students on", so students and parents will see this assignment if you save yours.',
   addFile: "Add file",
   uploading: "Uploading…",
   uploadFailed: "That file didn't upload. It may be too large or a type the school doesn't accept.",
@@ -51,6 +63,7 @@ export const work = {
   discussionNoteFamily: "This is handed in by replying in the class discussion.",
   onPaper: "Turned in on paper, if at all.",
   quizTaken: "Took the quiz on {{date}}. The best attempt is the score.",
+  quizTakenOnly: "Took the quiz on {{date}}.",
   quizNotTaken: "Hasn't taken the quiz yet.",
   score: "Score",
   outOf: "out of {{points}}",
@@ -72,8 +85,11 @@ export const work = {
   dueDateSaved: "Due date saved",
   dueDateFailed: "Couldn't change the due date. Try again.",
   noStudents: "No students on the register.",
+  left: "Left the school",
   noInstructions: "No instructions.",
   yourWork: "Your work",
+  closedNote:
+    "{{period}} is closed. Your teacher still gets anything you turn in now, but your grade changes only if your school corrects it.",
   answer: "Your answer",
   turnIn: "Turn in",
   turnInAgain: "Turn in again",
@@ -83,6 +99,8 @@ export const work = {
   paperNote: "Hand this in on paper in class.",
   noneNote: "There's nothing to turn in for this one.",
   notFound: "Assignment not found",
+  notFoundDetail: "This assignment doesn't exist, or you can't see it.",
+  notFoundBack: "Go to Home",
   needSomething: "Write an answer, or add a file or link.",
   sent: "Turned in",
   notSent: "Couldn't turn it in. Try again.",
@@ -92,8 +110,12 @@ export const work = {
   copyTitle: "Copy to another class",
   copyTo: "Class",
   copyNote:
-    "The copy keeps the due date and starts with scores held. Students' own due dates aren't copied.",
+    "The copy keeps the due date and starts with scores held. Its curriculum standards are copied. Students' own due dates aren't.",
   copied: "Copied to {{course}}",
+  dueClosed:
+    "{{period}} is closed, and your school doesn't let you add work to it. Pick a later date.",
   notCopied: "Couldn't copy. Try again.",
+  notCopiedClosed:
+    "This work is due in a closed quarter, and its category in that class was added later. Choose another class, or create the work there with a later due date.",
   cancel: "Cancel",
 };

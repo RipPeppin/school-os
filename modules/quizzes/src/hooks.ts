@@ -1,14 +1,25 @@
 // The only file in this module that talks to the API (ADR 0002).
 import { useCallback, useEffect } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { PersonId, QUIZ_LOG_LIMIT, QuizLogEvent, type SectionId } from "@school-os/contract";
-import { useApi } from "@school-os/contract/react";
-import { readDraft, saveDraft } from "@school-os/ui/lib/drafts";
+import { useApi, useKeptWhenGone, readNow } from "@school-os/contract/react";
+
+import { deviceStorage, readDraft, saveDraft, type DraftStorage } from "@school-os/ui/lib/drafts";
+
+export { useWorkEditing } from "@school-os/contract/react";
 
 /** The quiz with its answers, for the class's staff. Null before it has questions. */
 export function useQuiz(assignmentId: string) {
   const api = useApi();
-  return useQuery(api.quizzes.get.queryOptions({ input: { assignmentId } }));
+  const query = useQuery(api.quizzes.get.queryOptions({ input: { assignmentId } }));
+  return { ...query, data: useKeptWhenGone(query.data, query.error, assignmentId) };
+}
+
+/** The quiz as stored now, for "load theirs". */
+export function useLoadQuiz(assignmentId: string) {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return () => readNow(queryClient, api.quizzes.get.queryOptions({ input: { assignmentId } }));
 }
 
 /** Per question, how the class did, from each student's latest attempt (issue 200). */
@@ -21,6 +32,12 @@ export function useQuizStats(assignmentId: string) {
 export function useClassRoster(sectionId: SectionId) {
   const api = useApi();
   return useQuery(api.core.roster.queryOptions({ input: { sectionId } }));
+}
+
+/** Those who left the school while in the class, to name an accommodation made before (issue 947). */
+export function useClassDeparted(sectionId: SectionId) {
+  const api = useApi();
+  return useQuery(api.core.departed.queryOptions({ input: { sectionId } }));
 }
 
 /** The quiz as a student sees it, and their attempts. */
@@ -67,8 +84,14 @@ export function useMarkQuiz() {
   return useMutation(api.quizzes.mark.mutationOptions({ onSuccess: useRefresh() }));
 }
 
+/** Whether points are being saved: until then the grade on screen is the one from before them. */
+export function useMarkingQuiz() {
+  const api = useApi();
+  return useIsMutating({ mutationKey: api.quizzes.mark.mutationKey() }) > 0;
+}
+
 /** Entries waiting on this device for the server. Anything unreadable counts as none. */
-export function readUnsent(storage: Storage, key: string): QuizLogEvent[] {
+export function readUnsent(storage: DraftStorage | undefined, key: string): QuizLogEvent[] {
   const text = readDraft(storage, key);
   if (!text) return [];
   try {
@@ -80,8 +103,11 @@ export function readUnsent(storage: Storage, key: string): QuizLogEvent[] {
   }
 }
 
-const writeUnsent = (storage: Storage, key: string, events: readonly QuizLogEvent[]) =>
-  saveDraft(storage, key, events.length > 0 ? JSON.stringify(events) : "");
+const writeUnsent = (
+  storage: DraftStorage | undefined,
+  key: string,
+  events: readonly QuizLogEvent[],
+) => saveDraft(storage, key, events.length > 0 ? JSON.stringify(events) : "");
 
 /**
  * A started attempt's leave-tab log (issue 308). Each entry waits on the device, scoped to this
@@ -94,16 +120,16 @@ export function useQuizLeaveLog(assignmentId: string, startedAt: string) {
   const key = `quiz-log:${assignmentId}:${startedAt}`;
 
   const flush = useCallback(() => {
-    const sending = readUnsent(localStorage, key).slice(0, QUIZ_LOG_LIMIT);
+    const sending = readUnsent(deviceStorage(), key).slice(0, QUIZ_LOG_LIMIT);
     if (sending.length === 0) return;
     const sent = new Set(sending.map((e) => e.id));
     // A failed send leaves the entries on the device for the next try; the server keeps each id once.
     mutateAsync({ assignmentId, events: sending }).then(
       () =>
         writeUnsent(
-          localStorage,
+          deviceStorage(),
           key,
-          readUnsent(localStorage, key).filter((e) => !sent.has(e.id)),
+          readUnsent(deviceStorage(), key).filter((e) => !sent.has(e.id)),
         ),
       () => {},
     );
@@ -118,16 +144,16 @@ export function useQuizLeaveLog(assignmentId: string, startedAt: string) {
   const note = useCallback(
     (kind: QuizLogEvent["kind"]) => {
       const event = { id: crypto.randomUUID(), kind, at: new Date().toISOString() };
-      writeUnsent(localStorage, key, [...readUnsent(localStorage, key), event]);
+      writeUnsent(deviceStorage(), key, [...readUnsent(deviceStorage(), key), event]);
       flush();
     },
     [key, flush],
   );
   return {
     note,
-    unsent: () => readUnsent(localStorage, key),
+    unsent: () => readUnsent(deviceStorage(), key),
     /** After the hand-in: the server has every entry. */
-    clear: () => writeUnsent(localStorage, key, []),
+    clear: () => writeUnsent(deviceStorage(), key, []),
   };
 }
 

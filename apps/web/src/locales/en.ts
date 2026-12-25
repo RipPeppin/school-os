@@ -11,20 +11,32 @@ import { work } from "./en/work.ts";
 import { grades } from "./en/grades.ts";
 import { attendance } from "./en/attendance.ts";
 import { announcements } from "./en/announcements.ts";
+import { memo } from "./en/memo.ts";
 import { messages } from "./en/messages.ts";
+import { staffHub } from "./en/staffHub.ts";
 import { projects } from "./en/projects.ts";
+import { groups } from "./en/groups.ts";
 import { importStrings } from "./en/import.ts";
 import { exports } from "./en/exports.ts";
 import { cover } from "./en/cover.ts";
 import { permissions } from "./en/permissions.ts";
+import { feedbackList } from "./en/feedbackList.ts";
+import { schoolSettings } from "./en/schoolSettings.ts";
+import { standards } from "./en/standards.ts";
+import { drills } from "./en/drills.ts";
+import { form } from "./en/form.ts";
 import { webhooks } from "./en/webhooks.ts";
 import { alerts } from "./en/alerts.ts";
 import { conferences } from "./en/conferences.ts";
 import { editor } from "./en/editor.ts";
 import { discussions } from "./en/discussions.ts";
+import { saveProblem } from "./en/saveProblem.ts";
 import { units } from "./en/units.ts";
 import { rubrics } from "./en/rubrics.ts";
 import { quizzes } from "./en/quizzes.ts";
+import { surveys } from "./en/surveys.ts";
+import { lunch } from "./en/lunch.ts";
+import { students } from "./en/students.ts";
 
 export const en = {
   ...shell,
@@ -36,18 +48,30 @@ export const en = {
   grades,
   attendance,
   announcements,
+  memo,
   messages,
+  staffHub,
   projects,
+  groups,
   import: importStrings,
   exports,
   cover,
   permissions,
   webhooks,
+  feedbackList,
+  schoolSettings,
+  standards,
+  drills,
+  form,
   alerts,
   conferences,
   editor,
   discussions,
+  saveProblem,
   units,
   rubrics,
   quizzes,
+  surveys,
+  lunch,
+  students,
 };

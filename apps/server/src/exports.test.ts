@@ -5,23 +5,20 @@ import { RPCLink } from "@orpc/client/fetch";
 import { type ApiClient } from "@school-os/contract";
 import { DEMO } from "@school-os/fake-data";
 import { desc, eq } from "drizzle-orm";
+import { Client } from "pg";
 import { afterAll, beforeAll, expect, it } from "vitest";
+import { suiteDatabases } from "./test-databases.ts";
 import { describePostgres } from "./testing.ts";
 
 describePostgres("full export on PostgreSQL", () => {
   let app: typeof import("./app.ts").app;
   let index: typeof import("./db/index.ts");
   let schoolDb: import("./db/index.ts").SchoolDb;
-  const run = `${process.pid}_${Date.now().toString(36)}`;
-  const dbUrl = (name: string) => {
-    const u = new URL(process.env["CONTROL_DATABASE_URL"]!);
-    u.pathname = `/school_os_export_${name}_${run}`;
-    return u.toString();
-  };
+  const dbs = suiteDatabases("export");
+  const dbUrl = dbs.url;
 
   beforeAll(async () => {
     const control = dbUrl("control");
-    const { Client } = await import("pg");
     const pg = new Client({ connectionString: process.env["CONTROL_DATABASE_URL"] });
     await pg.connect();
     await pg.query(`CREATE DATABASE "${new URL(control).pathname.slice(1)}"`);
@@ -36,17 +33,10 @@ describePostgres("full export on PostgreSQL", () => {
 
   afterAll(async () => {
     await index.closeAll();
-    const { Client } = await import("pg");
-    const server = new URL(dbUrl("control"));
-    server.pathname = "/postgres";
-    const client = new Client({ connectionString: server.toString() });
-    await client.connect();
-    for (const name of ["a", "control"])
-      await client.query(`DROP DATABASE IF EXISTS "${new URL(dbUrl(name)).pathname.slice(1)}"`);
-    await client.end();
-  });
+    await dbs.drop();
+  }, 60_000);
 
-  const as = async (personId: string): Promise<ApiClient> => {
+  const as = async (personId: string, headers: Record<string, string> = {}): Promise<ApiClient> => {
     const res = await app.fetch(
       new Request("http://localhost/auth/dev/sign-in", {
         method: "POST",
@@ -64,6 +54,7 @@ describePostgres("full export on PostgreSQL", () => {
         fetch: (request, init) => {
           const req = new Request(request, init);
           req.headers.set("cookie", cookie);
+          for (const [name, value] of Object.entries(headers)) req.headers.set(name, value);
           return Promise.resolve(app.fetch(req));
         },
       }),
@@ -74,6 +65,33 @@ describePostgres("full export on PostgreSQL", () => {
       () => "ok",
       (e: unknown) => (e instanceof ORPCError ? e.code : String(e)),
     );
+
+  it("runs a resent export again: logged each time, no copy saved, refused once access is gone (issue 720)", async () => {
+    const principal = await as(DEMO.principal);
+    const role = await principal.core.saveRole({
+      name: "Exporter",
+      abilities: ["exportRecords"],
+      confirmed: true,
+    });
+    await principal.core.giveRole({
+      roleId: role.id,
+      personId: DEMO.office,
+      scope: { kind: "school" },
+    });
+    const office = await as(DEMO.office, { "idempotency-key": "export-1" });
+    const opts = { email: true, parents: true };
+    const first = await office.exports.oneRoster(opts);
+    expect(await office.exports.oneRoster(opts)).toEqual(first);
+    const { auditEntry, idempotentRequest } = index.schoolSchema;
+    const logged = await schoolDb
+      .select()
+      .from(auditEntry)
+      .where(eq(auditEntry.action, "records.exported"));
+    expect(logged.map((e) => e.actorId)).toEqual([DEMO.office, DEMO.office]);
+    expect(await schoolDb.select().from(idempotentRequest)).toEqual([]);
+    await principal.core.takeRole({ roleId: role.id, personId: DEMO.office });
+    expect(await code(office.exports.oneRoster(opts))).toBe("FORBIDDEN");
+  });
 
   it("lets only the principal export everything", async () => {
     expect(await code((await as(DEMO.office)).exports.full())).toBe("FORBIDDEN");
@@ -91,6 +109,8 @@ describePostgres("full export on PostgreSQL", () => {
       "line_item",
       "result",
       "audit_entry",
+      "drill",
+      "drill_attendance",
     ])
       expect(Object.keys(files)).toContain(`${name}.json`);
     for (const left of [

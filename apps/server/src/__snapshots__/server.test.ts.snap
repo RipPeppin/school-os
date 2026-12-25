@@ -591,6 +591,8 @@ exports[`server on PostgreSQL > conferences (issue 303) > lists the seeded slots
 ]
 `;
 
+exports[`server on PostgreSQL > conferences (issue 303) > lists the seeded slots > staff-assistant 1`] = `[]`;
+
 exports[`server on PostgreSQL > conferences (issue 303) > lists the seeded slots > staff-billing 1`] = `[]`;
 
 exports[`server on PostgreSQL > conferences (issue 303) > lists the seeded slots > staff-homeroom-2 1`] = `[]`;
@@ -2551,6 +2553,24 @@ exports[`server on PostgreSQL > discussions (issue 301) > lists and opens the se
     ],
     "schoolId": "school-cedar-hill",
     "sectionId": "section-49",
+    "standards": [
+      {
+        "code": "MA.912.GR.1.2",
+        "id": "standards-math-MA.912.GR.1.2",
+        "notice": "CPALMS standards and course descriptions may be duplicated and reproduced in accordance with Florida's public records laws. © Florida State University.",
+        "pickable": true,
+        "retired": false,
+        "text": "Prove triangle congruence or similarity using Side-Side-Side, Side-Angle-Side, Angle-Side-Angle, Angle-Angle-Side, Angle-Angle and Hypotenuse-Leg.",
+      },
+      {
+        "code": "MA.912.GR.1.3",
+        "id": "standards-math-MA.912.GR.1.3",
+        "notice": "CPALMS standards and course descriptions may be duplicated and reproduced in accordance with Florida's public records laws. © Florida State University.",
+        "pickable": true,
+        "retired": false,
+        "text": "Prove relationships and theorems about triangles. Solve mathematical and real-world problems involving postulates, relationships and theorems of triangles.",
+      },
+    ],
     "title": "Unit 4: Triangles and congruence",
   },
 ]
@@ -2710,7 +2730,26 @@ exports[`server on PostgreSQL > discussions (issue 301) > lists and opens the se
     ],
     "schoolId": "school-cedar-hill",
     "sectionId": "section-49",
+    "standards": [
+      {
+        "code": "MA.912.GR.1.2",
+        "id": "standards-math-MA.912.GR.1.2",
+        "notice": "CPALMS standards and course descriptions may be duplicated and reproduced in accordance with Florida's public records laws. © Florida State University.",
+        "pickable": true,
+        "retired": false,
+        "text": "Prove triangle congruence or similarity using Side-Side-Side, Side-Angle-Side, Angle-Side-Angle, Angle-Angle-Side, Angle-Angle and Hypotenuse-Leg.",
+      },
+      {
+        "code": "MA.912.GR.1.3",
+        "id": "standards-math-MA.912.GR.1.3",
+        "notice": "CPALMS standards and course descriptions may be duplicated and reproduced in accordance with Florida's public records laws. © Florida State University.",
+        "pickable": true,
+        "retired": false,
+        "text": "Prove relationships and theorems about triangles. Solve mathematical and real-world problems involving postulates, relationships and theorems of triangles.",
+      },
+    ],
     "title": "Unit 4: Triangles and congruence",
+    "version": "0",
   },
   {
     "hidden": true,
@@ -2737,7 +2776,9 @@ exports[`server on PostgreSQL > discussions (issue 301) > lists and opens the se
     ],
     "schoolId": "school-cedar-hill",
     "sectionId": "section-49",
+    "standards": [],
     "title": "Unit 5: Similarity",
+    "version": "0",
   },
 ]
 `;
@@ -2806,7 +2847,9 @@ exports[`server on PostgreSQL > discussions (issue 301) > lists and opens the se
     ],
     "schoolId": "school-cedar-hill",
     "sectionId": "section-48",
+    "standards": [],
     "title": "Unit 3: Linear equations",
+    "version": "0",
   },
 ]
 `;
@@ -2959,7 +3002,26 @@ exports[`server on PostgreSQL > discussions (issue 301) > lists and opens the se
     ],
     "schoolId": "school-cedar-hill",
     "sectionId": "section-49",
+    "standards": [
+      {
+        "code": "MA.912.GR.1.2",
+        "id": "standards-math-MA.912.GR.1.2",
+        "notice": "CPALMS standards and course descriptions may be duplicated and reproduced in accordance with Florida's public records laws. © Florida State University.",
+        "pickable": true,
+        "retired": false,
+        "text": "Prove triangle congruence or similarity using Side-Side-Side, Side-Angle-Side, Angle-Side-Angle, Angle-Angle-Side, Angle-Angle and Hypotenuse-Leg.",
+      },
+      {
+        "code": "MA.912.GR.1.3",
+        "id": "standards-math-MA.912.GR.1.3",
+        "notice": "CPALMS standards and course descriptions may be duplicated and reproduced in accordance with Florida's public records laws. © Florida State University.",
+        "pickable": true,
+        "retired": false,
+        "text": "Prove relationships and theorems about triangles. Solve mathematical and real-world problems involving postulates, relationships and theorems of triangles.",
+      },
+    ],
     "title": "Unit 4: Triangles and congruence",
+    "version": "0",
   },
   {
     "hidden": true,
@@ -2986,7 +3048,9 @@ exports[`server on PostgreSQL > discussions (issue 301) > lists and opens the se
     ],
     "schoolId": "school-cedar-hill",
     "sectionId": "section-49",
+    "standards": [],
     "title": "Unit 5: Similarity",
+    "version": "0",
   },
 ]
 `;
@@ -3055,7 +3119,9 @@ exports[`server on PostgreSQL > discussions (issue 301) > lists and opens the se
     ],
     "schoolId": "school-cedar-hill",
     "sectionId": "section-48",
+    "standards": [],
     "title": "Unit 3: Linear equations",
+    "version": "0",
   },
 ]
 `;
@@ -3208,7 +3274,26 @@ exports[`server on PostgreSQL > discussions (issue 301) > lists and opens the se
     ],
     "schoolId": "school-cedar-hill",
     "sectionId": "section-49",
+    "standards": [
+      {
+        "code": "MA.912.GR.1.2",
+        "id": "standards-math-MA.912.GR.1.2",
+        "notice": "CPALMS standards and course descriptions may be duplicated and reproduced in accordance with Florida's public records laws. © Florida State University.",
+        "pickable": true,
+        "retired": false,
+        "text": "Prove triangle congruence or similarity using Side-Side-Side, Side-Angle-Side, Angle-Side-Angle, Angle-Angle-Side, Angle-Angle and Hypotenuse-Leg.",
+      },
+      {
+        "code": "MA.912.GR.1.3",
+        "id": "standards-math-MA.912.GR.1.3",
+        "notice": "CPALMS standards and course descriptions may be duplicated and reproduced in accordance with Florida's public records laws. © Florida State University.",
+        "pickable": true,
+        "retired": false,
+        "text": "Prove relationships and theorems about triangles. Solve mathematical and real-world problems involving postulates, relationships and theorems of triangles.",
+      },
+    ],
     "title": "Unit 4: Triangles and congruence",
+    "version": "0",
   },
   {
     "hidden": true,
@@ -3235,7 +3320,9 @@ exports[`server on PostgreSQL > discussions (issue 301) > lists and opens the se
     ],
     "schoolId": "school-cedar-hill",
     "sectionId": "section-49",
+    "standards": [],
     "title": "Unit 5: Similarity",
+    "version": "0",
   },
 ]
 `;
@@ -3304,7 +3391,9 @@ exports[`server on PostgreSQL > discussions (issue 301) > lists and opens the se
     ],
     "schoolId": "school-cedar-hill",
     "sectionId": "section-48",
+    "standards": [],
     "title": "Unit 3: Linear equations",
+    "version": "0",
   },
 ]
 `;
@@ -3375,6 +3464,7 @@ exports[`server on PostgreSQL > discussions (issue 301) > lists and opens the se
     ],
     "schoolId": "school-cedar-hill",
     "sectionId": "section-48",
+    "standards": [],
     "title": "Unit 3: Linear equations",
   },
 ]
@@ -3485,6 +3575,24 @@ exports[`server on PostgreSQL > discussions (issue 301) > lists and opens the se
     ],
     "schoolId": "school-cedar-hill",
     "sectionId": "section-49",
+    "standards": [
+      {
+        "code": "MA.912.GR.1.2",
+        "id": "standards-math-MA.912.GR.1.2",
+        "notice": "CPALMS standards and course descriptions may be duplicated and reproduced in accordance with Florida's public records laws. © Florida State University.",
+        "pickable": true,
+        "retired": false,
+        "text": "Prove triangle congruence or similarity using Side-Side-Side, Side-Angle-Side, Angle-Side-Angle, Angle-Angle-Side, Angle-Angle and Hypotenuse-Leg.",
+      },
+      {
+        "code": "MA.912.GR.1.3",
+        "id": "standards-math-MA.912.GR.1.3",
+        "notice": "CPALMS standards and course descriptions may be duplicated and reproduced in accordance with Florida's public records laws. © Florida State University.",
+        "pickable": true,
+        "retired": false,
+        "text": "Prove relationships and theorems about triangles. Solve mathematical and real-world problems involving postulates, relationships and theorems of triangles.",
+      },
+    ],
     "title": "Unit 4: Triangles and congruence",
   },
 ]
@@ -3597,12 +3705,93 @@ exports[`server on PostgreSQL > discussions (issue 301) > lists and opens the se
     ],
     "schoolId": "school-cedar-hill",
     "sectionId": "section-49",
+    "standards": [
+      {
+        "code": "MA.912.GR.1.2",
+        "id": "standards-math-MA.912.GR.1.2",
+        "notice": "CPALMS standards and course descriptions may be duplicated and reproduced in accordance with Florida's public records laws. © Florida State University.",
+        "pickable": true,
+        "retired": false,
+        "text": "Prove triangle congruence or similarity using Side-Side-Side, Side-Angle-Side, Angle-Side-Angle, Angle-Angle-Side, Angle-Angle and Hypotenuse-Leg.",
+      },
+      {
+        "code": "MA.912.GR.1.3",
+        "id": "standards-math-MA.912.GR.1.3",
+        "notice": "CPALMS standards and course descriptions may be duplicated and reproduced in accordance with Florida's public records laws. © Florida State University.",
+        "pickable": true,
+        "retired": false,
+        "text": "Prove relationships and theorems about triangles. Solve mathematical and real-world problems involving postulates, relationships and theorems of triangles.",
+      },
+    ],
     "title": "Unit 4: Triangles and congruence",
   },
 ]
 `;
 
 exports[`server on PostgreSQL > discussions (issue 301) > lists and opens the seeded discussions, and units link them > units as student-demo-10 2`] = `"FORBIDDEN"`;
+
+exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades, trend, to-do, gradebook, glance and to-grade of the seeded school as assistant > answers 1`] = `
+{
+  "answers": [
+    {
+      "code": "FORBIDDEN",
+    },
+    {
+      "code": "FORBIDDEN",
+    },
+    {
+      "code": "FORBIDDEN",
+    },
+    {
+      "code": "FORBIDDEN",
+    },
+    {
+      "code": "FORBIDDEN",
+    },
+    {
+      "code": "FORBIDDEN",
+    },
+    {
+      "code": "FORBIDDEN",
+    },
+    {
+      "code": "FORBIDDEN",
+    },
+    {
+      "code": "FORBIDDEN",
+    },
+    {
+      "code": "FORBIDDEN",
+    },
+    {
+      "code": "FORBIDDEN",
+    },
+    {
+      "code": "FORBIDDEN",
+    },
+    {
+      "code": "FORBIDDEN",
+    },
+    {
+      "code": "FORBIDDEN",
+    },
+    {
+      "code": "FORBIDDEN",
+    },
+  ],
+  "studentIds": [
+    "student-31",
+    "student-32",
+    "student-50",
+  ],
+}
+`;
+
+exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades, trend, to-do, gradebook, glance and to-grade of the seeded school as assistant > to grade 1`] = `
+{
+  "value": [],
+}
+`;
 
 exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades, trend, to-do, gradebook, glance and to-grade of the seeded school as billing > answers 1`] = `
 {
@@ -3944,6 +4133,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
     {
       "value": [
         {
+          "change": -0.6,
           "points": [
             {
               "date": "2026-11-04",
@@ -3981,6 +4171,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-10",
         },
         {
+          "change": -0.8,
           "points": [
             {
               "date": "2026-11-01",
@@ -4765,6 +4956,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
     {
       "value": [
         {
+          "change": 0.4,
           "points": [
             {
               "date": "2026-11-04",
@@ -4806,6 +4998,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-10",
         },
         {
+          "change": 2.7,
           "points": [
             {
               "date": "2026-11-01",
@@ -5587,6 +5780,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
     {
       "value": [
         {
+          "change": 3.3,
           "points": [
             {
               "date": "2026-11-04",
@@ -5624,6 +5818,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-10",
         },
         {
+          "change": 0,
           "points": [
             {
               "date": "2026-11-01",
@@ -6224,6 +6419,8 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           },
         ],
         "dueDates": [],
+        "held": [],
+        "keptRules": null,
         "lineItems": [
           {
             "assignedAt": "2026-10-28T08:00:00",
@@ -7043,6 +7240,8 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           },
         ],
         "dueDates": [],
+        "held": [],
+        "keptRules": null,
         "lineItems": [],
         "overrides": {},
         "results": [],
@@ -8332,6 +8531,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
     {
       "value": [
         {
+          "change": 9.9,
           "points": [
             {
               "date": "2026-10-30",
@@ -8369,6 +8569,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-36",
         },
         {
+          "change": 1.2,
           "points": [
             {
               "date": "2026-10-29",
@@ -8406,6 +8607,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-37",
         },
         {
+          "change": 2.3,
           "points": [
             {
               "date": "2026-11-04",
@@ -8439,6 +8641,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-38",
         },
         {
+          "change": -0.2,
           "points": [
             {
               "date": "2026-11-04",
@@ -8472,6 +8675,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-39",
         },
         {
+          "change": 0,
           "points": [
             {
               "date": "2026-11-05",
@@ -8513,6 +8717,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-40",
         },
         {
+          "change": -0.4,
           "points": [
             {
               "date": "2026-11-01",
@@ -10940,6 +11145,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
     {
       "value": [
         {
+          "change": 8.4,
           "points": [
             {
               "date": "2026-10-30",
@@ -10973,6 +11179,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-36",
         },
         {
+          "change": 3.6,
           "points": [
             {
               "date": "2026-10-31",
@@ -11010,6 +11217,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-37",
         },
         {
+          "change": -3.3,
           "points": [
             {
               "date": "2026-11-04",
@@ -11043,6 +11251,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-38",
         },
         {
+          "change": 2.2,
           "points": [
             {
               "date": "2026-11-04",
@@ -11076,6 +11285,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-39",
         },
         {
+          "change": -3.8,
           "points": [
             {
               "date": "2026-11-05",
@@ -11117,6 +11327,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-40",
         },
         {
+          "change": 0.1,
           "points": [
             {
               "date": "2026-11-01",
@@ -13543,6 +13754,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
     {
       "value": [
         {
+          "change": 2,
           "points": [
             {
               "date": "2026-10-30",
@@ -13572,6 +13784,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-36",
         },
         {
+          "change": 0.3,
           "points": [
             {
               "date": "2026-10-31",
@@ -13605,6 +13818,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-37",
         },
         {
+          "change": -0.3,
           "points": [
             {
               "date": "2026-11-04",
@@ -13638,6 +13852,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-38",
         },
         {
+          "change": -3.7,
           "points": [
             {
               "date": "2026-11-04",
@@ -13671,6 +13886,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-39",
         },
         {
+          "change": -11.2,
           "points": [
             {
               "date": "2026-11-05",
@@ -13712,6 +13928,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-40",
         },
         {
+          "change": -0.6,
           "points": [
             {
               "date": "2026-11-01",
@@ -15258,6 +15475,8 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           },
         ],
         "dueDates": [],
+        "held": [],
+        "keptRules": null,
         "lineItems": [
           {
             "assignedAt": "2026-10-28T08:00:00",
@@ -16283,6 +16502,8 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           },
         ],
         "dueDates": [],
+        "held": [],
+        "keptRules": null,
         "lineItems": [],
         "overrides": {},
         "results": [],
@@ -16704,9 +16925,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 480,
             "studentIds": [
-              "student-17",
-              "student-25",
-              "student-40",
               "student-demo-k5",
             ],
             "subject": "english",
@@ -16821,9 +17039,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 535,
             "studentIds": [
-              "student-17",
-              "student-25",
-              "student-40",
               "student-demo-k5",
             ],
             "subject": "math",
@@ -16936,9 +17151,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 590,
             "studentIds": [
-              "student-17",
-              "student-25",
-              "student-40",
               "student-demo-k5",
             ],
             "subject": "islamic",
@@ -17050,9 +17262,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 590,
             "studentIds": [
-              "student-17",
-              "student-25",
-              "student-40",
               "student-demo-k5",
             ],
             "subject": "arabic",
@@ -17164,9 +17373,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 590,
             "studentIds": [
-              "student-17",
-              "student-25",
-              "student-40",
               "student-demo-k5",
             ],
             "subject": "quran",
@@ -17208,9 +17414,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 480,
             "studentIds": [
-              "student-17",
-              "student-25",
-              "student-40",
               "student-demo-k5",
             ],
             "subject": "english",
@@ -17248,9 +17451,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 535,
             "studentIds": [
-              "student-17",
-              "student-25",
-              "student-40",
               "student-demo-k5",
             ],
             "subject": "math",
@@ -17286,9 +17486,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 590,
             "studentIds": [
-              "student-17",
-              "student-25",
-              "student-40",
               "student-demo-k5",
             ],
             "subject": "islamic",
@@ -17324,9 +17521,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 590,
             "studentIds": [
-              "student-17",
-              "student-25",
-              "student-40",
               "student-demo-k5",
             ],
             "subject": "arabic",
@@ -17362,9 +17556,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 590,
             "studentIds": [
-              "student-17",
-              "student-25",
-              "student-40",
               "student-demo-k5",
             ],
             "subject": "quran",
@@ -17381,6 +17572,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
     {
       "value": [
         {
+          "change": -0.6,
           "points": [
             {
               "date": "2026-11-04",
@@ -17418,6 +17610,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-10",
         },
         {
+          "change": -0.8,
           "points": [
             {
               "date": "2026-11-01",
@@ -17455,6 +17648,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-11",
         },
         {
+          "change": -0.3,
           "points": [
             {
               "date": "2026-11-08",
@@ -17488,6 +17682,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-12",
         },
         {
+          "change": -0.5,
           "points": [
             {
               "date": "2026-11-05",
@@ -17529,6 +17724,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-13",
         },
         {
+          "change": 0.5,
           "points": [
             {
               "date": "2026-10-31",
@@ -17603,9 +17799,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 590,
             "studentIds": [
-              "student-17",
-              "student-25",
-              "student-40",
               "student-demo-k5",
             ],
             "subject": "arabic",
@@ -17655,9 +17848,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 480,
             "studentIds": [
-              "student-17",
-              "student-25",
-              "student-40",
               "student-demo-k5",
             ],
             "subject": "english",
@@ -17705,9 +17895,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 590,
             "studentIds": [
-              "student-17",
-              "student-25",
-              "student-40",
               "student-demo-k5",
             ],
             "subject": "quran",
@@ -17757,9 +17944,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 480,
             "studentIds": [
-              "student-17",
-              "student-25",
-              "student-40",
               "student-demo-k5",
             ],
             "subject": "english",
@@ -17809,9 +17993,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 535,
             "studentIds": [
-              "student-17",
-              "student-25",
-              "student-40",
               "student-demo-k5",
             ],
             "subject": "math",
@@ -17859,9 +18040,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 590,
             "studentIds": [
-              "student-17",
-              "student-25",
-              "student-40",
               "student-demo-k5",
             ],
             "subject": "islamic",
@@ -17909,9 +18087,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 590,
             "studentIds": [
-              "student-17",
-              "student-25",
-              "student-40",
               "student-demo-k5",
             ],
             "subject": "arabic",
@@ -17960,9 +18135,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 590,
             "studentIds": [
-              "student-17",
-              "student-25",
-              "student-40",
               "student-demo-k5",
             ],
             "subject": "quran",
@@ -18010,9 +18182,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 590,
             "studentIds": [
-              "student-17",
-              "student-25",
-              "student-40",
               "student-demo-k5",
             ],
             "subject": "islamic",
@@ -18061,9 +18230,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 590,
             "studentIds": [
-              "student-17",
-              "student-25",
-              "student-40",
               "student-demo-k5",
             ],
             "subject": "arabic",
@@ -18111,9 +18277,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 590,
             "studentIds": [
-              "student-17",
-              "student-25",
-              "student-40",
               "student-demo-k5",
             ],
             "subject": "quran",
@@ -18164,9 +18327,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 480,
             "studentIds": [
-              "student-17",
-              "student-25",
-              "student-40",
               "student-demo-k5",
             ],
             "subject": "english",
@@ -18216,9 +18376,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 535,
             "studentIds": [
-              "student-17",
-              "student-25",
-              "student-40",
               "student-demo-k5",
             ],
             "subject": "math",
@@ -18268,9 +18425,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 480,
             "studentIds": [
-              "student-17",
-              "student-25",
-              "student-40",
               "student-demo-k5",
             ],
             "subject": "english",
@@ -18321,9 +18475,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 535,
             "studentIds": [
-              "student-17",
-              "student-25",
-              "student-40",
               "student-demo-k5",
             ],
             "subject": "math",
@@ -18373,9 +18524,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 535,
             "studentIds": [
-              "student-17",
-              "student-25",
-              "student-40",
               "student-demo-k5",
             ],
             "subject": "math",
@@ -18423,9 +18571,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 590,
             "studentIds": [
-              "student-17",
-              "student-25",
-              "student-40",
               "student-demo-k5",
             ],
             "subject": "islamic",
@@ -18473,9 +18618,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 590,
             "studentIds": [
-              "student-17",
-              "student-25",
-              "student-40",
               "student-demo-k5",
             ],
             "subject": "arabic",
@@ -18523,9 +18665,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 590,
             "studentIds": [
-              "student-17",
-              "student-25",
-              "student-40",
               "student-demo-k5",
             ],
             "subject": "arabic",
@@ -18573,9 +18712,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 590,
             "studentIds": [
-              "student-17",
-              "student-25",
-              "student-40",
               "student-demo-k5",
             ],
             "subject": "quran",
@@ -18692,12 +18828,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 535,
             "studentIds": [
-              "student-31",
-              "student-32",
-              "student-35",
-              "student-50",
               "student-demo-7",
-              "student-new",
             ],
             "subject": "math",
             "teacherIds": [
@@ -18811,12 +18942,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 535,
             "studentIds": [
-              "student-31",
-              "student-32",
-              "student-35",
-              "student-50",
               "student-demo-7",
-              "student-new",
             ],
             "subject": "science",
             "teacherIds": [
@@ -18930,12 +19056,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 535,
             "studentIds": [
-              "student-31",
-              "student-32",
-              "student-35",
-              "student-50",
               "student-demo-7",
-              "student-new",
             ],
             "subject": "english",
             "teacherIds": [
@@ -19049,12 +19170,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 535,
             "studentIds": [
-              "student-31",
-              "student-32",
-              "student-35",
-              "student-50",
               "student-demo-7",
-              "student-new",
             ],
             "subject": "social",
             "teacherIds": [
@@ -19167,12 +19283,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 480,
             "studentIds": [
-              "student-31",
-              "student-32",
-              "student-35",
-              "student-50",
               "student-demo-7",
-              "student-new",
             ],
             "subject": "islamic",
             "teacherIds": [
@@ -19285,12 +19396,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 480,
             "studentIds": [
-              "student-31",
-              "student-32",
-              "student-35",
-              "student-50",
               "student-demo-7",
-              "student-new",
             ],
             "subject": "arabic",
             "teacherIds": [
@@ -19331,12 +19437,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 535,
             "studentIds": [
-              "student-31",
-              "student-32",
-              "student-35",
-              "student-50",
               "student-demo-7",
-              "student-new",
             ],
             "subject": "math",
             "teacherIds": [
@@ -19373,12 +19474,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 535,
             "studentIds": [
-              "student-31",
-              "student-32",
-              "student-35",
-              "student-50",
               "student-demo-7",
-              "student-new",
             ],
             "subject": "science",
             "teacherIds": [
@@ -19415,12 +19511,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 535,
             "studentIds": [
-              "student-31",
-              "student-32",
-              "student-35",
-              "student-50",
               "student-demo-7",
-              "student-new",
             ],
             "subject": "english",
             "teacherIds": [
@@ -19457,12 +19548,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 535,
             "studentIds": [
-              "student-31",
-              "student-32",
-              "student-35",
-              "student-50",
               "student-demo-7",
-              "student-new",
             ],
             "subject": "social",
             "teacherIds": [
@@ -19499,12 +19585,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 480,
             "studentIds": [
-              "student-31",
-              "student-32",
-              "student-35",
-              "student-50",
               "student-demo-7",
-              "student-new",
             ],
             "subject": "islamic",
             "teacherIds": [
@@ -19541,12 +19622,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 480,
             "studentIds": [
-              "student-31",
-              "student-32",
-              "student-35",
-              "student-50",
               "student-demo-7",
-              "student-new",
             ],
             "subject": "arabic",
             "teacherIds": [
@@ -19562,6 +19638,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
     {
       "value": [
         {
+          "change": 0.4,
           "points": [
             {
               "date": "2026-10-30",
@@ -19595,6 +19672,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-36",
         },
         {
+          "change": 0.6,
           "points": [
             {
               "date": "2026-10-31",
@@ -19632,6 +19710,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-37",
         },
         {
+          "change": 7.6,
           "points": [
             {
               "date": "2026-11-04",
@@ -19665,6 +19744,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-38",
         },
         {
+          "change": 8.5,
           "points": [
             {
               "date": "2026-11-04",
@@ -19702,6 +19782,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-39",
         },
         {
+          "change": 0.2,
           "points": [
             {
               "date": "2026-11-05",
@@ -19743,6 +19824,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-40",
         },
         {
+          "change": -0.9,
           "points": [
             {
               "date": "2026-11-01",
@@ -19823,12 +19905,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 535,
             "studentIds": [
-              "student-31",
-              "student-32",
-              "student-35",
-              "student-50",
               "student-demo-7",
-              "student-new",
             ],
             "subject": "science",
             "teacherIds": [
@@ -19877,12 +19954,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 535,
             "studentIds": [
-              "student-31",
-              "student-32",
-              "student-35",
-              "student-50",
               "student-demo-7",
-              "student-new",
             ],
             "subject": "social",
             "teacherIds": [
@@ -19931,12 +20003,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 535,
             "studentIds": [
-              "student-31",
-              "student-32",
-              "student-35",
-              "student-50",
               "student-demo-7",
-              "student-new",
             ],
             "subject": "english",
             "teacherIds": [
@@ -19985,12 +20052,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 535,
             "studentIds": [
-              "student-31",
-              "student-32",
-              "student-35",
-              "student-50",
               "student-demo-7",
-              "student-new",
             ],
             "subject": "science",
             "teacherIds": [
@@ -20039,12 +20101,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 480,
             "studentIds": [
-              "student-31",
-              "student-32",
-              "student-35",
-              "student-50",
               "student-demo-7",
-              "student-new",
             ],
             "subject": "islamic",
             "teacherIds": [
@@ -20093,12 +20150,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 480,
             "studentIds": [
-              "student-31",
-              "student-32",
-              "student-35",
-              "student-50",
               "student-demo-7",
-              "student-new",
             ],
             "subject": "arabic",
             "teacherIds": [
@@ -20147,12 +20199,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 535,
             "studentIds": [
-              "student-31",
-              "student-32",
-              "student-35",
-              "student-50",
               "student-demo-7",
-              "student-new",
             ],
             "subject": "social",
             "teacherIds": [
@@ -20201,12 +20248,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 480,
             "studentIds": [
-              "student-31",
-              "student-32",
-              "student-35",
-              "student-50",
               "student-demo-7",
-              "student-new",
             ],
             "subject": "islamic",
             "teacherIds": [
@@ -20255,12 +20297,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 535,
             "studentIds": [
-              "student-31",
-              "student-32",
-              "student-35",
-              "student-50",
               "student-demo-7",
-              "student-new",
             ],
             "subject": "math",
             "teacherIds": [
@@ -20309,12 +20346,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 535,
             "studentIds": [
-              "student-31",
-              "student-32",
-              "student-35",
-              "student-50",
               "student-demo-7",
-              "student-new",
             ],
             "subject": "math",
             "teacherIds": [
@@ -20363,12 +20395,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 535,
             "studentIds": [
-              "student-31",
-              "student-32",
-              "student-35",
-              "student-50",
               "student-demo-7",
-              "student-new",
             ],
             "subject": "english",
             "teacherIds": [
@@ -20418,12 +20445,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 480,
             "studentIds": [
-              "student-31",
-              "student-32",
-              "student-35",
-              "student-50",
               "student-demo-7",
-              "student-new",
             ],
             "subject": "islamic",
             "teacherIds": [
@@ -20472,12 +20494,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 480,
             "studentIds": [
-              "student-31",
-              "student-32",
-              "student-35",
-              "student-50",
               "student-demo-7",
-              "student-new",
             ],
             "subject": "arabic",
             "teacherIds": [
@@ -20526,12 +20543,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 535,
             "studentIds": [
-              "student-31",
-              "student-32",
-              "student-35",
-              "student-50",
               "student-demo-7",
-              "student-new",
             ],
             "subject": "science",
             "teacherIds": [
@@ -20580,12 +20592,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 535,
             "studentIds": [
-              "student-31",
-              "student-32",
-              "student-35",
-              "student-50",
               "student-demo-7",
-              "student-new",
             ],
             "subject": "science",
             "teacherIds": [
@@ -20634,12 +20641,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 535,
             "studentIds": [
-              "student-31",
-              "student-32",
-              "student-35",
-              "student-50",
               "student-demo-7",
-              "student-new",
             ],
             "subject": "social",
             "teacherIds": [
@@ -20688,12 +20690,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 535,
             "studentIds": [
-              "student-31",
-              "student-32",
-              "student-35",
-              "student-50",
               "student-demo-7",
-              "student-new",
             ],
             "subject": "english",
             "teacherIds": [
@@ -20742,12 +20739,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 535,
             "studentIds": [
-              "student-31",
-              "student-32",
-              "student-35",
-              "student-50",
               "student-demo-7",
-              "student-new",
             ],
             "subject": "social",
             "teacherIds": [
@@ -20796,12 +20788,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 480,
             "studentIds": [
-              "student-31",
-              "student-32",
-              "student-35",
-              "student-50",
               "student-demo-7",
-              "student-new",
             ],
             "subject": "islamic",
             "teacherIds": [
@@ -20850,12 +20837,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 535,
             "studentIds": [
-              "student-31",
-              "student-32",
-              "student-35",
-              "student-50",
               "student-demo-7",
-              "student-new",
             ],
             "subject": "math",
             "teacherIds": [
@@ -20905,12 +20887,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 535,
             "studentIds": [
-              "student-31",
-              "student-32",
-              "student-35",
-              "student-50",
               "student-demo-7",
-              "student-new",
             ],
             "subject": "math",
             "teacherIds": [
@@ -20960,12 +20937,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 535,
             "studentIds": [
-              "student-31",
-              "student-32",
-              "student-35",
-              "student-50",
               "student-demo-7",
-              "student-new",
             ],
             "subject": "science",
             "teacherIds": [
@@ -21014,12 +20986,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 535,
             "studentIds": [
-              "student-31",
-              "student-32",
-              "student-35",
-              "student-50",
               "student-demo-7",
-              "student-new",
             ],
             "subject": "science",
             "teacherIds": [
@@ -21068,12 +21035,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 535,
             "studentIds": [
-              "student-31",
-              "student-32",
-              "student-35",
-              "student-50",
               "student-demo-7",
-              "student-new",
             ],
             "subject": "english",
             "teacherIds": [
@@ -21123,12 +21085,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 535,
             "studentIds": [
-              "student-31",
-              "student-32",
-              "student-35",
-              "student-50",
               "student-demo-7",
-              "student-new",
             ],
             "subject": "social",
             "teacherIds": [
@@ -21178,12 +21135,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 480,
             "studentIds": [
-              "student-31",
-              "student-32",
-              "student-35",
-              "student-50",
               "student-demo-7",
-              "student-new",
             ],
             "subject": "arabic",
             "teacherIds": [
@@ -21232,12 +21184,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 480,
             "studentIds": [
-              "student-31",
-              "student-32",
-              "student-35",
-              "student-50",
               "student-demo-7",
-              "student-new",
             ],
             "subject": "arabic",
             "teacherIds": [
@@ -21353,9 +21300,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 700,
             "studentIds": [
-              "student-24",
-              "student-37",
-              "student-47",
               "student-demo-10",
             ],
             "subject": "math",
@@ -21470,13 +21414,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 645,
             "studentIds": [
-              "student-13",
-              "student-24",
-              "student-37",
-              "student-47",
-              "student-51",
-              "student-52",
-              "student-9",
               "student-demo-10",
             ],
             "subject": "science",
@@ -21590,13 +21527,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 645,
             "studentIds": [
-              "student-13",
-              "student-24",
-              "student-37",
-              "student-47",
-              "student-51",
-              "student-52",
-              "student-9",
               "student-demo-10",
             ],
             "subject": "english",
@@ -21712,13 +21642,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 645,
             "studentIds": [
-              "student-13",
-              "student-24",
-              "student-37",
-              "student-47",
-              "student-51",
-              "student-52",
-              "student-9",
               "student-demo-10",
             ],
             "subject": "social",
@@ -21833,20 +21756,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 590,
             "studentIds": [
-              "student-10",
-              "student-13",
-              "student-24",
-              "student-37",
-              "student-39",
-              "student-4",
-              "student-43",
-              "student-44",
-              "student-45",
-              "student-47",
-              "student-49",
-              "student-51",
-              "student-52",
-              "student-9",
               "student-demo-10",
             ],
             "subject": "islamic",
@@ -21960,20 +21869,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 590,
             "studentIds": [
-              "student-10",
-              "student-13",
-              "student-24",
-              "student-37",
-              "student-39",
-              "student-4",
-              "student-43",
-              "student-44",
-              "student-45",
-              "student-47",
-              "student-49",
-              "student-51",
-              "student-52",
-              "student-9",
               "student-demo-10",
             ],
             "subject": "arabic",
@@ -22088,20 +21983,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 810,
             "studentIds": [
-              "student-10",
-              "student-13",
-              "student-24",
-              "student-37",
-              "student-39",
-              "student-4",
-              "student-43",
-              "student-44",
-              "student-45",
-              "student-47",
-              "student-49",
-              "student-51",
-              "student-52",
-              "student-9",
               "student-demo-10",
             ],
             "subject": "quran",
@@ -22143,9 +22024,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 700,
             "studentIds": [
-              "student-24",
-              "student-37",
-              "student-47",
               "student-demo-10",
             ],
             "subject": "math",
@@ -22183,13 +22061,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 645,
             "studentIds": [
-              "student-13",
-              "student-24",
-              "student-37",
-              "student-47",
-              "student-51",
-              "student-52",
-              "student-9",
               "student-demo-10",
             ],
             "subject": "science",
@@ -22227,13 +22098,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 645,
             "studentIds": [
-              "student-13",
-              "student-24",
-              "student-37",
-              "student-47",
-              "student-51",
-              "student-52",
-              "student-9",
               "student-demo-10",
             ],
             "subject": "english",
@@ -22271,13 +22135,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 645,
             "studentIds": [
-              "student-13",
-              "student-24",
-              "student-37",
-              "student-47",
-              "student-51",
-              "student-52",
-              "student-9",
               "student-demo-10",
             ],
             "subject": "social",
@@ -22315,20 +22172,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 590,
             "studentIds": [
-              "student-10",
-              "student-13",
-              "student-24",
-              "student-37",
-              "student-39",
-              "student-4",
-              "student-43",
-              "student-44",
-              "student-45",
-              "student-47",
-              "student-49",
-              "student-51",
-              "student-52",
-              "student-9",
               "student-demo-10",
             ],
             "subject": "islamic",
@@ -22366,20 +22209,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 590,
             "studentIds": [
-              "student-10",
-              "student-13",
-              "student-24",
-              "student-37",
-              "student-39",
-              "student-4",
-              "student-43",
-              "student-44",
-              "student-45",
-              "student-47",
-              "student-49",
-              "student-51",
-              "student-52",
-              "student-9",
               "student-demo-10",
             ],
             "subject": "arabic",
@@ -22417,20 +22246,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 810,
             "studentIds": [
-              "student-10",
-              "student-13",
-              "student-24",
-              "student-37",
-              "student-39",
-              "student-4",
-              "student-43",
-              "student-44",
-              "student-45",
-              "student-47",
-              "student-49",
-              "student-51",
-              "student-52",
-              "student-9",
               "student-demo-10",
             ],
             "subject": "quran",
@@ -22447,6 +22262,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
     {
       "value": [
         {
+          "change": 6.7,
           "points": [
             {
               "date": "2026-10-31",
@@ -22480,6 +22296,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-49",
         },
         {
+          "change": 1.1,
           "points": [
             {
               "date": "2026-11-02",
@@ -22513,6 +22330,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-51",
         },
         {
+          "change": 0.3,
           "points": [
             {
               "date": "2026-11-04",
@@ -22554,6 +22372,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-53",
         },
         {
+          "change": -4.3,
           "points": [
             {
               "date": "2026-11-01",
@@ -22583,6 +22402,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-55",
         },
         {
+          "change": -3.1,
           "points": [
             {
               "date": "2026-10-30",
@@ -22616,6 +22436,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-57",
         },
         {
+          "change": 1.6,
           "points": [
             {
               "date": "2026-11-01",
@@ -22657,6 +22478,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-58",
         },
         {
+          "change": 0.2,
           "points": [
             {
               "date": "2026-10-31",
@@ -22737,13 +22559,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 645,
             "studentIds": [
-              "student-13",
-              "student-24",
-              "student-37",
-              "student-47",
-              "student-51",
-              "student-52",
-              "student-9",
               "student-demo-10",
             ],
             "subject": "science",
@@ -22793,13 +22608,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 645,
             "studentIds": [
-              "student-13",
-              "student-24",
-              "student-37",
-              "student-47",
-              "student-51",
-              "student-52",
-              "student-9",
               "student-demo-10",
             ],
             "subject": "social",
@@ -22849,13 +22657,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 645,
             "studentIds": [
-              "student-13",
-              "student-24",
-              "student-37",
-              "student-47",
-              "student-51",
-              "student-52",
-              "student-9",
               "student-demo-10",
             ],
             "subject": "social",
@@ -22905,20 +22706,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 590,
             "studentIds": [
-              "student-10",
-              "student-13",
-              "student-24",
-              "student-37",
-              "student-39",
-              "student-4",
-              "student-43",
-              "student-44",
-              "student-45",
-              "student-47",
-              "student-49",
-              "student-51",
-              "student-52",
-              "student-9",
               "student-demo-10",
             ],
             "subject": "islamic",
@@ -22968,20 +22755,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 810,
             "studentIds": [
-              "student-10",
-              "student-13",
-              "student-24",
-              "student-37",
-              "student-39",
-              "student-4",
-              "student-43",
-              "student-44",
-              "student-45",
-              "student-47",
-              "student-49",
-              "student-51",
-              "student-52",
-              "student-9",
               "student-demo-10",
             ],
             "subject": "quran",
@@ -23031,13 +22804,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 645,
             "studentIds": [
-              "student-13",
-              "student-24",
-              "student-37",
-              "student-47",
-              "student-51",
-              "student-52",
-              "student-9",
               "student-demo-10",
             ],
             "subject": "science",
@@ -23087,13 +22853,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 645,
             "studentIds": [
-              "student-13",
-              "student-24",
-              "student-37",
-              "student-47",
-              "student-51",
-              "student-52",
-              "student-9",
               "student-demo-10",
             ],
             "subject": "english",
@@ -23143,20 +22902,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 590,
             "studentIds": [
-              "student-10",
-              "student-13",
-              "student-24",
-              "student-37",
-              "student-39",
-              "student-4",
-              "student-43",
-              "student-44",
-              "student-45",
-              "student-47",
-              "student-49",
-              "student-51",
-              "student-52",
-              "student-9",
               "student-demo-10",
             ],
             "subject": "arabic",
@@ -23206,20 +22951,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 590,
             "studentIds": [
-              "student-10",
-              "student-13",
-              "student-24",
-              "student-37",
-              "student-39",
-              "student-4",
-              "student-43",
-              "student-44",
-              "student-45",
-              "student-47",
-              "student-49",
-              "student-51",
-              "student-52",
-              "student-9",
               "student-demo-10",
             ],
             "subject": "arabic",
@@ -23269,9 +23000,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 700,
             "studentIds": [
-              "student-24",
-              "student-37",
-              "student-47",
               "student-demo-10",
             ],
             "subject": "math",
@@ -23321,13 +23049,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 645,
             "studentIds": [
-              "student-13",
-              "student-24",
-              "student-37",
-              "student-47",
-              "student-51",
-              "student-52",
-              "student-9",
               "student-demo-10",
             ],
             "subject": "social",
@@ -23377,20 +23098,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 590,
             "studentIds": [
-              "student-10",
-              "student-13",
-              "student-24",
-              "student-37",
-              "student-39",
-              "student-4",
-              "student-43",
-              "student-44",
-              "student-45",
-              "student-47",
-              "student-49",
-              "student-51",
-              "student-52",
-              "student-9",
               "student-demo-10",
             ],
             "subject": "islamic",
@@ -23440,20 +23147,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 810,
             "studentIds": [
-              "student-10",
-              "student-13",
-              "student-24",
-              "student-37",
-              "student-39",
-              "student-4",
-              "student-43",
-              "student-44",
-              "student-45",
-              "student-47",
-              "student-49",
-              "student-51",
-              "student-52",
-              "student-9",
               "student-demo-10",
             ],
             "subject": "quran",
@@ -23495,9 +23188,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 700,
             "studentIds": [
-              "student-24",
-              "student-37",
-              "student-47",
               "student-demo-10",
             ],
             "subject": "math",
@@ -23547,13 +23237,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 645,
             "studentIds": [
-              "student-13",
-              "student-24",
-              "student-37",
-              "student-47",
-              "student-51",
-              "student-52",
-              "student-9",
               "student-demo-10",
             ],
             "subject": "science",
@@ -23603,13 +23286,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 645,
             "studentIds": [
-              "student-13",
-              "student-24",
-              "student-37",
-              "student-47",
-              "student-51",
-              "student-52",
-              "student-9",
               "student-demo-10",
             ],
             "subject": "english",
@@ -23659,13 +23335,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 645,
             "studentIds": [
-              "student-13",
-              "student-24",
-              "student-37",
-              "student-47",
-              "student-51",
-              "student-52",
-              "student-9",
               "student-demo-10",
             ],
             "subject": "social",
@@ -23715,20 +23384,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 590,
             "studentIds": [
-              "student-10",
-              "student-13",
-              "student-24",
-              "student-37",
-              "student-39",
-              "student-4",
-              "student-43",
-              "student-44",
-              "student-45",
-              "student-47",
-              "student-49",
-              "student-51",
-              "student-52",
-              "student-9",
               "student-demo-10",
             ],
             "subject": "islamic",
@@ -23778,9 +23433,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 700,
             "studentIds": [
-              "student-24",
-              "student-37",
-              "student-47",
               "student-demo-10",
             ],
             "subject": "math",
@@ -23822,9 +23474,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 700,
             "studentIds": [
-              "student-24",
-              "student-37",
-              "student-47",
               "student-demo-10",
             ],
             "subject": "math",
@@ -23875,13 +23524,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 645,
             "studentIds": [
-              "student-13",
-              "student-24",
-              "student-37",
-              "student-47",
-              "student-51",
-              "student-52",
-              "student-9",
               "student-demo-10",
             ],
             "subject": "science",
@@ -23931,13 +23573,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 645,
             "studentIds": [
-              "student-13",
-              "student-24",
-              "student-37",
-              "student-47",
-              "student-51",
-              "student-52",
-              "student-9",
               "student-demo-10",
             ],
             "subject": "science",
@@ -23987,13 +23622,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 645,
             "studentIds": [
-              "student-13",
-              "student-24",
-              "student-37",
-              "student-47",
-              "student-51",
-              "student-52",
-              "student-9",
               "student-demo-10",
             ],
             "subject": "english",
@@ -24044,20 +23672,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 590,
             "studentIds": [
-              "student-10",
-              "student-13",
-              "student-24",
-              "student-37",
-              "student-39",
-              "student-4",
-              "student-43",
-              "student-44",
-              "student-45",
-              "student-47",
-              "student-49",
-              "student-51",
-              "student-52",
-              "student-9",
               "student-demo-10",
             ],
             "subject": "islamic",
@@ -24108,20 +23722,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 590,
             "studentIds": [
-              "student-10",
-              "student-13",
-              "student-24",
-              "student-37",
-              "student-39",
-              "student-4",
-              "student-43",
-              "student-44",
-              "student-45",
-              "student-47",
-              "student-49",
-              "student-51",
-              "student-52",
-              "student-9",
               "student-demo-10",
             ],
             "subject": "arabic",
@@ -24172,20 +23772,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 810,
             "studentIds": [
-              "student-10",
-              "student-13",
-              "student-24",
-              "student-37",
-              "student-39",
-              "student-4",
-              "student-43",
-              "student-44",
-              "student-45",
-              "student-47",
-              "student-49",
-              "student-51",
-              "student-52",
-              "student-9",
               "student-demo-10",
             ],
             "subject": "quran",
@@ -25191,6 +24777,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
     {
       "value": [
         {
+          "change": 9.9,
           "points": [
             {
               "date": "2026-10-30",
@@ -25228,6 +24815,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-36",
         },
         {
+          "change": 1.2,
           "points": [
             {
               "date": "2026-10-29",
@@ -25265,6 +24853,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-37",
         },
         {
+          "change": 2.3,
           "points": [
             {
               "date": "2026-11-04",
@@ -25298,6 +24887,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-38",
         },
         {
+          "change": -0.2,
           "points": [
             {
               "date": "2026-11-04",
@@ -25331,6 +24921,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-39",
         },
         {
+          "change": 0,
           "points": [
             {
               "date": "2026-11-05",
@@ -25372,6 +24963,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-40",
         },
         {
+          "change": -0.4,
           "points": [
             {
               "date": "2026-11-01",
@@ -27799,6 +27391,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
     {
       "value": [
         {
+          "change": 8.4,
           "points": [
             {
               "date": "2026-10-30",
@@ -27832,6 +27425,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-36",
         },
         {
+          "change": 3.6,
           "points": [
             {
               "date": "2026-10-31",
@@ -27869,6 +27463,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-37",
         },
         {
+          "change": -3.3,
           "points": [
             {
               "date": "2026-11-04",
@@ -27902,6 +27497,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-38",
         },
         {
+          "change": 2.2,
           "points": [
             {
               "date": "2026-11-04",
@@ -27935,6 +27531,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-39",
         },
         {
+          "change": -3.8,
           "points": [
             {
               "date": "2026-11-05",
@@ -27976,6 +27573,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-40",
         },
         {
+          "change": 0.1,
           "points": [
             {
               "date": "2026-11-01",
@@ -30402,6 +30000,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
     {
       "value": [
         {
+          "change": 2,
           "points": [
             {
               "date": "2026-10-30",
@@ -30431,6 +30030,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-36",
         },
         {
+          "change": 0.3,
           "points": [
             {
               "date": "2026-10-31",
@@ -30464,6 +30064,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-37",
         },
         {
+          "change": -0.3,
           "points": [
             {
               "date": "2026-11-04",
@@ -30497,6 +30098,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-38",
         },
         {
+          "change": -3.7,
           "points": [
             {
               "date": "2026-11-04",
@@ -30530,6 +30132,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-39",
         },
         {
+          "change": -11.2,
           "points": [
             {
               "date": "2026-11-05",
@@ -30571,6 +30174,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-40",
         },
         {
+          "change": -0.6,
           "points": [
             {
               "date": "2026-11-01",
@@ -32117,6 +31721,8 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           },
         ],
         "dueDates": [],
+        "held": [],
+        "keptRules": null,
         "lineItems": [
           {
             "assignedAt": "2026-10-28T08:00:00",
@@ -33142,6 +32748,8 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           },
         ],
         "dueDates": [],
+        "held": [],
+        "keptRules": null,
         "lineItems": [],
         "overrides": {},
         "results": [],
@@ -34434,6 +34042,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
     {
       "value": [
         {
+          "change": 0.4,
           "points": [
             {
               "date": "2026-10-30",
@@ -34467,6 +34076,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-36",
         },
         {
+          "change": 0.6,
           "points": [
             {
               "date": "2026-10-31",
@@ -34504,6 +34114,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-37",
         },
         {
+          "change": 7.6,
           "points": [
             {
               "date": "2026-11-04",
@@ -34537,6 +34148,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-38",
         },
         {
+          "change": 8.5,
           "points": [
             {
               "date": "2026-11-04",
@@ -34574,6 +34186,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-39",
         },
         {
+          "change": 0.2,
           "points": [
             {
               "date": "2026-11-05",
@@ -34615,6 +34228,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-40",
         },
         {
+          "change": -0.9,
           "points": [
             {
               "date": "2026-11-01",
@@ -37344,6 +36958,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
     {
       "value": [
         {
+          "change": 6.7,
           "points": [
             {
               "date": "2026-10-31",
@@ -37377,6 +36992,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-49",
         },
         {
+          "change": 1.1,
           "points": [
             {
               "date": "2026-11-02",
@@ -37410,6 +37026,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-51",
         },
         {
+          "change": 0.3,
           "points": [
             {
               "date": "2026-11-04",
@@ -37451,6 +37068,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-53",
         },
         {
+          "change": -4.3,
           "points": [
             {
               "date": "2026-11-01",
@@ -37480,6 +37098,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-55",
         },
         {
+          "change": -3.1,
           "points": [
             {
               "date": "2026-10-30",
@@ -37513,6 +37132,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-57",
         },
         {
+          "change": 1.6,
           "points": [
             {
               "date": "2026-11-01",
@@ -37554,6 +37174,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-58",
         },
         {
+          "change": 0.2,
           "points": [
             {
               "date": "2026-10-31",
@@ -39900,6 +39521,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
     {
       "value": [
         {
+          "change": -0.6,
           "points": [
             {
               "date": "2026-11-04",
@@ -39937,6 +39559,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-10",
         },
         {
+          "change": -0.8,
           "points": [
             {
               "date": "2026-11-01",
@@ -39974,6 +39597,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-11",
         },
         {
+          "change": -0.3,
           "points": [
             {
               "date": "2026-11-08",
@@ -40007,6 +39631,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-12",
         },
         {
+          "change": -0.5,
           "points": [
             {
               "date": "2026-11-05",
@@ -40048,6 +39673,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-13",
         },
         {
+          "change": 0.5,
           "points": [
             {
               "date": "2026-10-31",
@@ -41301,6 +40927,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
     {
       "value": [
         {
+          "change": -0.3,
           "points": [
             {
               "date": "2026-10-31",
@@ -41673,6 +41300,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
     {
       "value": [
         {
+          "change": 0.2,
           "points": [
             {
               "date": "2026-10-31",
@@ -42154,6 +41782,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
     {
       "value": [
         {
+          "change": -0.3,
           "points": [
             {
               "date": "2026-10-31",
@@ -42446,6 +42075,8 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           },
         ],
         "dueDates": [],
+        "held": [],
+        "keptRules": null,
         "lineItems": [
           {
             "assignedAt": "2026-10-27T08:00:00",
@@ -43350,6 +42981,8 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           },
         ],
         "dueDates": [],
+        "held": [],
+        "keptRules": null,
         "lineItems": [],
         "overrides": {},
         "results": [],
@@ -44111,10 +43744,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "startsAt": 480,
             "studentIds": [
               "student-1",
-              "student-16",
-              "student-30",
-              "student-33",
-              "student-48",
             ],
             "subject": "english",
             "teacherIds": [
@@ -44228,10 +43857,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "startsAt": 535,
             "studentIds": [
               "student-1",
-              "student-16",
-              "student-30",
-              "student-33",
-              "student-48",
             ],
             "subject": "math",
             "teacherIds": [
@@ -44344,10 +43969,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "startsAt": 480,
             "studentIds": [
               "student-1",
-              "student-16",
-              "student-30",
-              "student-33",
-              "student-48",
             ],
             "subject": "islamic",
             "teacherIds": [
@@ -44459,10 +44080,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "startsAt": 480,
             "studentIds": [
               "student-1",
-              "student-16",
-              "student-30",
-              "student-33",
-              "student-48",
             ],
             "subject": "arabic",
             "teacherIds": [
@@ -44575,10 +44192,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "startsAt": 480,
             "studentIds": [
               "student-1",
-              "student-16",
-              "student-30",
-              "student-33",
-              "student-48",
             ],
             "subject": "quran",
             "teacherIds": [
@@ -44620,10 +44233,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "startsAt": 480,
             "studentIds": [
               "student-1",
-              "student-16",
-              "student-30",
-              "student-33",
-              "student-48",
             ],
             "subject": "english",
             "teacherIds": [
@@ -44661,10 +44270,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "startsAt": 535,
             "studentIds": [
               "student-1",
-              "student-16",
-              "student-30",
-              "student-33",
-              "student-48",
             ],
             "subject": "math",
             "teacherIds": [
@@ -44700,10 +44305,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "startsAt": 480,
             "studentIds": [
               "student-1",
-              "student-16",
-              "student-30",
-              "student-33",
-              "student-48",
             ],
             "subject": "islamic",
             "teacherIds": [
@@ -44739,10 +44340,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "startsAt": 480,
             "studentIds": [
               "student-1",
-              "student-16",
-              "student-30",
-              "student-33",
-              "student-48",
             ],
             "subject": "arabic",
             "teacherIds": [
@@ -44778,10 +44375,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "startsAt": 480,
             "studentIds": [
               "student-1",
-              "student-16",
-              "student-30",
-              "student-33",
-              "student-48",
             ],
             "subject": "quran",
             "teacherIds": [
@@ -44797,6 +44390,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
     {
       "value": [
         {
+          "change": -10,
           "points": [
             {
               "date": "2026-11-01",
@@ -44838,6 +44432,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-0",
         },
         {
+          "change": -1.4,
           "points": [
             {
               "date": "2026-11-01",
@@ -44883,6 +44478,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-1",
         },
         {
+          "change": 1.2,
           "points": [
             {
               "date": "2026-11-01",
@@ -44920,6 +44516,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-2",
         },
         {
+          "change": 2.8,
           "points": [
             {
               "date": "2026-11-04",
@@ -44961,6 +44558,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-3",
         },
         {
+          "change": 0,
           "points": [
             {
               "date": "2026-11-01",
@@ -45042,10 +44640,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "startsAt": 480,
             "studentIds": [
               "student-1",
-              "student-16",
-              "student-30",
-              "student-33",
-              "student-48",
             ],
             "subject": "english",
             "teacherIds": [
@@ -45095,10 +44689,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "startsAt": 480,
             "studentIds": [
               "student-1",
-              "student-16",
-              "student-30",
-              "student-33",
-              "student-48",
             ],
             "subject": "english",
             "teacherIds": [
@@ -45148,10 +44738,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "startsAt": 535,
             "studentIds": [
               "student-1",
-              "student-16",
-              "student-30",
-              "student-33",
-              "student-48",
             ],
             "subject": "math",
             "teacherIds": [
@@ -45199,10 +44785,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "startsAt": 480,
             "studentIds": [
               "student-1",
-              "student-16",
-              "student-30",
-              "student-33",
-              "student-48",
             ],
             "subject": "arabic",
             "teacherIds": [
@@ -45250,10 +44832,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "startsAt": 480,
             "studentIds": [
               "student-1",
-              "student-16",
-              "student-30",
-              "student-33",
-              "student-48",
             ],
             "subject": "quran",
             "teacherIds": [
@@ -45303,10 +44881,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "startsAt": 480,
             "studentIds": [
               "student-1",
-              "student-16",
-              "student-30",
-              "student-33",
-              "student-48",
             ],
             "subject": "english",
             "teacherIds": [
@@ -45355,10 +44929,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "startsAt": 480,
             "studentIds": [
               "student-1",
-              "student-16",
-              "student-30",
-              "student-33",
-              "student-48",
             ],
             "subject": "arabic",
             "teacherIds": [
@@ -45407,10 +44977,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "startsAt": 480,
             "studentIds": [
               "student-1",
-              "student-16",
-              "student-30",
-              "student-33",
-              "student-48",
             ],
             "subject": "quran",
             "teacherIds": [
@@ -45461,10 +45027,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "startsAt": 535,
             "studentIds": [
               "student-1",
-              "student-16",
-              "student-30",
-              "student-33",
-              "student-48",
             ],
             "subject": "math",
             "teacherIds": [
@@ -45512,10 +45074,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "startsAt": 480,
             "studentIds": [
               "student-1",
-              "student-16",
-              "student-30",
-              "student-33",
-              "student-48",
             ],
             "subject": "islamic",
             "teacherIds": [
@@ -45566,10 +45124,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "startsAt": 480,
             "studentIds": [
               "student-1",
-              "student-16",
-              "student-30",
-              "student-33",
-              "student-48",
             ],
             "subject": "english",
             "teacherIds": [
@@ -45617,10 +45171,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "startsAt": 480,
             "studentIds": [
               "student-1",
-              "student-16",
-              "student-30",
-              "student-33",
-              "student-48",
             ],
             "subject": "islamic",
             "teacherIds": [
@@ -45668,10 +45218,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "startsAt": 480,
             "studentIds": [
               "student-1",
-              "student-16",
-              "student-30",
-              "student-33",
-              "student-48",
             ],
             "subject": "quran",
             "teacherIds": [
@@ -45719,10 +45265,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "startsAt": 480,
             "studentIds": [
               "student-1",
-              "student-16",
-              "student-30",
-              "student-33",
-              "student-48",
             ],
             "subject": "arabic",
             "teacherIds": [
@@ -45772,10 +45314,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "startsAt": 480,
             "studentIds": [
               "student-1",
-              "student-16",
-              "student-30",
-              "student-33",
-              "student-48",
             ],
             "subject": "english",
             "teacherIds": [
@@ -45825,10 +45363,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "startsAt": 480,
             "studentIds": [
               "student-1",
-              "student-16",
-              "student-30",
-              "student-33",
-              "student-48",
             ],
             "subject": "english",
             "teacherIds": [
@@ -45878,10 +45412,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "startsAt": 535,
             "studentIds": [
               "student-1",
-              "student-16",
-              "student-30",
-              "student-33",
-              "student-48",
             ],
             "subject": "math",
             "teacherIds": [
@@ -45930,10 +45460,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "startsAt": 480,
             "studentIds": [
               "student-1",
-              "student-16",
-              "student-30",
-              "student-33",
-              "student-48",
             ],
             "subject": "islamic",
             "teacherIds": [
@@ -45981,10 +45507,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "startsAt": 480,
             "studentIds": [
               "student-1",
-              "student-16",
-              "student-30",
-              "student-33",
-              "student-48",
             ],
             "subject": "islamic",
             "teacherIds": [
@@ -46032,10 +45554,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "startsAt": 480,
             "studentIds": [
               "student-1",
-              "student-16",
-              "student-30",
-              "student-33",
-              "student-48",
             ],
             "subject": "arabic",
             "teacherIds": [
@@ -46083,10 +45601,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "startsAt": 480,
             "studentIds": [
               "student-1",
-              "student-16",
-              "student-30",
-              "student-33",
-              "student-48",
             ],
             "subject": "quran",
             "teacherIds": [
@@ -46434,10 +45948,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "startsAt": 700,
             "studentIds": [
               "student-2",
-              "student-21",
-              "student-22",
-              "student-23",
-              "student-42",
             ],
             "subject": "islamic",
             "teacherIds": [
@@ -46550,10 +46060,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "startsAt": 700,
             "studentIds": [
               "student-2",
-              "student-21",
-              "student-22",
-              "student-23",
-              "student-42",
             ],
             "subject": "arabic",
             "teacherIds": [
@@ -46667,10 +46173,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "startsAt": 700,
             "studentIds": [
               "student-2",
-              "student-21",
-              "student-22",
-              "student-23",
-              "student-42",
             ],
             "subject": "quran",
             "teacherIds": [
@@ -46792,10 +46294,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "startsAt": 700,
             "studentIds": [
               "student-2",
-              "student-21",
-              "student-22",
-              "student-23",
-              "student-42",
             ],
             "subject": "islamic",
             "teacherIds": [
@@ -46831,10 +46329,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "startsAt": 700,
             "studentIds": [
               "student-2",
-              "student-21",
-              "student-22",
-              "student-23",
-              "student-42",
             ],
             "subject": "arabic",
             "teacherIds": [
@@ -46870,10 +46364,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "startsAt": 700,
             "studentIds": [
               "student-2",
-              "student-21",
-              "student-22",
-              "student-23",
-              "student-42",
             ],
             "subject": "quran",
             "teacherIds": [
@@ -46889,6 +46379,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
     {
       "value": [
         {
+          "change": 1,
           "points": [
             {
               "date": "2026-11-04",
@@ -46930,6 +46421,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-20",
         },
         {
+          "change": -1.5,
           "points": [
             {
               "date": "2026-11-01",
@@ -46971,6 +46463,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-21",
         },
         {
+          "change": 0.3,
           "points": [
             {
               "date": "2026-11-01",
@@ -47016,6 +46509,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-22",
         },
         {
+          "change": -10,
           "points": [
             {
               "date": "2026-10-30",
@@ -47057,6 +46551,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-23",
         },
         {
+          "change": 5,
           "points": [
             {
               "date": "2026-11-04",
@@ -47132,10 +46627,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "startsAt": 700,
             "studentIds": [
               "student-2",
-              "student-21",
-              "student-22",
-              "student-23",
-              "student-42",
             ],
             "subject": "quran",
             "teacherIds": [
@@ -47183,10 +46674,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "startsAt": 700,
             "studentIds": [
               "student-2",
-              "student-21",
-              "student-22",
-              "student-23",
-              "student-42",
             ],
             "subject": "arabic",
             "teacherIds": [
@@ -47287,10 +46774,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "startsAt": 700,
             "studentIds": [
               "student-2",
-              "student-21",
-              "student-22",
-              "student-23",
-              "student-42",
             ],
             "subject": "islamic",
             "teacherIds": [
@@ -47338,10 +46821,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "startsAt": 700,
             "studentIds": [
               "student-2",
-              "student-21",
-              "student-22",
-              "student-23",
-              "student-42",
             ],
             "subject": "arabic",
             "teacherIds": [
@@ -47389,10 +46868,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "startsAt": 700,
             "studentIds": [
               "student-2",
-              "student-21",
-              "student-22",
-              "student-23",
-              "student-42",
             ],
             "subject": "quran",
             "teacherIds": [
@@ -47653,10 +47128,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "startsAt": 700,
             "studentIds": [
               "student-2",
-              "student-21",
-              "student-22",
-              "student-23",
-              "student-42",
             ],
             "subject": "arabic",
             "teacherIds": [
@@ -47705,10 +47176,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "startsAt": 700,
             "studentIds": [
               "student-2",
-              "student-21",
-              "student-22",
-              "student-23",
-              "student-42",
             ],
             "subject": "islamic",
             "teacherIds": [
@@ -47757,10 +47224,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "startsAt": 700,
             "studentIds": [
               "student-2",
-              "student-21",
-              "student-22",
-              "student-23",
-              "student-42",
             ],
             "subject": "arabic",
             "teacherIds": [
@@ -47808,10 +47271,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "startsAt": 700,
             "studentIds": [
               "student-2",
-              "student-21",
-              "student-22",
-              "student-23",
-              "student-42",
             ],
             "subject": "quran",
             "teacherIds": [
@@ -48125,10 +47584,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "startsAt": 700,
             "studentIds": [
               "student-2",
-              "student-21",
-              "student-22",
-              "student-23",
-              "student-42",
             ],
             "subject": "islamic",
             "teacherIds": [
@@ -48176,10 +47631,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "startsAt": 700,
             "studentIds": [
               "student-2",
-              "student-21",
-              "student-22",
-              "student-23",
-              "student-42",
             ],
             "subject": "arabic",
             "teacherIds": [
@@ -48228,10 +47679,6 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "startsAt": 700,
             "studentIds": [
               "student-2",
-              "student-21",
-              "student-22",
-              "student-23",
-              "student-42",
             ],
             "subject": "quran",
             "teacherIds": [
@@ -48346,10 +47793,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 590,
             "studentIds": [
-              "student-20",
               "student-3",
-              "student-34",
-              "student-36",
             ],
             "subject": "math",
             "teacherIds": [
@@ -48463,10 +47907,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 590,
             "studentIds": [
-              "student-20",
               "student-3",
-              "student-34",
-              "student-36",
             ],
             "subject": "science",
             "teacherIds": [
@@ -48581,10 +48022,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 590,
             "studentIds": [
-              "student-20",
               "student-3",
-              "student-34",
-              "student-36",
             ],
             "subject": "english",
             "teacherIds": [
@@ -48700,10 +48138,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 590,
             "studentIds": [
-              "student-20",
               "student-3",
-              "student-34",
-              "student-36",
             ],
             "subject": "social",
             "teacherIds": [
@@ -48817,10 +48252,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 535,
             "studentIds": [
-              "student-20",
               "student-3",
-              "student-34",
-              "student-36",
             ],
             "subject": "islamic",
             "teacherIds": [
@@ -48934,10 +48366,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 535,
             "studentIds": [
-              "student-20",
               "student-3",
-              "student-34",
-              "student-36",
             ],
             "subject": "arabic",
             "teacherIds": [
@@ -48978,10 +48407,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 590,
             "studentIds": [
-              "student-20",
               "student-3",
-              "student-34",
-              "student-36",
             ],
             "subject": "math",
             "teacherIds": [
@@ -49018,10 +48444,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 590,
             "studentIds": [
-              "student-20",
               "student-3",
-              "student-34",
-              "student-36",
             ],
             "subject": "science",
             "teacherIds": [
@@ -49058,10 +48481,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 590,
             "studentIds": [
-              "student-20",
               "student-3",
-              "student-34",
-              "student-36",
             ],
             "subject": "english",
             "teacherIds": [
@@ -49098,10 +48518,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 590,
             "studentIds": [
-              "student-20",
               "student-3",
-              "student-34",
-              "student-36",
             ],
             "subject": "social",
             "teacherIds": [
@@ -49138,10 +48555,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 535,
             "studentIds": [
-              "student-20",
               "student-3",
-              "student-34",
-              "student-36",
             ],
             "subject": "islamic",
             "teacherIds": [
@@ -49178,10 +48592,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 535,
             "studentIds": [
-              "student-20",
               "student-3",
-              "student-34",
-              "student-36",
             ],
             "subject": "arabic",
             "teacherIds": [
@@ -49197,6 +48608,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
     {
       "value": [
         {
+          "change": 1.2,
           "points": [
             {
               "date": "2026-10-31",
@@ -49238,6 +48650,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-42",
         },
         {
+          "change": 2.6,
           "points": [
             {
               "date": "2026-11-01",
@@ -49271,6 +48684,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-43",
         },
         {
+          "change": 0.4,
           "points": [
             {
               "date": "2026-10-30",
@@ -49304,6 +48718,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-44",
         },
         {
+          "change": -2.1,
           "points": [
             {
               "date": "2026-11-04",
@@ -49337,6 +48752,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-45",
         },
         {
+          "change": -0.5,
           "points": [
             {
               "date": "2026-10-30",
@@ -49370,6 +48786,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-46",
         },
         {
+          "change": -0.3,
           "points": [
             {
               "date": "2026-11-01",
@@ -49450,10 +48867,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 590,
             "studentIds": [
-              "student-20",
               "student-3",
-              "student-34",
-              "student-36",
             ],
             "subject": "math",
             "teacherIds": [
@@ -49502,10 +48916,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 590,
             "studentIds": [
-              "student-20",
               "student-3",
-              "student-34",
-              "student-36",
             ],
             "subject": "english",
             "teacherIds": [
@@ -49554,10 +48965,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 590,
             "studentIds": [
-              "student-20",
               "student-3",
-              "student-34",
-              "student-36",
             ],
             "subject": "science",
             "teacherIds": [
@@ -49606,10 +49014,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 535,
             "studentIds": [
-              "student-20",
               "student-3",
-              "student-34",
-              "student-36",
             ],
             "subject": "arabic",
             "teacherIds": [
@@ -49658,10 +49063,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 590,
             "studentIds": [
-              "student-20",
               "student-3",
-              "student-34",
-              "student-36",
             ],
             "subject": "math",
             "teacherIds": [
@@ -49711,10 +49113,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 590,
             "studentIds": [
-              "student-20",
               "student-3",
-              "student-34",
-              "student-36",
             ],
             "subject": "math",
             "teacherIds": [
@@ -49763,10 +49162,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 590,
             "studentIds": [
-              "student-20",
               "student-3",
-              "student-34",
-              "student-36",
             ],
             "subject": "english",
             "teacherIds": [
@@ -49815,10 +49211,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 590,
             "studentIds": [
-              "student-20",
               "student-3",
-              "student-34",
-              "student-36",
             ],
             "subject": "social",
             "teacherIds": [
@@ -49867,10 +49260,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 535,
             "studentIds": [
-              "student-20",
               "student-3",
-              "student-34",
-              "student-36",
             ],
             "subject": "islamic",
             "teacherIds": [
@@ -49919,10 +49309,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 535,
             "studentIds": [
-              "student-20",
               "student-3",
-              "student-34",
-              "student-36",
             ],
             "subject": "arabic",
             "teacherIds": [
@@ -49971,10 +49358,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 590,
             "studentIds": [
-              "student-20",
               "student-3",
-              "student-34",
-              "student-36",
             ],
             "subject": "science",
             "teacherIds": [
@@ -50023,10 +49407,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 590,
             "studentIds": [
-              "student-20",
               "student-3",
-              "student-34",
-              "student-36",
             ],
             "subject": "english",
             "teacherIds": [
@@ -50075,10 +49456,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 590,
             "studentIds": [
-              "student-20",
               "student-3",
-              "student-34",
-              "student-36",
             ],
             "subject": "math",
             "teacherIds": [
@@ -50127,10 +49505,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 590,
             "studentIds": [
-              "student-20",
               "student-3",
-              "student-34",
-              "student-36",
             ],
             "subject": "science",
             "teacherIds": [
@@ -50179,10 +49554,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 590,
             "studentIds": [
-              "student-20",
               "student-3",
-              "student-34",
-              "student-36",
             ],
             "subject": "english",
             "teacherIds": [
@@ -50231,10 +49603,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 590,
             "studentIds": [
-              "student-20",
               "student-3",
-              "student-34",
-              "student-36",
             ],
             "subject": "social",
             "teacherIds": [
@@ -50283,10 +49652,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 590,
             "studentIds": [
-              "student-20",
               "student-3",
-              "student-34",
-              "student-36",
             ],
             "subject": "social",
             "teacherIds": [
@@ -50335,10 +49701,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 535,
             "studentIds": [
-              "student-20",
               "student-3",
-              "student-34",
-              "student-36",
             ],
             "subject": "islamic",
             "teacherIds": [
@@ -50388,10 +49751,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 535,
             "studentIds": [
-              "student-20",
               "student-3",
-              "student-34",
-              "student-36",
             ],
             "subject": "islamic",
             "teacherIds": [
@@ -50440,10 +49800,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 535,
             "studentIds": [
-              "student-20",
               "student-3",
-              "student-34",
-              "student-36",
             ],
             "subject": "arabic",
             "teacherIds": [
@@ -50559,13 +49916,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 755,
             "studentIds": [
-              "student-10",
-              "student-39",
               "student-4",
-              "student-43",
-              "student-44",
-              "student-45",
-              "student-49",
             ],
             "subject": "math",
             "teacherIds": [
@@ -50679,13 +50030,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 700,
             "studentIds": [
-              "student-10",
-              "student-39",
               "student-4",
-              "student-43",
-              "student-44",
-              "student-45",
-              "student-49",
             ],
             "subject": "science",
             "teacherIds": [
@@ -50799,13 +50144,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 700,
             "studentIds": [
-              "student-10",
-              "student-39",
               "student-4",
-              "student-43",
-              "student-44",
-              "student-45",
-              "student-49",
             ],
             "subject": "english",
             "teacherIds": [
@@ -50920,13 +50259,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 700,
             "studentIds": [
-              "student-10",
-              "student-39",
               "student-4",
-              "student-43",
-              "student-44",
-              "student-45",
-              "student-49",
             ],
             "subject": "social",
             "teacherIds": [
@@ -51040,21 +50373,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 590,
             "studentIds": [
-              "student-10",
-              "student-13",
-              "student-24",
-              "student-37",
-              "student-39",
               "student-4",
-              "student-43",
-              "student-44",
-              "student-45",
-              "student-47",
-              "student-49",
-              "student-51",
-              "student-52",
-              "student-9",
-              "student-demo-10",
             ],
             "subject": "islamic",
             "teacherIds": [
@@ -51167,21 +50486,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 590,
             "studentIds": [
-              "student-10",
-              "student-13",
-              "student-24",
-              "student-37",
-              "student-39",
               "student-4",
-              "student-43",
-              "student-44",
-              "student-45",
-              "student-47",
-              "student-49",
-              "student-51",
-              "student-52",
-              "student-9",
-              "student-demo-10",
             ],
             "subject": "arabic",
             "teacherIds": [
@@ -51294,21 +50599,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 810,
             "studentIds": [
-              "student-10",
-              "student-13",
-              "student-24",
-              "student-37",
-              "student-39",
               "student-4",
-              "student-43",
-              "student-44",
-              "student-45",
-              "student-47",
-              "student-49",
-              "student-51",
-              "student-52",
-              "student-9",
-              "student-demo-10",
             ],
             "subject": "quran",
             "teacherIds": [
@@ -51349,13 +50640,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 755,
             "studentIds": [
-              "student-10",
-              "student-39",
               "student-4",
-              "student-43",
-              "student-44",
-              "student-45",
-              "student-49",
             ],
             "subject": "math",
             "teacherIds": [
@@ -51392,13 +50677,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 700,
             "studentIds": [
-              "student-10",
-              "student-39",
               "student-4",
-              "student-43",
-              "student-44",
-              "student-45",
-              "student-49",
             ],
             "subject": "science",
             "teacherIds": [
@@ -51435,13 +50714,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 700,
             "studentIds": [
-              "student-10",
-              "student-39",
               "student-4",
-              "student-43",
-              "student-44",
-              "student-45",
-              "student-49",
             ],
             "subject": "english",
             "teacherIds": [
@@ -51478,13 +50751,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 700,
             "studentIds": [
-              "student-10",
-              "student-39",
               "student-4",
-              "student-43",
-              "student-44",
-              "student-45",
-              "student-49",
             ],
             "subject": "social",
             "teacherIds": [
@@ -51521,21 +50788,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 590,
             "studentIds": [
-              "student-10",
-              "student-13",
-              "student-24",
-              "student-37",
-              "student-39",
               "student-4",
-              "student-43",
-              "student-44",
-              "student-45",
-              "student-47",
-              "student-49",
-              "student-51",
-              "student-52",
-              "student-9",
-              "student-demo-10",
             ],
             "subject": "islamic",
             "teacherIds": [
@@ -51572,21 +50825,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 590,
             "studentIds": [
-              "student-10",
-              "student-13",
-              "student-24",
-              "student-37",
-              "student-39",
               "student-4",
-              "student-43",
-              "student-44",
-              "student-45",
-              "student-47",
-              "student-49",
-              "student-51",
-              "student-52",
-              "student-9",
-              "student-demo-10",
             ],
             "subject": "arabic",
             "teacherIds": [
@@ -51623,21 +50862,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 810,
             "studentIds": [
-              "student-10",
-              "student-13",
-              "student-24",
-              "student-37",
-              "student-39",
               "student-4",
-              "student-43",
-              "student-44",
-              "student-45",
-              "student-47",
-              "student-49",
-              "student-51",
-              "student-52",
-              "student-9",
-              "student-demo-10",
             ],
             "subject": "quran",
             "teacherIds": [
@@ -51653,6 +50878,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
     {
       "value": [
         {
+          "change": -0.3,
           "points": [
             {
               "date": "2026-10-31",
@@ -51686,6 +50912,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-50",
         },
         {
+          "change": 1.6,
           "points": [
             {
               "date": "2026-11-05",
@@ -51719,6 +50946,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-52",
         },
         {
+          "change": -1.3,
           "points": [
             {
               "date": "2026-10-31",
@@ -51752,6 +50980,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-54",
         },
         {
+          "change": 3.7,
           "points": [
             {
               "date": "2026-11-04",
@@ -51785,6 +51014,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-56",
         },
         {
+          "change": -5.4,
           "points": [
             {
               "date": "2026-10-30",
@@ -51814,6 +51044,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-57",
         },
         {
+          "change": -1.7,
           "points": [
             {
               "date": "2026-11-01",
@@ -51855,6 +51086,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           "sectionId": "section-58",
         },
         {
+          "change": 0,
           "points": [
             {
               "date": "2026-10-31",
@@ -51935,13 +51167,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 700,
             "studentIds": [
-              "student-10",
-              "student-39",
               "student-4",
-              "student-43",
-              "student-44",
-              "student-45",
-              "student-49",
             ],
             "subject": "science",
             "teacherIds": [
@@ -51991,21 +51217,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 810,
             "studentIds": [
-              "student-10",
-              "student-13",
-              "student-24",
-              "student-37",
-              "student-39",
               "student-4",
-              "student-43",
-              "student-44",
-              "student-45",
-              "student-47",
-              "student-49",
-              "student-51",
-              "student-52",
-              "student-9",
-              "student-demo-10",
             ],
             "subject": "quran",
             "teacherIds": [
@@ -52054,21 +51266,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 590,
             "studentIds": [
-              "student-10",
-              "student-13",
-              "student-24",
-              "student-37",
-              "student-39",
               "student-4",
-              "student-43",
-              "student-44",
-              "student-45",
-              "student-47",
-              "student-49",
-              "student-51",
-              "student-52",
-              "student-9",
-              "student-demo-10",
             ],
             "subject": "islamic",
             "teacherIds": [
@@ -52117,13 +51315,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 755,
             "studentIds": [
-              "student-10",
-              "student-39",
               "student-4",
-              "student-43",
-              "student-44",
-              "student-45",
-              "student-49",
             ],
             "subject": "math",
             "teacherIds": [
@@ -52172,13 +51364,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 700,
             "studentIds": [
-              "student-10",
-              "student-39",
               "student-4",
-              "student-43",
-              "student-44",
-              "student-45",
-              "student-49",
             ],
             "subject": "science",
             "teacherIds": [
@@ -52227,21 +51413,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 590,
             "studentIds": [
-              "student-10",
-              "student-13",
-              "student-24",
-              "student-37",
-              "student-39",
               "student-4",
-              "student-43",
-              "student-44",
-              "student-45",
-              "student-47",
-              "student-49",
-              "student-51",
-              "student-52",
-              "student-9",
-              "student-demo-10",
             ],
             "subject": "islamic",
             "teacherIds": [
@@ -52290,13 +51462,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 755,
             "studentIds": [
-              "student-10",
-              "student-39",
               "student-4",
-              "student-43",
-              "student-44",
-              "student-45",
-              "student-49",
             ],
             "subject": "math",
             "teacherIds": [
@@ -52345,13 +51511,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 700,
             "studentIds": [
-              "student-10",
-              "student-39",
               "student-4",
-              "student-43",
-              "student-44",
-              "student-45",
-              "student-49",
             ],
             "subject": "english",
             "teacherIds": [
@@ -52400,21 +51560,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 810,
             "studentIds": [
-              "student-10",
-              "student-13",
-              "student-24",
-              "student-37",
-              "student-39",
               "student-4",
-              "student-43",
-              "student-44",
-              "student-45",
-              "student-47",
-              "student-49",
-              "student-51",
-              "student-52",
-              "student-9",
-              "student-demo-10",
             ],
             "subject": "quran",
             "teacherIds": [
@@ -52463,13 +51609,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 755,
             "studentIds": [
-              "student-10",
-              "student-39",
               "student-4",
-              "student-43",
-              "student-44",
-              "student-45",
-              "student-49",
             ],
             "subject": "math",
             "teacherIds": [
@@ -52518,13 +51658,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 700,
             "studentIds": [
-              "student-10",
-              "student-39",
               "student-4",
-              "student-43",
-              "student-44",
-              "student-45",
-              "student-49",
             ],
             "subject": "science",
             "teacherIds": [
@@ -52573,13 +51707,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 700,
             "studentIds": [
-              "student-10",
-              "student-39",
               "student-4",
-              "student-43",
-              "student-44",
-              "student-45",
-              "student-49",
             ],
             "subject": "social",
             "teacherIds": [
@@ -52628,21 +51756,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 590,
             "studentIds": [
-              "student-10",
-              "student-13",
-              "student-24",
-              "student-37",
-              "student-39",
               "student-4",
-              "student-43",
-              "student-44",
-              "student-45",
-              "student-47",
-              "student-49",
-              "student-51",
-              "student-52",
-              "student-9",
-              "student-demo-10",
             ],
             "subject": "arabic",
             "teacherIds": [
@@ -52691,21 +51805,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 590,
             "studentIds": [
-              "student-10",
-              "student-13",
-              "student-24",
-              "student-37",
-              "student-39",
               "student-4",
-              "student-43",
-              "student-44",
-              "student-45",
-              "student-47",
-              "student-49",
-              "student-51",
-              "student-52",
-              "student-9",
-              "student-demo-10",
             ],
             "subject": "arabic",
             "teacherIds": [
@@ -52754,21 +51854,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 590,
             "studentIds": [
-              "student-10",
-              "student-13",
-              "student-24",
-              "student-37",
-              "student-39",
               "student-4",
-              "student-43",
-              "student-44",
-              "student-45",
-              "student-47",
-              "student-49",
-              "student-51",
-              "student-52",
-              "student-9",
-              "student-demo-10",
             ],
             "subject": "islamic",
             "teacherIds": [
@@ -52817,21 +51903,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 810,
             "studentIds": [
-              "student-10",
-              "student-13",
-              "student-24",
-              "student-37",
-              "student-39",
               "student-4",
-              "student-43",
-              "student-44",
-              "student-45",
-              "student-47",
-              "student-49",
-              "student-51",
-              "student-52",
-              "student-9",
-              "student-demo-10",
             ],
             "subject": "quran",
             "teacherIds": [
@@ -52880,13 +51952,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 700,
             "studentIds": [
-              "student-10",
-              "student-39",
               "student-4",
-              "student-43",
-              "student-44",
-              "student-45",
-              "student-49",
             ],
             "subject": "science",
             "teacherIds": [
@@ -52935,13 +52001,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 700,
             "studentIds": [
-              "student-10",
-              "student-39",
               "student-4",
-              "student-43",
-              "student-44",
-              "student-45",
-              "student-49",
             ],
             "subject": "english",
             "teacherIds": [
@@ -52990,13 +52050,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 700,
             "studentIds": [
-              "student-10",
-              "student-39",
               "student-4",
-              "student-43",
-              "student-44",
-              "student-45",
-              "student-49",
             ],
             "subject": "social",
             "teacherIds": [
@@ -53045,21 +52099,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 590,
             "studentIds": [
-              "student-10",
-              "student-13",
-              "student-24",
-              "student-37",
-              "student-39",
               "student-4",
-              "student-43",
-              "student-44",
-              "student-45",
-              "student-47",
-              "student-49",
-              "student-51",
-              "student-52",
-              "student-9",
-              "student-demo-10",
             ],
             "subject": "islamic",
             "teacherIds": [
@@ -53109,13 +52149,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 755,
             "studentIds": [
-              "student-10",
-              "student-39",
               "student-4",
-              "student-43",
-              "student-44",
-              "student-45",
-              "student-49",
             ],
             "subject": "math",
             "teacherIds": [
@@ -53164,13 +52198,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 755,
             "studentIds": [
-              "student-10",
-              "student-39",
               "student-4",
-              "student-43",
-              "student-44",
-              "student-45",
-              "student-49",
             ],
             "subject": "math",
             "teacherIds": [
@@ -53219,13 +52247,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 700,
             "studentIds": [
-              "student-10",
-              "student-39",
               "student-4",
-              "student-43",
-              "student-44",
-              "student-45",
-              "student-49",
             ],
             "subject": "science",
             "teacherIds": [
@@ -53275,13 +52297,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 700,
             "studentIds": [
-              "student-10",
-              "student-39",
               "student-4",
-              "student-43",
-              "student-44",
-              "student-45",
-              "student-49",
             ],
             "subject": "science",
             "teacherIds": [
@@ -53330,13 +52346,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 700,
             "studentIds": [
-              "student-10",
-              "student-39",
               "student-4",
-              "student-43",
-              "student-44",
-              "student-45",
-              "student-49",
             ],
             "subject": "english",
             "teacherIds": [
@@ -53385,13 +52395,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 700,
             "studentIds": [
-              "student-10",
-              "student-39",
               "student-4",
-              "student-43",
-              "student-44",
-              "student-45",
-              "student-49",
             ],
             "subject": "social",
             "teacherIds": [
@@ -53441,21 +52445,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 590,
             "studentIds": [
-              "student-10",
-              "student-13",
-              "student-24",
-              "student-37",
-              "student-39",
               "student-4",
-              "student-43",
-              "student-44",
-              "student-45",
-              "student-47",
-              "student-49",
-              "student-51",
-              "student-52",
-              "student-9",
-              "student-demo-10",
             ],
             "subject": "islamic",
             "teacherIds": [
@@ -53505,21 +52495,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 590,
             "studentIds": [
-              "student-10",
-              "student-13",
-              "student-24",
-              "student-37",
-              "student-39",
               "student-4",
-              "student-43",
-              "student-44",
-              "student-45",
-              "student-47",
-              "student-49",
-              "student-51",
-              "student-52",
-              "student-9",
-              "student-demo-10",
             ],
             "subject": "arabic",
             "teacherIds": [
@@ -53569,21 +52545,7 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
             "schoolId": "school-cedar-hill",
             "startsAt": 810,
             "studentIds": [
-              "student-10",
-              "student-13",
-              "student-24",
-              "student-37",
-              "student-39",
               "student-4",
-              "student-43",
-              "student-44",
-              "student-45",
-              "student-47",
-              "student-49",
-              "student-51",
-              "student-52",
-              "student-9",
-              "student-demo-10",
             ],
             "subject": "quran",
             "teacherIds": [
@@ -53630,6 +52592,8 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           },
         ],
         "dueDates": [],
+        "held": [],
+        "keptRules": null,
         "lineItems": [
           {
             "assignedAt": "2026-10-28T08:00:00",
@@ -54660,6 +53624,8 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
           },
         ],
         "dueDates": [],
+        "held": [],
+        "keptRules": null,
         "lineItems": [],
         "overrides": {},
         "results": [],
@@ -54969,10 +53935,222 @@ exports[`server on PostgreSQL > gradebook and family grades (issue 129) > grades
 }
 `;
 
+exports[`server on PostgreSQL > me, sections and a roster of the seeded school as assistant 1`] = `
+{
+  "childSections": [],
+  "me": {
+    "enterToSend": true,
+    "person": {
+      "access": [
+        {
+          "abilities": [
+            "viewStudents",
+            "takeAttendance",
+            "viewAssignments",
+          ],
+          "full": false,
+          "gradeLevels": [],
+          "roleId": "role-assistant",
+          "roleName": "Teaching assistant",
+          "sectionIds": [
+            "section-36",
+          ],
+        },
+      ],
+      "email": "huda.karim@cedarhill.example",
+      "familyName": "Karim",
+      "givenName": "Huda",
+      "id": "staff-assistant",
+      "roles": [
+        "admin",
+      ],
+      "schoolId": "school-cedar-hill",
+      "title": "Teaching assistant",
+    },
+    "school": {
+      "accentHue": 165,
+      "billingTool": {
+        "name": "FACTS",
+        "url": "https://www.factsmgt.com/",
+      },
+      "defaultLanguage": "en",
+      "gradingPeriods": [
+        {
+          "endsOn": "2026-10-23",
+          "id": "q1",
+          "name": "Quarter 1",
+          "startsOn": "2026-08-12",
+        },
+        {
+          "endsOn": "2027-01-15",
+          "id": "q2",
+          "name": "Quarter 2",
+          "startsOn": "2026-10-26",
+        },
+      ],
+      "id": "school-cedar-hill",
+      "languages": [
+        "en",
+        "ar",
+      ],
+      "name": "Cedar Hill Academy",
+      "print": {
+        "confidentialLine": true,
+        "paperSize": "letter",
+      },
+      "scoreScale": [
+        {
+          "label": "A",
+          "min": 90,
+        },
+        {
+          "label": "B",
+          "min": 80,
+        },
+        {
+          "label": "C",
+          "min": 70,
+        },
+        {
+          "label": "D",
+          "min": 60,
+        },
+        {
+          "label": "F",
+          "min": 0,
+        },
+      ],
+      "shortName": "Cedar Hill",
+      "staffAlerts": true,
+      "timeZone": "America/New_York",
+    },
+    "singleKeyShortcuts": true,
+    "students": [],
+  },
+  "roster": [
+    {
+      "access": [],
+      "arabicGivenName": "إسماعيل",
+      "arabicName": "إسماعيل ديالو",
+      "email": "ismail.diallo@students.cedarhill.example",
+      "familyName": "Diallo",
+      "givenName": "Ismail",
+      "gradeLevel": 7,
+      "id": "student-31",
+      "roles": [
+        "student",
+      ],
+      "schoolId": "school-cedar-hill",
+    },
+    {
+      "access": [],
+      "arabicGivenName": "إدريس",
+      "arabicName": "إدريس ديالو",
+      "email": "idris.diallo@students.cedarhill.example",
+      "familyName": "Diallo",
+      "givenName": "Idris",
+      "gradeLevel": 7,
+      "id": "student-32",
+      "roles": [
+        "student",
+      ],
+      "schoolId": "school-cedar-hill",
+    },
+    {
+      "access": [],
+      "arabicGivenName": "حمزة",
+      "arabicName": "حمزة فاضل",
+      "email": "hamza.fadel@students.cedarhill.example",
+      "familyName": "Fadel",
+      "givenName": "Hamza",
+      "gradeLevel": 7,
+      "id": "student-50",
+      "roles": [
+        "student",
+      ],
+      "schoolId": "school-cedar-hill",
+    },
+    {
+      "access": [],
+      "arabicGivenName": "عبد الرحمن",
+      "arabicName": "عبد الرحمن حداد الراشدي",
+      "email": "abdur-rahman.haddad-al-rashidi@students.cedarhill.example",
+      "familyName": "Haddad-Al-Rashidi",
+      "givenName": "Abdur-Rahman",
+      "gradeLevel": 7,
+      "id": "student-demo-7",
+      "roles": [
+        "student",
+      ],
+      "schoolId": "school-cedar-hill",
+    },
+    {
+      "access": [],
+      "arabicGivenName": "صوفيا",
+      "arabicName": "صوفيا جابر",
+      "email": "sofia.jaber@students.cedarhill.example",
+      "familyName": "Jaber",
+      "givenName": "Sofia",
+      "gradeLevel": 7,
+      "id": "student-35",
+      "roles": [
+        "student",
+      ],
+      "schoolId": "school-cedar-hill",
+    },
+    {
+      "access": [],
+      "arabicGivenName": "عناية",
+      "arabicName": "عناية وحيد",
+      "email": "inaya.wahid@students.cedarhill.example",
+      "familyName": "Wahid",
+      "givenName": "Inaya",
+      "gradeLevel": 7,
+      "id": "student-new",
+      "roles": [
+        "student",
+      ],
+      "schoolId": "school-cedar-hill",
+    },
+  ],
+  "sections": [
+    {
+      "courseName": "Math 7",
+      "days": [
+        1,
+        2,
+        3,
+        4,
+        5,
+      ],
+      "endsAt": 585,
+      "gradeLevel": 7,
+      "id": "section-36",
+      "room": "Room 201",
+      "schoolId": "school-cedar-hill",
+      "startsAt": 535,
+      "studentIds": [
+        "student-31",
+        "student-32",
+        "student-35",
+        "student-50",
+        "student-demo-7",
+        "student-new",
+      ],
+      "subject": "math",
+      "teacherIds": [
+        "staff-math",
+      ],
+    },
+  ],
+}
+`;
+
 exports[`server on PostgreSQL > me, sections and a roster of the seeded school as billing 1`] = `
 {
   "childSections": [],
   "me": {
+    "enterToSend": true,
     "person": {
       "access": [
         {
@@ -55023,6 +54201,10 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
         "ar",
       ],
       "name": "Cedar Hill Academy",
+      "print": {
+        "confidentialLine": true,
+        "paperSize": "letter",
+      },
       "scoreScale": [
         {
           "label": "A",
@@ -55046,8 +54228,10 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
         },
       ],
       "shortName": "Cedar Hill",
+      "staffAlerts": true,
       "timeZone": "America/New_York",
     },
+    "singleKeyShortcuts": true,
     "students": [],
   },
   "roster": undefined,
@@ -55059,6 +54243,7 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
 {
   "childSections": [],
   "me": {
+    "enterToSend": true,
     "person": {
       "access": [],
       "email": "leila.barakat@cedarhill.example",
@@ -55098,6 +54283,10 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
         "ar",
       ],
       "name": "Cedar Hill Academy",
+      "print": {
+        "confidentialLine": true,
+        "paperSize": "letter",
+      },
       "scoreScale": [
         {
           "label": "A",
@@ -55121,8 +54310,10 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
         },
       ],
       "shortName": "Cedar Hill",
+      "staffAlerts": true,
       "timeZone": "America/New_York",
     },
+    "singleKeyShortcuts": true,
     "students": [],
   },
   "roster": [
@@ -55240,20 +54431,27 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
 {
   "childSections": [],
   "me": {
+    "enterToSend": true,
     "person": {
       "access": [
         {
           "abilities": [
             "viewStudents",
             "takeAttendance",
+            "viewAssignments",
             "viewWork",
             "sendAnnouncements",
             "startConversations",
             "readNotices",
+            "postAllStaff",
             "keepRegister",
             "overseeMessages",
+            "setNoContact",
             "grantCover",
             "managePeople",
+            "manageCalendar",
+            "shareLinks",
+            "manageLunch",
           ],
           "full": false,
           "gradeLevels": [],
@@ -55299,6 +54497,10 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
         "ar",
       ],
       "name": "Cedar Hill Academy",
+      "print": {
+        "confidentialLine": true,
+        "paperSize": "letter",
+      },
       "scoreScale": [
         {
           "label": "A",
@@ -55322,8 +54524,10 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
         },
       ],
       "shortName": "Cedar Hill",
+      "staffAlerts": true,
       "timeZone": "America/New_York",
     },
+    "singleKeyShortcuts": true,
     "students": [],
   },
   "roster": [
@@ -57056,9 +56260,6 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
         "schoolId": "school-cedar-hill",
         "startsAt": 480,
         "studentIds": [
-          "student-17",
-          "student-25",
-          "student-40",
           "student-demo-k5",
         ],
         "subject": "english",
@@ -57082,9 +56283,6 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
         "schoolId": "school-cedar-hill",
         "startsAt": 535,
         "studentIds": [
-          "student-17",
-          "student-25",
-          "student-40",
           "student-demo-k5",
         ],
         "subject": "math",
@@ -57106,9 +56304,6 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
         "schoolId": "school-cedar-hill",
         "startsAt": 590,
         "studentIds": [
-          "student-17",
-          "student-25",
-          "student-40",
           "student-demo-k5",
         ],
         "subject": "islamic",
@@ -57130,9 +56325,6 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
         "schoolId": "school-cedar-hill",
         "startsAt": 590,
         "studentIds": [
-          "student-17",
-          "student-25",
-          "student-40",
           "student-demo-k5",
         ],
         "subject": "arabic",
@@ -57154,9 +56346,6 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
         "schoolId": "school-cedar-hill",
         "startsAt": 590,
         "studentIds": [
-          "student-17",
-          "student-25",
-          "student-40",
           "student-demo-k5",
         ],
         "subject": "quran",
@@ -57182,12 +56371,7 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
         "schoolId": "school-cedar-hill",
         "startsAt": 535,
         "studentIds": [
-          "student-31",
-          "student-32",
-          "student-35",
-          "student-50",
           "student-demo-7",
-          "student-new",
         ],
         "subject": "math",
         "teacherIds": [
@@ -57210,12 +56394,7 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
         "schoolId": "school-cedar-hill",
         "startsAt": 535,
         "studentIds": [
-          "student-31",
-          "student-32",
-          "student-35",
-          "student-50",
           "student-demo-7",
-          "student-new",
         ],
         "subject": "science",
         "teacherIds": [
@@ -57238,12 +56417,7 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
         "schoolId": "school-cedar-hill",
         "startsAt": 535,
         "studentIds": [
-          "student-31",
-          "student-32",
-          "student-35",
-          "student-50",
           "student-demo-7",
-          "student-new",
         ],
         "subject": "english",
         "teacherIds": [
@@ -57266,12 +56440,7 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
         "schoolId": "school-cedar-hill",
         "startsAt": 535,
         "studentIds": [
-          "student-31",
-          "student-32",
-          "student-35",
-          "student-50",
           "student-demo-7",
-          "student-new",
         ],
         "subject": "social",
         "teacherIds": [
@@ -57294,12 +56463,7 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
         "schoolId": "school-cedar-hill",
         "startsAt": 480,
         "studentIds": [
-          "student-31",
-          "student-32",
-          "student-35",
-          "student-50",
           "student-demo-7",
-          "student-new",
         ],
         "subject": "islamic",
         "teacherIds": [
@@ -57322,12 +56486,7 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
         "schoolId": "school-cedar-hill",
         "startsAt": 480,
         "studentIds": [
-          "student-31",
-          "student-32",
-          "student-35",
-          "student-50",
           "student-demo-7",
-          "student-new",
         ],
         "subject": "arabic",
         "teacherIds": [
@@ -57352,9 +56511,6 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
         "schoolId": "school-cedar-hill",
         "startsAt": 700,
         "studentIds": [
-          "student-24",
-          "student-37",
-          "student-47",
           "student-demo-10",
         ],
         "subject": "math",
@@ -57378,13 +56534,6 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
         "schoolId": "school-cedar-hill",
         "startsAt": 645,
         "studentIds": [
-          "student-13",
-          "student-24",
-          "student-37",
-          "student-47",
-          "student-51",
-          "student-52",
-          "student-9",
           "student-demo-10",
         ],
         "subject": "science",
@@ -57408,13 +56557,6 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
         "schoolId": "school-cedar-hill",
         "startsAt": 645,
         "studentIds": [
-          "student-13",
-          "student-24",
-          "student-37",
-          "student-47",
-          "student-51",
-          "student-52",
-          "student-9",
           "student-demo-10",
         ],
         "subject": "english",
@@ -57438,13 +56580,6 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
         "schoolId": "school-cedar-hill",
         "startsAt": 645,
         "studentIds": [
-          "student-13",
-          "student-24",
-          "student-37",
-          "student-47",
-          "student-51",
-          "student-52",
-          "student-9",
           "student-demo-10",
         ],
         "subject": "social",
@@ -57468,20 +56603,6 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
         "schoolId": "school-cedar-hill",
         "startsAt": 590,
         "studentIds": [
-          "student-10",
-          "student-13",
-          "student-24",
-          "student-37",
-          "student-39",
-          "student-4",
-          "student-43",
-          "student-44",
-          "student-45",
-          "student-47",
-          "student-49",
-          "student-51",
-          "student-52",
-          "student-9",
           "student-demo-10",
         ],
         "subject": "islamic",
@@ -57505,20 +56626,6 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
         "schoolId": "school-cedar-hill",
         "startsAt": 590,
         "studentIds": [
-          "student-10",
-          "student-13",
-          "student-24",
-          "student-37",
-          "student-39",
-          "student-4",
-          "student-43",
-          "student-44",
-          "student-45",
-          "student-47",
-          "student-49",
-          "student-51",
-          "student-52",
-          "student-9",
           "student-demo-10",
         ],
         "subject": "arabic",
@@ -57542,20 +56649,6 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
         "schoolId": "school-cedar-hill",
         "startsAt": 810,
         "studentIds": [
-          "student-10",
-          "student-13",
-          "student-24",
-          "student-37",
-          "student-39",
-          "student-4",
-          "student-43",
-          "student-44",
-          "student-45",
-          "student-47",
-          "student-49",
-          "student-51",
-          "student-52",
-          "student-9",
           "student-demo-10",
         ],
         "subject": "quran",
@@ -57566,6 +56659,7 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
     ],
   ],
   "me": {
+    "enterToSend": true,
     "person": {
       "access": [],
       "email": "nadia.haddad-al-rashidi@example.com",
@@ -57605,6 +56699,10 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
         "ar",
       ],
       "name": "Cedar Hill Academy",
+      "print": {
+        "confidentialLine": true,
+        "paperSize": "letter",
+      },
       "scoreScale": [
         {
           "label": "A",
@@ -57628,8 +56726,10 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
         },
       ],
       "shortName": "Cedar Hill",
+      "staffAlerts": true,
       "timeZone": "America/New_York",
     },
+    "singleKeyShortcuts": true,
     "students": [
       {
         "access": [],
@@ -57683,31 +56783,49 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
 {
   "childSections": [],
   "me": {
+    "enterToSend": true,
     "person": {
       "access": [
         {
           "abilities": [
             "viewStudents",
             "takeAttendance",
+            "viewAssignments",
             "viewWork",
             "changeGrades",
+            "changeClosedGrades",
             "sendAnnouncements",
             "startConversations",
             "readNotices",
             "keepRegister",
+            "postAllStaff",
+            "postStaffChannel",
+            "createStaffChannels",
+            "moderateStaffChat",
             "changeAnnouncements",
+            "contributeToMemo",
+            "reviewMemo",
             "overseeMessages",
+            "setNoContact",
             "grantCover",
             "managePeople",
             "importGrades",
             "manageProjects",
+            "manageGroups",
             "manageCalendarFeeds",
+            "manageCalendar",
             "manageWebhooks",
             "manageRoles",
             "exportRecords",
             "readAudit",
             "readFeedback",
             "sendAlerts",
+            "shareLinks",
+            "runSurveys",
+            "manageLunch",
+            "recordDrills",
+            "changeSchoolSettings",
+            "manageStandards",
           ],
           "full": true,
           "gradeLevels": [],
@@ -57753,6 +56871,10 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
         "ar",
       ],
       "name": "Cedar Hill Academy",
+      "print": {
+        "confidentialLine": true,
+        "paperSize": "letter",
+      },
       "scoreScale": [
         {
           "label": "A",
@@ -57776,8 +56898,10 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
         },
       ],
       "shortName": "Cedar Hill",
+      "staffAlerts": true,
       "timeZone": "America/New_York",
     },
+    "singleKeyShortcuts": true,
     "students": [],
   },
   "roster": [
@@ -59665,6 +58789,7 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
     ],
   ],
   "me": {
+    "enterToSend": true,
     "person": {
       "access": [],
       "arabicGivenName": "عبد الرحمن",
@@ -59706,6 +58831,10 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
         "ar",
       ],
       "name": "Cedar Hill Academy",
+      "print": {
+        "confidentialLine": true,
+        "paperSize": "letter",
+      },
       "scoreScale": [
         {
           "label": "A",
@@ -59729,8 +58858,10 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
         },
       ],
       "shortName": "Cedar Hill",
+      "staffAlerts": true,
       "timeZone": "America/New_York",
     },
+    "singleKeyShortcuts": true,
     "students": [
       {
         "access": [],
@@ -60156,6 +59287,7 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
     ],
   ],
   "me": {
+    "enterToSend": true,
     "person": {
       "access": [],
       "arabicGivenName": "ليلى",
@@ -60197,6 +59329,10 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
         "ar",
       ],
       "name": "Cedar Hill Academy",
+      "print": {
+        "confidentialLine": true,
+        "paperSize": "letter",
+      },
       "scoreScale": [
         {
           "label": "A",
@@ -60220,8 +59356,10 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
         },
       ],
       "shortName": "Cedar Hill",
+      "staffAlerts": true,
       "timeZone": "America/New_York",
     },
+    "singleKeyShortcuts": true,
     "students": [
       {
         "access": [],
@@ -60603,6 +59741,7 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
     ],
   ],
   "me": {
+    "enterToSend": true,
     "person": {
       "access": [],
       "arabicGivenName": "مريم",
@@ -60643,6 +59782,10 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
         "ar",
       ],
       "name": "Cedar Hill Academy",
+      "print": {
+        "confidentialLine": true,
+        "paperSize": "letter",
+      },
       "scoreScale": [
         {
           "label": "A",
@@ -60666,8 +59809,10 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
         },
       ],
       "shortName": "Cedar Hill",
+      "staffAlerts": true,
       "timeZone": "America/New_York",
     },
+    "singleKeyShortcuts": true,
     "students": [
       {
         "access": [],
@@ -60818,6 +59963,7 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
 {
   "childSections": [],
   "me": {
+    "enterToSend": true,
     "person": {
       "access": [],
       "email": "sara.mansour@cedarhill.example",
@@ -60857,6 +60003,10 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
         "ar",
       ],
       "name": "Cedar Hill Academy",
+      "print": {
+        "confidentialLine": true,
+        "paperSize": "letter",
+      },
       "scoreScale": [
         {
           "label": "A",
@@ -60880,8 +60030,10 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
         },
       ],
       "shortName": "Cedar Hill",
+      "staffAlerts": true,
       "timeZone": "America/New_York",
     },
+    "singleKeyShortcuts": true,
     "students": [],
   },
   "roster": [
@@ -61130,10 +60282,6 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
         "startsAt": 480,
         "studentIds": [
           "student-1",
-          "student-16",
-          "student-30",
-          "student-33",
-          "student-48",
         ],
         "subject": "english",
         "teacherIds": [
@@ -61157,10 +60305,6 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
         "startsAt": 535,
         "studentIds": [
           "student-1",
-          "student-16",
-          "student-30",
-          "student-33",
-          "student-48",
         ],
         "subject": "math",
         "teacherIds": [
@@ -61182,10 +60326,6 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
         "startsAt": 480,
         "studentIds": [
           "student-1",
-          "student-16",
-          "student-30",
-          "student-33",
-          "student-48",
         ],
         "subject": "islamic",
         "teacherIds": [
@@ -61207,10 +60347,6 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
         "startsAt": 480,
         "studentIds": [
           "student-1",
-          "student-16",
-          "student-30",
-          "student-33",
-          "student-48",
         ],
         "subject": "arabic",
         "teacherIds": [
@@ -61232,10 +60368,6 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
         "startsAt": 480,
         "studentIds": [
           "student-1",
-          "student-16",
-          "student-30",
-          "student-33",
-          "student-48",
         ],
         "subject": "quran",
         "teacherIds": [
@@ -61313,10 +60445,6 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
         "startsAt": 700,
         "studentIds": [
           "student-2",
-          "student-21",
-          "student-22",
-          "student-23",
-          "student-42",
         ],
         "subject": "islamic",
         "teacherIds": [
@@ -61338,10 +60466,6 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
         "startsAt": 700,
         "studentIds": [
           "student-2",
-          "student-21",
-          "student-22",
-          "student-23",
-          "student-42",
         ],
         "subject": "arabic",
         "teacherIds": [
@@ -61363,10 +60487,6 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
         "startsAt": 700,
         "studentIds": [
           "student-2",
-          "student-21",
-          "student-22",
-          "student-23",
-          "student-42",
         ],
         "subject": "quran",
         "teacherIds": [
@@ -61391,10 +60511,7 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
         "schoolId": "school-cedar-hill",
         "startsAt": 590,
         "studentIds": [
-          "student-20",
           "student-3",
-          "student-34",
-          "student-36",
         ],
         "subject": "math",
         "teacherIds": [
@@ -61417,10 +60534,7 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
         "schoolId": "school-cedar-hill",
         "startsAt": 590,
         "studentIds": [
-          "student-20",
           "student-3",
-          "student-34",
-          "student-36",
         ],
         "subject": "science",
         "teacherIds": [
@@ -61443,10 +60557,7 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
         "schoolId": "school-cedar-hill",
         "startsAt": 590,
         "studentIds": [
-          "student-20",
           "student-3",
-          "student-34",
-          "student-36",
         ],
         "subject": "english",
         "teacherIds": [
@@ -61469,10 +60580,7 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
         "schoolId": "school-cedar-hill",
         "startsAt": 590,
         "studentIds": [
-          "student-20",
           "student-3",
-          "student-34",
-          "student-36",
         ],
         "subject": "social",
         "teacherIds": [
@@ -61495,10 +60603,7 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
         "schoolId": "school-cedar-hill",
         "startsAt": 535,
         "studentIds": [
-          "student-20",
           "student-3",
-          "student-34",
-          "student-36",
         ],
         "subject": "islamic",
         "teacherIds": [
@@ -61521,10 +60626,7 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
         "schoolId": "school-cedar-hill",
         "startsAt": 535,
         "studentIds": [
-          "student-20",
           "student-3",
-          "student-34",
-          "student-36",
         ],
         "subject": "arabic",
         "teacherIds": [
@@ -61549,13 +60651,7 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
         "schoolId": "school-cedar-hill",
         "startsAt": 755,
         "studentIds": [
-          "student-10",
-          "student-39",
           "student-4",
-          "student-43",
-          "student-44",
-          "student-45",
-          "student-49",
         ],
         "subject": "math",
         "teacherIds": [
@@ -61578,13 +60674,7 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
         "schoolId": "school-cedar-hill",
         "startsAt": 700,
         "studentIds": [
-          "student-10",
-          "student-39",
           "student-4",
-          "student-43",
-          "student-44",
-          "student-45",
-          "student-49",
         ],
         "subject": "science",
         "teacherIds": [
@@ -61607,13 +60697,7 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
         "schoolId": "school-cedar-hill",
         "startsAt": 700,
         "studentIds": [
-          "student-10",
-          "student-39",
           "student-4",
-          "student-43",
-          "student-44",
-          "student-45",
-          "student-49",
         ],
         "subject": "english",
         "teacherIds": [
@@ -61636,13 +60720,7 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
         "schoolId": "school-cedar-hill",
         "startsAt": 700,
         "studentIds": [
-          "student-10",
-          "student-39",
           "student-4",
-          "student-43",
-          "student-44",
-          "student-45",
-          "student-49",
         ],
         "subject": "social",
         "teacherIds": [
@@ -61665,21 +60743,7 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
         "schoolId": "school-cedar-hill",
         "startsAt": 590,
         "studentIds": [
-          "student-10",
-          "student-13",
-          "student-24",
-          "student-37",
-          "student-39",
           "student-4",
-          "student-43",
-          "student-44",
-          "student-45",
-          "student-47",
-          "student-49",
-          "student-51",
-          "student-52",
-          "student-9",
-          "student-demo-10",
         ],
         "subject": "islamic",
         "teacherIds": [
@@ -61702,21 +60766,7 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
         "schoolId": "school-cedar-hill",
         "startsAt": 590,
         "studentIds": [
-          "student-10",
-          "student-13",
-          "student-24",
-          "student-37",
-          "student-39",
           "student-4",
-          "student-43",
-          "student-44",
-          "student-45",
-          "student-47",
-          "student-49",
-          "student-51",
-          "student-52",
-          "student-9",
-          "student-demo-10",
         ],
         "subject": "arabic",
         "teacherIds": [
@@ -61739,21 +60789,7 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
         "schoolId": "school-cedar-hill",
         "startsAt": 810,
         "studentIds": [
-          "student-10",
-          "student-13",
-          "student-24",
-          "student-37",
-          "student-39",
           "student-4",
-          "student-43",
-          "student-44",
-          "student-45",
-          "student-47",
-          "student-49",
-          "student-51",
-          "student-52",
-          "student-9",
-          "student-demo-10",
         ],
         "subject": "quran",
         "teacherIds": [
@@ -61763,6 +60799,7 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
     ],
   ],
   "me": {
+    "enterToSend": true,
     "person": {
       "access": [],
       "email": "daniel.toure@cedarhill.example",
@@ -61803,6 +60840,10 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
         "ar",
       ],
       "name": "Cedar Hill Academy",
+      "print": {
+        "confidentialLine": true,
+        "paperSize": "letter",
+      },
       "scoreScale": [
         {
           "label": "A",
@@ -61826,8 +60867,10 @@ exports[`server on PostgreSQL > me, sections and a roster of the seeded school a
         },
       ],
       "shortName": "Cedar Hill",
+      "staffAlerts": true,
       "timeZone": "America/New_York",
     },
+    "singleKeyShortcuts": true,
     "students": [
       {
         "access": [],
@@ -62115,25 +61158,42 @@ exports[`server on PostgreSQL > offers the seeded View as people 1`] = `
         "abilities": [
           "viewStudents",
           "takeAttendance",
+          "viewAssignments",
           "viewWork",
           "changeGrades",
+          "changeClosedGrades",
           "sendAnnouncements",
           "startConversations",
           "readNotices",
           "keepRegister",
+          "postAllStaff",
+          "postStaffChannel",
+          "createStaffChannels",
+          "moderateStaffChat",
           "changeAnnouncements",
+          "contributeToMemo",
+          "reviewMemo",
           "overseeMessages",
+          "setNoContact",
           "grantCover",
           "managePeople",
           "importGrades",
           "manageProjects",
+          "manageGroups",
           "manageCalendarFeeds",
+          "manageCalendar",
           "manageWebhooks",
           "manageRoles",
           "exportRecords",
           "readAudit",
           "readFeedback",
           "sendAlerts",
+          "shareLinks",
+          "runSurveys",
+          "manageLunch",
+          "recordDrills",
+          "changeSchoolSettings",
+          "manageStandards",
         ],
         "full": true,
         "gradeLevels": [],
@@ -62158,14 +61218,20 @@ exports[`server on PostgreSQL > offers the seeded View as people 1`] = `
         "abilities": [
           "viewStudents",
           "takeAttendance",
+          "viewAssignments",
           "viewWork",
           "sendAnnouncements",
           "startConversations",
           "readNotices",
+          "postAllStaff",
           "keepRegister",
           "overseeMessages",
+          "setNoContact",
           "grantCover",
           "managePeople",
+          "manageCalendar",
+          "shareLinks",
+          "manageLunch",
         ],
         "full": false,
         "gradeLevels": [],
@@ -62214,6 +61280,33 @@ exports[`server on PostgreSQL > offers the seeded View as people 1`] = `
     "givenName": "Yusuf",
     "id": "staff-new",
     "roles": [],
+    "schoolId": "school-cedar-hill",
+    "title": "Teaching assistant",
+  },
+  {
+    "access": [
+      {
+        "abilities": [
+          "viewStudents",
+          "takeAttendance",
+          "viewAssignments",
+        ],
+        "full": false,
+        "gradeLevels": [],
+        "roleId": "role-assistant",
+        "roleName": "Teaching assistant",
+        "sectionIds": [
+          "section-36",
+        ],
+      },
+    ],
+    "email": "huda.karim@cedarhill.example",
+    "familyName": "Karim",
+    "givenName": "Huda",
+    "id": "staff-assistant",
+    "roles": [
+      "admin",
+    ],
     "schoolId": "school-cedar-hill",
     "title": "Teaching assistant",
   },
@@ -62317,6 +61410,7 @@ exports[`server on PostgreSQL > quizzes (issue 302) > reads the seeded quizzes, 
   ],
   "shuffle": true,
   "timeLimit": 10,
+  "version": "RGhYgVGmeU1aC-SMdvR4M3MYpNrIQQCtIPkmqSH1-p4",
 }
 `;
 
@@ -62509,6 +61603,7 @@ exports[`server on PostgreSQL > quizzes (issue 302) > reads the seeded quizzes, 
   ],
   "shuffle": true,
   "timeLimit": 10,
+  "version": "RGhYgVGmeU1aC-SMdvR4M3MYpNrIQQCtIPkmqSH1-p4",
 }
 `;
 
@@ -62979,6 +62074,7 @@ exports[`server on PostgreSQL > rubrics (issue 300) > reads the seeded rubrics >
         "title": "Working shown",
       },
     ],
+    "version": "S_-Vtl-Gz9fbOTjxHIGOtSgw9HxHck562YsJRCM4fu0",
   },
 }
 `;
@@ -63227,6 +62323,7 @@ exports[`server on PostgreSQL > rubrics (issue 300) > reads the seeded rubrics >
         "title": "Working shown",
       },
     ],
+    "version": "S_-Vtl-Gz9fbOTjxHIGOtSgw9HxHck562YsJRCM4fu0",
   },
 }
 `;
@@ -63796,6 +62893,24 @@ exports[`server on PostgreSQL > units, syllabus and practice quizzes (issue 299)
     ],
     "schoolId": "school-cedar-hill",
     "sectionId": "section-49",
+    "standards": [
+      {
+        "code": "MA.912.GR.1.2",
+        "id": "standards-math-MA.912.GR.1.2",
+        "notice": "CPALMS standards and course descriptions may be duplicated and reproduced in accordance with Florida's public records laws. © Florida State University.",
+        "pickable": true,
+        "retired": false,
+        "text": "Prove triangle congruence or similarity using Side-Side-Side, Side-Angle-Side, Angle-Side-Angle, Angle-Angle-Side, Angle-Angle and Hypotenuse-Leg.",
+      },
+      {
+        "code": "MA.912.GR.1.3",
+        "id": "standards-math-MA.912.GR.1.3",
+        "notice": "CPALMS standards and course descriptions may be duplicated and reproduced in accordance with Florida's public records laws. © Florida State University.",
+        "pickable": true,
+        "retired": false,
+        "text": "Prove relationships and theorems about triangles. Solve mathematical and real-world problems involving postulates, relationships and theorems of triangles.",
+      },
+    ],
     "title": "Unit 4: Triangles and congruence",
   },
 ]
@@ -63949,7 +63064,26 @@ exports[`server on PostgreSQL > units, syllabus and practice quizzes (issue 299)
     ],
     "schoolId": "school-cedar-hill",
     "sectionId": "section-49",
+    "standards": [
+      {
+        "code": "MA.912.GR.1.2",
+        "id": "standards-math-MA.912.GR.1.2",
+        "notice": "CPALMS standards and course descriptions may be duplicated and reproduced in accordance with Florida's public records laws. © Florida State University.",
+        "pickable": true,
+        "retired": false,
+        "text": "Prove triangle congruence or similarity using Side-Side-Side, Side-Angle-Side, Angle-Side-Angle, Angle-Angle-Side, Angle-Angle and Hypotenuse-Leg.",
+      },
+      {
+        "code": "MA.912.GR.1.3",
+        "id": "standards-math-MA.912.GR.1.3",
+        "notice": "CPALMS standards and course descriptions may be duplicated and reproduced in accordance with Florida's public records laws. © Florida State University.",
+        "pickable": true,
+        "retired": false,
+        "text": "Prove relationships and theorems about triangles. Solve mathematical and real-world problems involving postulates, relationships and theorems of triangles.",
+      },
+    ],
     "title": "Unit 4: Triangles and congruence",
+    "version": "0",
   },
   {
     "hidden": true,
@@ -63976,7 +63110,9 @@ exports[`server on PostgreSQL > units, syllabus and practice quizzes (issue 299)
     ],
     "schoolId": "school-cedar-hill",
     "sectionId": "section-49",
+    "standards": [],
     "title": "Unit 5: Similarity",
+    "version": "0",
   },
 ]
 `;
@@ -64129,7 +63265,26 @@ exports[`server on PostgreSQL > units, syllabus and practice quizzes (issue 299)
     ],
     "schoolId": "school-cedar-hill",
     "sectionId": "section-49",
+    "standards": [
+      {
+        "code": "MA.912.GR.1.2",
+        "id": "standards-math-MA.912.GR.1.2",
+        "notice": "CPALMS standards and course descriptions may be duplicated and reproduced in accordance with Florida's public records laws. © Florida State University.",
+        "pickable": true,
+        "retired": false,
+        "text": "Prove triangle congruence or similarity using Side-Side-Side, Side-Angle-Side, Angle-Side-Angle, Angle-Angle-Side, Angle-Angle and Hypotenuse-Leg.",
+      },
+      {
+        "code": "MA.912.GR.1.3",
+        "id": "standards-math-MA.912.GR.1.3",
+        "notice": "CPALMS standards and course descriptions may be duplicated and reproduced in accordance with Florida's public records laws. © Florida State University.",
+        "pickable": true,
+        "retired": false,
+        "text": "Prove relationships and theorems about triangles. Solve mathematical and real-world problems involving postulates, relationships and theorems of triangles.",
+      },
+    ],
     "title": "Unit 4: Triangles and congruence",
+    "version": "0",
   },
   {
     "hidden": true,
@@ -64156,7 +63311,9 @@ exports[`server on PostgreSQL > units, syllabus and practice quizzes (issue 299)
     ],
     "schoolId": "school-cedar-hill",
     "sectionId": "section-49",
+    "standards": [],
     "title": "Unit 5: Similarity",
+    "version": "0",
   },
 ]
 `;
@@ -64309,7 +63466,26 @@ exports[`server on PostgreSQL > units, syllabus and practice quizzes (issue 299)
     ],
     "schoolId": "school-cedar-hill",
     "sectionId": "section-49",
+    "standards": [
+      {
+        "code": "MA.912.GR.1.2",
+        "id": "standards-math-MA.912.GR.1.2",
+        "notice": "CPALMS standards and course descriptions may be duplicated and reproduced in accordance with Florida's public records laws. © Florida State University.",
+        "pickable": true,
+        "retired": false,
+        "text": "Prove triangle congruence or similarity using Side-Side-Side, Side-Angle-Side, Angle-Side-Angle, Angle-Angle-Side, Angle-Angle and Hypotenuse-Leg.",
+      },
+      {
+        "code": "MA.912.GR.1.3",
+        "id": "standards-math-MA.912.GR.1.3",
+        "notice": "CPALMS standards and course descriptions may be duplicated and reproduced in accordance with Florida's public records laws. © Florida State University.",
+        "pickable": true,
+        "retired": false,
+        "text": "Prove relationships and theorems about triangles. Solve mathematical and real-world problems involving postulates, relationships and theorems of triangles.",
+      },
+    ],
     "title": "Unit 4: Triangles and congruence",
+    "version": "0",
   },
   {
     "hidden": true,
@@ -64336,7 +63512,9 @@ exports[`server on PostgreSQL > units, syllabus and practice quizzes (issue 299)
     ],
     "schoolId": "school-cedar-hill",
     "sectionId": "section-49",
+    "standards": [],
     "title": "Unit 5: Similarity",
+    "version": "0",
   },
 ]
 `;
@@ -64446,6 +63624,24 @@ exports[`server on PostgreSQL > units, syllabus and practice quizzes (issue 299)
     ],
     "schoolId": "school-cedar-hill",
     "sectionId": "section-49",
+    "standards": [
+      {
+        "code": "MA.912.GR.1.2",
+        "id": "standards-math-MA.912.GR.1.2",
+        "notice": "CPALMS standards and course descriptions may be duplicated and reproduced in accordance with Florida's public records laws. © Florida State University.",
+        "pickable": true,
+        "retired": false,
+        "text": "Prove triangle congruence or similarity using Side-Side-Side, Side-Angle-Side, Angle-Side-Angle, Angle-Angle-Side, Angle-Angle and Hypotenuse-Leg.",
+      },
+      {
+        "code": "MA.912.GR.1.3",
+        "id": "standards-math-MA.912.GR.1.3",
+        "notice": "CPALMS standards and course descriptions may be duplicated and reproduced in accordance with Florida's public records laws. © Florida State University.",
+        "pickable": true,
+        "retired": false,
+        "text": "Prove relationships and theorems about triangles. Solve mathematical and real-world problems involving postulates, relationships and theorems of triangles.",
+      },
+    ],
     "title": "Unit 4: Triangles and congruence",
   },
 ]

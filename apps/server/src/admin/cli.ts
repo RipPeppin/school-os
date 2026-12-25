@@ -1,12 +1,14 @@
 // The command table, help text, argument parsing, idempotency keys and exit codes of `school-os`.
 // Every command returns one result object; `--json` prints it, failures print {reason, message, next}.
-import { createHash } from "node:crypto";
+import { createHmac } from "node:crypto";
 import { parseArgs } from "node:util";
-import { eq } from "drizzle-orm";
-import { CONTROL_DATABASE_URL, controlDb, controlSchema } from "../db/index.ts";
+import { eq, lt, sql } from "drizzle-orm";
+import { config } from "../config.ts";
+import { controlDb, controlSchema } from "../db/index.ts";
 import * as z from "zod";
 import { backup, restore } from "./backup.ts";
-import { AdminError, errorText } from "./context.ts";
+import { backupRun, backupStatus, restoreOffsite } from "./backup-routine.ts";
+import { AdminError, defaultDatabaseUrl, errorText } from "./context.ts";
 import {
   addSchool,
   doctor,
@@ -19,7 +21,7 @@ import {
   setup,
   upgrade,
 } from "./lifecycle.ts";
-import { addPrincipal, grantPrincipal, setPersonDisabled } from "./people.ts";
+import { addPrincipal, grantPrincipal, setLeavingDate, setPersonDisabled } from "./people.ts";
 
 type Values = Record<string, string | boolean | undefined>;
 const str = (v: Values, flag: string) => (typeof v[flag] === "string" ? v[flag] : undefined);
@@ -32,7 +34,14 @@ function need(v: Values, flag: string) {
 /** Every command: its usage line, what it does, one runnable example, and how it runs. */
 const COMMANDS: Record<
   string,
-  { usage: string; summary: string; example: string; run: (v: Values) => Promise<Result> }
+  {
+    usage: string;
+    summary: string;
+    example: string;
+    run: (v: Values) => Promise<Result>;
+    /** Changes nothing, so a retry just runs again and its result (people's data) isn't kept. */
+    read?: true;
+  }
 > = {
   install: {
     usage: "",
@@ -45,6 +54,7 @@ const COMMANDS: Record<
     summary: "Check every database and file store, and say what to do if one is unhealthy.",
     example: "school-os doctor --json",
     run: () => doctor(),
+    read: true,
   },
   "add-school": {
     usage: "--id --hostname --name [--database-url]",
@@ -71,6 +81,32 @@ const COMMANDS: Record<
     summary: "Dump each school's data and file manifest to JSON.",
     example: "school-os backup --school oak --dir backups",
     run: (v) => backup({ school: str(v, "school"), dir: str(v, "dir") ?? "backups" }),
+  },
+  "backup-run": {
+    usage: "[--dir backups]",
+    summary:
+      "Do what backups need now: back up, copy off the server, test a restore, and email the host about problems.",
+    example: "school-os backup-run --dir /backups --json",
+    run: (v) => backupRun({ dir: str(v, "dir") ?? "backups" }),
+  },
+  "backup-status": {
+    usage: "[--dir backups]",
+    summary: "Say when backups last worked, and fail if anything is wrong with them.",
+    example: "school-os backup-status --dir /backups --json",
+    run: (v) => backupStatus({ dir: str(v, "dir") ?? "backups" }),
+    read: true,
+  },
+  "restore-offsite": {
+    usage: "[--school] [--snapshot latest] [--dir backups] --yes",
+    summary: "Bring schools back from the off-server copy, onto an empty server too.",
+    example: "school-os restore-offsite --dir /backups --yes",
+    run: (v) =>
+      restoreOffsite({
+        dir: str(v, "dir") ?? "backups",
+        school: str(v, "school"),
+        snapshot: str(v, "snapshot"),
+        yes: v["yes"] === true,
+      }),
   },
   export: {
     usage: "--school [--dir exports]",
@@ -125,10 +161,12 @@ const COMMANDS: Record<
     run: (v) => setup({ school: need(v, "school"), file: need(v, "file") }),
   },
   feedback: {
-    usage: "--school",
-    summary: "List a school's feedback-button notes, newest first (logged).",
-    example: "school-os feedback --school oak --json",
-    run: (v) => listFeedback({ school: need(v, "school") }),
+    usage: "--school [--anonymized]",
+    summary:
+      "List a school's feedback-button notes, newest first; --anonymized cuts who sent them and every name (logged).",
+    example: "school-os feedback --school oak --anonymized --json",
+    run: (v) => listFeedback({ school: need(v, "school"), anonymized: v["anonymized"] === true }),
+    read: true,
   },
   incidents: {
     usage: "--school [--ref] [--limit 50]",
@@ -136,6 +174,7 @@ const COMMANDS: Record<
     example: "school-os incidents --school oak --ref ERR-7K2M9X --json",
     run: (v) =>
       listIncidents({ school: need(v, "school"), ref: str(v, "ref"), limit: str(v, "limit") }),
+    read: true,
   },
   "admin grant-principal": {
     usage: "--school --person --reason",
@@ -160,9 +199,22 @@ const COMMANDS: Record<
         disabled: true,
       }),
   },
+  "admin set-leaving-date": {
+    usage: "--school --person --on --reason",
+    summary: "The day a student leaves: no news to them or through them from then (logged).",
+    example:
+      'school-os admin set-leaving-date --school oak --person p-1 --on 2027-06-30 --reason "moving"',
+    run: (v) =>
+      setLeavingDate({
+        school: need(v, "school"),
+        person: need(v, "person"),
+        on: need(v, "on"),
+        reason: need(v, "reason"),
+      }),
+  },
   "admin enable-person": {
     usage: "--school --person --reason",
-    summary: "Let a disabled person sign in again (logged).",
+    summary: "Let a person back: sign-in works again and a leaving date is cleared (logged).",
     example: 'school-os admin enable-person --school oak --person p-1 --reason "returned"',
     run: (v) =>
       setPersonDisabled({
@@ -188,34 +240,30 @@ Every command finishes before it returns, so --wait is accepted and changes noth
 --idempotency-key: a retry with the same key prints the first run's result and runs nothing.
 Exit codes: 0 done, 1 failed (see reason), 2 bad usage.`;
 
-/** A school's own database on the control database's server, named after its ID. */
-function defaultDatabaseUrl(id: string) {
-  const url = new URL(CONTROL_DATABASE_URL);
-  url.pathname = `/school_os_${id.replaceAll("-", "_")}`;
-  return url.toString();
-}
-
 const StoredResult = z.looseObject({ message: z.string() });
 type Result = z.infer<typeof StoredResult>;
 
 /** Runs `run` once per key: a retry returns the stored result (ADR 0008). */
 const OUTPUT_FLAGS = new Set(["json", "wait", "help", "idempotency-key"]);
-const SECRET_OPTIONS = new Set(["database-url"]);
+/** How long `admin_run` keeps a run (docs/privacy.md, Retention). */
+const ADMIN_RUN_KEPT_FOR = "30 days";
 
 /**
  * What a retry must repeat to reuse its idempotency key: the command and its options, without the
- * output flags, and with secrets (a database password) stored only as a hash.
+ * output flags, and every value only as a keyed hash: options carry emails, names and database
+ * passwords, and the server's secret keeps anyone with the table from guessing an email back.
  */
 export function runIdentity(command: string, values: Record<string, unknown>) {
   const options = Object.entries(values)
     .filter(([name, value]) => value !== undefined && !OUTPUT_FLAGS.has(name))
     .toSorted(([a], [b]) => a.localeCompare(b))
-    .map(([name, value]) => {
-      const shown = SECRET_OPTIONS.has(name)
-        ? `sha256:${createHash("sha256").update(String(value)).digest("hex")}`
-        : String(value);
-      return `--${name}=${shown}`;
-    });
+    // Without BETTER_AUTH_SECRET (development) the key is empty: still a hash, just unkeyed.
+    .map(
+      ([name, value]) =>
+        `--${name}=hmac:${createHmac("sha256", config.BETTER_AUTH_SECRET ?? "")
+          .update(String(value))
+          .digest("hex")}`,
+    );
   return [command, ...options].join(" ");
 }
 
@@ -225,6 +273,7 @@ const IN_PROGRESS = { inProgress: true };
 async function once(key: string | undefined, command: string, run: () => Promise<Result>) {
   if (!key) return run();
   const table = controlSchema.adminRun;
+  await controlDb.delete(table).where(lt(table.at, sql`now() - ${ADMIN_RUN_KEPT_FOR}::interval`));
   // Claim the key first, so two runs started together can't both run the command.
   const [claimed] = await controlDb
     .insert(table)
@@ -274,15 +323,18 @@ export async function main(argv: string[], print: (line: string) => void = conso
         yes: { type: "boolean" },
         help: { type: "boolean" },
         wait: { type: "boolean" },
+        anonymized: { type: "boolean" },
         "idempotency-key": { type: "string" },
         school: { type: "string" },
         dir: { type: "string" },
         file: { type: "string" },
+        snapshot: { type: "string" },
         id: { type: "string" },
         hostname: { type: "string" },
         name: { type: "string" },
         "database-url": { type: "string" },
         person: { type: "string" },
+        on: { type: "string" },
         email: { type: "string" },
         "given-name": { type: "string" },
         "family-name": { type: "string" },
@@ -307,7 +359,7 @@ export async function main(argv: string[], print: (line: string) => void = conso
       return 0;
     }
     const { message, ...data } = await once(
-      values["idempotency-key"],
+      cmd.read ? undefined : values["idempotency-key"],
       runIdentity(command, values),
       () => cmd.run(values),
     );

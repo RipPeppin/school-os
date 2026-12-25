@@ -1,11 +1,11 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { CalendarEvent } from "@school-os/contract";
+import { describe, expect, it } from "vitest";
+import { CalendarEvent, SectionId } from "@school-os/contract";
 import {
+  calendarItems,
   calendarKeys,
   eventsOn,
   firstShownOn,
-  storedOtherTeacherGrades,
-  storeOtherTeacherGrades,
+  OTHER_TEACHERS_CAL_KEY,
   type CalendarScope,
 } from "./calendar-model.ts";
 
@@ -54,6 +54,12 @@ describe("calendar keys", () => {
     expect(calendarKeys({ ...due, studentIds: [] }, parent)).toEqual(["school"]);
   });
 
+  it("files a group's meeting under the children in the group (issue 510)", () => {
+    const meeting = event({ kind: "meeting", studentIds: ["kid-a"] });
+    expect(calendarKeys(meeting, parent)).toEqual(["student:kid-a"]);
+    expect(calendarKeys(meeting, staff)).toEqual(["school"]);
+  });
+
   it("falls back to the school calendar when no child matches", () => {
     const other = event({ audience: { scope: "section", sectionId: "s-art" } });
     expect(calendarKeys(other, parent)).toEqual(["school"]);
@@ -66,6 +72,23 @@ describe("calendar keys", () => {
     const trip = event({ audience: { scope: "grade", gradeLevel: 6 } });
     expect(calendarKeys(trip, parent)).toEqual(["student:kid-b"]);
     expect(calendarKeys(trip, staff)).toEqual(["school"]);
+  });
+
+  it("files only selected other-teacher classes under the other-teachers calendar", () => {
+    const selected = event({
+      audience: { scope: "section", sectionId: "s-selected" },
+    });
+    const unselected = event({
+      audience: { scope: "section", sectionId: "s-unselected" },
+    });
+    const scope: CalendarScope = {
+      byChild: false,
+      sections: [{ id: SectionId.parse("s-own"), studentIds: [] }],
+      students: [],
+      otherSectionIds: [SectionId.parse("s-selected")],
+    };
+    expect(calendarKeys(selected, scope)).toEqual([OTHER_TEACHERS_CAL_KEY]);
+    expect(calendarKeys(unselected, scope)).toEqual(["school"]);
   });
 });
 
@@ -85,33 +108,23 @@ describe("events by day", () => {
   });
 });
 
-describe("other teacher grade preferences", () => {
-  const values = new Map<string, string>();
-  const storage = {
-    getItem: (key: string) => values.get(key) ?? null,
-    setItem: (key: string, value: string) => values.set(key, value),
-  };
-
-  afterEach(() => {
-    values.clear();
-    vi.unstubAllGlobals();
+describe("calendar items", () => {
+  const calOf = (e: CalendarEvent) => ({
+    key: e.id.startsWith("other") ? OTHER_TEACHERS_CAL_KEY : "school",
   });
 
-  it("stores selected grades separately for each teacher", () => {
-    vi.stubGlobal("localStorage", storage);
-    storeOtherTeacherGrades("teacher-a", [6, 4, 6]);
-    storeOtherTeacherGrades("teacher-b", [8]);
-
-    expect(storedOtherTeacherGrades("teacher-a")).toEqual([4, 6]);
-    expect(storedOtherTeacherGrades("teacher-b")).toEqual([8]);
+  it("gathers other teachers' events where the first of them was", () => {
+    const [a, other1, b, other2] = ["a", "other-1", "b", "other-2"].map((id) => event({ id }));
+    expect(calendarItems([a!, other1!, b!, other2!], calOf)).toEqual([
+      { kind: "event", event: a },
+      { kind: "otherTeachers", events: [other1, other2] },
+      { kind: "event", event: b },
+    ]);
   });
 
-  it("keeps the previous all-grades choice readable and ignores invalid stored data", () => {
-    vi.stubGlobal("localStorage", storage);
-    values.set("calendar-other-teachers:teacher-a", "true");
-    values.set("calendar-other-teachers:teacher-b", "{bad json");
-
-    expect(storedOtherTeacherGrades("teacher-a")).toBe("all");
-    expect(storedOtherTeacherGrades("teacher-b")).toBeUndefined();
+  it("adds no group when there are none", () => {
+    expect(calendarItems([], calOf)).toEqual([]);
+    const a = event({ id: "a" });
+    expect(calendarItems([a], calOf)).toEqual([{ kind: "event", event: a }]);
   });
 });

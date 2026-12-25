@@ -1,16 +1,17 @@
 // pnpm verify:screen --route <path> --as <personId>: opens one screen in a real browser as each fake
-// person and fails on a console error, a crash or a 5xx. Steps: .claude/skills/verify-school-os/SKILL.md.
-// Without --url it starts `pnpm dev:agent` and stops it at the end.
-import { spawn } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
-import { createRequire } from "node:module";
+// person and fails on a console error, a crash, a 5xx or a page with nothing below its header. Steps:
+// .claude/skills/verify-school-os/SKILL.md. --all opens every route in the feature map as each person in
+// its Allowed and Blocked columns, plus the empty cases below (CI runs it). Without --url it starts
+// `pnpm dev:agent` and stops it at the end.
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { extname, resolve } from "node:path";
-import { createInterface } from "node:readline";
-import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
+import { chromium, root, screenReady, signInAs, startApp } from "./app-browser.mjs";
+import { mapVisits, nothingBelowHeader } from "./feature-map.ts";
 
 const USAGE = `Usage: pnpm verify:screen --route <path> --as <personId> [--as <personId>]
   [--lang en|ar] [--viewport desktop|phone] [--screenshot <file.png>] [--url <baseUrl>] [--json]
+       pnpm verify:screen --all [--lang en|ar] [--viewport desktop|phone] [--url <baseUrl>] [--json]
 Routes and people: docs/agents/feature-map.md`;
 const VIEWPORTS = { desktop: { width: 1440, height: 900 }, phone: { width: 375, height: 812 } };
 
@@ -18,7 +19,6 @@ const usage = (message) => {
   console.error(`verify:screen: ${message}\n${USAGE}`);
   process.exit(2);
 };
-const root = fileURLToPath(new URL("../", import.meta.url));
 
 function readOptions() {
   try {
@@ -31,6 +31,7 @@ function readOptions() {
         screenshot: { type: "string" },
         url: { type: "string" },
         json: { type: "boolean", default: false },
+        all: { type: "boolean", default: false },
       },
     }).values;
   } catch (error) {
@@ -39,48 +40,34 @@ function readOptions() {
 }
 const options = readOptions();
 const people = options.as.flatMap((ids) => ids.split(",")).filter(Boolean);
-if (!options.route) usage("--route is missing.");
-if (people.length === 0) usage("--as is missing.");
+if (options.all) {
+  if (options.route || people.length || options.screenshot)
+    usage("--all takes no --route, --as or --screenshot.");
+} else {
+  if (!options.route) usage("--route is missing.");
+  if (people.length === 0) usage("--as is missing.");
+}
 if (!["en", "ar"].includes(options.lang)) usage("--lang is en or ar.");
 if (!Object.hasOwn(VIEWPORTS, options.viewport)) usage("--viewport is desktop or phone.");
-// Git Bash on Windows rewrites `/calendar` to `C:/Program Files/Git/calendar`; undo it.
-const route = options.route.replace(/^[A-Z]:\/.*?\/Git\//i, "/").replace(/^(?!\/)/, "/");
 
-/** Starts `dev:agent` and resolves with its URL. It stops its own server when this process ends. */
-function startApp() {
-  const child = spawn(
-    process.execPath,
-    [fileURLToPath(new URL("dev-agent.mjs", import.meta.url))],
-    {
-      cwd: root,
-      stdio: ["ignore", "pipe", "pipe"],
-    },
-  );
-  process.on("exit", () => child.kill());
-  return new Promise((done, fail) => {
-    const log = [];
-    const read = (line) => {
-      log.push(line);
-      const ready = /^dev:agent ready: (\S+)/.exec(line);
-      if (ready) done(ready[1]);
-    };
-    createInterface({ input: child.stdout }).on("line", read);
-    createInterface({ input: child.stderr }).on("line", read);
-    child.once("exit", () => fail(new Error(`dev:agent stopped:\n${log.slice(-15).join("\n")}`)));
-  });
+// Git Bash on Windows rewrites `/calendar` to `C:/Program Files/Git/calendar`; undo it.
+const clean = (path) => path.replace(/^[A-Z]:\/.*?\/Git\//i, "/").replace(/^(?!\/)/, "/");
+const visits = options.all
+  ? mapVisits(readFileSync(resolve(root, "docs/agents/feature-map.md"), "utf8"))
+  : people.map((person) => ({ path: clean(options.route), person }));
+
+/** Opens the screen at `path` as one person and reports what the browser saw. */
+async function visit(browser, base, { path: route, person }) {
+  const context = await browser.newContext({ viewport: VIEWPORTS[options.viewport] });
+  try {
+    return await look(context, base, route, person);
+  } finally {
+    await context.close().catch(() => {});
+  }
 }
 
-/** Opens the screen as one person and reports what the browser saw. */
-async function visit(browser, base, person) {
-  const context = await browser.newContext({ viewport: VIEWPORTS[options.viewport] });
-  // The app signs itself in as the stored View as person (apps/web/src/main.tsx).
-  await context.addInitScript(
-    ([viewer, lang]) => {
-      localStorage.setItem("view-as", viewer);
-      localStorage.setItem("language", lang);
-    },
-    [person, options.lang],
-  );
+async function look(context, base, route, person) {
+  await signInAs(context, person, options.lang);
 
   const page = await context.newPage();
   const errors = [];
@@ -109,10 +96,7 @@ async function visit(browser, base, person) {
   const main = page.getByRole("main");
   const heading = main.getByRole("heading").first();
   try {
-    // A refused screen can be an alert with no heading.
-    await main.getByRole("heading").or(main.getByRole("alert")).first().waitFor();
-    await page.waitForFunction(() => !document.querySelector('[data-slot="skeleton"]'));
-    await page.waitForLoadState("networkidle");
+    await screenReady(page);
   } catch (error) {
     errors.push(`not ready: ${error.message.split("\n")[0]}`);
   }
@@ -122,18 +106,26 @@ async function visit(browser, base, person) {
   const actual = await signedInAs;
   if (actual !== person) errors.push(`signed in as ${actual ?? "no one"}, not ${person}`);
 
+  const empty = async () =>
+    (await main.count()) > 0 && (await main.first().evaluate(nothingBelowHeader));
+  // A screen can ask for its data just after the network went quiet: give it 5 seconds to fill.
+  for (let i = 0; i < 20 && (await empty()); i++) await page.waitForTimeout(250);
+  if (await empty()) errors.push("empty: nothing below the page's header");
+
   const out = resolve(root, "test-results/verify-screen");
   mkdirSync(out, { recursive: true });
-  const snapshot = resolve(out, `${person}.yml`);
+  const name = options.all ? `${route.replace(/\W+/g, "_")}-${person}` : person;
+  const snapshot = resolve(out, `${name}.yml`);
   writeFileSync(snapshot, await page.locator("body").ariaSnapshot());
   let screenshot;
   if (options.screenshot) {
     const ext = extname(options.screenshot) || ".png";
     const stem = options.screenshot.slice(0, -extname(options.screenshot).length || undefined);
-    screenshot = resolve(`${stem}${people.length > 1 ? `-${person}` : ""}${ext}`);
+    screenshot = resolve(`${stem}${visits.length > 1 ? `-${person}` : ""}${ext}`);
     await page.screenshot({ path: screenshot });
   }
   const result = {
+    route,
     as: person,
     url: page.url(),
     status: document?.status(),
@@ -148,34 +140,52 @@ async function visit(browser, base, person) {
     snapshot,
     screenshot,
   };
-  await context.close();
   return result;
 }
-
-// Playwright is the web app's dependency, not the root's.
-const require = createRequire(new URL("../apps/web/package.json", import.meta.url));
-const { chromium } = (await import(pathToFileURL(require.resolve("@playwright/test")).href))
-  .default;
 
 let failed = false;
 try {
   const base = options.url ?? (await startApp());
   const browser = await chromium.launch();
   try {
+    // The first page compiles the app on a dev server; after that, a few people at a time.
+    // One page that crashes fails its own visit, not the whole run.
+    const attempt = (one) =>
+      visit(browser, base, one).catch((error) => ({
+        route: one.path,
+        as: one.person,
+        url: one.path,
+        heading: null,
+        text: "",
+        errors: [`crashed: ${error.message.split("\n")[0]}`],
+        refused: [],
+        snapshot: "",
+      }));
     const results = [];
-    for (const person of people) results.push(await visit(browser, base, person));
+    // Printed as each visit ends, so a long --all run shows its progress.
+    const report = (r) => {
+      results.push(r);
+      if (options.json) return;
+      console.log(`${r.errors.length ? "FAIL" : "ok"}  ${r.as}  ${r.url}  "${r.heading}"`);
+      // --all makes 150 visits: only a failure needs its details.
+      if (options.all && !r.errors.length) return;
+      console.log(`  text: ${r.text}`);
+      for (const line of r.errors) console.log(`  ${line}`);
+      for (const line of r.refused) console.log(`  refused: ${line}`);
+      console.log(`  snapshot: ${r.snapshot}`);
+      if (r.screenshot) console.log(`  screenshot: ${r.screenshot}`);
+    };
+    report(await attempt(visits[0]));
+    const queue = visits.slice(1);
+    const worker = async () => {
+      for (let next = queue.shift(); next; next = queue.shift()) report(await attempt(next));
+    };
+    await Promise.all(Array.from({ length: options.all ? 4 : 1 }, worker));
     failed = results.some((result) => result.errors.length > 0);
-    if (options.json) {
-      console.log(JSON.stringify({ ok: !failed, route, results }, null, 2));
-    } else {
-      for (const r of results) {
-        console.log(`${r.errors.length ? "FAIL" : "ok"}  ${r.as}  ${r.url}  "${r.heading}"`);
-        console.log(`  text: ${r.text}`);
-        for (const line of r.errors) console.log(`  ${line}`);
-        for (const line of r.refused) console.log(`  refused: ${line}`);
-        console.log(`  snapshot: ${r.snapshot}`);
-        if (r.screenshot) console.log(`  screenshot: ${r.screenshot}`);
-      }
+    if (options.json) console.log(JSON.stringify({ ok: !failed, results }, null, 2));
+    else if (options.all) {
+      const bad = results.filter((r) => r.errors.length).length;
+      console.log(`${results.length} visits, ${bad} failed`);
     }
   } finally {
     await browser.close();

@@ -11,6 +11,22 @@ const base = new URL(
 );
 const database = (name: string) => Object.assign(new URL(base), { pathname: `/${name}` }).href;
 const origin = `http://localhost:${port}`;
+const newSchool = "127.0.0.1";
+// Journeys that act as the host (the command line) reach the run's own control database by this.
+const control = database("school_os_e2e_control");
+process.env["E2E_CONTROL_DATABASE_URL"] = control;
+
+const staffing = /@staffing/;
+const allStaff = "all-staff.check.ts";
+const journeys = {
+  testMatch: "journeys*.e2e.ts",
+  fullyParallel: true,
+  // A journey switches people many times; give each step room.
+  expect: { timeout: 20_000 },
+  // A service worker that takes over a page just as a test calls `page.route` can leave the route
+  // ignored, so a "lost" save really arrives (issue 742). server.offline-shell.e2e.ts tests the worker.
+  use: { viewport: { width: 1280, height: 800 }, serviceWorkers: "block" as const },
+};
 
 export default defineConfig({
   testDir: "e2e",
@@ -38,15 +54,19 @@ export default defineConfig({
       testMatch: ["layout.e2e.ts", "accessibility.e2e.ts"],
       fullyParallel: true,
     },
-    // Multi-step journeys across roles (issue 321). Each test is one page session.
+    // Multi-step journeys across roles (issue 321), by area in journeys.<area>.e2e.ts (issue 595).
+    { name: "journeys-before", testMatch: allStaff, grep: /note who/ },
+    { name: "journeys", grepInvert: staffing, dependencies: ["journeys-before"], ...journeys },
+    // A journey that changes who is on staff changes who reads "All staff", so Staff Hub holds back
+    // every message being written elsewhere for review. Tag it @staffing: it runs after the others.
+    // journeys-after fails the run when an untagged one did (e2e/all-staff.check.ts).
     {
-      name: "journeys",
-      testMatch: "journeys.e2e.ts",
-      fullyParallel: true,
-      // A journey switches people many times; give each step room.
-      expect: { timeout: 20_000 },
-      use: { viewport: { width: 1280, height: 800 } },
+      name: "journeys-after",
+      testMatch: allStaff,
+      grep: /left All staff/,
+      dependencies: ["journeys"],
     },
+    { name: "journeys-staffing", grep: staffing, dependencies: ["journeys-after"], ...journeys },
     // Sign-in, saved changes, files, feeds, sign-out. Specs change shared records, so
     // `pnpm check:e2e:server` runs them one at a time.
     {
@@ -61,11 +81,13 @@ export default defineConfig({
     command: [
       ...(process.env["E2E_PREBUILT"] ? [] : ["vite build"]),
       "node --env-file=../server/dev.env ../server/src/db/seed.ts",
+      // An empty school for journeys.new-school.e2e.ts, beside the fake one.
+      `node --env-file=../server/dev.env ../server/src/admin/seed-new-school.ts ${newSchool} school_os_e2e_new`,
       "node --env-file=../server/dev.env ../server/src/main.ts",
     ].join(" && "),
     url: `${origin}/health`,
     env: {
-      CONTROL_DATABASE_URL: database("school_os_e2e_control"),
+      CONTROL_DATABASE_URL: control,
       SEED_DATABASE_URL: database("school_os_e2e"),
       SEED_HOSTNAME: "localhost",
       // The fake school's day, so its seeded records are today's (apps/server/src/clock.ts).
@@ -74,7 +96,7 @@ export default defineConfig({
       WEB_ROOT: "dist",
       // Outside dist/, which the server serves to anyone.
       FILE_STORAGE_DIR: "files/e2e",
-      TRUSTED_ORIGINS: origin,
+      TRUSTED_ORIGINS: `${origin},http://${newSchool}:${port}`,
     },
     // Always start fresh: a server left running would test an old build and old data.
     reuseExistingServer: false,

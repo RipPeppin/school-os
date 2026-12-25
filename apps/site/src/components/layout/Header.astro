@@ -1,0 +1,67 @@
+---
+import { ThemeToggle } from "@school-os/ui/components/theme-toggle";
+import { nav } from "@/data/site";
+import logoLight from "../../../../../brand/svg/horizontal-sunlit.svg";
+import logoDark from "../../../../../brand/svg/horizontal-reverse.svg";
+
+const logo = { alt: "school-os home", width: 492, height: 96 };
+const links = nav.map(({ href, label }) => ({
+  href,
+  label,
+  current: Astro.url.pathname === href ? "page" : undefined,
+}));
+const link = "inline-flex min-h-11 items-center rounded-lg px-3 text-sm font-medium underline-offset-4 hover:bg-muted aria-[current=page]:underline md:px-2 lg:px-3";
+---
+
+<header class="@container relative mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-2 px-4 py-4 sm:px-8">
+  <a
+    href="/"
+    aria-current={Astro.url.pathname === "/" ? "page" : undefined}
+    class="-m-2 flex min-h-11 w-[min(9rem,43cqi)] items-center rounded-lg p-2"
+  >
+    {/* The logo keeps its own colours: white lettering on dark (brand/README.md). */}
+    <img src={logoLight.src} {...logo} class="h-auto w-30 sm:w-32 dark:hidden" /><!-- design-system-allow: swaps logo files, never recolours them -->
+    <img src={logoDark.src} {...logo} class="hidden h-auto w-30 sm:w-32 dark:block" /><!-- design-system-allow: swaps logo files, never recolours them -->
+  </a>
+  <div class="flex items-center gap-1 @max-[18rem]:contents @sm:gap-3">
+    <nav aria-label="Main" class="hidden @min-[44rem]:block">
+      <ul class="flex items-center gap-1">
+        {links.map((item) => <li><a href={item.href} aria-current={item.current} class={link}>{item.label}</a></li>)}
+      </ul>
+    </nav>
+    <details id="site-menu" class="@min-[44rem]:hidden">
+      <summary
+        class="inline-flex size-11 cursor-pointer list-none items-center justify-center rounded-lg hover:bg-muted [&::-webkit-details-marker]:hidden"
+      >
+        <svg aria-hidden="true" viewBox="0 0 24 24" class="size-5 fill-none stroke-current stroke-2"
+          ><path stroke-linecap="round" d="M4 7h16M4 12h16M4 17h16"></path></svg
+        >
+        <span class="sr-only">Menu</span>
+      </summary>
+      <nav
+        aria-label="Main"
+        class="absolute inset-x-4 top-full z-20 max-h-[calc(100dvh-6rem)] overflow-y-auto rounded-xl border bg-popover p-2 text-popover-foreground shadow-[0_16px_32px_-16px_var(--overlay)]"
+      >
+        <ul>
+          {links.map((item) => <li><a href={item.href} aria-current={item.current} class:list={[link, "w-full"]}>{item.label}</a></li>)}
+        </ul>
+      </nav>
+    </details>
+    <div class="@max-[18rem]:flex @max-[18rem]:w-full @max-[18rem]:justify-end">
+      <ThemeToggle client:idle />
+    </div>
+  </div>
+</header>
+
+<script>
+  const menu = document.querySelector<HTMLDetailsElement>("#site-menu");
+  menu?.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && menu.open) {
+      menu.open = false;
+      menu.querySelector("summary")?.focus();
+    }
+  });
+  menu?.addEventListener("focusout", (event) => {
+    if (event.relatedTarget instanceof Node && !menu.contains(event.relatedTarget)) menu.open = false;
+  });
+</script>

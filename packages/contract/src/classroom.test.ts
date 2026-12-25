@@ -33,6 +33,7 @@ const state: RecordsState = {
   refs: [],
   sections: [section],
   enrolments: [{ sectionId: section.id, studentId: student.id }],
+  mayChangeClosed: () => true,
   categories: [
     {
       id: "c-hw",
@@ -123,6 +124,12 @@ describe("Classroom import plan", () => {
       { line: 0, code: "ungraded", detail: "Exit ticket" },
       { line: 0, code: "outsideYear", detail: "Summer work" },
     ]);
+  });
+
+  it("plans no score for work due after the student's last day (issue 947)", () => {
+    const plan = planClassroom(cls, section.id, { ...state, afterLeaving: () => true }, [], office);
+    expect(plan.ops.map((o) => o.op)).toEqual(["saveLineItem"]);
+    expect(plan.rowsSkipped.map((r) => r.code)).toContain("studentLeft");
   });
 
   it("lets a teacher enrol only students the school has, and lists the rest for the office", () => {
@@ -276,28 +283,33 @@ describe("Classroom import plan", () => {
     ]);
   });
 
-  it("imports grades from a closed grading period read-only", () => {
+  it("imports grades into a closed grading period only for someone who may change them there", () => {
     const closedState: RecordsState = {
       ...state,
       gradingPeriods: [{ id: "q1", startsOn: "2026-08-15", endsOn: "2026-12-05" }],
     };
-    const plan = planClassroom(
-      cls,
-      section.id,
-      closedState,
-      [
-        { kind: "student", userId: "u2", choice: "skip" },
-        { kind: "skipCategory", categoryId: "k2" },
-      ],
-      office,
-    );
+    const planned = (s: RecordsState) =>
+      planClassroom(
+        cls,
+        section.id,
+        s,
+        [
+          { kind: "student", userId: "u2", choice: "skip" },
+          { kind: "skipCategory", categoryId: "k2" },
+        ],
+        office,
+      );
+    const plan = planned(closedState);
     expect(plan.ops).toContainEqual({
       op: "grade",
       lineItemSourceId: "gc1/w1",
       studentId: student.id,
       score: 8,
-      readOnly: true,
     });
+    expect(plan.changes).toContainEqual(expect.objectContaining({ flag: "closedPeriod" }));
+    const locked = planned({ ...closedState, mayChangeClosed: () => false });
+    expect(locked.ops.filter((o) => o.op === "grade" || o.op === "saveLineItem")).toEqual([]);
+    expect(locked.rowsSkipped.map((r) => r.code)).toContain("readOnly");
   });
 
   it("enrols a matched student who isn't in the class yet", () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { days, isoDate, parseLocal, step, viewRange } from "./dates.ts";
+import { days, eventTimes, isoDate, parseLocal, step, viewRange } from "./dates.ts";
 
 describe("calendar date ranges", () => {
   it("fills whole weeks around a month", () => {
@@ -25,5 +25,36 @@ describe("calendar date ranges", () => {
   it("steps months without skipping short ones", () => {
     expect(step("month", new Date(2027, 0, 31), 1)).toEqual(new Date(2027, 1, 1));
     expect(step("month", new Date(2027, 0, 31), -1)).toEqual(new Date(2026, 11, 1));
+  });
+});
+
+describe("a shared event's times (issue 360)", () => {
+  const day = { startDate: "2026-12-14", endDate: "", startTime: "", endTime: "" };
+  it("makes an event with no start time, or ticked all day, last whole days", () => {
+    const whole = { allDay: true, startsAt: "2026-12-14T00:00:00", endsAt: "2026-12-14T00:00:00" };
+    expect(eventTimes({ ...day, allDay: false })).toEqual(whole);
+    expect(eventTimes({ ...day, allDay: true, startTime: "09:00", endTime: "08:00" })).toEqual(
+      whole,
+    );
+  });
+  it("keeps the times of a timed event, and an empty end takes the start", () => {
+    expect(
+      eventTimes({
+        ...day,
+        allDay: false,
+        startTime: "09:00",
+        endDate: "2026-12-15",
+        endTime: "11:30",
+      }),
+    ).toEqual({ allDay: false, startsAt: "2026-12-14T09:00:00", endsAt: "2026-12-15T11:30:00" });
+    expect(eventTimes({ ...day, allDay: false, startTime: "09:00" })).toEqual({
+      allDay: false,
+      startsAt: "2026-12-14T09:00:00",
+      endsAt: "2026-12-14T09:00:00",
+    });
+  });
+  it("refuses an event that ends before it starts", () => {
+    expect(eventTimes({ ...day, allDay: false, startTime: "09:00", endTime: "08:00" })).toBeNull();
+    expect(eventTimes({ ...day, allDay: true, endDate: "2026-12-13" })).toBeNull();
   });
 });

@@ -2,14 +2,32 @@
 title: "How do I read and answer messages?"
 ---
 
-Open **Messages** in the menu. The menu shows how many conversations are unread.
+1. Open **Messages** in the menu. The menu shows how many conversations you have not read.
+2. Tap a conversation to read it.
+3. Write your reply at the bottom.
+4. Tap **Send**.
 
-1. Tap a conversation to read it.
-2. Write your reply at the bottom and tap **Send**.
-3. To find an old message, type in **Search messages**.
+On a computer, **Enter** sends and **Shift + Enter** adds a line. To change this, clear **Send with Enter** under the box. Then **Ctrl + Enter** (**Command + Enter** on a Mac) sends. On a phone or tablet, **Enter** adds a line.
 
-Use the folders to sort your messages: **Inbox**, **Unread**, **Starred**, **Sent** and **Archived**. Tap the star to keep a conversation at hand. **Archive** moves it out of your inbox; **Move to inbox** brings it back.
-
-Teachers start a message from **New message**: choose a class, then the students, parents or teachers to write to. Each family gets its own conversation, so families never see each other.
+The same choice applies to Staff Hub.
 
 Only the people in a conversation can read it.
+
+## Find and sort messages
+
+- To find an old message, type in **Search messages**.
+- Use the folders: **Inbox**, **Unread**, **Starred**, **Sent** and **Archived**.
+- To keep a conversation easy to find, tap the star.
+- To move a conversation out of your inbox, tap **Archive**. To bring it back, tap **Move to inbox**.
+
+## Teachers: start a message
+
+1. Tap **New message**.
+2. Choose a class.
+3. Choose the students, parents or teachers to write to.
+
+Each family gets its own conversation, so families never see each other.
+
+Only a student's own parents and guardians get messages about that student.
+
+If you see **You can't write to** and a name, the message won't reach that person. Ask the office if you need to reach them.

@@ -87,15 +87,20 @@ function pairs(vars) {
       const surface = name.slice(0, -"-foreground".length);
       if (vars[surface]) out.push([name, surface, 4.5]);
     }
-  for (const surface of ["--background", "--card"])
+  // school-os: --paper is the public website's page background, so text and links must read on it too.
+  for (const surface of ["--background", "--card", "--paper"])
     if (vars["--muted-foreground"] && vars[surface]) out.push(["--muted-foreground", surface, 4.5]);
   for (const ui of ["--input", "--ring"]) if (vars[ui]) out.push([ui, "--background", 3]);
   // school-os: class tints are text on cards and the page; primary is link text (4.5:1), which also covers the selected toggle (3:1).
   for (const name of Object.keys(vars))
     if (/^--tint-[a-z]+$/.test(name))
       for (const surface of ["--background", "--card"]) out.push([name, surface, 4.5]);
-  for (const surface of ["--background", "--card"])
-    if (vars["--primary"]) out.push(["--primary", surface, 4.5]);
+  for (const surface of ["--background", "--card", "--paper"])
+    if (vars["--primary"] && vars[surface]) out.push(["--primary", surface, 4.5]);
+  // school-os: chat bubbles hold links and small gray text.
+  for (const surface of ["--own-message", "--muted"])
+    for (const text of ["--primary", "--muted-foreground"])
+      if (vars[text] && vars[surface]) out.push([text, surface, 4.5]);
   return out;
 }
 

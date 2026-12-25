@@ -75,6 +75,7 @@
           }
         ],
         "no-console": "off",
+        "no-await-in-loop": "error",
         "no-restricted-globals": [
           "error",
           {
@@ -105,6 +106,19 @@
       ],
       "rules": {
         "no-restricted-globals": "off"
+      }
+    },
+    {
+      "files": [
+        "apps/server/src/**/*.test.ts",
+        "apps/server/src/admin/**",
+        "apps/server/src/db/migrate.ts",
+        "apps/server/src/db/seed.ts",
+        "apps/server/src/setup.ts",
+        "apps/server/src/test-databases.ts"
+      ],
+      "rules": {
+        "no-await-in-loop": "off"
       }
     },
     {
@@ -207,6 +221,7 @@
     {
       "files": [
         "apps/server/src/db/index.ts",
+        "apps/server/src/db/serial-client.ts",
         "apps/server/src/db/migrate.ts",
         "apps/server/src/testing.ts",
         "apps/server/src/postgres-setup.ts",

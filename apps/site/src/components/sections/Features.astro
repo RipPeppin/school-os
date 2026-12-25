@@ -1,0 +1,105 @@
+---
+import { buttonVariants } from "@school-os/ui/components/button";
+import { IconTile } from "@school-os/ui/components/icon-tile";
+import { cn } from "@school-os/ui/lib/utils";
+import {
+  CalendarCheck,
+  ClipboardList,
+  Megaphone,
+  MessagesSquare,
+  NotebookPen,
+  Siren,
+} from "lucide-react";
+import Section from "@/components/ui/Section.astro";
+
+// Student cells come from rows marked 612 (grades 6–12) in docs/features.md.
+const roles = ["Teacher", "Parent", "Student (6–12)", "Office"] as const;
+// The pilot-stage modules in docs/features.md and the roles its rows name; "" means no part in the pilot.
+// Keep in step with it; /features/ has the full list.
+const pilot = [
+  { name: "Assignments", icon: ClipboardList, does: ["Sets work", "Sees work", "Hands in", ""] },
+  { name: "Grades", icon: NotebookPen, does: ["Enters once", "Sees live", "Sees live", "Sets the scale"] },
+  { name: "Attendance", icon: CalendarCheck, does: ["Takes it", "Gets an alert", "Sees history", "Today's list"] },
+  { name: "Messages", icon: MessagesSquare, does: ["Talks with parents", "Talks with the school", "", "Talks with families"] },
+  { name: "Announcements", icon: Megaphone, does: ["Posts", "Reads", "Reads", "Posts"] },
+  { name: "Emergency alerts", icon: Siren, does: ["", "Gets a text", "", "Sends"] },
+];
+const dot = "inline-block size-2 shrink-0 rounded-full bg-primary";
+---
+
+<Section id="features" title="What the pilot covers">
+  <table class="mt-10 hidden w-full border-collapse text-start @2xl/page:table">
+    <caption class="sr-only">Pilot features and what each role does with them</caption>
+    <thead>
+      <tr class="border-b-2 border-paper-foreground">
+        <th scope="col" class="py-3 text-start"><span class="sr-only">Feature</span></th>
+        {roles.map((role) => <th scope="col" class="px-3 py-3 text-start font-heading text-lg">{role}</th>)}
+      </tr>
+    </thead>
+    <tbody>
+      {
+        pilot.map((row) => (
+          <tr class="border-b">
+            <th scope="row" class="py-3 pe-3 text-start">
+              <span class="flex items-center gap-3 font-semibold">
+                <IconTile icon={row.icon} tone="medium" />
+                {row.name}
+              </span>
+            </th>
+            {row.does.map((what) =>
+              what ? (
+                <td class="px-3 py-3">
+                  <span class="flex items-center gap-2">
+                    <span class={dot} aria-hidden="true" />
+                    {what}
+                  </span>
+                </td>
+              ) : (
+                <td class="px-3 py-3 text-muted-foreground">
+                  <span aria-hidden="true">–</span>
+                  <span class="sr-only">Not in the pilot</span>
+                </td>
+              ),
+            )}
+          </tr>
+        ))
+      }
+    </tbody>
+  </table>
+
+  <ul class="mt-8 wrap-anywhere @2xl/page:hidden">
+    {
+      pilot.map((row) => (
+        <li class="border-t py-4">
+          <h3 class="flex items-center gap-3 text-lg font-semibold">
+            <IconTile icon={row.icon} tone="medium" />
+            {row.name}
+          </h3>
+          <dl class="mt-3 grid gap-x-4 gap-y-1.5 @min-[20rem]/page:grid-cols-[auto_1fr]">
+            {row.does.map((what, r) =>
+              what ? (
+                <>
+                  <dt class="text-muted-foreground">{roles[r]}</dt>
+                  <dd class="flex items-center gap-2">
+                    <span class={dot} aria-hidden="true" />
+                    {what}
+                  </dd>
+                </>
+              ) : null,
+            )}
+          </dl>
+        </li>
+      ))
+    }
+  </ul>
+
+  <p class="mt-8 text-lg text-muted-foreground">
+    After the pilot: Hifdh progress, report cards, then billing and admissions.
+  </p>
+  <a
+    href="/features/"
+    class={cn(buttonVariants({ variant: "outline", size: "lg" }), "mt-6 h-auto min-h-11 max-w-full px-5 py-2 text-center text-base whitespace-normal")}
+  >
+    See every feature
+  </a>
+</Section>

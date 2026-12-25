@@ -1,4 +1,4 @@
-import { errorKind, type Attachment, type RichText } from "@school-os/contract";
+import { errorKind, hasRole, type Attachment, type RichText } from "@school-os/contract";
 import { ChevronLeftIcon } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -8,7 +8,8 @@ import { ListSkeleton } from "@school-os/ui/components/list-skeleton";
 import { QueryError } from "@school-os/ui/components/query-error";
 import { RichTextView } from "@school-os/ui/components/rich-text-editor";
 import { personName, shortDate } from "@school-os/ui/lib/format";
-import { useDiscussion } from "../hooks.ts";
+import { senderIcon } from "@school-os/ui/lib/icons";
+import { useDiscussion, useMayEdit, useMe } from "../hooks.ts";
 import { AttachmentList } from "./attachment-list.tsx";
 import { ToDiscussion, type Place } from "./discussion-link.tsx";
 import { ReplyBox } from "./reply-box.tsx";
@@ -17,6 +18,10 @@ import { ReplyBox } from "./reply-box.tsx";
 export function DiscussionThread({ id, place }: { id: string; place: Place }) {
   const { t } = useTranslation();
   const thread = useDiscussion(id);
+  const viewer = useMe().data?.person;
+  // The office reads a class's discussions without joining them; the server refuses its replies.
+  const mayGrade = useMayEdit(place.sectionId);
+  const mayReply = (!!viewer && hasRole(viewer, "student")) || mayGrade;
   const [answering, setAnswering] = useState<string | null>(null);
   const back = (
     <ToDiscussion
@@ -48,6 +53,9 @@ export function DiscussionThread({ id, place }: { id: string; place: Place }) {
     const p = people.find((x) => x.id === personId);
     return p ? personName(p) : "";
   };
+  const staff = !!viewer && (hasRole(viewer, "teacher") || hasRole(viewer, "admin"));
+  const fromStudent = (personId: string) =>
+    staff && !!people.find((x) => x.id === personId)?.roles.includes("student");
   const top = replies.filter((r) => r.parentId === null);
   const under = (parentId: string) => replies.filter((r) => r.parentId === parentId);
 
@@ -55,7 +63,7 @@ export function DiscussionThread({ id, place }: { id: string; place: Place }) {
     <div className="flex max-w-3xl flex-col gap-6">
       {back}
       <article className="flex flex-col gap-3 rounded-xl border bg-card p-5">
-        <h2 dir="auto" className="font-heading text-xl font-semibold">
+        <h2 dir="auto" className="font-heading text-xl font-bold">
           {discussion.title}
         </h2>
         <p className="text-sm text-muted-foreground">
@@ -91,6 +99,7 @@ export function DiscussionThread({ id, place }: { id: string; place: Place }) {
             <li key={r.id} className="flex flex-col gap-2 rounded-xl border p-4">
               <ReplyBody
                 author={nameOf(r.authorId)}
+                student={fromStudent(r.authorId)}
                 at={r.createdAt}
                 body={r.body}
                 files={r.attachments}
@@ -104,6 +113,7 @@ export function DiscussionThread({ id, place }: { id: string; place: Place }) {
                     <li key={c.id} className="flex flex-col gap-2">
                       <ReplyBody
                         author={nameOf(c.authorId)}
+                        student={fromStudent(c.authorId)}
                         at={c.createdAt}
                         body={c.body}
                         files={c.attachments}
@@ -112,7 +122,8 @@ export function DiscussionThread({ id, place }: { id: string; place: Place }) {
                   ))}
                 </ul>
               )}
-              {!mustPost &&
+              {mayReply &&
+                !mustPost &&
                 (answering === r.id ? (
                   <ReplyBox
                     id={discussion.id}
@@ -137,30 +148,42 @@ export function DiscussionThread({ id, place }: { id: string; place: Place }) {
         </ul>
       </section>
 
-      <ReplyBox
-        id={discussion.id}
-        minWords={discussion.minWords}
-        label={t("discussions.yourReply")}
-      />
+      {mayReply && (
+        <ReplyBox
+          id={discussion.id}
+          minWords={discussion.minWords}
+          label={t("discussions.yourReply")}
+        />
+      )}
     </div>
   );
 }
 
 function ReplyBody({
   author,
+  student,
   at,
   body,
   files,
 }: {
   author: string;
+  /** Set for staff, who are told when a student wrote. */
+  student: boolean;
   at: string;
   body: RichText;
   files: Attachment[];
 }) {
+  const { t } = useTranslation();
   return (
     <>
       <p className="text-sm">
         <bdi className="font-medium">{author}</bdi>{" "}
+        {student && (
+          <span className="text-muted-foreground">
+            · <senderIcon.student aria-hidden className="inline size-3.5" />{" "}
+            {t("discussions.student")}{" "}
+          </span>
+        )}
         <span className="text-muted-foreground">· {shortDate(at)}</span>
       </p>
       <RichTextView value={body} />

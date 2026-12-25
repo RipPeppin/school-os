@@ -1,16 +1,20 @@
 import type { ModuleManifest } from "@school-os/contract";
 import { manifest as attendance } from "@school-os/module-attendance";
 import { manifest as admin } from "@school-os/module-admin";
+import { manifest as cafeteria } from "@school-os/module-cafeteria";
 import { manifest as calendar } from "@school-os/module-calendar";
 import { manifest as home } from "@school-os/module-home";
 import { manifest as gradebook } from "@school-os/module-gradebook";
 import { manifest as messages } from "@school-os/module-messages";
+import { manifest as staffHub } from "@school-os/module-staff-hub";
 import { manifest as projects } from "@school-os/module-projects";
 import { manifest as roster } from "@school-os/module-roster";
 import { manifest as discussions } from "@school-os/module-discussions";
 import { manifest as units } from "@school-os/module-units";
 import { manifest as quizzes } from "@school-os/module-quizzes";
 import { manifest as rubrics } from "@school-os/module-rubrics";
+import { manifest as standards } from "@school-os/module-standards";
+import { manifest as surveys } from "@school-os/module-surveys";
 import { manifest as core } from "./core/manifest.ts";
 
 /** Menu order. A module only shows for the roles its manifest names (ADR 0005). */
@@ -23,12 +27,23 @@ export const manifests: ModuleManifest[] = [
   discussions,
   quizzes,
   rubrics,
+  standards,
   attendance,
   messages,
+  staffHub,
   calendar,
+  cafeteria,
   projects,
+  surveys,
   admin,
 ];
+
+/** A module can contribute search results independently of whether it has its own menu entry. */
+export function recordLabels(modules: readonly ModuleManifest[]) {
+  const labels: ModuleManifest["records"] = {};
+  for (const module of modules) Object.assign(labels, module.records);
+  return labels;
+}
 
 /** "/classes/$sectionId/discussions" covers "/classes/sec-1/discussions" and the pages under it. */
 const covers = (to: string, pathname: string) => {

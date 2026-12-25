@@ -1,6 +1,14 @@
 // What every import on the screen shares (#22): reading the chosen file, the preview of what a run
 // will do, and the download of the rows it left out.
-import { MAX_IMPORT_BYTES, parseCsv, type SkippedRow } from "@school-os/contract";
+import {
+  csvTable,
+  type ImportChange,
+  type ImportFlag,
+  type ImportReason,
+  MAX_IMPORT_BYTES,
+  type RecordChange,
+  type SkippedRow,
+} from "@school-os/contract";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Alert as Callout, AlertDescription, AlertTitle } from "@school-os/ui/components/alert";
@@ -16,21 +24,28 @@ import {
 } from "@school-os/ui/components/table";
 import { FileUpIcon } from "lucide-react";
 
+import { useFormat } from "../format.ts";
+
 export type Change = {
   line: number;
-  record: string;
+  record: RecordChange["record"] | ImportChange["record"];
   action: "create" | "update" | "skip";
   name: string;
-  reason?: string | undefined;
-  flag?: "editedSinceImport" | "readOnly" | undefined;
+  child?: string | undefined;
+  gradeLevel?: number | undefined;
+  reason?: ImportReason | undefined;
+  flag?: ImportFlag | undefined;
 };
 
 /** A CSV field, quoted when it needs to be. */
 const cell = (v: string) => (/[",\n\r]/.test(v) ? `"${v.replaceAll('"', '""')}"` : v);
 
 /** Reads a chosen file as UTF-8, refusing one over the size limit or in another encoding (#22). */
-async function readFile(file: File): Promise<{ text: string } | { error: "tooBig" | "notUtf8" }> {
-  if (file.size > MAX_IMPORT_BYTES) return { error: "tooBig" };
+async function readFile(
+  file: File,
+  maxBytes: number,
+): Promise<{ text: string } | { error: "tooBig" | "notUtf8" }> {
+  if (file.size > maxBytes) return { error: "tooBig" };
   try {
     return { text: new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer()) };
   } catch {
@@ -47,20 +62,29 @@ export function download(name: string, text: string) {
 
 /** The skipped rows as they were in the file, with a column saying why, to fix and import again. */
 export function skippedCsv(csv: string, skipped: SkippedRow[], why: (row: SkippedRow) => string) {
-  const [header = [], ...rows] = parseCsv(csv);
-  const lines = skipped.map((s) => [...(rows[s.line - 2] ?? []), why(s)].map(cell).join(","));
+  const { header = [], body } = csvTable(csv);
+  const rows = new Map(body.map((r) => [r.line, r.cells]));
+  const lines = skipped.map((s) => [...(rows.get(s.line) ?? []), why(s)].map(cell).join(","));
   return [[...header, "problem"].map(cell).join(","), ...lines].join("\n") + "\n";
 }
 
 /** The file's header row, read from its start only. */
-export const headersOf = (text: string) => parseCsv(text.slice(0, 64 * 1024))[0] ?? [];
+export const headersOf = (text: string) => csvTable(text.slice(0, 64 * 1024)).header ?? [];
 
 /** The drop zone: reads the file as UTF-8 within the size limit, or says what to do instead. */
 export function FileChooser({
   hint,
   onFile,
+  label,
+  accept = ".csv,text/csv",
+  limit,
 }: {
   hint: string;
+  /** "Choose a CSV file" unless given. */
+  label?: string;
+  accept?: string;
+  /** A size limit other than MAX_IMPORT_BYTES, and what to say about a file over it. */
+  limit?: { bytes: number; tooBig: string };
   onFile: (text: string, name: string) => void;
 }) {
   const { t } = useTranslation();
@@ -69,18 +93,18 @@ export function FileChooser({
     <>
       <label className="flex cursor-pointer flex-col items-center gap-2 rounded-xl border border-dashed bg-card p-8 text-center focus-within:ring-3 focus-within:ring-ring/50">
         <FileUpIcon className="size-6 text-muted-foreground" aria-hidden />
-        <span className="font-medium">{t("import.chooseFile")}</span>
+        <span className="font-medium">{label ?? t("import.chooseFile")}</span>
         <span className="text-sm text-muted-foreground">{hint}</span>
         <input
           type="file"
-          accept=".csv,text/csv"
+          accept={accept}
           className="sr-only"
           onChange={async (e) => {
             const file = e.target.files?.[0];
             e.target.value = "";
             if (!file) return;
             try {
-              const read = await readFile(file);
+              const read = await readFile(file, limit?.bytes ?? MAX_IMPORT_BYTES);
               setFailed("error" in read ? read.error : undefined);
               if ("text" in read) onFile(read.text, file.name);
             } catch {
@@ -89,7 +113,9 @@ export function FileChooser({
           }}
         />
       </label>
-      {failed && <ErrorText>{t(`import.${failed}`)}</ErrorText>}
+      {failed && (
+        <ErrorText>{failed === "tooBig" && limit ? limit.tooBig : t(`import.${failed}`)}</ErrorText>
+      )}
     </>
   );
 }
@@ -97,10 +123,24 @@ export function FileChooser({
 const ACTIONS = ["create", "update", "skip"] as const;
 
 /** What the import will do: counts per record and action, then each list. Nothing is saved yet. */
-export function PlanTable({ changes, records }: { changes: Change[]; records: readonly string[] }) {
+export function PlanTable({
+  changes,
+  records,
+}: {
+  changes: Change[];
+  records: readonly Change["record"][];
+}) {
   const { t } = useTranslation();
-  const count = (record: string, action: Change["action"]) =>
+  const { gradeName } = useFormat();
+  const count = (record: Change["record"], action: Change["action"]) =>
     changes.filter((c) => c.record === record && c.action === action).length;
+  const who = (c: Change) =>
+    c.child !== undefined
+      ? t("import.linkWho", { line: c.line, name: c.name, child: c.child })
+      : c.line
+        ? t("import.lineWho", { line: c.line, name: c.name })
+        : c.name;
+  const keyOf = (c: Change) => `${c.record}-${c.line}-${c.name}-${c.child ?? ""}`;
   const flagged = changes.flatMap((c) => (c.flag ? [{ ...c, flag: c.flag }] : []));
   return (
     <PageSection title={t("import.planTitle")} description={t("import.planHelp")}>
@@ -110,9 +150,8 @@ export function PlanTable({ changes, records }: { changes: Change[]; records: re
           <AlertDescription>
             <ul className="flex flex-col gap-1">
               {flagged.map((c) => (
-                <li key={`${c.record}-${c.line}-${c.name}`}>
-                  {c.line ? t("import.lineWho", { line: c.line, name: c.name }) : c.name} ·{" "}
-                  {t(`import.flag.${c.flag}`)}
+                <li key={keyOf(c)}>
+                  {who(c)} · {t(`import.flag.${c.flag}`)}
                 </li>
               ))}
             </ul>
@@ -155,9 +194,9 @@ export function PlanTable({ changes, records }: { changes: Change[]; records: re
               </summary>
               <ul className="mt-2 flex flex-col gap-1 text-sm">
                 {list.map((c) => (
-                  <li key={`${c.record}-${c.line}-${c.name}`}>
-                    {c.line ? t("import.lineWho", { line: c.line, name: c.name }) : c.name} ·{" "}
-                    {t(`import.recordOne.${c.record}`)}
+                  <li key={keyOf(c)}>
+                    {who(c)} · {t(`import.recordOne.${c.record}`)}
+                    {c.gradeLevel !== undefined && ` · ${gradeName(c.gradeLevel)}`}
                     {c.reason && ` · ${t(`import.reason.${c.reason}`)}`}
                     {c.flag && ` · ${t(`import.flag.${c.flag}`)}`}
                   </li>

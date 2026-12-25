@@ -3,13 +3,17 @@
 // in one transaction, so both servers import the same way.
 import {
   type ColumnMapping,
+  csvTable,
+  firstBy,
   type ImportFlag,
+  type ImportProblem,
+  type ImportReason,
   type ImportRef,
   normalizeEmail,
   normalizePhone,
-  parseCsv,
   type SkippedRow,
 } from "./import.ts";
+import { periodClosed } from "./grading.ts";
 import type { Category, LineItem, Result } from "./modules/gradebook.ts";
 import {
   type Enrolment,
@@ -61,7 +65,7 @@ export type RecordChange = {
   record: "staff" | "section" | "enrolment" | "lineItem" | "result" | "student";
   action: "create" | "update" | "skip";
   name: string;
-  reason?: string | undefined;
+  reason?: ImportReason | undefined;
   flag?: ImportFlag | undefined;
 };
 
@@ -109,8 +113,6 @@ export type RecordOp =
       studentId: PersonId;
       score: number;
       comment?: string;
-      /** Its grading period has ended: teachers can't change it (#22). */
-      readOnly?: true;
     };
 
 export type RecordsState = {
@@ -123,6 +125,10 @@ export type RecordsState = {
   categories: Category[];
   lineItems: LineItem[];
   results: Result[];
+  /** May whoever imports change this class's grades in closed grading periods (issue 893)? */
+  mayChangeClosed: (sectionId: SectionId) => boolean;
+  /** Is this work due, for this student, after their last day? Then it takes no score (issue 947). */
+  afterLeaving?: (studentId: PersonId, lineItemId: string | undefined, dueAt: string) => boolean;
   /** People edited in school-os since their last import: their updates are flagged. */
   edited?: readonly string[];
 };
@@ -160,18 +166,18 @@ const isDate = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Dat
 
 /** Rows read through the mapping: `get(field)` is the trimmed cell, "" if absent. */
 function readTable(text: string, kind: RecordKind, mapping: ColumnMapping) {
-  const [header, ...body] = parseCsv(text);
-  if (!header) return { fileProblem: { line: 1, code: "empty" }, rows: [] };
+  const { header, body } = csvTable(text);
+  if (!header) return { fileProblem: { line: 1, code: "empty" as const }, rows: [] };
   const headers = Object.fromEntries(header.map((h, i) => [h.trim().toLowerCase(), i]));
   const at = (field: string) => headers[(mapping[field] ?? field).trim().toLowerCase()];
   const missing = RECORD_TEMPLATES[kind].required.filter((c) => at(c) === undefined);
   if (missing.length)
     return {
-      fileProblem: { line: 1, code: "missingColumns", detail: missing.join(", ") },
+      fileProblem: { line: 1, code: "missingColumns" as const, detail: missing.join(", ") },
       rows: [],
     };
-  const rows = body.map((cells, i) => ({
-    line: i + 2,
+  const rows = body.map(({ cells, line }) => ({
+    line,
     get: (field: string) => {
       const col = at(field);
       return col === undefined ? "" : (cells[col] ?? "").trim();
@@ -197,9 +203,19 @@ function changed<T extends object>(
   return out;
 }
 
-/** A score a teacher typed here, or changed after it was imported: a re-run keeps it. */
-export const editedHere = (r: Result | undefined) =>
-  r?.score !== null && r?.score !== undefined && (!r.imported || r.score !== r.imported.score);
+/**
+ * A teacher's own answer, which a re-run keeps: a score typed here, or anything but the graded score an import
+ * left. Having no score can be that answer too: excused, missing, or graded and then cleared.
+ */
+export function editedHere(r: Result | undefined) {
+  if (!r) return false;
+  if (r.imported) return r.score !== r.imported.score || r.status !== "graded";
+  return r.score !== null || ["excused", "missing", "graded"].includes(r.status);
+}
+
+/** The first day of the school year holding `today`: 1 August (a US school year). */
+export const schoolYearStart = (today: string) =>
+  `${Number(today.slice(0, 4)) - (today.slice(5) < "08-01" ? 1 : 0)}-08-01`;
 
 /**
  * Where a grade due on `due` lands. The school has no school-year record, so the year is 1 August to
@@ -210,8 +226,8 @@ export function gradeWindow(
   state: Pick<RecordsState, "today" | "gradingPeriods">,
   due: string,
 ): "outsideYear" | { closed: boolean } {
-  const y = Number(state.today.slice(0, 4)) - (state.today.slice(5) < "08-01" ? 1 : 0);
-  const [start, end] = [`${y}-08-01`, `${y + 1}-07-31`];
+  const start = schoolYearStart(state.today);
+  const end = `${Number(start.slice(0, 4)) + 1}-07-31`;
   const period = state.gradingPeriods.find(
     (p) => p.startsOn <= end && p.endsOn >= start && p.startsOn <= due && due <= p.endsOn,
   );
@@ -219,20 +235,24 @@ export function gradeWindow(
 }
 
 /**
- * Why a re-run leaves a score already here alone, if it does: the same score; a closed period's grade,
- * which stays read-only; or a teacher's own score, flagged so the preview points it out.
+ * Why a re-run leaves a score already here alone, if it does: the same score; a closed period's grade
+ * (`locked`), which the school doesn't let this person change; or a teacher's own score, flagged so the
+ * preview points it out.
  */
 export function keptScore(
   before: Result | undefined,
   next: { score: number; comment?: string | undefined },
-  closed: boolean,
-): { reason: "unchanged" | "readOnly" | "editedHere"; flag?: ImportFlag } | undefined {
+  locked: boolean,
+): { reason: "readOnly" } | { reason: "unchanged" | "editedHere"; flag?: ImportFlag } | undefined {
   if (before?.score === next.score && (!next.comment || before.comment === next.comment))
     return { reason: "unchanged" };
-  if (before && (before.readOnly || closed)) return { reason: "readOnly" };
+  if (locked) return { reason: "readOnly" };
   if (editedHere(before)) return { reason: "editedHere", flag: "editedSinceImport" };
   return undefined;
 }
+
+/** Two IDs as one map key. The first is never free text, so the line break can't be ambiguous. */
+const pair = (id: string, other: string) => `${id}\n${other}`;
 
 /** Reads the file and works out what importing it will do, changing nothing. */
 export function planRecords(
@@ -244,18 +264,32 @@ export function planRecords(
   const plan: RecordsPlan = { changes: [], rowsSkipped: [], ops: [] };
   const { fileProblem, rows } = readTable(text, kind, mapping);
   if (fileProblem) return { ...plan, fileProblem };
-  const skip = (line: number, code: string, detail?: string) =>
+  const skip = (line: number, code: ImportProblem, detail?: string) =>
     plan.rowsSkipped.push({ line, code, ...(detail ? { detail } : {}) });
+  // Indexed once: a file can hold thousands of rows, and each one looks up several records.
+  const refs = firstBy(
+    state.refs.filter((r) => r.source === "csv"),
+    (r) => pair(r.kind, r.sourceId),
+  );
+  const people = firstBy(state.people, (p) => p.id);
+  const byEmailAddress = firstBy(state.people, (p) => normalizeEmail(p.email));
+  const sections = firstBy(state.sections, (s) => s.id);
+  const categories = firstBy(state.categories, (c) => pair(c.sectionId, c.name.toLowerCase()));
+  const lineItems = firstBy(state.lineItems, (li) => li.id);
+  const results = firstBy(state.results, (r) => pair(r.lineItemId, r.studentId));
+  /** Everyone in a class already, and those this run adds. */
+  const enrolled = new Set(state.enrolments.map((e) => pair(e.sectionId, e.studentId)));
+  const edited = new Set(state.edited);
   const refOf = (refKind: ImportRef["kind"], sourceId: string) =>
-    state.refs.find((r) => r.kind === refKind && r.source === "csv" && r.sourceId === sourceId)
-      ?.recordId;
-  const personOf = (sourceId: string) =>
-    state.people.find((p) => p.id === refOf("person", sourceId));
+    refs.get(pair(refKind, sourceId))?.recordId;
+  const personOf = (sourceId: string) => people.get(refOf("person", sourceId) ?? "");
   // A class made in school-os has no source ID: its own ID works too.
-  const sectionOf = (sourceId: string) =>
-    state.sections.find((s) => s.id === (refOf("section", sourceId) ?? sourceId));
+  const sectionOf = (sourceId: string) => sections.get(refOf("section", sourceId) ?? sourceId);
   const required = RECORD_TEMPLATES[kind].required;
-  const assignments = new Set<string>();
+  /** Each assignment in the file, and whether its scores land in a closed grading period. */
+  const assignments = new Map<string, boolean>();
+  /** Each assignment's due date: its first row's. */
+  const dueDates = new Map<string, string>();
   /** One person per email: a second staff row with the same address waits for a person. */
   const emails = new Set<string>();
 
@@ -287,7 +321,7 @@ export function planRecords(
           continue;
         }
         emails.add(email);
-        const byEmail = state.people.find((p) => normalizeEmail(p.email) === email);
+        const byEmail = byEmailAddress.get(email);
         const known = personOf(sourceId);
         // Someone already here with this email and first name is the same person (a teacher who is
         // also a parent); with another name, it's a typo or a shared address, so a person decides.
@@ -326,7 +360,7 @@ export function planRecords(
           record: "staff",
           action: "update",
           name,
-          ...(state.edited?.includes(same.id) ? { flag: "editedSinceImport" as const } : {}),
+          ...(edited.has(same.id) ? { flag: "editedSinceImport" as const } : {}),
         });
         continue;
       }
@@ -350,9 +384,7 @@ export function planRecords(
         }
         let teacherId: PersonId | undefined;
         if (get("teacher_email")) {
-          const teacher = state.people.find(
-            (p) => normalizeEmail(p.email) === normalizeEmail(get("teacher_email")),
-          );
+          const teacher = byEmailAddress.get(normalizeEmail(get("teacher_email")) ?? "");
           if (!teacher) {
             skip(line, "unknownTeacher", get("teacher_email"));
             continue;
@@ -374,7 +406,7 @@ export function planRecords(
           endsAt,
         };
         const sourceId = get("section_id");
-        const known = state.sections.find((s) => s.id === refOf("section", sourceId));
+        const known = sections.get(refOf("section", sourceId) ?? "");
         if (!known) {
           plan.ops.push({
             op: "createSection",
@@ -429,12 +461,8 @@ export function planRecords(
           continue;
         }
         const name = `${fullName(student)} · ${section.courseName}`;
-        const already =
-          state.enrolments.some((e) => e.sectionId === section.id && e.studentId === student.id) ||
-          plan.ops.some(
-            (o) => o.op === "enrol" && o.sectionId === section.id && o.studentId === student.id,
-          );
-        if (already) {
+        const member = pair(section.id, student.id);
+        if (enrolled.has(member)) {
           plan.changes.push({
             line,
             record: "enrolment",
@@ -444,6 +472,7 @@ export function planRecords(
           });
           continue;
         }
+        enrolled.add(member);
         plan.ops.push({ op: "enrol", sectionId: section.id, studentId: student.id, startsOn });
         plan.changes.push({ line, record: "enrolment", action: "create", name });
         continue;
@@ -459,10 +488,7 @@ export function planRecords(
           skip(line, "unknownStudent", get("student_id"));
           continue;
         }
-        const category = state.categories.find(
-          (c) =>
-            c.sectionId === section.id && c.name.toLowerCase() === get("category").toLowerCase(),
-        );
+        const category = categories.get(pair(section.id, get("category").toLowerCase()));
         if (!category) {
           skip(line, "noCategory", get("category"));
           continue;
@@ -499,13 +525,21 @@ export function planRecords(
           dueAt: `${due}T23:59:00`,
         };
         // One line item per assignment: its first row decides, later rows only add scores.
-        if (!assignments.has(sourceId)) {
-          assignments.add(sourceId);
-          const known = state.lineItems.find((li) => li.id === refOf("lineItem", sourceId));
-          // A closed period's points possible stay: changing them would change its read-only grades.
-          if (known && window.closed) item.pointsPossible = known.pointsPossible;
+        let closed = assignments.get(sourceId);
+        if (closed === undefined) {
+          const known = lineItems.get(refOf("lineItem", sourceId) ?? "");
+          closed =
+            window.closed ||
+            periodClosed(state.gradingPeriods, known?.gradingPeriodId, state.today);
+          assignments.set(sourceId, closed);
+          dueDates.set(sourceId, item.dueAt);
           const set = known ? changed<typeof item>(known, item) : item;
-          if (known && !Object.keys(set).length)
+          const differs = !known || Object.keys(set).length > 0;
+          if (differs && closed && !state.mayChangeClosed(section.id)) {
+            skip(line, "readOnly", title);
+            continue;
+          }
+          if (!differs)
             plan.changes.push({
               line,
               record: "lineItem",
@@ -531,11 +565,13 @@ export function planRecords(
         // An empty score leaves any score already here alone.
         if (score === undefined) continue;
         const itemId = refOf("lineItem", sourceId);
-        const before = state.results.find(
-          (r) => r.lineItemId === itemId && r.studentId === student.id,
-        );
+        const before = itemId === undefined ? undefined : results.get(pair(itemId, student.id));
         const name = `${fullName(student)} · ${title}`;
-        const kept = keptScore(before, { score, comment: get("comment") }, window.closed);
+        const kept = keptScore(
+          before,
+          { score, comment: get("comment") },
+          closed && !state.mayChangeClosed(section.id),
+        );
         if (kept?.reason === "readOnly") {
           skip(line, "readOnly", name);
           continue;
@@ -544,22 +580,23 @@ export function planRecords(
           plan.changes.push({ line, record: "result", action: "skip", name, ...kept });
           continue;
         }
-        // A period that has ended is closed: its grades import read-only (#22).
-        const { closed } = window;
+        if (state.afterLeaving?.(student.id, itemId, dueDates.get(sourceId) ?? item.dueAt)) {
+          skip(line, "studentLeft", name);
+          continue;
+        }
         plan.ops.push({
           op: "grade",
           lineItemSourceId: sourceId,
           studentId: student.id,
           score,
           ...(get("comment") ? { comment: get("comment") } : {}),
-          ...(closed ? { readOnly: true as const } : {}),
         });
         plan.changes.push({
           line,
           record: "result",
           action: before ? "update" : "create",
           name,
-          ...(closed ? { flag: "readOnly" as const } : {}),
+          ...(closed ? { flag: "closedPeriod" as const } : {}),
         });
         continue;
       }

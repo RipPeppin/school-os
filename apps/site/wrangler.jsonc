@@ -1,0 +1,32 @@
+// Static files, plus one Worker route that receives founding school applications (worker/index.ts).
+// How it is set up, how to read applications and how to change the database: docs/site-structure.md.
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "school-os-site",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-12-15",
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "404-page",
+    "run_worker_first": ["/api/applications"],
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "school-os-site-applications",
+      "database_id": "43e420b6-2b12-4804-b06c-c0766edafd94",
+    },
+  ],
+  "durable_objects": { "bindings": [{ "name": "CLEANUP", "class_name": "Cleanup" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Cleanup"] }],
+  // Per visitor address, which is never stored.
+  "ratelimits": [
+    { "name": "APPLY_LIMIT", "namespace_id": "877", "simple": { "limit": 5, "period": 60 } },
+  ],
+  // The only address it can write to; the same as contactEmail in src/data/site.ts.
+  "send_email": [{ "name": "EMAIL", "destination_address": "ayoub.abedrabbo@gmail.com" }],
+  // Must be on a domain set up for Email Sending in the same Cloudflare account.
+  "vars": { "NOTICE_FROM": "school-os@usewaft.app" },
+  // Without invocation logs, which would record each visitor's address.
+  "observability": { "enabled": true, "logs": { "enabled": true, "invocation_logs": false } },
+}
