@@ -68,6 +68,7 @@ const idris = staff("quran");
 const imran = staff("science");
 const elif = staff("english");
 const james = staff("social");
+const maryam = staff("tafseer");
 
 const everyone = [
   hana,
@@ -87,6 +88,7 @@ const everyone = [
   office,
   billing,
   assistant,
+  maryam,
 ];
 const gradeSix = [teacher, imran, elif, james, bilal, mona];
 const math = [teacher, hana, grace, leila, asma, daniel, rania, principal];

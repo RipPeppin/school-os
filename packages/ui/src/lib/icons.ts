@@ -5,6 +5,7 @@ import {
   BriefcaseIcon,
   GraduationCapIcon,
   MessageSquareHeartIcon,
+  BookMarkedIcon,
   BookOpenIcon,
   CalculatorIcon,
   FlaskConicalIcon,
@@ -97,6 +98,7 @@ export const subjectIcon: Record<string, LucideIcon> = {
   arabic: LanguagesIcon,
   islamic: MoonStarIcon,
   quran: SparklesIcon,
+  tafseer: BookMarkedIcon,
   science: FlaskConicalIcon,
   social: GlobeIcon,
 };
