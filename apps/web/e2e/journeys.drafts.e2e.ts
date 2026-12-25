@@ -265,9 +265,6 @@ test("a student import left while it runs doesn't keep its choices", async ({ as
       .click();
     await arrived(office, /\/import$/);
     await expect(office.getByText("Choose a CSV file", { exact: true })).toBeVisible();
-  } catch (error) {
-    console.log("DEBUG", office.url(), await office.locator("body").ariaSnapshot());
-    throw error;
   } finally {
     save.release();
   }
@@ -283,7 +280,7 @@ test("a Google Classroom import keeps its choices when Google refuses, and drops
   const category = main.getByRole("combobox", { name: /^Classroom category “Classroom projects”/ });
   const check = async () => {
     await main.getByRole("combobox", { name: "Google Classroom class" }).click();
-    await teacher.getByRole("option", { name: course, exact: true }).click({ timeout: 15_000 });
+    await teacher.getByRole("option", { name: course, exact: true }).click();
     await main.getByRole("button", { name: "Check what will happen" }).click();
   };
   const importNow = main.getByRole("button", { name: "Import", exact: true });
@@ -316,9 +313,6 @@ test("a Google Classroom import keeps its choices when Google refuses, and drops
     await arrived(teacher, /\/import\?/);
     await check();
     await expect(category).toHaveText("Assessments");
-  } catch (error) {
-    console.log("DEBUG", teacher.url(), await teacher.locator("body").ariaSnapshot());
-    throw error;
   } finally {
     save.release();
   }
