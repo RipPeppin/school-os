@@ -1,11 +1,12 @@
 // Text people are still writing stays on the device, so a refresh or a dropped connection never
 // loses it (ADR 0003). Signing out wipes it.
-import { useState } from "react";
+import { useEffectEvent, useLayoutEffect, useState } from "react";
 
 const PREFIX = "school-os:draft:";
 export type DraftStorage = Pick<Storage, "getItem" | "setItem" | "removeItem" | "key" | "length">;
 
 let owner = "";
+const pending = new Map<string, Set<() => void>>();
 /**
  * Drafts belong to the signed-in person, so on a shared device nobody opens another person's
  * half-written message. The app shell sets this before any screen reads a draft. Until it is set,
@@ -15,6 +16,8 @@ export function setDraftOwner(personId: string) {
   owner = personId;
 }
 const stored = (key: string, by = owner) => `${PREFIX}${by}:${key}`;
+// The empty owner is reserved. Draft lists never see these transient markers.
+const marker = (name: string) => `${PREFIX}:receipt:${name}`;
 
 // Storage can throw on any call (a full quota, a private window, blocked site data); a draft then
 // lives only in memory instead of breaking the keystroke.
@@ -39,7 +42,70 @@ export function saveDraft(
 ) {
   if (!by || !storage) return;
   const name = stored(key, by);
-  safely(() => (text ? storage.setItem(name, text) : storage.removeItem(name)));
+  pending.delete(name);
+  safely(() => {
+    storage.removeItem(marker(name));
+    if (text) storage.setItem(name, text);
+    else storage.removeItem(name);
+  });
+}
+
+/** Clear only the submitted draft, even if its form unmounts while the save is pending. */
+export async function saveWithDraft<T>(
+  fields: Record<string, string>,
+  save: () => Promise<T>,
+): Promise<{ result: T; draftUnchanged: boolean }> {
+  const storage = deviceStorage();
+  if (!owner || !storage) return { result: await save(), draftUnchanged: true };
+  const by = owner;
+  const receipt = new Set<() => void>();
+  // A write in any tab removes the marker, even if the text is later typed back verbatim.
+  const id = `${Date.now()}:${Math.random()}`;
+  const draft = Object.entries(fields).map(([key, text]) => {
+    const name = stored(key, by);
+    return { name, text, saved: safely(() => storage.getItem(name)) };
+  });
+  for (const { name } of draft) {
+    pending.set(name, receipt);
+    safely(() => storage.setItem(marker(name), id));
+  }
+  try {
+    const result = await save();
+    const draftUnchanged = draft.every(
+      ({ name, saved, text }) =>
+        pending.get(name) === receipt &&
+        (saved == null || saved === text) &&
+        (saved === undefined || safely(() => storage.getItem(marker(name))) === id) &&
+        safely(() => storage.getItem(name)) === saved,
+    );
+    if (draftUnchanged) {
+      for (const { name } of draft) safely(() => storage.removeItem(name));
+      if (owner === by) for (const cleared of receipt) cleared();
+    }
+    return { result, draftUnchanged: draftUnchanged && owner === by };
+  } finally {
+    for (const { name } of draft) {
+      if (pending.get(name) === receipt) pending.delete(name);
+      safely(() => {
+        if (storage.getItem(marker(name)) === id) storage.removeItem(marker(name));
+      });
+    }
+  }
+}
+
+/** A form reopened during a save may already have loaded the draft that the receipt clears. */
+export function useDraftReceipt(key: string, onCleared: () => void) {
+  const cleared = useEffectEvent(onCleared);
+  const name = stored(key);
+  useLayoutEffect(() => {
+    const receipt = pending.get(name);
+    if (!receipt) return undefined;
+    const notify = () => cleared();
+    receipt.add(notify);
+    return () => {
+      receipt.delete(notify);
+    };
+  }, [name]);
 }
 
 /** Return only keys belonging to the current person, without exposing another account's text. */
@@ -59,6 +125,7 @@ export function draftKeys(storage: DraftStorage | undefined, prefix: string): st
 }
 
 export function clearDrafts(storage: DraftStorage) {
+  pending.clear();
   safely(() => {
     const keys = Array.from({ length: storage.length }, (_, i) => storage.key(i));
     for (const key of keys) if (key?.startsWith(PREFIX)) storage.removeItem(key);

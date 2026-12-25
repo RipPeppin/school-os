@@ -29,7 +29,13 @@ import { QueryError } from "@school-os/ui/components/query-error";
 import { SaveProblem, useVersionedSave } from "@school-os/ui/components/save-problem";
 import { toast } from "@school-os/ui/components/toast";
 import { AttachmentsField } from "@school-os/ui/components/work-attachments";
-import { deviceStorage, readDraft, useDraft } from "@school-os/ui/lib/drafts";
+import {
+  deviceStorage,
+  readDraft,
+  saveWithDraft,
+  useDraft,
+  useDraftReceipt,
+} from "@school-os/ui/lib/drafts";
 
 import {
   StandardsPicker,
@@ -157,20 +163,41 @@ export function AssignmentForm({
       dueAt: dueClosed,
       unitId: unitGone ? t("work.unitGone", { title: unit.title }) : undefined,
     }),
-    onSubmit: (checked, over: string | undefined) => {
-      return save.mutateAsync(editing ? { ...checked, version: over } : checked, {
-        onSuccess: () => {
-          if (editing) {
-            forget();
-          } else {
-            forgetTitle();
-            forgetDescription();
-          }
-          toast.add({ title: t("work.saved"), type: "success" });
-          onOpenChange(false);
+    onSubmit: async (checked, over: string | undefined, unchanged) => {
+      let mounted = false;
+      const { result, draftUnchanged } = await saveWithDraft(
+        {
+          [`${draftKey}:title`]: title,
+          [`${draftKey}:description`]: description,
+          ...(editing && { [`${draftKey}:version`]: version }),
         },
-      });
+        () =>
+          save.mutateAsync(editing ? { ...checked, version: over } : checked, {
+            onSuccess: () => {
+              mounted = true;
+            },
+          }),
+      );
+      if (!mounted) return;
+      toast.add({ title: t("work.saved"), type: "success" });
+      // New work left open would be added again by the next save. An edit changed since stays open.
+      if (!editing || (draftUnchanged && unchanged())) onOpenChange(false);
+      else versioned.saved(result.version);
     },
+  });
+  useDraftReceipt(`${draftKey}:title`, () => {
+    if (editing) {
+      const original = opened?.standards ?? [];
+      const sameStandards =
+        standards.ticked.size === original.length &&
+        original.every((s) => standards.ticked.has(s.id));
+      if (!form.isDirty() && sameStandards && !uploading) onOpenChange(false);
+      return;
+    }
+    setTitle("");
+    setDescription("");
+    form.set("title", "");
+    form.set("description", "");
   });
   const { dueAt, assignedAt, submission } = form.values;
 
