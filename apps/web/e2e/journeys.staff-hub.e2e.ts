@@ -45,10 +45,14 @@ test("Staff Hub context menus offer quick reactions and permitted conversation a
   const item = (page: Page, name: string) => page.getByRole("menuitem", { name, exact: true });
   await open(teacher, "/staff-hub");
   const card = needs(teacher).getByRole("listitem").filter({ hasText: title });
-  await card.getByRole("button").first().click({ button: "right" });
-  await expect(item(teacher, "Pin for me")).toBeVisible();
+  const cardLink = card.getByRole("button").first();
+  await cardLink.press("Shift+F10");
+  await expect(item(teacher, "Pin for me")).toBeFocused();
+  await teacher.keyboard.press("ArrowDown");
+  await expect(item(teacher, "Mute")).toBeFocused();
   await expect(item(teacher, "Rename")).toHaveCount(0);
   await teacher.keyboard.press("Escape");
+  await expect(cardLink).toBeFocused();
 
   const conversation = `/staff-hub?channel=staff&topic=${topicId}`;
   await open(teacher, conversation);
@@ -323,7 +327,7 @@ for (const phone of [false, true])
     await chip("Open");
     await expect(row).toContainText(thanks);
     // Every row has a face, channel conversations too.
-    for (const each of await list.getByRole("button").all())
+    for (const each of await list.getByRole("listitem").all())
       await expect(each.locator('[data-slot="avatar"]')).toHaveCount(1);
   });
 

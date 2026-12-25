@@ -2280,8 +2280,8 @@ test.describe("Staff Hub", () => {
       window.getSelection()?.removeAllRanges();
       window.getSelection()?.addRange(range);
     });
-    await sent.locator("em").click({ button: "right" });
-    await page.getByRole("menuitem", { name: "Quote selection" }).click();
+    await sent.hover();
+    await sent.getByRole("button", { name: "Quote", exact: true }).click();
     await expect(page.locator("fieldset")).toContainText("schedule from Sara");
     await entry.fill("I can help.");
     await button(page, "Send").click();

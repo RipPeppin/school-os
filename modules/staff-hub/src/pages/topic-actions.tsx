@@ -718,15 +718,17 @@ export function TopicCardMenu({
         describedBy={description}
         onOpenChange={setOpened}
         top={
-          !h && (
-            <DropdownMenuItem
-              disabled={!details.isError}
-              closeOnSelect={false}
-              onSelect={() => void details.refetch()}
-            >
-              {t(details.isError ? "retry" : "loading")}
-            </DropdownMenuItem>
-          )
+          // Keep the first item mounted so keyboard focus survives loading the conversation.
+          <DropdownMenuItem
+            disabled={!h && !details.isError}
+            closeOnSelect={!!h}
+            onSelect={() => {
+              if (h) change({ kind: "pin", active: !h.personalPin });
+              else void details.refetch();
+            }}
+          >
+            {t(h ? (h.personalPin ? "unpinMe" : "pinMe") : details.isError ? "retry" : "loading")}
+          </DropdownMenuItem>
         }
         actions={
           h
@@ -737,10 +739,6 @@ export function TopicCardMenu({
                     h.resolvedAt
                       ? organise.mutate({ topicId: h.id, action: { kind: "reopen" } })
                       : show("resolve"),
-                },
-                {
-                  label: t(h.personalPin ? "unpinMe" : "pinMe"),
-                  run: () => change({ kind: "pin", active: !h.personalPin }),
                 },
                 {
                   label: t(h.muted ? "unmute" : "mute"),
