@@ -30,8 +30,7 @@ import { useTimeLabel, type Formats } from "../formats.ts";
 import { useCalendarEvent, useCalendarSections, useMe } from "../hooks.ts";
 import { useDownloadCalendar } from "./add-to-calendar.tsx";
 import { KindTile } from "./calendar-views.tsx";
-import { PersonalEventForm } from "./personal-event-form.tsx";
-import { SchoolEventForm } from "./school-event-dialog.tsx";
+import { ChangeEventForm } from "./event-form.tsx";
 
 /** Which event the address names, and the day it is on. */
 export type EventAt = { id: string; date?: string | undefined };
@@ -108,11 +107,7 @@ function Opened({
       setChanged(true);
       if (day) onSaved(day);
     };
-    return editing.event.ownerId ? (
-      <PersonalEventForm detail={editing} onDone={done} />
-    ) : (
-      <SchoolEventForm detail={editing} onDone={done} />
-    );
+    return <ChangeEventForm detail={editing} onDone={done} />;
   }
 
   if (!detail) {
@@ -232,7 +227,7 @@ function Details({
         : event.kind === "project"
           ? t("calendar.popup.staffOnly")
           : audience.scope === "school"
-            ? t("calendar.schoolEvent.wholeSchool")
+            ? t("calendar.form.school")
             : audience.scope === "grade"
               ? gradeName(audience.gradeLevel)
               : (section?.courseName ?? t("calendar.detail.class"));
@@ -270,6 +265,13 @@ function Details({
         <Row label={t("calendar.popup.who")}>
           <bdi>{who}</bdi>
         </Row>
+        {event.note && (
+          <Row label={t("calendar.popup.note")}>
+            <span dir="auto" className="block whitespace-pre-wrap">
+              {event.note}
+            </span>
+          </Row>
+        )}
         {children.length > 0 && (
           <Row label={t("calendar.popup.child")}>
             {children.map((name, i) => (

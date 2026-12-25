@@ -1,7 +1,7 @@
 import * as z from "zod";
 import { useKept } from "@school-os/ui/lib/drafts";
 
-/** A half-made change to one event, with the version it was typed over. */
+/** A half-made event, new or a change, with the version a change was typed over. */
 const EventDraft = z.object({
   title: z.string(),
   startDate: z.string(),
@@ -9,9 +9,17 @@ const EventDraft = z.object({
   endDate: z.string().optional(),
   endTime: z.string().optional(),
   kind: z.string().optional(),
-  audience: z.string().optional(),
-  allDay: z.boolean().optional(),
+  who: z.enum(["school", "grade", "class", "me"]).optional(),
+  grade: z.string().optional(),
+  sectionId: z.string().optional(),
+  place: z.string().optional(),
+  note: z.string().optional(),
+  multiDay: z.boolean().optional(),
+  /** A new event's ID, so a save sent again is known. */
+  newId: z.string().optional(),
   version: z.string().optional(),
 });
 
-export const useEventDraft = (eventId: string) => useKept(`event:${eventId}`, EventDraft);
+/** `eventId` undefined is the one new event being written. */
+export const useEventDraft = (eventId: string | undefined) =>
+  useKept(eventId ? `event:${eventId}` : "new-event", EventDraft);

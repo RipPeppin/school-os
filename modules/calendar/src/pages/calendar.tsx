@@ -32,10 +32,10 @@ import {
 } from "../calendar-model.ts";
 import { AddToCalendar } from "../components/add-to-calendar.tsx";
 import { AgendaView, MonthView, WeekView } from "../components/calendar-views.tsx";
-import { AddEventDialog, DayDialog, OtherTeachersDialog } from "../components/event-dialogs.tsx";
+import { DayDialog, OtherTeachersDialog } from "../components/event-dialogs.tsx";
+import { AddEventDialog } from "../components/event-form.tsx";
 import { EventPopup, type Deleted } from "../components/event-popup.tsx";
 import { FeedSwitches } from "../components/feed-switches.tsx";
-import { SchoolEventDialog } from "../components/school-event-dialog.tsx";
 import { addDays, isoDate, parseLocal, step, viewRange } from "../dates.ts";
 import type { View } from "../dates.ts";
 import { useFormats } from "../formats.ts";
@@ -103,9 +103,9 @@ export function CalendarPage({
   const [openOtherTeacherEvents, setOpenOtherTeacherEvents] = useState<CalendarEvent[] | null>(
     null,
   );
-  const [adding, setAdding] = useState(false);
+  /** The pop-up for a new event, with the day it was opened for, if it was opened for one. */
+  const [adding, setAdding] = useState<{ day?: Date } | null>(null);
   const manages = holds(me.person, "manageCalendar");
-  const [addingShared, setAddingShared] = useState(false);
 
   const { start, end } = viewRange(view, cursor);
   const sections = useCalendarSections();
@@ -258,25 +258,25 @@ export function CalendarPage({
     },
   };
 
-  useScreenCommand(newEventCommand, () => setAdding(true));
+  /** What the pop-up gives focus back to when what opened it is gone by then. */
+  const addOpener = useRef<HTMLElement | null>(null);
+  const add = (day?: Date, from?: HTMLElement | null) => {
+    const pressed = document.activeElement;
+    addOpener.current = from ?? (pressed instanceof HTMLElement ? pressed : null);
+    setDeleted(undefined);
+    setAdding(day ? { day } : {});
+  };
+  useScreenCommand(newEventCommand, () => add());
 
   return (
     <Page>
       <PageHeader
         title={t("calendar.title")}
         actions={
-          <>
-            {manages && (
-              <Button variant="outline" onClick={() => setAddingShared(true)}>
-                <PlusIcon data-icon="inline-start" aria-hidden="true" />
-                {t("calendar.schoolEvent.button")}
-              </Button>
-            )}
-            <Button onClick={() => setAdding(true)}>
-              <PlusIcon data-icon="inline-start" aria-hidden="true" />
-              {t("calendar.newEvent.button")}
-            </Button>
-          </>
+          <Button onClick={() => add()}>
+            <PlusIcon data-icon="inline-start" aria-hidden="true" />
+            {t("calendar.newEvent.button")}
+          </Button>
         }
       />
       {deleted && (
@@ -541,6 +541,10 @@ export function CalendarPage({
           setOpenDay(null);
           setOpenOtherTeacherEvents(others);
         }}
+        onAdd={(day) => {
+          setOpenDay(null);
+          add(day, dayButton.current);
+        }}
       />
       <OtherTeachersDialog
         events={openOtherTeacherEvents}
@@ -553,18 +557,14 @@ export function CalendarPage({
         }}
       />
       <AddEventDialog
-        open={adding}
+        open={adding !== null}
+        day={adding?.day}
         defaultDay={cursor}
+        shared={manages}
+        teacher={teacher}
+        finalFocus={() => (addOpener.current?.isConnected ? addOpener.current : heading.current)}
         onClose={(saved) => {
-          setAdding(false);
-          if (saved) setCursor(saved);
-        }}
-      />
-      <SchoolEventDialog
-        open={addingShared}
-        defaultDay={cursor}
-        onClose={(saved) => {
-          setAddingShared(false);
+          setAdding(null);
           if (saved) setCursor(saved);
         }}
       />

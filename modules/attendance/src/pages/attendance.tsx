@@ -174,7 +174,9 @@ function Register({ of }: { of: RegisterOf }) {
             ? t("classes.attendance.waiting")
             : today.data.taken
               ? t("classes.attendance.alreadyTaken")
-              : t("classes.attendance.notTaken", { date: longDate(today.data.date) }))
+              : today.data.noSchool
+                ? longDate(today.data.date)
+                : t("classes.attendance.notTaken", { date: longDate(today.data.date) }))
       }
       className="max-w-3xl"
     >
@@ -195,7 +197,7 @@ function Register({ of }: { of: RegisterOf }) {
         )
       ) : today.data.meets === false ? (
         <p className="rounded-xl border border-dashed p-4 text-muted-foreground">
-          {t("classes.attendance.notMeeting")}
+          {t(today.data.noSchool ? "classes.attendance.noSchool" : "classes.attendance.notMeeting")}
         </p>
       ) : (
         <form

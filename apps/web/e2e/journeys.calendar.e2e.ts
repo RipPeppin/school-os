@@ -114,13 +114,13 @@ test("a student changes their own event, deletes it and brings it back", async (
 
   await popup(page).getByRole("button", { name: "Change" }).click();
   await expect(popup(page)).toHaveCount(1);
-  await popup(page).getByLabel("Title").fill("Journey: study fractions");
+  await popup(page).getByLabel("Name").fill("Journey: study fractions");
   // Leaving loses nothing.
   await page.keyboard.press("Escape");
   await expect(popup(page)).toBeHidden();
   await row(page, "Journey: study").click();
   await popup(page).getByRole("button", { name: "Change" }).click();
-  await expect(popup(page).getByLabel("Title")).toHaveValue("Journey: study fractions");
+  await expect(popup(page).getByLabel("Name")).toHaveValue("Journey: study fractions");
   await popup(page).getByRole("button", { name: "Save changes" }).click();
   await expect(
     popup(page).getByRole("heading", { name: "Journey: study fractions" }),
@@ -181,7 +181,7 @@ test("the office changes a shared event without losing another change, and delet
   await expect(page.getByRole("heading", { name: "February 2027" })).toBeVisible();
   await page.getByRole("button", { name: /Journey: book fair/ }).click();
   await popup(page).getByRole("button", { name: "Change" }).click();
-  await popup(page).getByLabel("Title").fill("Journey: book fair and bake sale");
+  await popup(page).getByLabel("Name").fill("Journey: book fair and bake sale");
 
   // The principal changes it meanwhile.
   const principal = await as("staff-principal");
@@ -189,7 +189,7 @@ test("the office changes a shared event without losing another change, and delet
   await shared(principal, "Journey: book fair moved", "2027-02-05", { id });
   await popup(page).getByRole("button", { name: "Save changes" }).click();
   await expect(popup(page).getByRole("group", { name: /changed/i })).toBeVisible();
-  await expect(popup(page).getByLabel("Title")).toHaveValue("Journey: book fair and bake sale");
+  await expect(popup(page).getByLabel("Name")).toHaveValue("Journey: book fair and bake sale");
   await popup(page).getByRole("button", { name: "Save mine" }).click();
   await expect(
     popup(page).getByRole("heading", { name: "Journey: book fair and bake sale" }),
@@ -258,11 +258,11 @@ test("a change made meanwhile is asked about, even after the open event was fetc
     await popup(page).getByRole("button", { name: "Change" }).click();
     await change();
     await comeBack(page);
-    await popup(page).getByLabel("Title").fill("Journey: typed here");
+    await popup(page).getByLabel("Name").fill("Journey: typed here");
     await popup(page).getByRole("button", { name: "Save changes" }).click();
     await expect(popup(page).getByRole("group", { name: /changed/i })).toBeVisible();
     await popup(page).getByRole("button", { name: "load the other version" }).click();
-    await expect(popup(page).getByLabel("Title")).toHaveValue(/ moved$/);
+    await expect(popup(page).getByLabel("Name")).toHaveValue(/ moved$/);
   }
 });
 
@@ -273,12 +273,12 @@ test("what was typed stays when the event is deleted meanwhile", async ({ as }) 
   const id = await shared(page, "Journey: car wash", "2027-02-10");
   await open(page, `/calendar?event=${id}&date=2027-02-10`);
   await popup(page).getByRole("button", { name: "Change" }).click();
-  await popup(page).getByLabel("Title").fill("Journey: car wash at noon");
+  await popup(page).getByLabel("Name").fill("Journey: car wash at noon");
   await call(page, "calendar/deleteEvent", { id });
   await comeBack(page);
   await popup(page).getByRole("button", { name: "Save changes" }).click();
   await expect(popup(page).getByText(/^This was deleted while you were editing/)).toBeVisible();
-  await expect(popup(page).getByLabel("Title")).toHaveValue("Journey: car wash at noon");
+  await expect(popup(page).getByLabel("Name")).toHaveValue("Journey: car wash at noon");
 });
 
 test("a delete answered after the pop-up is closed still offers Undo, or says it failed", async ({
@@ -330,7 +330,7 @@ test("a delete answered after the pop-up is closed still offers Undo, or says it
   await deleteAndLeave();
   await row(page, "Journey: other fair").click();
   await popup(page).getByRole("button", { name: "Change" }).click();
-  const title = popup(page).getByLabel("Title");
+  const title = popup(page).getByLabel("Name");
   await title.fill("Journey: typing");
   answer(false);
   await expect(page.getByText("Deleted “Journey: slow fair” for everyone.")).toBeVisible();

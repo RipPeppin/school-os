@@ -42,7 +42,7 @@ Status: draft. "Enforced now" means the server (`apps/server`, rules in `src/acc
 | Curriculum standard sets ([#606](https://github.com/Today20092/school-os/issues/606)): import, update, download, turn on or off (`manageStandards`). Public or school-written text, no student data | Yes | No, unless the school gives the role `manageStandards` | Same as Office | Same as Office | No | No |
 | Curriculum standards on units and assignments ([#607](https://github.com/Today20092/school-os/issues/607)): see them wherever the unit or assignment itself shows, and tag them if you may edit it. No student data | See and tag, any class | See | No | See and tag, own classes | See, own children's work | See, own work |
 | A class's standards coverage ([#608](https://github.com/Today20092/school-os/issues/608)): each standard as assessed, taught, planned or not covered, with its units and assignments. "Assessed" says only that a grade exists: no names, scores or counts of students | Any class | Any class | No | Own classes; not an assistant or a substitute | No | No |
-| Shared calendar events (#360): add, change and delete school, grade and class events; each audience sees its events, as do those who manage them; school-wide ones go on the public feed when it is on | Yes | Yes | No | No | No | No |
+| Shared calendar events (#360): add, change and delete school, grade and class events; each audience sees its events, as do those who manage them; school-wide ones go on the public feed when it is on, with their place and never their note (#820) | Yes | Yes | No | No | No | No |
 | Group meetings on the calendar (#510): each meeting of a group with a schedule, on the calendar and private feed of its staff, its students and their families; someone who already sees a student sees that student's groups on that student's calendar | Own | Own | Own | Groups they run | Own children's groups | Own groups |
 | One calendar event ([#819](https://github.com/Today20092/school-os/issues/819)): open it, or save it to a phone. Anyone else is answered as for an event that doesn't exist | What they see on Calendar | Same as Principal | Same as Principal | Any class's, and their own | Own children's and school | Own classes' and school |
 | Change or delete a calendar event, and Undo (#819): a person's own events are theirs alone; shared ones need `manageCalendar` | Shared and own | Shared and own | Own | Own | Own | Own |
@@ -59,6 +59,7 @@ Also:
 - A former student keeps only permanent-record fields, seen by the Principal and the Office.
 - A conversation about a child is for that child's own parents and guardians ([#972](https://github.com/Today20092/school-os/issues/972)). Being in the same family isn't enough: a parent who joined it for one child never gets messages about a brother or sister who isn't theirs. Old conversations follow the same rule. See [Conversations about a child](#conversations-about-a-child).
 - Families of a student who left get no more news ([#925](https://github.com/Today20092/school-os/issues/925)). See [When a student leaves](#when-a-student-leaves).
+- A shared event may have a place and a short note (#820). Everyone who sees the event sees both, on Calendar, in search, in their feed and in the download. The public feed carries the place but not the note. Before saving, the form says who will see the event; the number of students is worked out by the server, and only for someone who may see those students.
 - A teacher may opt in on the in-app calendar to section events across grades, including class work and due dates. Personal events remain visible only to their owner; the calendar feed remains limited to the teacher's own classes.
 - The help site and the admin settings both show this table, generated from the same permission definitions.
 
@@ -291,7 +292,7 @@ Every outside service that receives family data is listed on the school's parent
 | Backup storage: the S3-compatible company the host chooses, when set up | Every record and uploaded file, encrypted before it leaves the server; the company has no password for it | [Backups off the server](deploy.md#backups-off-the-server) (#879) |
 | Web Push: the browser maker's push service (Google, Apple, Mozilla) for each device a person installs the app on | The notice title and text, and the device's push address | Notices (#124) |
 | Rostering tools via Clever or ClassLink (#35) | Names, usernames, class lists, roles; email and parents only if switched on | OneRoster export |
-| Calendar apps (Google, Apple, Outlook) | Event titles and times, due-date titles with a child's first name | Calendar feed (#36) |
+| Calendar apps (Google, Apple, Outlook) | Event titles, times, places and notes (the public link: no notes), due-date titles with a child's first name | Calendar feed (#36) |
 | AI vendors | None: AI features are off by default | — |
 
 ## Breach response plan

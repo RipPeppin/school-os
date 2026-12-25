@@ -7,6 +7,7 @@ import {
   type FeedEvent,
   GROUP_EVENT,
   hasNoRole,
+  holds,
   isSchoolEvent,
   onOwnDueDates,
   type PersonId,
@@ -31,6 +32,7 @@ import {
   authed,
   withAccess,
 } from "./access.ts";
+import { recipients } from "./announcements.ts";
 import * as audit from "./audit.ts";
 import { addDays, now, school, schoolNow as stamp, schoolToday } from "./clock.ts";
 import { conferenceMeetings } from "./conferences.ts";
@@ -61,9 +63,18 @@ export async function purgeDeletedEvents(db: SchoolDb) {
 type PersonRow = typeof t.person.$inferSelect;
 type EventRow = typeof t.calendarEvent.$inferSelect;
 
-const toEvent = ({ public: _public, workKind, ownerId, ...e }: EventRow): CalendarEvent => ({
+const toEvent = ({
+  public: _public,
+  workKind,
+  ownerId,
+  place,
+  note,
+  ...e
+}: EventRow): CalendarEvent => ({
   ...e,
   ...(workKind && { workKind }),
+  ...(place && { place }),
+  ...(note && { note }),
   ...(ownerId && { ownerId }),
 });
 
@@ -224,6 +235,8 @@ const toFeed = (e: CalendarEvent | EventRow, title = e.title): FeedEvent => ({
   start: e.startsAt,
   end: e.endsAt,
   allDay: e.allDay,
+  ...(e.place && { location: e.place }),
+  ...(e.note && { description: e.note }),
 });
 
 /** Some phones show a cancelled event like any other, so its title says it too (issue 964). */
@@ -266,7 +279,7 @@ async function feedEvents(v: Viewing, dated: Awaited<ReturnType<typeof datedFor>
   });
 }
 
-/** Everything the person sees, a year ahead. No grades, no notes. */
+/** Everything the person sees, a year ahead. No grades. */
 async function personalFeed(v: Viewing) {
   const { db, viewer: person, today } = v;
   const dated = await datedFor(v, addDays(today, -30), addDays(today, 365));
@@ -303,8 +316,17 @@ async function findEvent(v: Viewing, id: string, date?: string) {
 
 /** What an editor saves, so a change made since it opened can be told. */
 const versionOfEvent = (row: EventRow) => {
-  const { title, kind, startsAt, endsAt, allDay, audience } = row;
-  return contentsVersion({ title, kind, startsAt, endsAt, allDay, audience });
+  const { title, kind, startsAt, endsAt, allDay, audience, place, note } = row;
+  return contentsVersion({
+    title,
+    kind,
+    startsAt,
+    endsAt,
+    allDay,
+    audience,
+    ...(place && { place }),
+    ...(note && { note }),
+  });
 };
 
 /** A save over a newer change is refused, unless it says the same, as a resent save does. */
@@ -365,7 +387,10 @@ async function testsThatDay(v: Viewing, event: CalendarEvent, gradeLevel: number
   };
 }
 
-/** School events an admin marked public. Never class or personal events, so never a student's name. */
+/**
+ * School events an admin marked public. Never class or personal events, and never the note, which
+ * is free text for the school: so never a student's name from these.
+ */
 async function publicFeed(db: SchoolDb) {
   const rows = await db
     .select()
@@ -376,7 +401,9 @@ async function publicFeed(db: SchoolDb) {
     db,
     (await school(db)).name,
     "school-events.ics",
-    rows.filter((e) => e.audience.scope === "school" && !e.ownerId).map((e) => toFeed(e)),
+    rows
+      .filter((e) => e.audience.scope === "school" && !e.ownerId)
+      .map((e) => toFeed({ ...e, note: null })),
   );
 }
 
@@ -439,7 +466,9 @@ async function schoolEventOf(tx: SchoolDb, id: string) {
   return row;
 }
 
-const recordOf = ({ title, kind, startsAt, endsAt, allDay, audience }: EventRow) => ({
+const recordOf = ({ title, kind, startsAt, endsAt, allDay, audience, place, note }: EventRow) => ({
+  ...(place && { place }),
+  ...(note && { note }),
   title,
   kind: SchoolEventKind.parse(kind),
   startsAt,
@@ -465,10 +494,21 @@ async function otherSectionsOf(v: Viewing) {
     .filter((section) => !own.has(section.id));
 }
 
-const personalTimes = ({ date, time }: { date: string; time?: string | undefined }) => {
-  const startsAt = `${date}T${time ?? "00:00"}:00`;
-  return { startsAt, endsAt: time ? startsAt : `${date}T23:59:00`, allDay: !time };
-};
+const personalTimes = ({
+  date,
+  time,
+  endDate = date,
+  endTime,
+}: {
+  date: string;
+  time?: string | undefined;
+  endDate?: string | undefined;
+  endTime?: string | undefined;
+}) => ({
+  startsAt: `${date}T${time ?? "00:00"}:00`,
+  endsAt: time ? `${endDate}T${endTime ?? time}:00` : `${endDate}T23:59:00`,
+  allDay: !time,
+});
 
 export const calendar = {
   events: os.calendar.events.handler(async ({ context, input }) => {
@@ -500,6 +540,21 @@ export const calendar = {
   event: os.calendar.event.handler(({ context, input }) =>
     eventDetail(context, input.id, input.date),
   ),
+  audience: os.calendar.audience.handler(async ({ context, input }) => {
+    const { db, viewer, today } = context;
+    can.manageCalendar(viewer);
+    const sectionId = input.scope === "section" ? input.sectionId : undefined;
+    if (sectionId && !(await sectionsWhere(db, [sectionId]))[0]) throw new ORPCError("NOT_FOUND");
+    // A count of a class list the person may not open isn't theirs to see.
+    const maySee =
+      holds(viewer, "viewStudents", sectionId) ||
+      (!!sectionId && (await factsOf(context)).teaches.has(sectionId));
+    return {
+      // The rule announcements use: who is at the school today and in that grade or class.
+      ...(maySee && { students: (await recipients(db, input, today)).students.length }),
+      public: input.scope === "school" && (await school(db)).feedSettings.publicFeed,
+    };
+  }),
   updatePersonal: os.calendar.updatePersonal.handler(async ({ context, input }) => {
     const values = { title: input.title, ...personalTimes(input) };
     return context.db.transaction(async (tx) => {
@@ -519,29 +574,41 @@ export const calendar = {
     });
   }),
   createPersonal: os.calendar.createPersonal.handler(async ({ context, input }) => {
+    const id = `event-personal-${input.newId ?? crypto.randomUUID()}`;
+    const values = { title: input.title, ...personalTimes(input) };
     const [row] = await context.db
       .insert(t.calendarEvent)
       .values({
-        id: `event-personal-${crypto.randomUUID()}`,
+        id,
         schoolId: context.schoolId,
-        title: input.title,
-        ...personalTimes(input),
+        ...values,
         audience: { scope: "school" },
         kind: "personal",
         ownerId: context.viewer.id,
       })
+      // Sent again: the same event, with what is typed now. Never someone else's.
+      .onConflictDoUpdate({
+        target: t.calendarEvent.id,
+        set: values,
+        setWhere: eq(t.calendarEvent.ownerId, context.viewer.id),
+      })
       .returning();
-    return toEvent(mustExist(row));
+    if (!row) throw new ORPCError("NOT_FOUND");
+    return toEvent(row);
   }),
   saveSchoolEvent: os.calendar.saveSchoolEvent.handler(async ({ context, input }) => {
     can.manageCalendar(context.viewer);
-    const { id, version, audience, allDay, ...rest } = input;
+    const { id, newId, version, audience, place, note, ...rest } = input;
+    // No school is always whole days, so it always counts for attendance.
+    const allDay = input.allDay || input.kind === "holiday";
     if (audience.scope === "section" && !(await sectionsWhere(context.db, [audience.sectionId]))[0])
       throw new ORPCError("NOT_FOUND");
     const values = {
       ...rest,
       allDay,
       audience,
+      ...(place !== undefined && { place: place || null }),
+      ...(note !== undefined && { note: note || null }),
       // All day keeps only the dates, as seeded and personal events do.
       ...(allDay && {
         startsAt: `${rest.startsAt.slice(0, 10)}T00:00:00`,
@@ -551,7 +618,16 @@ export const calendar = {
       public: audience.scope === "school",
     };
     return audit.change(context.db, async (tx) => {
-      const before = id ? await schoolEventOf(tx, id) : null;
+      const newEventId = `event-${newId ?? crypto.randomUUID()}`;
+      // Nothing comes back when this save was sent before, also when the first is still running.
+      const [added] = id
+        ? []
+        : await tx
+            .insert(t.calendarEvent)
+            .values({ ...values, id: newEventId, schoolId: context.schoolId })
+            .onConflictDoNothing()
+            .returning();
+      const before = added ? null : await schoolEventOf(tx, id ?? newEventId);
       if (before) refuseStaleEvent(before, { ...before, ...values }, version);
       const [row] = before
         ? await tx
@@ -559,10 +635,7 @@ export const calendar = {
             .set(values)
             .where(eq(t.calendarEvent.id, before.id))
             .returning()
-        : await tx
-            .insert(t.calendarEvent)
-            .values({ ...values, id: `event-${crypto.randomUUID()}`, schoolId: context.schoolId })
-            .returning();
+        : [added];
       const saved = mustExist(row);
       // A sent memo item follows its event: the change waits from now (issue 859).
       await noteEventChange(tx, saved.id);
@@ -711,20 +784,26 @@ export async function searchEvents(c: SignedIn, q: SearchTerms) {
   const rows = await c.db
     .select()
     .from(e)
-    .where(recordMatch(q, "event", e.id, e.title))
+    .where(recordMatch(q, "event", e.id, e.title, e.place, e.note))
     .orderBy(asc(e.startsAt), asc(e.id));
   if (!rows.length) return [];
   const reach = await reachOf(c);
   return rows
     .filter((row) => (row.ownerId || isSchoolEvent(row)) && seesEvent(c.viewer, row, reach))
-    .map((row) =>
-      rankedText(q, {
-        kind: "event",
-        id: row.id,
-        title: row.title,
-        detail: row.startsAt.slice(0, 10),
-        href:
-          "/calendar?event=" + encodeURIComponent(row.id) + "&date=" + row.startsAt.slice(0, 10),
-      }),
-    );
+    .map((row) => {
+      const more = [row.place, row.note].filter(Boolean).join(" · ");
+      return rankedText(
+        q,
+        {
+          kind: "event",
+          id: row.id,
+          title: row.title,
+          detail: row.startsAt.slice(0, 10),
+          href:
+            "/calendar?event=" + encodeURIComponent(row.id) + "&date=" + row.startsAt.slice(0, 10),
+        },
+        // Shows the matched words only when the title doesn't have them.
+        row.title.toLowerCase().includes(q.text.toLowerCase()) ? undefined : more,
+      );
+    });
 }

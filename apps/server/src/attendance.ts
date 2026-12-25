@@ -400,9 +400,12 @@ export const attendance = {
         ),
       );
     const state = await registersOf(db, today, eq(t.section.id, section.id));
+    const noSchool = (await noSchoolDays(db, today, today)).has(today);
     return {
       date: today,
       taken: state.get(section.id)?.taken ?? false,
+      // Nobody is asked on a no-school day. A register already started stays open (issue 820).
+      ...(noSchool && { noSchool, ...(marks.length === 0 && { meets: false }) }),
       codes: await codesOf(db),
       entries: (await entriesOf(context, students, marks)).map((e) => {
         const day = officeSet.find((x) => x.studentId === e.student.id);

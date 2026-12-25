@@ -131,8 +131,11 @@ export function SaveProblem({
   of,
   refused,
   note,
+  resendSafe = false,
 }: {
   of: ReturnType<typeof useVersionedSave>;
+  /** A new record sent again stays one record, so there is nothing to check first. */
+  resendSafe?: boolean;
   /** For any other refusal, in the editor's words. */
   refused: string;
   /** What saving mine does to what is already in use, if anything. */
@@ -184,7 +187,7 @@ export function SaveProblem({
     <div key={kind} {...box}>
       <ErrorText>
         {unsure
-          ? t(isNew ? "saveProblem.unsureNew" : "saveProblem.unsure")
+          ? t(isNew && !resendSafe ? "saveProblem.unsureNew" : "saveProblem.unsure")
           : kind === "notFound" && !isNew
             ? t("saveProblem.deleted")
             : refused}

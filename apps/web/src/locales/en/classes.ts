@@ -166,6 +166,7 @@ export const classes = {
   },
   attendance: {
     title: "Today's attendance",
+    noSchool: "No school today, so there is no register to take.",
     notMeeting: "This group doesn't meet today, so there is no register to take.",
     alreadyTaken: "Already taken today. You can change it and save again.",
     notTaken: "{{date}} · Not taken yet",

@@ -4601,7 +4601,7 @@ test("palette commands: add an event from Calendar", async ({ page }) => {
   await go(page, "/calendar");
   await page.keyboard.press("ControlOrMeta+k");
   await page.getByRole("option", { name: "Add event" }).click();
-  await expect(page.getByRole("dialog", { name: "Add personal event" })).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Add event" })).toBeVisible();
 });
 
 for (const [language, palette, search, calendar] of [

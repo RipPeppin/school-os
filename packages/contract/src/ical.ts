@@ -9,6 +9,8 @@ export type FeedEvent = {
   end: string;
   allDay: boolean;
   cancelled?: boolean;
+  location?: string;
+  description?: string;
 };
 
 // Making a formatter costs far more than using one, and a roster page resolves many dates.
@@ -75,7 +77,11 @@ export function toUtc(local: string, timeZone: string) {
 }
 
 const escape = (v: string) =>
-  v.replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\r?\n/g, "\\n");
+  v
+    .replace(/\\/g, "\\\\")
+    .replace(/;/g, "\\;")
+    .replace(/,/g, "\\,")
+    .replace(/\r\n|\r|\n/g, "\\n");
 
 /** RFC 5545 3.1: lines longer than 75 octets fold with CRLF and a space, never inside a UTF-8 character. */
 export function fold(line: string) {
@@ -142,6 +148,8 @@ export function toICalendar({
       lines.push(`DTSTART:${toUtc(e.start, timeZone)}`, `DTEND:${toUtc(e.end, timeZone)}`);
     }
     lines.push(`SUMMARY:${escape(e.title)}`);
+    if (e.location) lines.push(`LOCATION:${escape(e.location)}`);
+    if (e.description) lines.push(`DESCRIPTION:${escape(e.description)}`);
     if (e.cancelled) lines.push("STATUS:CANCELLED");
     lines.push("END:VEVENT");
   }

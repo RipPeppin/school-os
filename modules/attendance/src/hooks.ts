@@ -54,7 +54,8 @@ export function useRegister(of: RegisterOf, enabled = true) {
       unconfirmed?: "saving" | "unchecked" | undefined;
     }[];
     name?: string;
-    meets?: boolean;
+    meets?: boolean | undefined;
+    noSchool?: boolean | undefined;
   }>({
     ...("groupId" in of
       ? api.attendance.groupToday.queryOptions({ input: of })
