@@ -170,6 +170,34 @@ test("an add whose answer is lost says so, keeps the words and makes one event",
   await expect(page.getByRole("button", { name: /Journey: lost answer/ })).toHaveCount(1);
 });
 
+test("an event typed while the last one is still saving is a second event", async ({ as }) => {
+  const page = await as("staff-math");
+  await open(page, "/calendar");
+  await add(page);
+  await popup(page).getByLabel("Name").fill("Journey: slow one");
+  await popup(page).getByLabel("Day", { exact: true }).fill("2027-03-19");
+  let release: () => void = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/rpc/calendar/createPersonal", async (route) => {
+    await held;
+    return route.continue();
+  });
+  const save = popup(page).getByRole("button", { name: "Add to calendar" });
+  await save.click();
+  await page.keyboard.press("Escape");
+  await add(page);
+  await popup(page).getByLabel("Name").fill("Journey: next one");
+  release();
+  await expect(page.getByText("“Journey: slow one” was added to the calendar.")).toBeVisible();
+  await expect(popup(page).getByLabel("Name")).toHaveValue("Journey: next one");
+  await save.click();
+  await expect(popup(page)).toBeHidden();
+  await expect(page.getByRole("button", { name: /Journey: slow one/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Journey: next one/ })).toBeVisible();
+});
+
 test("the pop-up fits a small phone in Arabic, at large text and with a long word", async ({
   as,
 }) => {

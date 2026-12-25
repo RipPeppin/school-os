@@ -21,5 +21,8 @@ const EventDraft = z.object({
 });
 
 /** `eventId` undefined is the one new event being written. */
+export const eventDraftKey = (eventId: string | undefined) =>
+  eventId ? `event:${eventId}` : "new-event";
+
 export const useEventDraft = (eventId: string | undefined) =>
-  useKept(eventId ? `event:${eventId}` : "new-event", EventDraft);
+  useKept(eventDraftKey(eventId), EventDraft);

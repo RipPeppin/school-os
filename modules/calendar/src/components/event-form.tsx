@@ -41,6 +41,7 @@ import { Textarea } from "@school-os/ui/components/textarea";
 import { toast } from "@school-os/ui/components/toast";
 import { ToggleGroup, ToggleGroupItem } from "@school-os/ui/components/toggle-group";
 import { gradeName } from "@school-os/ui/lib/format";
+import { deviceStorage, readDraft, saveWithDraft, useDraftReceipt } from "@school-os/ui/lib/drafts";
 import { cn } from "@school-os/ui/lib/utils";
 import { eventTimes, isoDate, parseLocal } from "../dates.ts";
 import { useFormats } from "../formats.ts";
@@ -53,7 +54,7 @@ import {
   useSchoolSections,
   useUpdatePersonalEvent,
 } from "../hooks.ts";
-import { useEventDraft } from "./event-draft.ts";
+import { eventDraftKey, useEventDraft } from "./event-draft.ts";
 
 /** In the order they are offered. */
 const KINDS = ["event", "holiday", "trip", "meeting", "exam"] as const;
@@ -146,6 +147,9 @@ export function ChangeEventForm({
 
 const focus = (el: HTMLElement | null) => el?.focus();
 
+/** New event IDs on their way to the server. */
+const sending = new Set<string>();
+
 function EventForm({
   detail,
   reopen = () => {},
@@ -170,40 +174,42 @@ function EventForm({
   const fmt = useFormats();
   const event = detail?.event;
   const [draft, keep] = useEventDraft(event?.id);
-  const [form, setForm] = useState(() => {
+  const start = (kept: ReturnType<typeof useEventDraft>[0]) => {
     const audience = event?.audience;
     const stored = event && !event.allDay ? event : undefined;
     const first = event?.startsAt.slice(0, 10);
     const last = event?.endsAt.slice(0, 10);
     // Opened for a day: the draft keeps its words, and moves there.
-    const moved = day && draft && draft.startDate !== isoDate(day);
+    const moved = day && kept && kept.startDate !== isoDate(day);
     const who: Who = !shared
       ? "me"
-      : (draft?.who ?? (audience?.scope === "section" ? "class" : (audience?.scope ?? "school")));
+      : (kept?.who ?? (audience?.scope === "section" ? "class" : (audience?.scope ?? "school")));
     return {
       who,
-      grade: draft?.grade ?? (audience?.scope === "grade" ? String(audience.gradeLevel) : ""),
-      sectionId: draft?.sectionId ?? (audience?.scope === "section" ? audience.sectionId : ""),
-      kind: SchoolEventKind.catch("event").parse(draft?.kind ?? event?.kind),
-      title: draft?.title ?? event?.title ?? "",
-      startDate: day ? isoDate(day) : (draft?.startDate ?? first ?? isoDate(defaultDay)),
-      multiDay: !moved && (draft?.multiDay ?? first !== last),
-      endDate: moved ? "" : (draft?.endDate ?? last ?? ""),
-      startTime: draft?.startTime ?? stored?.startsAt.slice(11, 16) ?? "",
+      grade: kept?.grade ?? (audience?.scope === "grade" ? String(audience.gradeLevel) : ""),
+      sectionId: kept?.sectionId ?? (audience?.scope === "section" ? audience.sectionId : ""),
+      kind: SchoolEventKind.catch("event").parse(kept?.kind ?? event?.kind),
+      title: kept?.title ?? event?.title ?? "",
+      startDate: day ? isoDate(day) : (kept?.startDate ?? first ?? isoDate(defaultDay)),
+      multiDay: !moved && (kept?.multiDay ?? first !== last),
+      endDate: moved ? "" : (kept?.endDate ?? last ?? ""),
+      startTime: kept?.startTime ?? stored?.startsAt.slice(11, 16) ?? "",
       endTime:
-        draft?.endTime ??
+        kept?.endTime ??
         (stored && stored.endsAt !== stored.startsAt ? stored.endsAt.slice(11, 16) : ""),
-      place: draft?.place ?? event?.place ?? "",
-      note: draft?.note ?? event?.note ?? "",
-      newId: draft?.newId ?? newEventId(),
+      place: kept?.place ?? event?.place ?? "",
+      note: kept?.note ?? event?.note ?? "",
+      newId: kept?.newId ?? newEventId(),
     };
-  });
+  };
+  const [form, setForm] = useState(() => start(draft));
   const kept = (next: typeof form) => ({
     ...next,
     ...(event && { version: draft?.version ?? detail.version }),
   });
   const type = (change: Partial<typeof form>) => {
-    const next = { ...form, ...change };
+    // Changed while the first one is still being saved: a second event, never written over it.
+    const next = { ...form, ...change, ...(sending.has(form.newId) && { newId: newEventId() }) };
     setForm(next);
     keep(kept(next));
   };
@@ -256,6 +262,9 @@ function EventForm({
   const error = (personal ? (event ? update : add) : save).error;
   // A closed pop-up isn't closed again, or moved, by a late answer.
   const alive = useRef(true);
+  const draftKey = eventDraftKey(event?.id);
+  // Reopened while this was being saved, and left as it was: it is saved now, so it goes.
+  useDraftReceipt(draftKey, () => (event ? onDone() : setForm(start(undefined))));
   useEffect(() => {
     alive.current = true;
     return () => {
@@ -274,33 +283,37 @@ function EventForm({
       endDate: form.multiDay ? form.endDate : undefined,
       endTime: (form.startTime && form.endTime) || undefined,
     };
-    const sent = personal
+    const request = personal
       ? event
-        ? update.mutateAsync({ ...mine, id: event.id, version })
-        : add.mutateAsync({ ...mine, newId: form.newId })
+        ? () => update.mutateAsync({ ...mine, id: event.id, version })
+        : () => add.mutateAsync({ ...mine, newId: form.newId })
       : audience &&
-        save.mutateAsync({
-          ...(event ? { id: event.id, version } : { newId: form.newId }),
-          title,
-          kind: form.kind,
-          ...at,
-          audience,
-          // No school has no place.
-          place: holiday ? "" : form.place.trim(),
-          note: form.note.trim(),
-        });
-    sent?.then(
-      () => {
-        // Only what was sent: something new may have been typed since the pop-up closed.
-        keep((now) => (!event && now?.newId !== form.newId ? now : undefined));
-        if (alive.current) onDone(parseLocal(at.startsAt));
-        else toast.add({ title: t("calendar.form.savedLate", { title }), type: "success" });
-      },
-      () => {
-        if (!alive.current)
-          toast.add({ title: t("calendar.form.failedLate", { title }), type: "error" });
-      },
-    );
+        (() =>
+          save.mutateAsync({
+            ...(event ? { id: event.id, version } : { newId: form.newId }),
+            title,
+            kind: form.kind,
+            ...at,
+            audience,
+            // No school has no place.
+            place: holiday ? "" : form.place.trim(),
+            note: form.note.trim(),
+          }));
+    if (!request) return;
+    if (!event) sending.add(form.newId);
+    // Drops the draft only if nothing was typed since it was sent, even after the pop-up closed.
+    void saveWithDraft({ [draftKey]: readDraft(deviceStorage(), draftKey) }, request)
+      .then(
+        () => {
+          if (alive.current) onDone(parseLocal(at.startsAt));
+          else toast.add({ title: t("calendar.form.savedLate", { title }), type: "success" });
+        },
+        () => {
+          if (!alive.current)
+            toast.add({ title: t("calendar.form.failedLate", { title }), type: "error" });
+        },
+      )
+      .finally(() => sending.delete(form.newId));
   };
 
   const versioned = useVersionedSave({
