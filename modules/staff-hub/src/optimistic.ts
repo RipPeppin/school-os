@@ -22,12 +22,13 @@ export function createPageHistory() {
     },
     distance(page: object, ancestor: Position): number | undefined {
       const current = positions.get(page);
-      if (!current || current.lineage !== ancestor.lineage) return;
+      if (!current || current.lineage !== ancestor.lineage) return undefined;
       let steps = 0;
       for (let id: symbol | undefined = current.id; id; id = current.lineage.parents.get(id)) {
         if (id === ancestor.id) return steps;
         steps++;
       }
+      return undefined;
     },
     settle({ lineage }: Position) {
       if (--lineage.pending === 0) lineage.parents.clear();
