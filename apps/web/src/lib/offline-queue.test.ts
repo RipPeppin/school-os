@@ -594,6 +594,44 @@ describe("offline queue", () => {
     expect(seen).toEqual([1]);
   });
 
+  it("reloads the register in another tab once for a flush of several refusals", async () => {
+    const storage = memory();
+    const reloads: string[][] = [];
+    const other = owned({
+      storage,
+      send: offline,
+      onSent: async (changes) => void reloads.push(changes.map((change) => change.path)),
+    });
+    const write = (key: string, newValue: string | null) => {
+      const oldValue = storage.getItem(key);
+      if (newValue === null) storage.removeItem(key);
+      else storage.setItem(key, newValue);
+      other.storageChanged({ key, oldValue, newValue });
+    };
+    const attempts: string[] = [];
+    let reconnect = false;
+    const sender = owned({
+      storage: {
+        getItem: storage.getItem,
+        setItem: write,
+        removeItem: (key) => write(key, null),
+      },
+      send: (change) => {
+        if (!reconnect) return offline();
+        attempts.push(change.path);
+        return Promise.reject(answered(403));
+      },
+    });
+    await sender.call("attendance.take", {});
+    await sender.call("attendance.takeGroup", {});
+    reconnect = true;
+    await sender.flush();
+    expect(attempts).toEqual(["attendance.take", "attendance.takeGroup"]);
+    expect(reloads).toEqual([attempts]);
+    expect(other.pending()).toEqual([]);
+    expect(other.refused()).toHaveLength(2);
+  });
+
   it("refreshes before it stops showing this person's attendance that another tab took out", () => {
     const events: unknown[] = [];
     const queue = owned({

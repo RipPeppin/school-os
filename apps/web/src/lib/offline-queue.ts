@@ -285,9 +285,9 @@ export function createOfflineQueue(options: {
     dropCorrected();
     // Saved changes stay queued until one refresh after the whole flush, so screens never show the
     // server's value without them, and 30 queued scores mean one refresh, not 30 (issue 528).
-    const saved = new Set<string>();
+    const completed = new Set<string>();
     const sent: QueuedChange[] = [];
-    const next = () => mine().find((c) => !saved.has(c.key));
+    const next = () => mine().find((c) => !completed.has(c.key));
     try {
       // Reads the queue afresh each time, so a change added during the flush (here or in another
       // tab) is sent too.
@@ -298,7 +298,7 @@ export function createOfflineQueue(options: {
             return marksDifferingNow(change);
           });
           reportChanged(change, answer);
-          saved.add(change.key);
+          completed.add(change.key);
           sent.push(change);
         } catch (error) {
           if (worthRetrying(error, change.path) || isUnauthorized(error)) return;
@@ -308,14 +308,16 @@ export function createOfflineQueue(options: {
           const current = mine().find((item) => item.key === change.key);
           if (!current) continue;
           refuse(current, error); // As it is now: a mark may have been corrected in flight.
-          drop(change.key);
+          // Other tabs reload the register on removal, so remove these in one storage write.
+          if (isRegister(change.path)) completed.add(change.key);
+          else drop(change.key);
           sent.push(change);
         }
       }
     } finally {
       if (sent.length) {
         await onSent?.(sent).catch(() => undefined);
-        queue.update((list) => list.filter((c) => !saved.has(c.key)));
+        queue.update((list) => list.filter((c) => !completed.has(c.key)));
         notify();
       }
     }
