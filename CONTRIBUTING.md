@@ -8,6 +8,17 @@ school-os is in alpha: the app and its server run on a fake school, and no schoo
 
 Issues hold the project's own decisions (the [decision map](https://github.com/Today20092/school-os/issues/1)), so please start in Discussions.
 
+## From idea to ticket
+
+Agents build fast, so the slow part is agreeing on what to build. That happens before any code.
+
+1. **Post the idea** in [Ideas](https://github.com/Today20092/school-os/discussions/categories/ideas): who has the problem, and what they would see when it is solved. Your agent can post it for you.
+2. **An agent answers within minutes**, for the maintainer: whether the app or a ticket already covers it, and what is still unclear. Reply in the thread. Today it answers the maintainer and regular contributors; other threads wait for a person.
+3. **The maintainer says yes or not now.** Nobody builds it before that.
+4. **A yes becomes a ticket** with a "Done when" list and the label `ready-for-agent`. Its first line says who it is offered to. Claim it with `pnpm ticket claim <n>` before you start.
+
+Something that already exists and goes wrong needs no yes: it becomes a ticket straight away.
+
 ## Never post real people's data
 
 Don't put real student, parent or staff information in issues, discussions, commits, screenshots or test data. Use made-up names and numbers.

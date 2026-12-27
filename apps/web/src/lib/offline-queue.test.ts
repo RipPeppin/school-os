@@ -17,6 +17,13 @@ const memory = (): Storage => {
   };
 };
 const offline = () => Promise.reject(new TypeError("Failed to fetch"));
+const gate = () => {
+  let open = () => {};
+  const promise = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  return { promise, open };
+};
 /** An error the server answered with, as the oRPC client throws it. */
 const answered = (status: number) => Object.assign(new Error(`HTTP ${status}`), { status });
 /** A queue with teacher-1 signed in. */
@@ -592,6 +599,141 @@ describe("offline queue", () => {
     b.storageChanged({ key: QUEUE_KEY, oldValue: null, newValue: storage.getItem(QUEUE_KEY) });
     b.storageChanged({ key: "something-else", oldValue: null, newValue: null });
     expect(seen).toEqual([1]);
+  });
+
+  it("keeps all refused register marks when another change is queued during refresh", async () => {
+    const input = {
+      sectionId: "math",
+      date: "2026-12-09",
+      entries: [
+        { studentId: "a", status: "absent" },
+        { studentId: "b", status: "present", byDefault: true },
+      ],
+    };
+    let online = false;
+    const refreshing = gate();
+    const finish = gate();
+    const queue = owned({
+      storage: memory(),
+      send: ({ path }) => {
+        if (!online) return offline();
+        return path === "attendance.take" ? Promise.reject(answered(403)) : Promise.resolve();
+      },
+      onSent: () => {
+        refreshing.open();
+        return finish.promise;
+      },
+    });
+    await queue.call("attendance.take", input);
+    online = true;
+    const flushing = queue.flush();
+    await refreshing.promise;
+    try {
+      await queue.call("messaging.send", { clientId: "reply" });
+    } finally {
+      finish.open();
+      await flushing;
+    }
+    expect(queue.refused().map(({ change }) => change.input)).toEqual([input]);
+  });
+
+  it("tells screens a register was refused before the refresh ends", async () => {
+    let online = false;
+    const refreshing = gate();
+    const finish = gate();
+    const queue = owned({
+      storage: memory(),
+      send: () => (online ? Promise.reject(answered(403)) : offline()),
+      onSent: () => {
+        refreshing.open();
+        return finish.promise;
+      },
+    });
+    await queue.call("attendance.take", {});
+    let told = 0;
+    queue.subscribe(() => (told = queue.refused().length));
+    online = true;
+    const flushing = queue.flush();
+    await refreshing.promise;
+    try {
+      expect(told).toBe(1);
+    } finally {
+      finish.open();
+      await flushing;
+    }
+  });
+
+  it("shows one notice when a register is refused again after a tab closes during refresh", async () => {
+    const storage = memory();
+    const refreshing = gate();
+    const finish = gate();
+    let online = false;
+    const send = () => (online ? Promise.reject(answered(403)) : offline());
+    const queue = owned({
+      storage,
+      send,
+      lock: (run) => run(),
+      onSent: () => {
+        refreshing.open();
+        return finish.promise;
+      },
+    });
+    const input = {
+      sectionId: "math",
+      date: "2026-12-09",
+      entries: [{ studentId: "a", status: "present", byDefault: true }],
+    };
+    await queue.call("attendance.take", input);
+    online = true;
+    const flushing = queue.flush();
+    await refreshing.promise;
+    // The next tab can acquire the lock if the first tab closes before clearing the queue.
+    const reloaded = owned({ storage, send, lock: (run) => run() });
+    try {
+      await reloaded.flush();
+      expect(reloaded.refused().map(({ change }) => change.input)).toEqual([input]);
+    } finally {
+      finish.open();
+      await flushing;
+    }
+  });
+
+  it("reloads the register in another tab once for a flush of several refusals", async () => {
+    const storage = memory();
+    const reloads: string[][] = [];
+    const other = owned({
+      storage,
+      send: offline,
+      onSent: async (changes) => void reloads.push(changes.map((change) => change.path)),
+    });
+    const write = (key: string, newValue: string | null) => {
+      const oldValue = storage.getItem(key);
+      if (newValue === null) storage.removeItem(key);
+      else storage.setItem(key, newValue);
+      other.storageChanged({ key, oldValue, newValue });
+    };
+    const attempts: string[] = [];
+    let reconnect = false;
+    const sender = owned({
+      storage: {
+        getItem: storage.getItem,
+        setItem: write,
+        removeItem: (key) => write(key, null),
+      },
+      send: (change) => {
+        if (!reconnect) return offline();
+        attempts.push(change.path);
+        return Promise.reject(answered(403));
+      },
+    });
+    await sender.call("attendance.take", {});
+    await sender.call("attendance.takeGroup", {});
+    reconnect = true;
+    await sender.flush();
+    expect(attempts).toEqual(["attendance.take", "attendance.takeGroup"]);
+    expect(reloads).toEqual([attempts]);
+    expect(other.pending()).toEqual([]);
+    expect(other.refused()).toHaveLength(2);
   });
 
   it("refreshes before it stops showing this person's attendance that another tab took out", () => {

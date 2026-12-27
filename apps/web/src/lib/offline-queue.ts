@@ -74,7 +74,13 @@ export const isRegister = (path: string) =>
  * changed resend (`alreadySaved`) and the correction still follows.
  */
 function withoutCorrected(earlier: QueuedChange, later: QueuedChange): QueuedChange {
-  if (!isRegister(later.path) || earlier.path !== later.path || earlier.personId !== later.personId)
+  // A refusal and its queued copy can coexist until the batch refresh finishes.
+  if (
+    earlier.key === later.key ||
+    !isRegister(later.path) ||
+    earlier.path !== later.path ||
+    earlier.personId !== later.personId
+  )
     return earlier;
   const from = RegisterSave.safeParse(earlier.input).data;
   const to = RegisterSave.safeParse(later.input).data;
@@ -225,10 +231,15 @@ export function createOfflineQueue(options: {
     // Revocation invalidates quotes, filenames and the body too. Keep only the failure notice.
     const inaccessible =
       change.path === "staffHub.send" && (statusOf(error) === 403 || statusOf(error) === 404);
-    refusals.update((list) => [
-      ...list,
-      { change: inaccessible ? { ...change, input: null } : change, kind: errorKind(error) },
-    ]);
+    // A tab can close after recording the refusal and before removing the queued copy.
+    refusals.update((list) =>
+      isRegister(change.path) && list.some((r) => r.change.key === change.key)
+        ? list
+        : [
+            ...list,
+            { change: inaccessible ? { ...change, input: null } : change, kind: errorKind(error) },
+          ],
+    );
   };
 
   /**
@@ -285,9 +296,9 @@ export function createOfflineQueue(options: {
     dropCorrected();
     // Saved changes stay queued until one refresh after the whole flush, so screens never show the
     // server's value without them, and 30 queued scores mean one refresh, not 30 (issue 528).
-    const saved = new Set<string>();
+    const completed = new Set<string>();
     const sent: QueuedChange[] = [];
-    const next = () => mine().find((c) => !saved.has(c.key));
+    const next = () => mine().find((c) => !completed.has(c.key));
     try {
       // Reads the queue afresh each time, so a change added during the flush (here or in another
       // tab) is sent too.
@@ -298,7 +309,7 @@ export function createOfflineQueue(options: {
             return marksDifferingNow(change);
           });
           reportChanged(change, answer);
-          saved.add(change.key);
+          completed.add(change.key);
           sent.push(change);
         } catch (error) {
           if (worthRetrying(error, change.path) || isUnauthorized(error)) return;
@@ -308,14 +319,18 @@ export function createOfflineQueue(options: {
           const current = mine().find((item) => item.key === change.key);
           if (!current) continue;
           refuse(current, error); // As it is now: a mark may have been corrected in flight.
-          drop(change.key);
+          // Other tabs reload the register on removal, so remove these in one storage write.
+          if (isRegister(change.path)) {
+            completed.add(change.key);
+            notify(); // The refresh can be slow, so show the refusal now.
+          } else drop(change.key);
           sent.push(change);
         }
       }
     } finally {
       if (sent.length) {
         await onSent?.(sent).catch(() => undefined);
-        queue.update((list) => list.filter((c) => !saved.has(c.key)));
+        queue.update((list) => list.filter((c) => !completed.has(c.key)));
         notify();
       }
     }

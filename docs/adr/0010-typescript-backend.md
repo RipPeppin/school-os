@@ -9,3 +9,5 @@ Two follow-up tests changed the reasons, not the choice. A Laravel Go server kep
 Every procedure therefore has a contract test that parses its full response, because the oRPC client does not check responses. That test is also what lets a server in another language replace this one later.
 
 We accept higher memory per server and no single-binary build. Effect 4 is not used because its HTTP API and SQL modules are still marked unstable. Laravel Rust is the compiled option to revisit on 2027-06-01, or sooner if it reaches 1.0, generates OpenAPI or TypeScript types, supports many schools per server, or builds with much less than 3.7 GB of output. Laravel Go is the fallback compiled option on the same terms.
+
+We tried ArkType in place of Zod on 2026-12-26 and went back the same day: checking data was already a small part of the server's work, the first web build went from 3 to 19 seconds, and five open pull requests came into conflict. The [trial's report](../research/2026-12-26-arktype-trial.md) has the numbers, and the branch `archive/arktype` keeps the code.

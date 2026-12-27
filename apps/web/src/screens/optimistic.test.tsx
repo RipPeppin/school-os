@@ -1,7 +1,10 @@
 // @vitest-environment happy-dom-server
 // Attendance, scores and replies show at once; a refused save puts the screen back and says so
 // (issue 452).
+import { setFlagsFromString } from "node:v8";
+import { runInNewContext } from "node:vm";
 import { act } from "react";
+import { createApiUtils } from "@school-os/contract/react";
 import { expect, it } from "vitest";
 import {
   click,
@@ -138,5 +141,44 @@ describeServer("changes that show before the server answers", () => {
     await click(await findButton("Send"));
     await findText("Couldn't send. Your reply is still here; try again.");
     await waitFor(() => box.value === "This one is refused", "the reply back in the box");
+  });
+
+  it("lets go of a Staff Hub conversation's earlier pages once every reaction is answered (issue 896)", async () => {
+    const school = fakeSchool(DEMO.principal);
+    const hub = school.client.staffHub;
+    const { topics } = await hub.inbox({ filter: "recent" });
+    const topicId = topics[0]!.id;
+    // Not the newest one: its reaction is also in the topic, so each reload would bring a new page.
+    const messageId = (await hub.history({ topicId })).messages.at(-2)!.id;
+    // A colleague's reaction keeps the button on screen when the teacher takes theirs back.
+    await hub.act({ messageId, action: { kind: "react", emoji: "🎉", active: true } });
+
+    school.viewAs(DEMO.teacher);
+    const { queryClient } = await renderApp(`/staff-hub?topic=${topicId}`, school);
+    // A finished change keeps its page for the library's gcTime, which is not what this counts.
+    queryClient.setDefaultOptions({ mutations: { gcTime: 0 } });
+    const queryKey = createApiUtils(school.client).staffHub.history.key();
+    const page = () =>
+      queryClient.getQueriesData<object>({ queryKey }).flatMap(([, data]) => data ?? [])[0]!;
+    await findButton("🎉 · 1 reaction");
+
+    const pages = [new WeakRef(page())];
+    for (let turn = 0; turn < 20; turn++) {
+      const count = turn % 2 === 0 ? "1 reaction" : "2 reactions";
+      await click(await findButton(`🎉 · ${count}`));
+      await findButton(turn % 2 === 0 ? "🎉 · 2 reactions" : "🎉 · 1 reaction");
+      await waitFor(
+        () => !queryClient.isMutating() && !queryClient.isFetching({ queryKey }),
+        "the answer",
+      );
+      pages.push(new WeakRef(page()));
+    }
+    setFlagsFromString("--expose-gc");
+    const collectGarbage: unknown = runInNewContext("gc");
+    await act(() => new Promise((r) => setTimeout(r, 50)));
+    if (typeof collectGarbage === "function") collectGarbage();
+    const kept = pages.filter((ref) => ref.deref()).length;
+    // The one on screen, and the few React and the last change still hold.
+    expect(kept).toBeLessThanOrEqual(5);
   });
 });
