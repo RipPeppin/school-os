@@ -472,6 +472,33 @@ export const Message = memo(function Message({
           </div>
         )}
         {!first && <span className="sr-only">{stamp}</span>}
+        {!pending && !m.deleted && m.canReact && d.preferences.favorites.length > 0 && (
+          // Ends where the buttons' room beside the message ends, so it never widens the conversation.
+          <div className="relative -mb-0.5 h-0 self-stretch [@media(hover:none)]:hidden">
+            <fieldset
+              aria-label={t("favorites")}
+              className={cn(
+                "invisible absolute bottom-0 z-10 flex w-max max-w-43 flex-wrap rounded-lg bg-popover p-0.5 text-popover-foreground shadow-md ring-1 ring-foreground/10 group-hover/message:visible focus-within:visible",
+                mine ? "-start-28" : "-end-28",
+              )}
+            >
+              {d.preferences.favorites.map((emoji) => (
+                <Button
+                  key={emoji}
+                  size="icon"
+                  variant="ghost"
+                  aria-label={t("reactWith", { emoji })}
+                  aria-pressed={m.reactions.some(
+                    (reaction) => reaction.emoji === emoji && reaction.mine,
+                  )}
+                  onClick={() => react(emoji)}
+                >
+                  {emoji}
+                </Button>
+              ))}
+            </fieldset>
+          </div>
+        )}
         <div className="relative max-w-full min-w-0">
           {/* Beside the bubble and out of its flow, so nothing moves when a send is confirmed. */}
           <div
@@ -581,30 +608,6 @@ export const Message = memo(function Message({
                   ]}
                 />
               </div>
-            )}
-            {!pending && !m.deleted && m.canReact && d.preferences.favorites.length > 0 && (
-              <fieldset
-                aria-label={t("favorites")}
-                className={cn(
-                  "invisible absolute bottom-full z-10 flex w-max max-w-[min(15rem,65vw)] flex-wrap rounded-lg bg-popover p-0.5 text-popover-foreground shadow-md ring-1 ring-foreground/10 focus-within:visible [@media(hover:hover)]:group-hover/message:visible",
-                  mine ? "end-0" : "start-0",
-                )}
-              >
-                {d.preferences.favorites.map((emoji) => (
-                  <Button
-                    key={emoji}
-                    size="icon"
-                    variant="ghost"
-                    aria-label={t("reactWith", { emoji })}
-                    aria-pressed={m.reactions.some(
-                      (reaction) => reaction.emoji === emoji && reaction.mine,
-                    )}
-                    onClick={() => react(emoji)}
-                  >
-                    {emoji}
-                  </Button>
-                ))}
-              </fieldset>
             )}
           </div>
           <div

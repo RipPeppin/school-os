@@ -470,6 +470,8 @@ function Discussion({
                 "min-w-0 [contain-intrinsic-size:auto_72px] [content-visibility:auto] [overflow-clip-margin:4px] not-supports-[overflow-clip-margin:4px]:[content-visibility:visible]",
                 // The newest are always measured, so the end of the conversation is where it really is.
                 i >= messages.length - 30 && "[content-visibility:visible]",
+                // The quick reactions stand above the message, outside that clip.
+                "hover:[content-visibility:visible]",
                 messageId === m.id && "rounded-lg ring-2 ring-ring",
               )}
             >
