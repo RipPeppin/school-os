@@ -184,7 +184,7 @@ test("quick reactions fit beside long and short messages, and take no room on a 
   const sideways = async (page: Page) => {
     await open(page, `/staff-hub?topic=${topicId}`);
     await expect(page.getByRole("article").filter({ hasText: "Mine." })).toBeInViewport();
-    const list = page.locator("section", { has: page.getByRole("article") });
+    const list = page.locator("section", { has: page.getByRole("article") }).last();
     return () => list.evaluate((el) => el.scrollWidth - el.clientWidth);
   };
   const phone = await as("staff-principal", { phone: true });
