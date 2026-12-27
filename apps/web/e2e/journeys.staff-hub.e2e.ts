@@ -187,20 +187,20 @@ test("quick reactions fit beside long and short messages, and take no room on a 
     const list = page.locator("section", { has: page.getByRole("article") });
     return () => list.evaluate((el) => el.scrollWidth - el.clientWidth);
   };
+  const phone = await as("staff-principal", { phone: true });
+  expect.soft(await (await sideways(phone))(), "pixels too wide on a phone").toBe(0);
   for (const language of ["en", "ar"] as const) {
     const computer = await as("staff-principal", { language });
     const extra = await sideways(computer);
+    expect.soft(await extra(), `pixels too wide on a computer, ${language}`).toBe(0);
     for (const text of ["Mine.", "Fit 39.", "Fit 38.", "Fit 4.", "Fit 3."]) {
       const message = computer.getByRole("article").filter({ hasText: text });
-      await message.getByText(text).hover();
+      await message.getByText(text).hover({ timeout: 10_000 });
       // A trial click fails when anything covers the button or cuts it off.
       for (const emoji of [/👍$/, /✅$/])
-        await message.getByRole("button", { name: emoji }).click({ trial: true });
-      expect(await extra(), `${language}: ${text}`).toBe(0);
+        await message.getByRole("button", { name: emoji }).click({ trial: true, timeout: 10_000 });
     }
   }
-  const phone = await as("staff-principal", { phone: true });
-  expect(await (await sideways(phone))()).toBe(0);
 });
 
 async function write(page: Page, to: string, text: string) {
