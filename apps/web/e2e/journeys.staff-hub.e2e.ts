@@ -167,6 +167,42 @@ test("Staff Hub context menus offer quick reactions and permitted conversation a
   await expect(item(principal, "Resolve")).toBeVisible();
 });
 
+test("quick reactions fit beside long and short messages, and take no room on a phone (issue 752)", async ({
+  as,
+}) => {
+  const long = "This message is long enough to fill the line and wrap. ".repeat(6).trim();
+  // The third is far enough back for the list to skip painting it off screen.
+  const words = (n: number) => (n === 3 || n === 39 ? `Fit ${n}. ${long}` : `Fit ${n}.`);
+  const office = await as("staff-office");
+  await open(office, "/staff-hub");
+  const { topicId, history, openRead } = await longChat(office, "staff-homeroom-2", words, 40);
+  const reader = await as("staff-principal");
+  await openRead(reader);
+  const { audience } = (await history()).topic;
+  await send(reader, "staff-principal", { kind: "topic", topicId, audience }, `Mine. ${long}`);
+
+  const sideways = async (page: Page) => {
+    await open(page, `/staff-hub?topic=${topicId}`);
+    await expect(page.getByRole("article").filter({ hasText: "Mine." })).toBeInViewport();
+    const list = page.locator("section", { has: page.getByRole("article") });
+    return () => list.evaluate((el) => el.scrollWidth - el.clientWidth);
+  };
+  for (const language of ["en", "ar"] as const) {
+    const computer = await as("staff-principal", { language });
+    const extra = await sideways(computer);
+    for (const text of ["Mine.", "Fit 39.", "Fit 38.", "Fit 4.", "Fit 3."]) {
+      const message = computer.getByRole("article").filter({ hasText: text });
+      await message.getByText(text).hover();
+      // A trial click fails when anything covers the button or cuts it off.
+      for (const emoji of [/👍$/, /✅$/])
+        await message.getByRole("button", { name: emoji }).click({ trial: true });
+      expect(await extra(), `${language}: ${text}`).toBe(0);
+    }
+  }
+  const phone = await as("staff-principal", { phone: true });
+  expect(await (await sideways(phone))()).toBe(0);
+});
+
 async function write(page: Page, to: string, text: string) {
   await button(page, "New message").first().click();
   const dialog = page.getByRole("dialog", { name: "New message" });
