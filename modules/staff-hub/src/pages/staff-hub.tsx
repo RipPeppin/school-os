@@ -258,10 +258,15 @@ function Hub({ topic, message, channel, view, person }: Route) {
     }
   };
   const compose = () => set({ kind: "compose", channelId: c?.canStart ? c.id : undefined });
-  // Stable handlers, so memoised rows and messages skip redraws when the page state changes.
-  const handlers = useRef({ open, jump, chat });
+  /** Leaves this conversation if it is the open one, which would mark it read again. */
+  const leave = (id: string) => {
+    if (expanded && id === (topic ?? seen?.topic)) go(base);
+  };
+  // Stable handlers, so memoised rows and messages skip redraws when the page state changes, and a
+  // late answer acts on the page as it is by then.
+  const handlers = useRef({ open, jump, chat, leave });
   useLayoutEffect(() => {
-    handlers.current = { open, jump, chat };
+    handlers.current = { open, jump, chat, leave };
   });
   const props = useMemo(
     () => ({
@@ -600,9 +605,7 @@ function Hub({ topic, message, channel, view, person }: Route) {
               reading={expanded}
               channel={channel ?? (expanded ? seen?.channel : undefined)}
               topic={topic}
-              markedUnread={(id) => {
-                if (expanded && id === seen?.topic) back();
-              }}
+              markedUnread={(id) => handlers.current.leave(id)}
               all={all}
             />
           }

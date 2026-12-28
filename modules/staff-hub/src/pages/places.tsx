@@ -409,7 +409,6 @@ export function Places({
   go: Go;
   channel: string | undefined;
   topic: string | undefined;
-  /** Leaves that conversation if it is the open one, which would mark it read again. */
   markedUnread: (id: string) => void;
   all: boolean;
 }) {

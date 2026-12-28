@@ -200,6 +200,48 @@ test("Staff Hub context menus offer quick reactions and permitted conversation a
   await expect(resolvedMenu).toHaveCount(0);
   await rowMenu(renamed).click();
   await expect(item(principal, "Resolve for everyone in All staff")).toBeVisible();
+
+  // Marked unread after a jump inside it, it closes too, instead of going back to where it was.
+  // Not while their phone has it open too: that would read it.
+  await phone.close();
+  await open(teacher, conversation);
+  const said = teacher.getByRole("article").filter({ hasText: body });
+  await said.hover();
+  await said.getByRole("button", { name: "Quote", exact: true }).click();
+  await teacher.getByRole("textbox", { name: /^Reply to/ }).fill("Quoted for the jump.");
+  await button(teacher, "Send").click();
+  await button(teacher, "Jump to quote").click();
+  await expect(teacher).toHaveURL(/message=/);
+  await beside.click({ button: "right" });
+  await item(teacher, "Mark unread").click();
+  await expect(teacher).toHaveURL(/\/staff-hub\?channel=staff$/);
+  await teacher.waitForTimeout(1500);
+  await beside.click({ button: "right" });
+  await expect(item(teacher, "Mark read")).toBeVisible();
+  await teacher.keyboard.press("Escape");
+
+  // Answered late, it leaves alone the conversation opened meanwhile.
+  await open(teacher, conversation);
+  let letGo = () => {};
+  const held = new Promise<void>((resolve) => (letGo = resolve));
+  await teacher.route("**/rpc/staffHub/state", async (route) => {
+    if (route.request().postData()?.includes('"unread"')) await held;
+    await route.continue();
+  });
+  await beside.click({ button: "right" });
+  await item(teacher, "Mark unread").click();
+  await places(teacher)
+    .getByRole("list", { name: "Open in All staff" })
+    .getByRole("button", { name: /^Staff potluck/ })
+    .click();
+  await expect(teacher.getByRole("heading", { name: /^Staff potluck/ })).toBeVisible();
+  const answered = teacher.waitForResponse(
+    (response) => !!response.request().postData()?.includes('"unread"'),
+  );
+  letGo();
+  await answered;
+  await teacher.waitForTimeout(500);
+  await expect(teacher.getByRole("heading", { name: /^Staff potluck/ })).toBeVisible();
 });
 
 test("quick reactions fit beside long and short messages, and take no room on a phone (issue 752)", async ({
