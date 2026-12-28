@@ -75,6 +75,11 @@ test("Staff Hub context menus offer quick reactions and permitted conversation a
   const trigger = message.getByRole("button", { name: /^Message actions/ });
   await trigger.press("Shift+F10");
   await expect(item(teacher, "React with 👍")).toBeFocused();
+  // Windows asks for the browser's menu when the menu key is let go, after focus moved into ours.
+  const secondMenu = await item(teacher, "React with 👍").evaluate((el) =>
+    el.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })),
+  );
+  expect(secondMenu, "the browser's menu over ours").toBe(false);
   await teacher.keyboard.press("ArrowDown");
   await expect(item(teacher, "React with ❤️")).toBeFocused();
   await teacher.keyboard.press("Escape");
@@ -96,6 +101,7 @@ test("Staff Hub context menus offer quick reactions and permitted conversation a
     target.evaluate((el, selected) => {
       const selection = window.getSelection();
       if (selected) selection?.selectAllChildren(el);
+      el.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerType: "mouse" }));
       const accepted = el.dispatchEvent(
         new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2 }),
       );
@@ -117,7 +123,24 @@ test("Staff Hub context menus offer quick reactions and permitted conversation a
     clientX: 120,
     clientY: 180,
   };
+  // A phone selects the word under the finger itself. Android then asks for a menu; an iPhone doesn't.
+  const phoneSelects = (asks: boolean) =>
+    phoneWords.evaluate((el, contextmenu) => {
+      window.getSelection()?.selectAllChildren(el);
+      return (
+        contextmenu &&
+        el.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }))
+      );
+    }, asks);
   await phoneWords.dispatchEvent("pointerdown", finger);
+  expect(await phoneSelects(true), "the phone's own menu").toBe(false);
+  await expect(item(phone, "React with ❤️")).toBeVisible();
+  expect(await phone.evaluate(() => window.getSelection()?.toString())).toBe("");
+  await phoneWords.dispatchEvent("pointerup", finger);
+  await phone.keyboard.press("Escape");
+  await expect(phone.getByRole("menu")).toBeHidden();
+  await phoneWords.dispatchEvent("pointerdown", finger);
+  await phoneSelects(false);
   await expect(item(phone, "React with ❤️")).toBeVisible();
   await phoneWords.dispatchEvent("pointerup", finger);
   await item(phone, "React with ❤️").tap();

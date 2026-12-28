@@ -336,6 +336,7 @@ export const Message = memo(function Message({
   const menu = useActionMenu();
   const pressStart = (e: PointerEvent<HTMLElement>) => {
     cancelPress();
+    menu.onPointerDown(e);
     if (
       e.pointerType !== "touch" ||
       !e.isPrimary ||
@@ -343,12 +344,12 @@ export const Message = memo(function Message({
       (e.target instanceof Element && e.target.closest("pre"))
     )
       return;
+    const article = e.currentTarget;
     const point = { x: e.clientX, y: e.clientY };
     press.current = {
       timer: setTimeout(() => {
         cancelPress();
-        if (window.getSelection()?.isCollapsed === false) return;
-        menu.openAt(point);
+        menu.openAtPointer(point, article);
       }, 550),
       id: e.pointerId,
       x: e.clientX,

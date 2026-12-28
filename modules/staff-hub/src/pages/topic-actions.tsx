@@ -730,6 +730,7 @@ export function TopicCardMenu({
     // oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- The wrapper delegates context shortcuts from the conversation link and visible menu button.
     <div
       className={cn("relative flex min-w-0 items-center gap-1", className)}
+      onPointerDown={menu.onPointerDown}
       onContextMenu={menu.onContextMenu}
       onKeyDown={menu.onKeyDown}
     >
