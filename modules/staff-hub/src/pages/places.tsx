@@ -148,7 +148,10 @@ function NeedsYou({ open }: { open: Go["open"] }) {
                         >
                           {who}
                         </span>
-                        <time className="text-xs text-muted-foreground" dateTime={item.sentAt}>
+                        <time
+                          className="shrink-0 text-xs text-muted-foreground"
+                          dateTime={item.sentAt}
+                        >
                           {when(item.sentAt)}
                         </time>
                       </span>
@@ -317,10 +320,12 @@ export function Front({ go }: { go: Go }) {
 function Unfolded({
   channel,
   topic,
+  markedUnread,
   open,
 }: {
   channel: string;
   topic: string | undefined;
+  markedUnread: (id: string) => void;
   open: Go["open"];
 }) {
   const { t, title, channelName } = useHub();
@@ -340,6 +345,7 @@ function Unfolded({
             topicId={h.id}
             label={title(h)}
             open={(id) => open({ channel, topic: id })}
+            markedUnread={markedUnread}
           >
             <Button
               variant={h.id === topic ? "secondary" : "ghost"}
@@ -390,6 +396,7 @@ export function Places({
   go,
   channel,
   topic,
+  markedUnread,
   all,
   reading,
   members,
@@ -402,6 +409,8 @@ export function Places({
   go: Go;
   channel: string | undefined;
   topic: string | undefined;
+  /** Leaves that conversation if it is the open one, which would mark it read again. */
+  markedUnread: (id: string) => void;
   all: boolean;
 }) {
   const { t, d, channelName, title } = useHub();
@@ -456,7 +465,7 @@ export function Places({
             {c.id === channel && (
               <>
                 {reading && <ChannelTools id={c.id} members={members} compose={compose} />}
-                <Unfolded channel={c.id} topic={topic} open={go.open} />
+                <Unfolded channel={c.id} topic={topic} markedUnread={markedUnread} open={go.open} />
               </>
             )}
           </div>
@@ -480,6 +489,7 @@ export function Places({
                 topicId={p.id}
                 label={title(p)}
                 open={(id) => go.open({ topic: id })}
+                markedUnread={markedUnread}
               >
                 <Button
                   variant={p.id === topic ? "secondary" : "ghost"}

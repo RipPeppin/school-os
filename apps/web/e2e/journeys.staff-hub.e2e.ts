@@ -55,6 +55,21 @@ test("Staff Hub context menus offer quick reactions and permitted conversation a
   await teacher.keyboard.press("Escape");
   await expect(cardLink).toBeFocused();
 
+  // Marked unread from the side while it is open, it closes: open, it would be read again at once.
+  const beside = places(teacher)
+    .getByRole("list", { name: "Open in All staff" })
+    .getByRole("button", { name: new RegExp(title) });
+  await cardLink.click();
+  await expect(teacher).toHaveURL(/message=/);
+  await beside.click({ button: "right" });
+  await expect(item(teacher, "Mark read")).toHaveCount(0);
+  await item(teacher, "Mark unread").click();
+  await expect(teacher).not.toHaveURL(/message=/);
+  await teacher.waitForTimeout(1500);
+  await beside.click({ button: "right" });
+  await expect(item(teacher, "Mark read")).toBeVisible();
+  await teacher.keyboard.press("Escape");
+
   const conversation = `/staff-hub?channel=staff&topic=${topicId}`;
   await open(teacher, conversation);
   const message = teacher.getByRole("article").filter({ hasText: title });
@@ -90,9 +105,6 @@ test("Staff Hub context menus offer quick reactions and permitted conversation a
   await teacher.keyboard.press("Escape");
   await expect(teacher.getByRole("dialog")).toBeHidden();
 
-  const beside = places(teacher)
-    .getByRole("list", { name: "Open in All staff" })
-    .getByRole("button", { name: new RegExp(title) });
   await beside.click({ button: "right" });
   await expect(item(teacher, "Mute")).toBeVisible();
   await teacher.keyboard.press("Escape");

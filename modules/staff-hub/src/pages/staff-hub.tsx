@@ -173,7 +173,7 @@ function Hub({ topic, message, channel, view, person }: Route) {
   const [selection, highlight] = useState<{ id: string; passage: string } | null>(null);
   const c = channel ? channels.get(channel) : undefined;
   const [show, showing] = useState<(typeof chips)[number]>("open");
-  const [seen, saw] = useState<string | undefined>(undefined);
+  const [seen, saw] = useState<{ channel: string | undefined; topic: string }>();
   const expanded = !!(topic || message);
   const [focus, focusOnly] = useState(false);
   const focused = focus && expanded;
@@ -598,8 +598,11 @@ function Hub({ topic, message, channel, view, person }: Route) {
               members={(id) => set({ kind: "channel", id })}
               compose={(id) => set({ kind: "compose", channelId: id })}
               reading={expanded}
-              channel={channel ?? (expanded ? seen : undefined)}
+              channel={channel ?? (expanded ? seen?.channel : undefined)}
               topic={topic}
+              markedUnread={(id) => {
+                if (expanded && id === seen?.topic) back();
+              }}
               all={all}
             />
           }
@@ -612,7 +615,7 @@ function Hub({ topic, message, channel, view, person }: Route) {
                 passage={selection && selection.id === message ? selection.passage : undefined}
                 {...props}
                 back={back}
-                channelShown={saw}
+                shown={saw}
               />
             ) : (
               place

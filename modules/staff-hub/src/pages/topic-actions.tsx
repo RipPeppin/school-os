@@ -701,6 +701,7 @@ export function TopicCardMenu({
   topicId,
   label,
   open,
+  markedUnread,
   children,
   className,
 }: {
@@ -708,6 +709,7 @@ export function TopicCardMenu({
   topicId: string;
   label: string;
   open: Navigation["open"];
+  markedUnread?: (topicId: string) => void;
   children: ReactNode;
   className?: string;
 }) {
@@ -722,7 +724,15 @@ export function TopicCardMenu({
   const state = useTopicState();
   const organise = useOrganise();
   const change = (action: HubStateChange) => {
-    if (h) state.mutate({ topicId: h.id, action });
+    if (!h) return;
+    state.mutate(
+      { topicId: h.id, action },
+      {
+        onSuccess: () => {
+          if (action.kind === "unread") markedUnread?.(h.id);
+        },
+      },
+    );
   };
   const manage = !!h?.canManage && !!h.channelId && !h.locked;
   const newest = h?.latest?.seq ?? page?.messages.at(-1)?.seq ?? 0;

@@ -55,8 +55,8 @@ type Props = Go & {
   messageId: string | undefined;
   passage: string | undefined;
   back: () => void;
-  /** Lets the places list unfold the channel of a conversation opened from a link. */
-  channelShown: (channelId: string | undefined) => void;
+  /** Tells the places list what is open, also when a link to a message opened it. */
+  shown: (open: { channel: string | undefined; topic: string }) => void;
 };
 
 /** Where the address puts the reader. A load of the place before keeps its own `tailRef`. */
@@ -181,7 +181,7 @@ function Discussion({
   topicId,
   messageId,
   passage,
-  channelShown,
+  shown,
 }: Props & {
   data: HistoryPage;
   draft: string;
@@ -203,7 +203,7 @@ function Discussion({
     return () => reportReading(undefined);
   }, [reportReading, h.id]);
   const c = h.channelId ? channels.get(h.channelId) : undefined;
-  useEffect(() => channelShown(c?.id), [channelShown, c?.id]);
+  useEffect(() => shown({ channel: c?.id, topic: h.id }), [shown, c?.id, h.id]);
   const participants = h.participants.length ? h.participants : (c?.members ?? []);
   const pane = useRef<HTMLElement>(null);
   const paneHeight = useRef(0);
