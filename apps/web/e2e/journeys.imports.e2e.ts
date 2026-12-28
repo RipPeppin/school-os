@@ -464,8 +464,8 @@ test("the principal imports grades: a wrong category and score are fixed, the te
   for (const id of [jumana?.student.id, jumana?.guardians[0]?.id]) {
     const person = await as(id ?? "not in the class");
     const theirs = person.getByRole("main");
-    await open(person, `/grades?student=${jumana?.student.id}`);
-    await theirs.getByRole("link", { name: "Open class page" }).click();
+    await open(person, `/classes?student=${jumana?.student.id}`);
+    await theirs.getByRole("link", { name: /Qur'an 4/ }).click();
     await expect(theirs.getByRole("heading", { name: "Qur'an 4" })).toBeVisible();
     await expect(theirs.getByRole("listitem").filter({ hasText: `${title} one` })).toContainText(
       "19 / 20",

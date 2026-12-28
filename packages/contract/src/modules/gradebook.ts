@@ -172,17 +172,64 @@ export const ScoreAsCounted = z.object({
   late: z.boolean(),
 });
 
+/** The work a reason is about. */
+const Work = z.object({ lineItemId: Id, title: z.string(), pointsPossible: z.number() });
+
+/** One score that a rule changed, so the grade isn't the plain sum of the scores (`gradeWorkings`). */
+export const GradeReason = z.discriminatedUnion("kind", [
+  Work.extend({ kind: z.literal("excused") }),
+  // `score` is the score as it counts, or would have.
+  Work.extend({ kind: z.enum(["dropped", "missing", "extraCredit"]), score: z.number() }),
+  Work.extend({ kind: z.literal("late"), score: z.number(), beforePenalty: z.number() }),
+]);
+export type GradeReason = z.infer<typeof GradeReason>;
+
+/** How a calculated grade comes about (issue 801). */
+export const GradeWorkings = z.object({
+  /** What the parts come to. */
+  percent: z.number().nullable(),
+  /** The categories that count, in the class's order, and any without weight that has scores. */
+  parts: z.array(
+    z.object({
+      id: Id,
+      name: z.string(),
+      /** Its share of the grade, 0–1, once every category has scores. */
+      share: z.number(),
+      /** Its share until then; 0 while it has no scores. */
+      shareNow: z.number(),
+      /** The points that count; null while it has no scores. */
+      points: z
+        .object({ earned: z.number(), possible: z.number(), percent: z.number() })
+        .nullable(),
+      reasons: z.array(GradeReason),
+    }),
+  ),
+});
+export type GradeWorkings = z.infer<typeof GradeWorkings>;
+
 /** One student's page for one class (issue 799): only that student's own results. */
 export const ClassPage = z.object({
   section: Section.pick({ id: true, courseName: true }),
   teacherNames: z.array(z.string()),
   /** Whose page this is, for staff; a student and their parents know. */
-  student: z.object({ name: z.string(), lastDay: z.string().optional() }).optional(),
+  student: z
+    .object({
+      name: z.string(),
+      lastDay: z.string().optional(),
+      /** Scores that count here and that the family can't see yet, so their grade may differ; 0 with a typed final grade. */
+      heldScores: z.number().int(),
+    })
+    .optional(),
   /** Null until something counts. Never show a missing grade as 0. */
   percent: z.number().nullable(),
   letter: z.string().nullable(),
   /** Percentage points moved by work due in the last two weeks (`gradeMove`); null with nothing to compare. */
   change: z.number().nullable(),
+  /**
+   * How the grade is worked out (issue 801). Null for a student or parent when the scores come to
+   * another percent, because the teacher gave the grade (issue 203); staff then see both.
+   */
+  workings: GradeWorkings.nullable(),
   /** Work marked missing, oldest first, with the student's own due time. */
   missing: z.array(
     z.object({

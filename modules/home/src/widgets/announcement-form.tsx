@@ -35,7 +35,7 @@ import {
   SelectValue,
 } from "@school-os/ui/components/select";
 import { toast } from "@school-os/ui/components/toast";
-import { gradeName } from "@school-os/ui/lib/format";
+import { addDays, gradeName, longDate } from "@school-os/ui/lib/format";
 import { saveWithDraft, useDraft, useDraftReceipt, useKept } from "@school-os/ui/lib/drafts";
 
 import {
@@ -54,14 +54,19 @@ const EditDraft = z.object({
   title: z.string(),
   body: z.string(),
   urgent: z.boolean(),
+  /** Left out by a draft from before issue 771. */
+  lastDay: z.string().optional(),
   version: z.string(),
 });
-type Text = { title: string; body: string; urgent: boolean };
+type Text = { title: string; body: string; urgent: boolean; lastDay?: string | null | undefined };
+/** The day a date box holds, or "" for none. */
+const dayOf = (lastDay: string | null | undefined) => lastDay?.slice(0, 10) ?? "";
 /** Whether the draft says what `saved` does, as the server trims it. */
 const holds = (draft: Text, saved: Text) =>
   draft.title.trim() === saved.title &&
   draft.body.trim() === saved.body &&
-  draft.urgent === saved.urgent;
+  draft.urgent === saved.urgent &&
+  (draft.lastDay === undefined || dayOf(draft.lastDay) === dayOf(saved.lastDay));
 
 /**
  * Write or edit an announcement. A class notice comes with its audience; otherwise the poster picks
@@ -124,13 +129,21 @@ export function AnnouncementDialog({
       title: editing ? (held?.title ?? editing.title) : title,
       body: editing ? (held?.body ?? editing.body) : body,
       urgent: held?.urgent ?? editing?.urgent ?? false,
+      lastDay: held?.lastDay ?? editing?.lastDay ?? "",
       picked: "",
     },
     schema: AnnouncementInput,
-    toInput: (typed) => typed,
+    toInput: (typed) => ({ ...typed, lastDay: dayOf(typed.lastDay) || null }),
     check: (typed) => ({
       title: typed.title.trim() ? undefined : t("announcements.errors.title"),
       body: typed.body.trim() ? undefined : t("announcements.errors.message"),
+      // One already saved may stay, so an old notice's text can still be corrected.
+      lastDay:
+        typed.lastDay &&
+        dayOf(typed.lastDay) < me.today &&
+        dayOf(typed.lastDay) !== dayOf(shown?.lastDay)
+          ? t("announcements.errors.lastDay")
+          : undefined,
     }),
     onSubmit: (text, over: string | undefined, unchanged): Promise<unknown> | undefined => {
       if (!audience) return undefined;
@@ -143,7 +156,7 @@ export function AnnouncementDialog({
         } else {
           setTitle("");
           setBody("");
-          form.reset({ title: "", body: "", urgent: false, picked: "" });
+          form.reset({ title: "", body: "", urgent: false, lastDay: "", picked: "" });
         }
         onOpenChange(false);
       };
@@ -204,7 +217,13 @@ export function AnnouncementDialog({
     load: async () => (editing ? load(editing.id) : null),
     reopen: (now) => {
       forget();
-      form.reset({ title: now.title, body: now.body, urgent: now.urgent, picked: "" });
+      form.reset({
+        title: now.title,
+        body: now.body,
+        urgent: now.urgent,
+        lastDay: now.lastDay ?? "",
+        picked: "",
+      });
       setTheirs(now);
       update.reset();
       // The button that was pressed is gone.
@@ -213,6 +232,10 @@ export function AnnouncementDialog({
     send: (over) => form.submit(over),
   });
   const { urgent, picked } = form.values;
+  // Without a day of its own, a notice follows the school's number of days, today's included.
+  const lastDay =
+    dayOf(form.values.lastDay) ||
+    addDays((editing?.publishedAt ?? me.today).slice(0, 10), me.school.newsDays - 1);
   const choosing = !fixed && !editing;
   const toFamilies = choosing && canAnnounce(me.person, { scope: "school" });
   const toStaff = choosing && canAnnounce(me.person, { scope: "staff" });
@@ -336,6 +359,18 @@ export function AnnouncementDialog({
                 dir="auto"
                 rows={5}
                 onChange={(v) => (editing ? keepEdit({ body: v }) : setBody(v))}
+              />
+
+              <form.DateTime
+                type="date"
+                name="lastDay"
+                label={t("announcements.lastDay")}
+                help={t(
+                  lastDay < me.today ? "announcements.leftHome" : "announcements.leavesHome",
+                  { date: longDate(lastDay) },
+                )}
+                inputProps={{ min: me.today }}
+                onChange={(v) => editing && keepEdit({ lastDay: v })}
               />
 
               {mayUrgent && (

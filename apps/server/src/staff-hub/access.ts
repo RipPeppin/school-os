@@ -84,11 +84,13 @@ const defaultPolicy: HubPolicy = {
   allowForward: false,
   anonymousMinimum: SURVEY_MIN_GROUP,
   holidays: [],
+  resolve: "managers",
 };
 
-export async function policyOf(db: SchoolDb) {
+export async function policyOf(db: SchoolDb): Promise<HubPolicy> {
   const [saved] = await db.select().from(t.hubPolicy);
-  return saved?.policy ?? defaultPolicy;
+  // A policy saved before a setting existed takes that setting's default.
+  return { ...defaultPolicy, ...saved?.policy };
 }
 
 export type HubRequest = Pick<SignedIn, "db" | "viewer" | "schoolId" | "today" | "rosterStamp">;
@@ -539,12 +541,19 @@ export function audience(d: HubDirectory, h: TopicRow) {
   const resolvedAt = h.resolvedAt ?? (end && end <= stamp() ? end : null);
   const canModerate = channel?.canManage ?? false;
   const canManage = (h.createdBy === d.viewerId || canModerate) && !channel?.archived;
+  // Only channel conversations resolve, and a lock holds them as they are.
+  const settles = channel !== null && !h.locked;
+  const canPost = channel?.canReply ?? false;
   return {
     channel,
     participants,
     resolvedAt,
     canModerate,
     canManage,
+    canResolve: settles && (canManage || (d.policy.resolve === "members" && canPost)),
+    canReopen: settles && (canManage || canPost),
+    // Whoever resolved it, or manages it: nobody else puts words under the resolver's name.
+    canDecide: settles && !!h.resolvedAt && (canManage || (h.resolvedBy === d.viewerId && canPost)),
     end,
     token: since
       ? digest([channel.audience, participants.toSorted()])

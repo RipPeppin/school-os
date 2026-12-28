@@ -22,6 +22,7 @@ import {
   useMemoSettings,
   useSetHours,
   useSetMemoSettings,
+  useSetNewsDays,
   useSetPrintSettings,
   useSetStaffAlerts,
 } from "../hooks.ts";
@@ -29,7 +30,7 @@ import { CategorySection } from "./category-settings.tsx";
 import { CheckSetting } from "./check-setting.tsx";
 import { ClosedGradesSection } from "./closed-grades-settings.tsx";
 
-/** The school's own settings (issue 672): its printouts, emergency alerts, hours, weekly memo, absence reasons, grade categories and closed quarters. */
+/** The school's own settings (issue 672): its printouts, emergency alerts, news on Home, hours, weekly memo, absence reasons, grade categories and closed quarters. */
 export function SchoolSettingsPage() {
   const { t } = useTranslation();
   const me = useMe();
@@ -45,6 +46,7 @@ export function SchoolSettingsPage() {
       <PageHeader title={t("schoolSettings.title")} description={t("schoolSettings.description")} />
       <PrintSection settings={me.school.print} />
       <AlertSection staffAlerts={me.school.staffAlerts} />
+      <NewsSection days={me.school.newsDays} />
       <HoursSection school={me.school} />
       <MemoSection />
       <ReasonChoicesSection />
@@ -125,6 +127,50 @@ function AlertSection({ staffAlerts }: { staffAlerts: boolean }) {
           )
         }
       />
+    </PageSection>
+  );
+}
+
+/** For how many days news stays on Home, unless its sender picks a last day (issue 771). */
+function NewsSection({ days }: { days: number }) {
+  const { t } = useTranslation();
+  const id = useId();
+  const save = useSetNewsDays();
+  const choices = [...new Set([3, 7, 14, 21, 30, 60, days])]
+    .sort((a, b) => a - b)
+    .map((d) => ({ value: String(d), label: t("schoolSettings.news.days", { count: d }) }));
+  return (
+    <PageSection title={t("schoolSettings.news.title")}>
+      <Field className="max-w-sm">
+        <FieldLabel htmlFor={id}>{t("schoolSettings.news.stays")}</FieldLabel>
+        <Select
+          items={choices}
+          value={String(days)}
+          disabled={save.isPending}
+          onValueChange={(v) =>
+            v &&
+            save.mutate(
+              { days: Number(v) },
+              {
+                onSuccess: () => toast.success(t("schoolSettings.saved")),
+                onError: () => toast.error(t("schoolSettings.failed")),
+              },
+            )
+          }
+        >
+          <SelectTrigger id={id} className="w-full" aria-describedby={`${id}-help`}>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {choices.map((c) => (
+              <SelectItem key={c.value} value={c.value}>
+                {c.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <FieldDescription id={`${id}-help`}>{t("schoolSettings.news.staysHelp")}</FieldDescription>
+      </Field>
     </PageSection>
   );
 }

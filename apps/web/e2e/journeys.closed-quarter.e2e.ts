@@ -61,9 +61,9 @@ test("a teacher changes a weight: the open quarter moves and the closed one stay
   };
   const row = teacher.getByRole("row").filter({ hasText: f.name });
   const keeps = teacher.getByText(/^Quarter 1 is closed and keeps the rules it had/);
-  /** A family's grades screen has only today's quarter, so the closed one comes from what it may ask. */
+  /** A family's classes have only today's quarter, so the closed one comes from what it may ask. */
   const parentSees = async (now: string, closed: number) => {
-    await open(parent, "/grades");
+    await open(parent, "/classes");
     await expect(parent.getByRole("main").getByText(now).first()).toBeVisible();
     const grades: { section: { id: string }; percent: number }[] = await (
       await parent.request.get(`/api/students/${studentId}/grades?gradingPeriodId=q1`)

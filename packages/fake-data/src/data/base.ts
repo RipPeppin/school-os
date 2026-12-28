@@ -56,6 +56,7 @@ export const school: School = {
   accentHue: 165,
   print: DEFAULT_PRINT_SETTINGS,
   staffAlerts: true,
+  newsDays: 14,
   quietHours: { kind: "off" },
   schoolHours: { from: "08:00", to: "15:30" },
   timeZone: "America/New_York",

@@ -4,6 +4,7 @@ import { cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/pr
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { PersonId } from "@school-os/contract";
+import { Client } from "pg";
 import * as z from "zod";
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { describePostgres } from "../testing.ts";
@@ -175,6 +176,93 @@ describePostgres("backup routine on PostgreSQL", { timeout: 60_000 }, () => {
     } finally {
       lost.mockRestore();
     }
+    expect(mails).toHaveLength(1);
+  });
+
+  const loseBackupLock = async () => {
+    const { BACKUP_LOCK } = await import("./context.ts");
+    const { rows } = await index.controlDb.$client.query<{ ended: boolean }>(
+      `select pg_terminate_backend(pid, 5000) as ended from pg_locks
+        where locktype = 'advisory' and classid = 0 and objid = $1 and objsubid = 1
+          and database = (select oid from pg_database where datname = current_database())`,
+      [BACKUP_LOCK],
+    );
+    expect(rows.some((row) => row.ended)).toBe(true);
+  };
+
+  it("reports a lost lock connection during a run", async () => {
+    const store = folder(join(root, "store-lost-lock"));
+    const fetch = vi.fn<Offsite["fetch"]>(store.fetch.bind(store));
+    const disconnecting: Offsite = {
+      exists: () => store.exists(),
+      fetch,
+      async save(...args) {
+        await store.save(...args);
+        await loseBackupLock();
+      },
+    };
+    await expect(go(Date.now(), disconnecting)).rejects.toMatchObject(unhealthy(/backup routine/));
+    expect(mails).toHaveLength(1);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("reports a database restart in the middle of a backup", async () => {
+    // Holding a table keeps the backup's transaction open until every connection is dropped.
+    const holder = new Client(url(a));
+    await holder.connect();
+    try {
+      await holder.query("begin; lock table person in access exclusive mode");
+      const going = go(Date.now()).catch((error: unknown) => error);
+      await vi.waitFor(
+        async () => {
+          const { rows } = await holder.query(
+            "select 1 from pg_locks where relation = 'person'::regclass and not granted",
+          );
+          expect(rows).not.toEqual([]);
+        },
+        { timeout: 20_000 },
+      );
+      await holder.query(
+        `select pg_terminate_backend(pid, 5000) from pg_stat_activity
+          where datname = any($1) and pid <> pg_backend_pid()`,
+        [[index.CONTROL_DATABASE_URL, url(a)].map((u) => new URL(u).pathname.slice(1))],
+      );
+      expect(await going).toMatchObject(unhealthy(/backup routine/));
+    } finally {
+      await holder.end();
+    }
+    expect(mails).toHaveLength(1);
+  });
+
+  it("records a lost lock even during the final health ping", async () => {
+    const store = folder(join(root, "store-lost-lock-at-ping"));
+    const now = Date.now();
+    await tested(now, "the off-server copy");
+    const previous = config.BACKUP_PING_URL;
+    config.BACKUP_PING_URL = "https://ping.example.org";
+    const fetch = vi.spyOn(globalThis, "fetch").mockImplementationOnce(async () => {
+      await loseBackupLock();
+      return new Response();
+    });
+    try {
+      await expect(go(now, store)).rejects.toMatchObject(unhealthy(/backup routine/));
+      expect(mails).toHaveLength(1);
+      expect(store.snapshots).toHaveLength(1);
+      await expect(admin.backupStatus({ dir, now: () => now })).rejects.toMatchObject(
+        unhealthy(/backup routine/),
+      );
+    } finally {
+      fetch.mockRestore();
+      config.BACKUP_PING_URL = previous;
+    }
+  });
+
+  it("does not repeat the routine or alert when state cannot be saved", async () => {
+    const store = folder(join(root, "store-unwritable-state"));
+    store.down = true;
+    await tested(Date.now(), "the off-server copy");
+    await mkdir(join(dir, "state", "backup-routine.json.partial"));
+    await expect(go(Date.now(), store)).rejects.toMatchObject({ code: expect.any(String) });
     expect(mails).toHaveLength(1);
   });
 

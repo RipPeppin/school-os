@@ -1,8 +1,8 @@
 // Teacher Home in one call (issue 766): what "Needs you" and the countdown are given.
-import type { PersonId } from "@school-os/contract";
+import { HOME_LAYOUT_LIMITS, type PersonId } from "@school-os/contract";
 import { DEMO } from "@school-os/fake-data";
 import { eq } from "drizzle-orm";
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { describePostgres } from "./testing.ts";
 import { FAKE_SCHOOL_NOW, serverAs, suiteDatabases } from "./test-databases.ts";
 
@@ -135,5 +135,53 @@ describePostgres("teacher Home", () => {
     const classes = meetings.flatMap((m) => (m.kind === "class" ? [m.section] : []));
     expect(classes.length).toBeGreaterThan(0);
     expect(classes.every((s) => s.teacherIds.includes(DEMO.teacher))).toBe(true);
+  });
+
+  describe("a person's own layout (issue 438)", () => {
+    const layout = { order: ["b.two", "a.one"], hidden: ["a.three"], added: ["b.two"] };
+    const none = { order: [], hidden: [], added: [] };
+
+    it("starts empty, saves one per home, and goes back to none", async () => {
+      const parent = as(DEMO.parent);
+      expect(await parent.home.layout({ home: "parent" })).toBeNull();
+      await parent.home.setLayout({ home: "parent", layout: none });
+      await parent.home.setLayout({ home: "parent", layout });
+      expect(await parent.home.layout({ home: "parent" })).toEqual(layout);
+      expect(await parent.home.layout({ home: "teacher" })).toBeNull();
+      await parent.home.setLayout({ home: "teacher", layout: none });
+      await parent.home.resetLayout({ home: "parent" });
+      expect(await parent.home.layout({ home: "parent" })).toBeNull();
+      expect(await parent.home.layout({ home: "teacher" })).toEqual(none);
+    });
+
+    it("reads and changes only the signed-in person's, even when a call names someone else", async () => {
+      const [mine, principal] = [as(DEMO.teacher), as(DEMO.principal)];
+      await mine.home.setLayout({ home: "teacher", layout });
+      // Not in the contract: a made-up call that tries to reach another person's.
+      const theirs = { home: "teacher" as const, personId: DEMO.teacher };
+      expect(await principal.home.layout(theirs)).toBeNull();
+      await principal.home.setLayout({ ...theirs, layout: none });
+      expect(await mine.home.layout({ home: "teacher" })).toEqual(layout);
+      await principal.home.resetLayout(theirs);
+      expect(await mine.home.layout({ home: "teacher" })).toEqual(layout);
+    });
+
+    it("refuses a layout that is too big, an ID that isn't one, and an unknown home", async () => {
+      const student = as(DEMO.student612);
+      const { ids, idLength } = HOME_LAYOUT_LIMITS;
+      const save = (order: string[]) =>
+        student.home.setLayout({ home: "student", layout: { ...none, order } });
+      const refused = { code: "BAD_REQUEST" };
+      await save(Array.from({ length: ids }, (_, i) => `w${i}`.padEnd(idLength, "x")));
+      const kept = await student.home.layout({ home: "student" });
+      expect(kept?.order).toHaveLength(ids);
+      await expect(save(Array.from({ length: ids + 1 }, () => "a"))).rejects.toMatchObject(refused);
+      await expect(save(["a".repeat(idLength + 1)])).rejects.toMatchObject(refused);
+      for (const bad of ["", "a b", "a\0"])
+        await expect(save([bad])).rejects.toMatchObject(refused);
+      // @ts-expect-error -- not a home a person can change, so the server must refuse it
+      await expect(student.home.layout({ home: "k5" })).rejects.toMatchObject(refused);
+      expect(await student.home.layout({ home: "student" })).toEqual(kept);
+    });
   });
 });

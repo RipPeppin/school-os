@@ -1,11 +1,13 @@
 import {
   errorKind,
+  hasRole,
   mayInClass,
   type ClassColor,
   type Section,
   type SectionId,
 } from "@school-os/contract";
-import { Link } from "@tanstack/react-router";
+import { ChildSwitcher } from "@school-os/module-home";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { createElement, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Badge } from "@school-os/ui/components/badge";
@@ -35,6 +37,7 @@ const TINTS: ClassColor[] = ["blue", "teal", "green", "amber", "rose", "violet"]
 export function ClassesPage() {
   const { t } = useTranslation();
   const me = useMe();
+  const navigate = useNavigate();
   const sections = useSections();
   const weekday = new Date(`${me.today}T00:00:00`).getDay() || 7;
   const all = [...(sections.data ?? [])].sort((a, b) => a.startsAt - b.startsAt);
@@ -76,6 +79,17 @@ export function ClassesPage() {
   return (
     <div className="flex flex-col gap-8">
       <PageHeader title={t("classes.title")} description={longDate(me.today)} />
+      {/* Staff who are also parents reach their children's classes from here (issue 800). */}
+      {hasRole(me.person, "parent") && (
+        <ChildSwitcher
+          students={me.students}
+          own={t("classes.title")}
+          value="own"
+          onChange={(id) =>
+            id !== "own" && void navigate({ to: "/classes", search: { student: id } })
+          }
+        />
+      )}
       {!sections.data ? (
         sections.isError ? (
           <QueryError kind={errorKind(sections.error)} onRetry={sections.refetch} />

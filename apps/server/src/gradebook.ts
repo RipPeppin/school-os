@@ -8,17 +8,21 @@ import {
   classGlance,
   type ClassRules,
   ClosedGrades,
+  counts,
   daysLate,
   dueAtFor,
   familyResult,
   gradeChange,
   gradeMove,
   gradeTrend,
+  gradeWorkings,
   type GradeInput,
   type GradingRules,
   type GradingSettings,
   handInStatus,
   handsInOnline,
+  quizFor,
+  type SubmissionMode,
   holds,
   isScheduled,
   keptScore,
@@ -1279,6 +1283,56 @@ async function readableSection(context: SignedIn, sectionId: SectionId) {
 
 // ---- Procedures
 
+/**
+ * Which of this work the student can still hand in here, late or not. For the rest, such as paper work, a
+ * class they left or a quiz with no attempts left, they ask the teacher.
+ */
+export async function comesInHere(
+  db: SchoolDb,
+  student: { id: PersonId; gradeLevel: number | null },
+  today: string,
+  work: { id: string; sectionId: SectionId; submission: SubmissionMode }[],
+): Promise<Set<string>> {
+  if (!work.length || !handsInOnline(student)) return new Set();
+  const classes = await sectionIdsOf(db, student.id, "student", today);
+  const here = work.filter((w) => classes.includes(w.sectionId));
+  const quizIds = here.filter((w) => w.submission === "quiz").map((w) => w.id);
+  const [quizzes, taken] = quizIds.length
+    ? await Promise.all([
+        db.select().from(t.quiz).where(inArray(t.quiz.lineItemId, quizIds)),
+        db
+          .select({ id: t.quizAttempt.lineItemId })
+          .from(t.quizAttempt)
+          .where(
+            and(
+              inArray(t.quizAttempt.lineItemId, quizIds),
+              eq(t.quizAttempt.studentId, student.id),
+              isNotNull(t.quizAttempt.submittedAt),
+            ),
+          ),
+      ])
+    : [[], []];
+  const openQuizzes = new Set(
+    quizzes
+      .filter(
+        (q) =>
+          taken.filter((a) => a.id === q.lineItemId).length <
+          quizFor({ ...q, assignmentId: q.lineItemId }, student.id).attempts,
+      )
+      .map((q) => q.lineItemId),
+  );
+  return new Set(
+    here
+      .filter(
+        ({ id, submission }) =>
+          submission === "online" ||
+          submission === "discussion" ||
+          (submission === "quiz" && openQuizzes.has(id)),
+      )
+      .map((w) => w.id),
+  );
+}
+
 /** A student's grade in each class (gradebook.studentGrades, home.student). */
 export async function studentGradesFor(
   context: SignedIn,
@@ -1337,10 +1391,9 @@ export const gradebook = {
     const view = await can.studentWork(context, studentId);
     // A class the student isn't in and a class that doesn't exist answer the same.
     if (!view.sectionIds.includes(sectionId)) throw new ORPCError("NOT_FOUND");
-    const [section, { scale, ...period }, classesNow] = await Promise.all([
+    const [section, { scale, ...period }] = await Promise.all([
       sectionOf(db, sectionId),
       scaleAndPeriod(db),
-      sectionIdsOf(db, studentId, "student", context.today),
     ]);
     const [book, finals, people] = await Promise.all([
       bookOf(db, [sectionId], period, studentId, view.seesHeld ? undefined : context.today),
@@ -1351,7 +1404,14 @@ export const gradebook = {
     const isPosted = (r: Result) => view.seesHeld || book.posted.has(r.lineItemId);
     const shown = results.filter(isPosted);
     const final = finals(sectionId, studentId);
-    const percent = final ?? weightedPercent(categories, lineItems, shown, rules, dueDates);
+    const workings = gradeWorkings(categories, lineItems, shown, rules, dueDates);
+    const percent = final ?? workings.percent;
+    // The work staff count and the family can't see yet: not posted, or shown from a later day.
+    const hidden = new Set(
+      lineItems
+        .filter((li) => !book.posted.has(li.id) || isScheduled(li, context.today))
+        .map((li) => li.id),
+    );
     const resultOfItem = new Map(results.map((r) => [r.lineItemId, r]));
     const work = lineItems.flatMap((li) => {
       const result = resultOfItem.get(li.id);
@@ -1359,19 +1419,21 @@ export const gradebook = {
       return result ? [{ lineItem, result }] : [];
     });
     const missingIds = work.filter((w) => w.result.status === "missing").map((w) => w.lineItem.id);
-    // How the student can still hand each one in.
-    const modes = new Map(
+    const open = await comesInHere(
+      db,
+      mustExist(people.get(studentId)),
+      context.today,
       missingIds.length
-        ? (
-            await db
-              .select({ id: t.lineItem.id, submission: t.lineItem.submission })
-              .from(t.lineItem)
-              .where(inArray(t.lineItem.id, missingIds))
-          ).map((r) => [r.id, r.submission])
+        ? await db
+            .select({
+              id: t.lineItem.id,
+              sectionId: t.lineItem.sectionId,
+              submission: t.lineItem.submission,
+            })
+            .from(t.lineItem)
+            .where(inArray(t.lineItem.id, missingIds))
         : [],
     );
-    // A student who left the class can't hand work in any more.
-    const inApp = classesNow.includes(sectionId) && handsInOnline(mustExist(people.get(studentId)));
     const commented = shown.filter((r) => r.comment).map((r) => r.lineItemId);
     const authors = new Map(
       commented.length
@@ -1395,6 +1457,10 @@ export const gradebook = {
         student: {
           name: `${who.givenName} ${who.familyName}`,
           ...(who.leftOn && who.leftOn <= context.today && { lastDay: lastDayOf(who.leftOn) }),
+          heldScores:
+            final === undefined
+              ? shown.filter((r) => hidden.has(r.lineItemId) && counts(r)).length
+              : 0,
         },
       }),
       teacherNames: section.teacherIds.flatMap((id) => {
@@ -1404,16 +1470,17 @@ export const gradebook = {
       percent,
       letter: letterFor(percent, scale),
       change: gradeMove(forSection(book, sectionId), shown, final, context.today),
+      // A family isn't told that the teacher's grade replaced the calculated one (issue 203).
+      workings: view.seesHeld || percent === workings.percent ? workings : null,
       missing: work
         .filter((w) => w.result.status === "missing")
         .map(({ lineItem, result }) => {
-          const mode = modes.get(lineItem.id);
           return {
             lineItem,
             turnIn:
               workStatus(result) !== "missing"
                 ? ("handedIn" as const)
-                : inApp && (mode === "online" || mode === "quiz" || mode === "discussion")
+                : open.has(lineItem.id)
                   ? ("online" as const)
                   : ("teacher" as const),
             comment: commentOf(result),

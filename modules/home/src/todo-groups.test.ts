@@ -32,6 +32,7 @@ const item = (id: string, due: string, state: TodoItem["state"]): TodoItem => ({
   },
   section,
   result: null,
+  submission: "online",
   state,
 });
 const ids = (groups: { key: string; items: TodoItem[] }[]) =>

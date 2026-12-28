@@ -106,8 +106,8 @@ flow("parent-week", "guardian-demo-1", async (page, act) => {
 });
 
 flow("student-todo", "student-demo-7", async (page, act) => {
-  const next = page.getByRole("region", { name: "To do" }).getByRole("link").first();
-  const title = (await next.textContent())?.split(/Quiz|Homework|Classwork|Test/)[0]?.trim() ?? "";
+  const next = page.getByRole("region", { name: "Needs you" }).getByRole("link").first();
+  const title = (await next.textContent())?.split(/Missing|Due today/)[0]?.trim() ?? "";
   await act.click(next);
   await expect(page).toHaveURL(/\/work\//);
   await expect(page.getByRole("heading", { name: title }).first()).toBeVisible();

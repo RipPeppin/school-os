@@ -1,0 +1,12 @@
+{
+  "date": "2026-12-27",
+  "kind": "improved",
+  "en": {
+    "title": "Resolve a staff conversation in one click",
+    "detail": "Whoever started a Staff Hub channel conversation, or a channel manager, resolves it for everyone in the channel with one press, can undo it, and can add what was decided. It then leaves Needs you. Anyone who can post in the channel can reopen it and reply. The school can let anyone who can post resolve too."
+  },
+  "ar": {
+    "title": "تحديد محادثة الموظفين كمحلولة بضغطة واحدة",
+    "detail": "يستطيع من بدأ محادثة في قناة بملتقى الموظفين، أو مسؤول القناة، تحديدها كمحلولة للجميع في القناة بضغطة واحدة، مع إمكانية التراجع وإضافة القرار. وتختفي عندها من «بانتظارك». ويمكن لكل من يستطيع النشر في القناة إعادة فتحها والرد. وللمدرسة أن تسمح لكل من يستطيع النشر بتحديدها كمحلولة أيضًا."
+  }
+}

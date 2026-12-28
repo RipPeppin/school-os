@@ -67,9 +67,12 @@ import {
   type ClosedGrades,
   DEFAULT_CLOSED_GRADES,
   DEFAULT_GRADE_CATEGORIES,
+  DEFAULT_NEWS_DAYS,
   DEFAULT_PRINT_SETTINGS,
   type PrintSettings,
+  type HomeKind,
   type QuietHours,
+  type SavedHomeLayout,
   type SchoolHours,
   type StandardCategories,
   type StandardSet,
@@ -155,6 +158,8 @@ export const school = pgTable("school", {
     .default({ ...DEFAULT_PRINT_SETTINGS }),
   /** Do staff see emergency alerts in the app (issue 734)? Read when one is sent; the owner's default: yes. */
   staffAlerts: boolean("staff_alerts").notNull().default(true),
+  /** For how many days news stays on Home (issue 771); the school changes it. */
+  newsDays: integer("news_days").notNull().default(DEFAULT_NEWS_DAYS),
   /** The quiet hours of everyone who hasn't chosen their own (issue 759); off until the school sets them. */
   quietHours: jsonb("quiet_hours").$type<QuietHours>().notNull().default({ kind: "off" }),
   /** When the school is open, said to families who write to staff (issue 759). Null: not said. */
@@ -714,6 +719,23 @@ export const authVerification = pgTable(
     ...createdUpdated,
   },
   (t) => [index().on(t.identifier)],
+);
+
+/** A person's own changes to one home screen (issue 438). No row: the default. Only they read or write it. */
+export const homeLayout = pgTable(
+  "home_layout",
+  {
+    personId: text("person_id")
+      .$type<PersonId>()
+      .notNull()
+      .references(() => person.id, { onDelete: "cascade" }),
+    home: text().$type<HomeKind>().notNull(),
+    layout: jsonb().$type<SavedHomeLayout>().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "string" })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.personId, t.home] })],
 );
 
 /** Development only: the people the View as switch offers, in order. Only the seed writes it. */
@@ -1575,6 +1597,8 @@ export const announcement = pgTable(
     urgent: boolean().notNull(),
     /** Set only on an emergency alert's notice, when it is sent: who it was for (issue 734). */
     alertTo: text("alert_to").$type<AlertTo>(),
+    /** The last day on Home the sender picked (issue 771). Null: the school's `newsDays`. */
+    lastDay: text("last_day"),
   },
   (t) => [index().on(t.publishedAt)],
 );

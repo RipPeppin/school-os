@@ -2,13 +2,15 @@
 title: "How do I see my child's grades?"
 ---
 
-1. Open **Grades** in the menu. On a phone, tap **Classes** at the bottom of the screen.
+1. Open **Classes** in the menu. On a phone, it is at the bottom of the screen.
 2. If you have more than one child, choose the child at the top.
-3. Look at each class. It shows the grade so far this quarter and any missing work.
-4. Tap a class to see its recent grades and how the grade changed. It also shows what to do to raise the grade.
-5. Tap **Open class page** to see one class on its own: the grade, what is still to turn in, and every score with the teacher's comments.
+3. Look under **Missing work** first. The class with the lowest grade is at the top. Classes with nothing missing are under **Everything turned in**.
+4. Tap a class to open its page. It shows the grade, what is still to turn in, what is due next, how the grade changed, and every score with the teacher's comments.
+5. On that page, tap **How the grade is worked out** to see what counts, how much, and your child's average in each part. It also says if a score was left out, late, missing, excused or extra credit.
 
-**No grades yet** means the teacher has not graded anything yet. It is not a zero.
+**Not graded yet** means the teacher has not graded anything yet. It is not a zero.
+
+If you also work at the school, **Classes** opens your own classes. Choose your child at the top.
 
 Missing work counts as zero until your child turns it in.
 

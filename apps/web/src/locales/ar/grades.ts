@@ -1,8 +1,5 @@
 export const grades = {
-  titleSelf: "كيف أدائي",
-  titleChild: "كيف أداء {{name}}",
-  classes: "الفصول",
-  noneYet: "لا درجات بعد",
+  noneYet: "لم تُرصد درجة بعد",
   missing_zero: "لا نواقص",
   missing_one: "واحد ناقص",
   missing_two: "اثنان ناقصان",
@@ -10,11 +7,4 @@ export const grades = {
   missing_many: "{{count}} ناقصًا",
   missing_other: "{{count}} ناقص",
   late: "متأخر",
-  up: "ارتفع منذ أسبوعين بمقدار",
-  down: "انخفض منذ أسبوعين بمقدار",
-  trendLabel: "الدرجة في {{course}} خلال الربع",
-  trendSoon: "يظهر الرسم البياني بعد بضع درجات.",
-  toRaise: "لرفع هذه الدرجة",
-  toRaiseDetail: "الواجبات الناقصة أولًا، ثم المطلوب بعدها.",
-  recent: "أحدث الدرجات",
 };

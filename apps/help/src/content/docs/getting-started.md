@@ -11,6 +11,8 @@ Your home page shows what needs you today. Start at the top.
 
 You see only what your role needs. A parent sees their own children. A teacher sees their own classes.
 
+From grade 6, a student sees **Needs you** first: work due today, then missing work. Tap a row to open the work. It leaves the list when you turn it in. **Coming up** shows the next week by day.
+
 ## If a student leaves the school
 
 From the day a student leaves, the student gets no more notices. Their parent gets no more school, grade or class news about that child. A parent with another child at the school keeps getting that child's news.

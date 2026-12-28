@@ -42,7 +42,8 @@ test("Staff Hub context menus offer quick reactions and permitted conversation a
     body,
     ["staff-math"],
   );
-  const item = (page: Page, name: string) => page.getByRole("menuitem", { name, exact: true });
+  const item = (page: Page, name: string | RegExp) =>
+    page.getByRole("menuitem", { name, exact: true });
   await open(teacher, "/staff-hub");
   const card = needs(teacher).getByRole("listitem").filter({ hasText: title });
   const cardLink = card.getByRole("button").first();
@@ -128,7 +129,7 @@ test("Staff Hub context menus offer quick reactions and permitted conversation a
     .getByRole("button", { name: new RegExp(title) })
     .first();
   await readerRow.press("ContextMenu");
-  await expect(item(teacher, "Resolve")).toHaveCount(0);
+  await expect(item(teacher, /^Resolve for everyone in /)).toHaveCount(0);
   await expect(item(teacher, "Rename")).toHaveCount(0);
   await item(teacher, "Mute").click();
   await readerRow.press("Shift+F10");
@@ -153,8 +154,7 @@ test("Staff Hub context menus offer quick reactions and permitted conversation a
   await principal.getByRole("dialog").getByRole("textbox").fill(renamed);
   await principal.getByRole("dialog").getByRole("button", { name: "Save", exact: true }).click();
   await rowMenu(renamed).click();
-  await item(principal, "Resolve").click();
-  await principal.getByRole("dialog").getByRole("button", { name: "Resolve", exact: true }).click();
+  await item(principal, "Resolve for everyone in All staff").click();
   const resolved = principal.getByRole("list", { name: "Resolved", exact: true });
   const resolvedMenu = resolved
     .getByRole("listitem")
@@ -164,7 +164,7 @@ test("Staff Hub context menus offer quick reactions and permitted conversation a
   await item(principal, "Reopen").click();
   await expect(resolvedMenu).toHaveCount(0);
   await rowMenu(renamed).click();
-  await expect(item(principal, "Resolve")).toBeVisible();
+  await expect(item(principal, "Resolve for everyone in All staff")).toBeVisible();
 });
 
 test("quick reactions fit beside long and short messages, and take no room on a phone (issue 752)", async ({
@@ -334,9 +334,8 @@ for (const phone of [false, true])
     await modal.getByRole("textbox", { name: "Message" }).fill(posted);
     await modal.getByRole("button", { name: "Send", exact: true }).click();
     await expect(teacher.getByRole("article").filter({ hasText: posted })).toBeVisible();
-    await button(teacher, "Resolve").click();
-    await modal.getByRole("button", { name: "Resolve", exact: true }).click();
-    await expect(button(teacher, "Reopen")).toBeVisible();
+    await button(teacher, "Resolve for everyone in Math").click();
+    await expect(button(teacher, "Reopen and reply")).toBeVisible();
     await open(teacher, "/staff-hub?view=all");
     const chip = (name: string) => button(teacher, name).click();
     const list = teacher.getByRole("list", { name: "Conversations" });
@@ -1545,4 +1544,212 @@ test("on a shared device, an unsent reply ends when they are taken out of the ch
       await expect(reply).toHaveValue("");
     });
   }
+});
+
+for (const phone of [false, true])
+  test(`a teacher resolves a conversation in one click, and a colleague with a late answer reopens it, ${phone ? "on phones" : "on computers"} (issue 753)`, async ({
+    as,
+  }) => {
+    const name = `Journey 753 ${phone ? "phone" : "computer"}`;
+    const ask = `${name}: who has the gate key?`;
+    const late = `${name}: it was in my coat.`;
+    const decision = `${name}: the key stays in the office.`;
+    const principal = await as("staff-principal", { phone });
+    await open(principal, "/staff-hub");
+    const settings = {
+      purpose: "",
+      history: "all",
+      since: null,
+      start: "members",
+      reply: "members",
+      archived: false,
+      idleDays: 0,
+    };
+    const { id: channelId } = z.object({ id: z.string() }).parse(
+      await call(principal, "channel", {
+        kind: "create",
+        name,
+        mode: "managed",
+        members: ["staff-principal", "staff-math", "staff-science"],
+        settings,
+      }),
+    );
+    const audience = async () =>
+      z
+        .object({ channels: z.array(z.object({ id: z.string(), audience: z.string() })) })
+        .parse(await call(principal, "directory", {}))
+        .channels.find((channel) => channel.id === channelId)?.audience;
+    const starter = await as("staff-math", { phone });
+    await open(starter, "/staff-hub");
+    const { topicId } = Receipt.parse(
+      await call(starter, "send", {
+        clientId: crypto.randomUUID(),
+        senderId: "staff-math",
+        target: { kind: "channel", channelId, title: "", audience: await audience() },
+        body: ask,
+        files: [],
+        quote: null,
+        mentions: ["staff-science"],
+        everyone: false,
+        poll: null,
+        silent: false,
+        scheduledAt: null,
+      }),
+    );
+    const topic = `/staff-hub?topic=${topicId}`;
+    const resolve = `Resolve for everyone in ${name}`;
+    const reply = (page: Page) => page.getByRole("textbox", { name: /^Reply/ });
+
+    // It waits for the colleague, who can answer but not resolve.
+    const colleague = await as("staff-science", { phone });
+    const waiting = needs(colleague).getByRole("listitem").filter({ hasText: ask });
+    await open(colleague, "/staff-hub");
+    await expect(waiting).toHaveCount(1);
+    await open(colleague, topic);
+    await expect(reply(colleague)).toBeVisible();
+    await expect(button(colleague, resolve)).toHaveCount(0);
+
+    // One press resolves for everyone, says so, and Undo takes it back.
+    await open(starter, topic);
+    await button(starter, resolve).press("Enter");
+    await expect(starter.getByText(`Resolved for everyone in ${name}.`)).toBeVisible();
+    await expect(button(starter, "Undo")).toBeFocused();
+    await expect(reply(colleague)).toHaveCount(0);
+    await button(starter, "Undo").press("Enter");
+    await expect(button(starter, resolve)).toBeFocused();
+    await expect(reply(starter)).toBeVisible();
+    await expect(reply(colleague)).toBeVisible();
+    await open(colleague, "/staff-hub");
+    await expect(waiting).toHaveCount(1);
+    await button(starter, resolve).click();
+    await expect(waiting).toHaveCount(0);
+
+    // What was decided comes after, with the messages behind it as an extra step.
+    await button(starter, "What was decided?").click();
+    const note = starter.getByRole("dialog", { name: "What was decided?" });
+    await note.getByRole("textbox", { name: "What was decided?" }).fill(decision);
+    await note.getByText(/^Choose the messages behind it/).click();
+    await note.getByRole("checkbox", { name: new RegExp(ask.replace("?", "\\?")) }).check();
+    await note.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(note).toHaveCount(0);
+    await expect(starter.getByText(decision, { exact: true })).toBeVisible();
+    await expect(starter.getByText("Supporting messages (1)", { exact: true })).toBeVisible();
+    await expect(button(starter, "Edit what was decided")).toBeVisible();
+
+    // It stays in the channel and in search, marked as resolved.
+    await open(colleague, `/staff-hub?channel=${channelId}`);
+    const kept = colleague.getByRole("list", { name: "Resolved", exact: true });
+    await expect(kept.getByRole("button", { name: new RegExp(decision) })).toContainText(
+      "Resolved ·",
+    );
+    await expect(kept.locator("svg.lucide-check-check")).toHaveCount(1);
+    await colleague.getByRole("searchbox", { name: "Search messages" }).fill(decision);
+    await expect(
+      colleague
+        .getByRole("list", { name: "Activity" })
+        .getByRole("listitem")
+        .filter({ hasText: ask }),
+    ).toContainText("Resolved ·");
+
+    // The late answer: reopen, and write at once.
+    await open(colleague, topic);
+    await expect(colleague.getByText(decision, { exact: true })).toBeVisible();
+    await expect(button(colleague, "Edit what was decided")).toHaveCount(0);
+    await button(colleague, "Reopen and reply").click();
+    await expect(reply(colleague)).toBeFocused();
+    await answer(colleague, late);
+    await expect(starter.getByRole("article").filter({ hasText: late })).toBeVisible();
+    await expect(button(starter, resolve)).toBeVisible();
+
+    // The school lets anyone who can post resolve; the next page the colleague opens has the button.
+    const choose = async (who: string) => {
+      await button(principal, "More options").click();
+      await principal.getByRole("menuitem", { name: "School settings" }).click();
+      const dialog = principal.getByRole("dialog", { name: "School settings" });
+      await dialog.getByRole("combobox", { name: "Who can resolve a conversation" }).click();
+      await principal.getByRole("option", { name: who }).click();
+      await dialog.getByRole("button", { name: "Save", exact: true }).click();
+      await expect(dialog).toHaveCount(0);
+    };
+    await choose("Anyone who can post in the channel");
+    await open(colleague, topic);
+    await button(colleague, resolve).click();
+    await expect(button(colleague, "Undo")).toBeFocused();
+    await choose("Whoever started it and channel managers");
+
+    // Someone who can only read the channel gets no way to reopen it.
+    await call(principal, "channel", {
+      kind: "configure",
+      channelId,
+      settings: { ...settings, reply: "publishers" },
+      audience: await audience(),
+      discloseHistory: false,
+    });
+    await open(colleague, topic);
+    await expect(
+      colleague.getByText("You can read this conversation but can’t reply."),
+    ).toBeVisible();
+    await expect(button(colleague, "Reopen and reply")).toHaveCount(0);
+    await expect(button(colleague, "Reopen")).toHaveCount(0);
+  });
+
+test("a press on Resolve, Undo or Reopen that isn't saved, or that a colleague answers first, can be pressed again (issue 753)", async ({
+  as,
+}) => {
+  const page = await as("staff-principal", { refused: 500 });
+  await open(page, "/staff-hub?channel=demo-math");
+  const { channels } = z
+    .object({ channels: z.array(z.object({ id: z.string(), audience: z.string() })) })
+    .parse(await call(page, "directory", {}));
+  const ask = "Journey 753: which set of rulers do we keep?";
+  const { topicId } = await send(
+    page,
+    "staff-principal",
+    {
+      kind: "channel",
+      channelId: "demo-math",
+      title: "",
+      audience: channels.find((c) => c.id === "demo-math")?.audience,
+    },
+    ask,
+  );
+  const organise = "**/rpc/staffHub/organise";
+  const fails = () => page.route(organise, (route) => route.fulfill({ status: 500 }));
+  const resolve = button(page, "Resolve for everyone in Math");
+  const undo = button(page, "Undo");
+  const reopen = button(page, "Reopen and reply");
+  await open(page, `/staff-hub?topic=${topicId}`);
+  for (const [pressed, then] of [
+    [resolve, undo],
+    [undo, resolve],
+    [resolve, undo],
+    [reopen, page.getByRole("textbox", { name: /^Reply/ })],
+  ] as const) {
+    await fails();
+    await pressed.press("Enter");
+    await expect(page.getByRole("alert").filter({ hasText: /\S/ }).first()).toBeVisible();
+    await expect(pressed).toBeEnabled();
+    await expect(pressed).toBeFocused();
+    await page.unroute(organise);
+    await pressed.press("Enter");
+    await expect(then).toBeFocused();
+  }
+
+  // A colleague reopens before the page has shown it as resolved.
+  let show = () => {};
+  const held = new Promise<void>((done) => {
+    show = done;
+  });
+  await page.route("**/rpc/staffHub/history", async (route) => {
+    await held;
+    await route.continue();
+  });
+  const saved = page.waitForResponse(organise);
+  await resolve.click();
+  await saved;
+  await call(page, "organise", { topicId, action: { kind: "reopen" } });
+  show();
+  await expect(resolve).toBeEnabled();
+  await resolve.click();
+  await expect(undo).toBeFocused();
 });

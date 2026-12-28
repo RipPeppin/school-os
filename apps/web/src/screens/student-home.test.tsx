@@ -4,7 +4,7 @@ import { expect, it } from "vitest";
 import { DEMO, describeServer, fakeSchool, findText, renderApp } from "../testing/app.tsx";
 
 describeServer("student Home", () => {
-  // Issue 964: "Coming up" shows four events, and the call-off must not depend on being one of them.
+  // Issue 964: however busy the day is, the call-off is said first.
   it("says a meeting is off today however many earlier events the day has", async () => {
     const school = fakeSchool(DEMO.principal);
     const { client } = school;
@@ -29,5 +29,15 @@ describeServer("student Home", () => {
     school.viewAs(DEMO.studentHigh);
     await renderApp("/", school);
     expect(await findText("Archery is off today")).toBeTruthy();
+  });
+
+  // Issue 770: an empty list and a failed one must not look the same.
+  it("says nothing waits only once it knows", async () => {
+    const school = fakeSchool(DEMO.studentHigh);
+    school.network.broken = "home/student";
+    await renderApp("/", school);
+    expect(await findText("The school system had a problem. Try again in a moment.")).toBeTruthy();
+    expect(document.body.textContent).not.toContain("Nothing is waiting for you.");
+    expect(document.body.textContent).not.toContain("Nothing in the next week.");
   });
 });

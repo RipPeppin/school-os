@@ -9,6 +9,7 @@ import { firstName, relativeDay } from "@school-os/ui/lib/format";
 import { ListSkeleton } from "@school-os/ui/components/list-skeleton";
 import { QueryError } from "@school-os/ui/components/query-error";
 import { useAnnouncements, useEvents, useMe, useTodo } from "../hooks.ts";
+import { AllNewsLink } from "../widgets/announcement-list.tsx";
 import { Attention } from "../widgets/attention.tsx";
 import { calledOffToday } from "../widgets/called-off.ts";
 import { LeftNote } from "../widgets/left-note.tsx";
@@ -92,6 +93,7 @@ export function K5Home() {
           </div>
         </PageSection>
       )}
+      <AllNewsLink />
     </Page>
   );
 }

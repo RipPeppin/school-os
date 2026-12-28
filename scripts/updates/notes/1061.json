@@ -1,0 +1,12 @@
+{
+  "date": "2026-12-28",
+  "kind": "improved",
+  "en": {
+    "title": "Old news leaves Home",
+    "detail": "News leaves Home 14 days after it was posted, or after a last day the sender picks. The school can change the number of days. “See all news” on Home opens everything you were sent."
+  },
+  "ar": {
+    "title": "الأخبار القديمة تختفي من الرئيسية",
+    "detail": "تختفي الأخبار من الرئيسية بعد 14 يومًا من نشرها، أو بعد آخر يوم يختاره المرسل. ويمكن للمدرسة تغيير عدد الأيام. ويفتح «عرض كل الأخبار» في الرئيسية كل ما أُرسل إليك."
+  }
+}

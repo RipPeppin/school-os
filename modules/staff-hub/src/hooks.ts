@@ -569,7 +569,7 @@ export function useInbox(input: HubFilter, enabled = true) {
 export function useFront() {
   return useQuery({ ...useApi().staffHub.front.queryOptions(), gcTime: 0 });
 }
-/** Load current permissions and resolution sources only when a conversation card needs them. */
+/** Load current permissions only when opening a menu on a conversation card. */
 export function useTopicMenu(topicId: string, enabled: boolean) {
   const api = useApi().staffHub.history;
   const options = api.queryOptions({ input: { topicId } });
@@ -1098,8 +1098,16 @@ const changedBySend = [
 ] as const;
 export function useOrganise() {
   // A topic promoted to a channel changes the directory.
-  const { api, onSuccess } = useWrite(liveReads);
-  return useMutation(api.organise.mutationOptions({ onSuccess }));
+  const { api, client } = useWrite();
+  return useMutation(
+    api.organise.mutationOptions({
+      onSuccess: (_, { action }) => {
+        const shown = refresh(client, liveReads);
+        // Pending until the page shows it: the button for one is where the button for the other was.
+        return action.kind === "resolve" || action.kind === "reopen" ? shown : undefined;
+      },
+    }),
+  );
 }
 const instantActs = new Set<HubAction["kind"]>(["react", "save", "pin", "vote"]);
 const messageViews = [

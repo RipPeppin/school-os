@@ -23,7 +23,14 @@ For a family, use [Messages](/messages/). Families and students cannot open Staf
 3. Type **@** and select a name to notify that person. Check the names beside **Notify**.
 4. Select **Send**. On a computer, **Enter** also sends and **Shift + Enter** adds a line; you can change this under **Send with Enter** under **Staff Hub settings**. The same choice applies to [Messages](/messages/). On a phone or tablet, **Enter** adds a line.
 
-If a topic is **Resolved**, select **Reopen** before you reply. Ask the topic author if you cannot reopen it.
+## When a conversation is settled
+
+1. Open a channel conversation you started and select **Resolve** at the top. It is resolved for everyone in the channel, and it leaves **Needs you** for all of them. Select **Undo** if you pressed it by mistake.
+2. To leave a note, select **What was decided?**. It shows at the top with who resolved the conversation and when. You can also choose the messages behind the decision.
+
+A resolved conversation stays under **Resolved** in its channel and in search. If you have a late answer, select **Reopen and reply**. Anyone who can post in the channel can do this, but nobody can while a moderator has locked the conversation.
+
+Channel managers can resolve any conversation in their channel. A principal can let anyone who can post in a channel resolve: open **More options**, then **School settings**, and change **Who can resolve a conversation**.
 
 ## If the connection drops
 

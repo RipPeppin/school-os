@@ -50,7 +50,7 @@ test("@staffing a family whose only child left reads their records, with no more
     await open(family, "/units");
     await expect(family.getByText(/has left the school, so units are closed/)).toBeVisible();
     await family.getByRole("link", { name: "See grades" }).click();
-    await expect(family.getByRole("heading", { level: 1, name: /is doing/ })).toBeVisible();
+    await expect(family.getByRole("heading", { level: 1, name: /'s classes$/ })).toBeVisible();
   } finally {
     host(leaver, "enable-person");
   }
@@ -124,7 +124,7 @@ test("@staffing a student who left is off the teacher's class and shows their re
     await open(student, work);
     await expect(student.getByRole("heading", { level: 1 })).toBeVisible();
     await expect(turnIn).toHaveCount(0);
-    await open(student, "/grades");
+    await open(student, "/classes");
     await expect(
       student.getByRole("alert").filter({ hasText: "You left the school" }),
     ).toBeVisible();
@@ -137,12 +137,14 @@ test("@staffing a student who left is off the teacher's class and shows their re
       ).toContainText("Safiya");
     }
 
-    await open(family, "/grades");
+    await open(family, "/classes");
     const notice = family.getByRole("alert").filter({ hasText: "left the school" });
     await expect(notice).toContainText("Safiya left the school");
     await expect(notice).toContainText("Last day was Tuesday, December 8");
     await expect(family.getByRole("link", { name: /Algebra I/ })).toBeVisible();
-    await expect(family.getByRole("heading", { name: "To raise this grade" })).toHaveCount(0);
+    await family.getByRole("link", { name: /Algebra I/ }).click();
+    await expect(family.getByRole("heading", { name: "Scores" })).toBeVisible();
+    await expect(family.getByRole("heading", { name: "Due next" })).toHaveCount(0);
   } finally {
     host(leaver, "enable-person");
   }
@@ -150,6 +152,6 @@ test("@staffing a student who left is off the teacher's class and shows their re
   await expect(inClass).not.toContainText("Leaves");
   await expect(inClass).toHaveCount(1);
   await expect(leftList).toHaveCount(0);
-  await open(family, "/grades");
+  await open(family, "/classes");
   await expect(family.getByRole("alert").filter({ hasText: "left the school" })).toHaveCount(0);
 });

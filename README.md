@@ -47,14 +47,14 @@ These are screens from the alpha. The school, the people and the grades are all 
     <td width="50%" valign="top">
       <b>Parents</b><br>
       See how each child is doing, and what would raise a grade.<br><br>
-      <a href="docs/images/screenshots/parent-grades.webp"><img src="docs/images/screenshots/parent-grades.webp" width="1440" height="900" alt="A parent's grades page with a button for each of three children, a grade for every class, a chart of one grade over time, and the work due next."></a>
+      <a href="docs/images/screenshots/parent-grades.webp"><img src="docs/images/screenshots/parent-grades.webp" width="1440" height="900" alt="A parent's Classes page with a button for each of three children, and one child's classes: the ones with missing work first, then the rest, each with its grade."></a>
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
       <b>Students</b><br>
       See what is missing, what is due next and recent grades.<br><br>
-      <a href="docs/images/screenshots/student-home.webp"><img src="docs/images/screenshots/student-home.webp" width="1440" height="900" alt="A grade 7 student's home screen: a to-do list with missing work first, then work by due date, beside recent grades and announcements."></a>
+      <a href="docs/images/screenshots/student-home.webp"><img src="docs/images/screenshots/student-home.webp" width="1440" height="900" alt="A grade 7 student's home screen: &quot;Needs you&quot; with missing work first, then the next week's work and events by day."></a>
     </td>
     <td width="50%" valign="top">
       <b>Administrators</b><br>

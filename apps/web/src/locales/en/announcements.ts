@@ -1,5 +1,16 @@
 export const announcements = {
   none: "No announcements.",
+  noneOnHome: "No current announcements.",
+  seeAll: "See all news",
+  all: "All news",
+  allHelp: "Everything you were sent, newest first, including news that has left Home.",
+  older: "Show older news",
+  olderFailed: "Couldn't load older news. Try again.",
+  lastDay: "Last day on Home (optional)",
+  leavesHome:
+    "Leaves Home after {{date}}, or sooner once 3 newer ones are there. It stays under All news.",
+  leftHome:
+    "It left Home after {{date}}. With a later day it can show there again, if it is one of the 3 newest.",
   urgent: "Urgent",
   new: "New announcement",
   edit: "Edit announcement",
@@ -21,12 +32,13 @@ export const announcements = {
   pickAudience: "Choose who will receive this",
   title: "Title",
   message: "Message",
-  urgentHint: "Shown at the top in red. For texts to every family, use Emergency alert.",
+  urgentHint:
+    "Shown in red on the day you post it. For texts to every family, use Emergency alert.",
   reach_one: "{{count}} family will see this in the app.",
   reach_other: "{{count}} families will see this in the app.",
   reachStaff_one: "{{count}} staff member will see this in the app.",
   reachStaff_other: "{{count}} staff members will see this in the app.",
-  editNote: "Readers see the new text, marked as edited.",
+  editNote: "If you change the text, readers see it marked as edited.",
   post: "Post",
   posting: "Posting…",
   save: "Save",
@@ -47,5 +59,9 @@ export const announcements = {
   reminded: "Reminder sent",
   notReminded: "Reminder not sent. Try again.",
   readersError: "Couldn't load who has read it.",
-  errors: { title: "Write a title.", message: "Write a message." },
+  errors: {
+    title: "Write a title.",
+    message: "Write a message.",
+    lastDay: "Pick today or a later day.",
+  },
 };

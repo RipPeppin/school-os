@@ -43,8 +43,8 @@ export const home = {
     seeGrades: "عرض الدرجات",
   },
   student: {
-    summary: "{{overdue}} متأخر · {{dueToday}} مطلوب اليوم",
-    todo: "المهام",
+    quietWeek: "لا شيء في الأسبوع القادم.",
+    calendar: "عرض التقويم كاملًا",
     recentGrades: "أحدث الدرجات",
   },
   k5: {

@@ -27,7 +27,7 @@ import {
   type TopicRow,
 } from "./access.ts";
 import { announceTyping, changed, changedChannel } from "./live.ts";
-import { answered, follows } from "./read.ts";
+import { answered, follows, receiptLinks } from "./read.ts";
 import { directMembers, readThrough } from "./send.ts";
 
 const { hubChannel: ch, hubTopic: h, hubMessage: m, hubState: s } = t;
@@ -163,11 +163,45 @@ export async function typingNow(c: SignedIn, id: string, active: boolean) {
   return ok;
 }
 
+/** The topic lock serializes edits and splits. A forward's original has a separate audience and
+ * revision, so it cannot stand as a receipt for this topic. */
+async function checkReceipts(db: SchoolDb, topicId: string, receipts: TopicRow["receipts"]) {
+  if (!receipts.length) return;
+  const rows = await db
+    .select({ id: m.id, editedAt: m.editedAt })
+    .from(m)
+    .where(
+      and(
+        eq(m.topicId, topicId),
+        inArray(
+          m.id,
+          receipts.map((r) => r.messageId),
+        ),
+        eq(m.deleted, false),
+        isNull(m.forwardedFrom),
+      ),
+    );
+  if (
+    rows.length !== receipts.length ||
+    receipts.some((r) => !rows.some((row) => row.id === r.messageId && row.editedAt === r.editedAt))
+  )
+    conflict();
+}
+
 export async function organise(c: SignedIn, d: HubDirectory, id: string, a: HubOrganise) {
   const { db } = c;
   const topic = await topicFor(db, d, id, true);
   const rights = audience(d, topic);
-  if (!rights.canManage || (topic.locked && a.kind !== "lock")) deny();
+  // Three changes have rules of their own; everything else is for whoever manages the topic.
+  const allowed =
+    a.kind === "resolve"
+      ? rights.canResolve
+      : a.kind === "reopen"
+        ? rights.canReopen
+        : a.kind === "decide"
+          ? rights.canDecide
+          : rights.canManage;
+  if (!allowed || (topic.locked && a.kind !== "lock")) deny();
   if (!topic.channelId && a.kind !== "invite" && a.kind !== "promote") deny();
   const update = (values: Partial<TopicRow>) => db.update(h).set(values).where(eq(h.id, id));
   let result = id;
@@ -176,31 +210,7 @@ export async function organise(c: SignedIn, d: HubDirectory, id: string, a: HubO
     case "resolve": {
       if (rights.resolvedAt) conflict();
       const receipts = a.receipts ?? [];
-      // The topic lock serializes edits and splits. A forward's original has a separate audience
-      // and revision, so it cannot stand as a receipt for this topic.
-      if (receipts.length) {
-        const rows = await db
-          .select({ id: m.id, editedAt: m.editedAt })
-          .from(m)
-          .where(
-            and(
-              eq(m.topicId, id),
-              inArray(
-                m.id,
-                receipts.map((r) => r.messageId),
-              ),
-              eq(m.deleted, false),
-              isNull(m.forwardedFrom),
-            ),
-          );
-        if (
-          rows.length !== receipts.length ||
-          receipts.some(
-            (r) => !rows.some((row) => row.id === r.messageId && row.editedAt === r.editedAt),
-          )
-        )
-          conflict();
-      }
+      await checkReceipts(db, id, receipts);
       await update({
         summary: a.summary || null,
         resolvedAt: stamp(),
@@ -209,8 +219,31 @@ export async function organise(c: SignedIn, d: HubDirectory, id: string, a: HubO
       });
       break;
     }
+    case "decide": {
+      // A note written for a resolution since reopened, or over one the writer never saw, is refused.
+      // Compare the sources they could see: one that was edited or removed since is not a colleague's change.
+      const links = await receiptLinks(db, d, topic.receipts);
+      const key = (rows: TopicRow["receipts"]) => rows.map((r) => r.messageId).join();
+      if (
+        topic.resolvedAt !== a.resolvedAt ||
+        topic.summary !== a.previous.summary ||
+        key(links(id, topic.receipts)) !== key(a.previous.receipts)
+      )
+        conflict();
+      await checkReceipts(db, id, a.receipts);
+      await update({ summary: a.summary || null, receipts: a.receipts });
+      break;
+    }
     case "reopen":
       if (!rights.resolvedAt) conflict();
+      if (a.undo) {
+        if (topic.resolvedAt !== a.undo || topic.resolvedBy !== d.viewerId) conflict();
+        // A planned closing time and the time of last activity stay. A note is kept in the history below.
+        if (!topic.summary && !topic.receipts.length) {
+          await update({ resolvedAt: null, resolvedBy: null });
+          break;
+        }
+      }
       await db.insert(t.hubResolution).values({
         topicId: id,
         resolvedAt: rights.resolvedAt,
@@ -225,8 +258,7 @@ export async function organise(c: SignedIn, d: HubDirectory, id: string, a: HubO
         resolvedBy: null,
         summary: null,
         receipts: [],
-        closesAt: null,
-        lastAt: stamp(),
+        ...(a.undo ? {} : { closesAt: null, lastAt: stamp() }),
       });
       break;
     case "closeAt":

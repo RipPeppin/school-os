@@ -92,11 +92,16 @@ export const BACKUP_LOCK = 0x5c4002;
  */
 export async function exclusive<T>(
   command: string,
-  run: () => Promise<T>,
+  run: (lockError: () => Error | undefined, checkLock: () => Promise<void>) => Promise<T>,
   lock = SCHEMA_LOCK,
 ): Promise<T> {
   await ensureDatabase(CONTROL_DATABASE_URL);
   const client = await controlDb.$client.connect();
+  let lost: Error | undefined;
+  const remember = (error: Error) => {
+    lost = error;
+  };
+  client.on("error", remember);
   try {
     const { rows } = await client.query<{ ok: boolean }>("select pg_try_advisory_lock($1) as ok", [
       lock,
@@ -108,12 +113,34 @@ export async function exclusive<T>(
         `Wait for it to finish, then run school-os ${command} again.`,
       );
     }
+    let result: T;
     try {
-      return await run();
+      result = await run(
+        () => lost,
+        async () => {
+          if (lost) throw lost;
+          try {
+            await client.query("select 1");
+          } catch (error) {
+            lost = error instanceof Error ? error : new Error("Could not check the advisory lock");
+            throw lost;
+          }
+        },
+      );
     } finally {
-      await client.query("select pg_advisory_unlock($1)", [lock]);
+      if (!lost) {
+        try {
+          await client.query("select pg_advisory_unlock($1)", [lock]);
+        } catch (error) {
+          // A connection failure can reject the in-flight query before it emits an error event.
+          lost = error instanceof Error ? error : new Error("Could not release the advisory lock");
+        }
+      }
     }
+    if (lost) throw lost;
+    return result;
   } finally {
-    client.release();
+    client.removeListener("error", remember);
+    client.release(lost);
   }
 }

@@ -69,6 +69,9 @@ const policy = z.object({
   allowForward: z.boolean(),
   anonymousMinimum: z.int().min(2).max(1000),
   holidays: z.array(z.iso.date()).max(366),
+  resolve: z
+    .enum(["managers", "members"])
+    .describe("Who may resolve: the starter and channel managers, or anyone who can reply."),
 });
 export type HubPolicy = z.infer<typeof policy>;
 const channelSettings = z.object({
@@ -264,6 +267,9 @@ const topic = z.object({
   canReply: z.boolean().describe("Whether the viewer may reply."),
   canManage: z.boolean().describe("Whether the viewer may manage this topic."),
   canModerate: z.boolean().describe("Whether the viewer may moderate this topic."),
+  canResolve: z.boolean().describe("Whether the viewer may resolve this topic while it is open."),
+  canReopen: z.boolean().describe("Whether the viewer may reopen this topic once resolved."),
+  canDecide: z.boolean().describe("Whether the viewer may write what was decided."),
   resolvedAt: instant.nullable().describe("Time of the current resolution, if resolved."),
   resolvedBy: PersonId.nullable().describe("Person who resolved the topic, if recorded."),
   summary: z.string().nullable().describe("Current decision summary, if supplied."),
@@ -360,7 +366,23 @@ const organise = z.discriminatedUnion("kind", [
     summary: z.string().trim().max(500),
     receipts: z.array(receiptSource).max(10).optional(),
   }),
-  z.object({ kind: z.literal("reopen") }),
+  z.object({
+    kind: z.literal("decide"),
+    summary: z.string().trim().max(500),
+    receipts: z.array(receiptSource).max(10),
+    resolvedAt: instant.describe("The resolution the note belongs to."),
+    previous: z
+      .object({ summary: z.string().nullable(), receipts: z.array(receiptSource) })
+      .describe("The note and supporting posts the writer saw."),
+  }),
+  z.object({
+    kind: z.literal("reopen"),
+    undo: instant
+      .optional()
+      .describe(
+        "Take back the viewer's own resolution made at this time, as if it never happened.",
+      ),
+  }),
   z.object({ kind: z.literal("rename"), title }),
   z.object({ kind: z.literal("lock"), locked: z.boolean() }),
   z.object({ kind: z.literal("pin"), pinned: z.boolean() }),
@@ -475,6 +497,7 @@ export const staffHubProcedures = {
             message,
             channelId: key.nullable(),
             title: z.string(),
+            resolved: z.boolean(),
             decision: z.string().nullable(),
             participants: ids,
             audience: key,

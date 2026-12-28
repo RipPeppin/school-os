@@ -8,7 +8,7 @@ import {
   type HomeMessage,
 } from "@school-os/contract";
 import { hubPlain } from "@school-os/contract/staff-text";
-import { inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { authed, isStaff, schoolWide, type SignedIn } from "./access.ts";
 import { announcementsFor } from "./announcements.ts";
 import { todoFor, toGradeFor } from "./assignments.ts";
@@ -17,23 +17,35 @@ import { registersOf } from "./attendance.ts";
 import { addDays, wallTimeIn } from "./clock.ts";
 import { peopleById, sectionsFor } from "./core.ts";
 import { schoolSchema as t } from "./db/index.ts";
-import { studentGradesFor } from "./gradebook.ts";
+import { comesInHere, studentGradesFor } from "./gradebook.ts";
 import { groupMeetings } from "./groups.ts";
 import { threadsOf } from "./messaging.ts";
 import { directory } from "./staff-hub/access.ts";
 import { PAGE, waiting } from "./staff-hub/read.ts";
 
 const os = authed;
+const saved = t.homeLayout;
 
 export const home = {
   student: os.home.student.handler(async ({ context }) => {
-    const studentId = context.viewer.id;
-    const [todo, grades, announcements, events] = await Promise.all([
+    const { db, today, viewer } = context;
+    const studentId = viewer.id;
+    const nextWeek = addDays(today, 7);
+    const [found, grades, announcements, events] = await Promise.all([
       todoFor(context, { studentId }),
       studentGradesFor(context, { studentId }),
-      announcementsFor(context, { studentId }),
-      eventsFor(context, context.today, addDays(context.today, 21), studentId),
+      announcementsFor(context, { studentId, onHome: true }),
+      eventsFor(context, today, nextWeek, studentId),
     ]);
+    const todo = found.filter(
+      (x) => x.state !== "done" && x.lineItem.dueAt.slice(0, 10) <= nextWeek,
+    );
+    const open = await comesInHere(
+      db,
+      viewer,
+      today,
+      todo.map((x) => ({ ...x.lineItem, submission: x.submission })),
+    );
     const recentGrades = grades
       .flatMap((g) =>
         g.recent.map((r) => ({
@@ -46,10 +58,10 @@ export const home = {
       .sort((a, b) => (b.result.gradedAt ?? "").localeCompare(a.result.gradedAt ?? ""))
       .slice(0, HOME_LIMITS.grades);
     return {
-      todo,
+      todo: todo.map((x) => ({ ...x, canTurnIn: open.has(x.lineItem.id) })),
       recentGrades,
       announcements: announcements.slice(0, HOME_LIMITS.announcements),
-      events: events.slice(0, HOME_LIMITS.events),
+      events: events.filter((e) => !e.workKind),
     };
   }),
 
@@ -111,6 +123,32 @@ export const home = {
       },
       messages: [...(await familyMessages(context, threads)), ...mentions],
     };
+  }),
+
+  // A person's own layout (issue 438). No call takes a person: each reaches only the signed-in one's.
+  // The principal's view-only "View as" (#286) isn't built; it has to refuse these two writes too.
+  layout: os.home.layout.handler(async ({ context: { db, viewer }, input }) => {
+    const [row] = await db
+      .select({ layout: saved.layout })
+      .from(saved)
+      .where(and(eq(saved.personId, viewer.id), eq(saved.home, input.home)));
+    return row?.layout ?? null;
+  }),
+
+  setLayout: os.home.setLayout.handler(async ({ context: { db, viewer }, input }) => {
+    await db
+      .insert(saved)
+      .values({ personId: viewer.id, ...input })
+      .onConflictDoUpdate({
+        target: [saved.personId, saved.home],
+        set: { layout: input.layout, updatedAt: sql`now()` },
+      });
+    return { ok: true };
+  }),
+
+  resetLayout: os.home.resetLayout.handler(async ({ context: { db, viewer }, input }) => {
+    await db.delete(saved).where(and(eq(saved.personId, viewer.id), eq(saved.home, input.home)));
+    return { ok: true };
   }),
 };
 

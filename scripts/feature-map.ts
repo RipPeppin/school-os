@@ -19,8 +19,8 @@ function fill(route: string, person: string) {
       : "/work/section-51-item-1";
   }
   // Layla's World History: her own page, and her parent's child.
-  if (route === "/classes/$sectionId/student/$studentId")
-    return "/classes/section-55/student/student-demo-10";
+  if (route.startsWith("/classes/$sectionId/student/$studentId"))
+    return route.replace("$sectionId", "section-55").replace("$studentId", "student-demo-10");
   const item = route.endsWith("/questions") ? "section-49-quiz-1" : "section-49-item-10";
   return route
     .replace("$sectionId", "section-49")

@@ -13,6 +13,7 @@ import {
 } from "@school-os/ui/components/sheet";
 
 import { type Block, type Inline, parseHelp } from "../lib/help-markdown.ts";
+import { useMe } from "../core/hooks.ts";
 import { helpSlugFor } from "../menu.ts";
 import { shortcuts } from "@school-os/ui/lib/shortcuts";
 import type { Listed } from "./keyboard-shortcuts.tsx";
@@ -30,7 +31,7 @@ const helpSite = import.meta.env.VITE_HELP_URL?.replace(/\/$/, "");
 export function HelpButton({ onShortcuts }: { onShortcuts: (listed: Listed) => void }) {
   const { t, i18n } = useTranslation();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
-  const slug = helpSlugFor(pathname);
+  const slug = helpSlugFor(pathname, useMe().person);
   const [open, setOpen] = useState(false);
   // Read as the panel opens: while it is open, the modal panel pauses the screen's shortcuts.
   const [listed, setListed] = useState<Listed>([]);

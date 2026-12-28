@@ -35,6 +35,7 @@ export function GradebookPage({ sectionId }: { sectionId: string }) {
   const leftId = useId();
   const closed = useClosedGrades(sectionId, periodId);
   const locked = !!closed && !closed.mayChange;
+  const current = periodId === periodOn(periods, me.today)?.id;
   const period = periods.find((p) => p.id === periodId);
   const kept = book.data?.keptRules;
   const changes = !!book.data && mayInClass(me.person, book.data.section, "changeGrades");
@@ -131,6 +132,7 @@ export function GradebookPage({ sectionId }: { sectionId: string }) {
           gradingPeriodId={periodId}
           lockedBy={locked ? noteId : undefined}
           mayPost={changes && !locked}
+          current={current}
         />
       ) : book.isError ? (
         <QueryError kind={errorKind(book.error)} onRetry={book.refetch} />
@@ -150,6 +152,7 @@ export function GradebookPage({ sectionId }: { sectionId: string }) {
             gradingPeriodId={periodId}
             lockedBy={locked ? noteId : undefined}
             mayPost={changes && !locked}
+            current={current}
           />
         </section>
       )}

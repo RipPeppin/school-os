@@ -91,7 +91,9 @@ test("the office and the principal open any class's people; another teacher, a s
     await expect(main.getByRole("heading", { name: "Class not found" })).toBeVisible();
     await expect(table(page)).toHaveCount(0);
     await main.getByRole("link", { name: "Go to your classes" }).click();
-    await expect(main.getByRole("heading", { name: "Your classes" })).toBeVisible();
+    await expect(main.getByRole("heading", { level: 1 })).toHaveText(
+      id === "guardian-demo-1" ? /'s classes$/ : "Your classes",
+    );
   }
 });
 

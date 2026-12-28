@@ -251,7 +251,17 @@ export async function todoFor(context: SignedIn, input: { studentId: PersonId })
   );
   return items.flatMap(({ item, result, state }) => {
     const section = sections.get(item.sectionId);
-    return section ? [{ lineItem: toAssignment(item).lineItem, section, result, state }] : [];
+    return section
+      ? [
+          {
+            lineItem: toAssignment(item).lineItem,
+            section,
+            result,
+            submission: item.submission,
+            state,
+          },
+        ]
+      : [];
   });
 }
 

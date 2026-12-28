@@ -7,7 +7,14 @@ import {
   useRef,
   useState,
 } from "react";
-import { ArrowDownIcon, ArrowLeftIcon, CheckCheckIcon, LockIcon, XIcon } from "lucide-react";
+import {
+  ArrowDownIcon,
+  ArrowLeftIcon,
+  CheckCheckIcon,
+  LockIcon,
+  RotateCcwIcon,
+  XIcon,
+} from "lucide-react";
 import {
   errorKind,
   MAX_FORWARDED_MESSAGES,
@@ -25,13 +32,14 @@ import {
   refused,
   useHistory,
   type AtEnd,
+  useOrganise,
   useTopicState,
   useTopicTyping,
 } from "../hooks.ts";
 import { Composer } from "./composer.tsx";
 import { Forward, Message } from "./message.tsx";
 import { Failure, Loading, useHub } from "./parts.tsx";
-import { DecisionSources, TopicActions } from "./topic-actions.tsx";
+import { DecisionNote, DecisionSources, TopicActions } from "./topic-actions.tsx";
 
 export type Go = {
   open: (topicId: string, nextChannel?: string) => void;
@@ -215,6 +223,36 @@ function Discussion({
   const [selected, pick] = useState<string[]>([]);
   const [forwarding, forward] = useState(false);
   const { mutate: mark, error: readError } = useTopicState();
+  const settle = useOrganise();
+  // Resolve, Undo and Reopen each leave the page when pressed. The focus goes to what takes their place,
+  // or back to the pressed one if the school didn't save it.
+  const [next, focusNext] = useState<"undo" | "resolve" | "reopen" | "reply" | null>(null);
+  const land = useCallback((el: HTMLElement | null) => {
+    if (!el) return;
+    (el.querySelector("textarea") ?? el).focus();
+    focusNext(null);
+  }, []);
+  const [resolvedHere, offerUndo] = useState(false);
+  /** The resolution a note is being written for. The note stays open if a colleague reopens meanwhile. */
+  const [deciding, decide] = useState<string | null>(null);
+  const resolve = () => {
+    focusNext("undo");
+    offerUndo(true);
+    settle.mutate(
+      { topicId: h.id, action: { kind: "resolve", summary: "" } },
+      { onError: () => focusNext("resolve") },
+    );
+  };
+  const reopen = (undo?: string) => {
+    focusNext(undo ? "resolve" : "reply");
+    settle.mutate(
+      { topicId: h.id, action: { kind: "reopen", undo } },
+      {
+        onSuccess: () => offerUndo(false),
+        onError: () => focusNext(undo ? "undo" : "reopen"),
+      },
+    );
+  };
   const place = messageId ?? topicId;
   const [{ firstUnread, ...page }, turn] = useState({ firstUnread: h.readSeq, loading, place });
   // Another page starts afresh. The header and the reply stay.
@@ -374,15 +412,57 @@ function Discussion({
         </div>
         <TopicActions
           topic={h}
-          messages={data.messages}
           moveAudiences={data.moveAudiences}
           {...nav}
           latestSeq={data.messages.at(-1)?.seq ?? 0}
           firstUnread={() => go({ topicId: h.id, firstUnread: true })}
-        />
+        >
+          {c && h.canResolve && !h.resolvedAt && (
+            <Button
+              // Someone who may reopen but not reply has no box to write in.
+              ref={next === "resolve" || (next === "reply" && !h.canReply) ? land : undefined}
+              size="sm"
+              variant="outline"
+              title={t("resolveFor", { channel: channelName(c.id) })}
+              aria-label={t("resolveFor", { channel: channelName(c.id) })}
+              disabled={settle.isPending && next === "undo"}
+              onClick={resolve}
+            >
+              <CheckCheckIcon aria-hidden />
+              <span className="hidden lg:inline">{t("resolve")}</span>
+            </Button>
+          )}
+        </TopicActions>
       </div>
+      <Failure error={settle.error} />
+      <output
+        className={cn(
+          "flex flex-wrap items-center gap-x-2 bg-muted pt-2 text-sm empty:hidden",
+          spacing,
+        )}
+      >
+        {c && resolvedHere && h.resolvedAt && h.resolvedBy === d.viewerId && (
+          <>
+            {t("resolvedFor", { channel: channelName(c.id) })}
+            <Button
+              ref={next === "undo" ? land : undefined}
+              variant="link"
+              className="h-auto min-h-11 px-1 sm:min-h-8"
+              disabled={settle.isPending && next === "resolve"}
+              onClick={() => reopen(h.resolvedAt ?? undefined)}
+            >
+              {t("undo")}
+            </Button>
+          </>
+        )}
+      </output>
       {(h.resolvedAt || h.locked) && (
-        <div className={cn("flex flex-col gap-1 bg-muted py-2 text-sm", spacing)}>
+        <div
+          className={cn(
+            "flex max-h-[45dvh] shrink-0 flex-col gap-1 overflow-y-auto bg-muted py-2 text-sm",
+            spacing,
+          )}
+        >
           {h.locked && (
             <p className="flex items-center gap-2">
               <LockIcon aria-hidden className="size-4" />
@@ -398,12 +478,30 @@ function Discussion({
             </p>
           )}
           {h.summary && (
-            <p className="line-clamp-3 wrap-anywhere" dir="auto">
+            <p className="wrap-anywhere" dir="auto">
               {h.summary}
             </p>
           )}
           <DecisionSources receipts={data.receipts} jump={follow} />
+          {h.canDecide && (
+            <Button
+              variant="link"
+              className="h-auto min-h-11 self-start px-0 sm:min-h-8"
+              onClick={() => decide(h.resolvedAt)}
+            >
+              {t(h.summary || data.receipts.length ? "editDecided" : "whatDecided")}
+            </Button>
+          )}
         </div>
+      )}
+      {deciding && (
+        <DecisionNote
+          topic={h}
+          resolvedAt={deciding}
+          receipts={data.receipts}
+          messages={data.messages}
+          close={() => decide(null)}
+        />
       )}
       <section
         aria-label={t("history")}
@@ -572,7 +670,10 @@ function Discussion({
         />
       )}
       {h.canReply ? (
-        <div className="relative max-h-[50%] shrink-0 overflow-y-auto overscroll-contain px-2 pt-1 pb-2 sm:px-4 sm:pb-4 [@media(max-height:680px)]:max-h-[60%]">
+        <div
+          ref={next === "reply" ? land : undefined}
+          className="relative max-h-[50%] shrink-0 overflow-y-auto overscroll-contain px-2 pt-1 pb-2 sm:px-4 sm:pb-4 [@media(max-height:680px)]:max-h-[60%]"
+        >
           <Composer
             requestedTopic={draft}
             target={{ kind: "topic", topicId: h.id, audience: h.audience }}
@@ -593,11 +694,21 @@ function Discussion({
             }}
           />
         </div>
+      ) : h.resolvedAt && h.canReopen ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t px-4 py-2 text-sm text-muted-foreground">
+          {t("isResolved")}
+          <Button
+            ref={next === "reopen" ? land : undefined}
+            variant="outline"
+            disabled={settle.isPending && next === "reply"}
+            onClick={() => reopen()}
+          >
+            <RotateCcwIcon aria-hidden />
+            {t(c?.canReply ? "reopenReply" : "reopen")}
+          </Button>
+        </div>
       ) : (
-        !h.locked &&
-        !h.resolvedAt && (
-          <p className="border-t p-4 text-sm text-muted-foreground">{t("readOnly")}</p>
-        )
+        !h.locked && <p className="border-t p-4 text-sm text-muted-foreground">{t("readOnly")}</p>
       )}
     </section>
   );

@@ -5,18 +5,21 @@ import { ToggleGroup, ToggleGroupItem } from "@school-os/ui/components/toggle-gr
 
 import { firstName, gradeName, initials } from "@school-os/ui/lib/format";
 
-/** The sibling switcher: a parent changes child in one tap (docs/features.md). Hidden with one child. */
+/** The sibling switcher: a parent changes child in one tap (docs/features.md). Hidden with one choice. */
 export function ChildSwitcher({
   students,
   value,
   onChange,
+  own,
 }: {
   students: (Person & { left?: true | undefined })[];
   value?: string | undefined;
   onChange: (id: string) => void;
+  /** Staff who are also parents: a first choice for their own classes, with this label and the value "own". */
+  own?: string | undefined;
 }) {
   const { t } = useTranslation();
-  if (students.length < 2) return null;
+  if (students.length < (own ? 1 : 2)) return null;
   return (
     <ToggleGroup
       aria-label={t("home.parent.chooseChild")}
@@ -25,6 +28,11 @@ export function ChildSwitcher({
       variant="outline"
       className="flex-wrap"
     >
+      {own && (
+        <ToggleGroupItem value="own" className="h-auto min-h-10 px-3 py-1.5 font-medium">
+          {own}
+        </ToggleGroupItem>
+      )}
       {students.map((s) => (
         <ToggleGroupItem key={s.id} value={s.id} className="h-auto gap-2 py-1.5 ps-1.5 pe-3">
           <Avatar className="size-7">

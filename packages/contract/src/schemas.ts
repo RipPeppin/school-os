@@ -3,7 +3,9 @@ import { Ability } from "./abilities.ts";
 import { Id, IsoDate, NoNul, SchoolScoped } from "./record.ts";
 import { isPushServiceEndpoint } from "./endpoints.ts";
 import {
+  DEFAULT_NEWS_DAYS,
   DEFAULT_PRINT_SETTINGS,
+  NewsDays,
   PrintSettings,
   QuietHours,
   SchoolHours,
@@ -38,6 +40,7 @@ export const School = z
     defaultLanguage: Language,
     print: PrintSettings.default(DEFAULT_PRINT_SETTINGS),
     staffAlerts: z.boolean(),
+    newsDays: NewsDays.default(DEFAULT_NEWS_DAYS),
     /** The quiet hours of everyone who hasn't chosen their own (issue 759). */
     quietHours: QuietHours.default({ kind: "off" }),
     schoolHours: SchoolHours.default(null),

@@ -1925,6 +1925,214 @@ describePostgres("Staff Hub on PostgreSQL", () => {
     }
   });
 
+  it("lets the school choose who resolves, and anyone who can post reopen (issue 753)", async () => {
+    const group = await makeGroup("Bus duty", [DEMO.teacher, imranId]);
+    const started = async (body: string) =>
+      (await sara.send(send(DEMO.teacher, toChannel(group), body))).topicId!;
+    const topicId = await started("Who takes the late bus?");
+    const act = (who: typeof sara, action: Parameters<typeof sara.organise>[0]["action"]) =>
+      who.organise({ topicId, action });
+    const resolve = { kind: "resolve", summary: "" } as const;
+    const reopen = { kind: "reopen" } as const;
+    const rights = async (who: typeof sara) => {
+      const { canResolve, canReopen, canDecide } = (await who.history({ topicId })).topic;
+      return { canResolve, canReopen, canDecide };
+    };
+    const { policy } = await head.directory();
+    expect(policy.resolve).toBe("managers");
+
+    // The default: the starter and channel managers resolve, any poster reopens.
+    expect(await rights(imran)).toEqual({ canResolve: false, canReopen: true, canDecide: false });
+    await refused(act(imran, resolve));
+    await refused(act(outside, resolve), "NOT_FOUND");
+    await act(sara, resolve);
+    await refused(act(outside, reopen), "NOT_FOUND");
+    await act(imran, reopen);
+    await act(head, resolve);
+    // Neither the starter's nor a manager's rights grow for someone else.
+    await refused(act(imran, { kind: "rename", title: "Not mine to rename" }));
+    await act(imran, reopen);
+
+    await refused(sara.policy({ ...policy, resolve: "members" }));
+    await head.policy({ ...policy, resolve: "members" });
+    try {
+      expect(await rights(imran)).toEqual({ canResolve: true, canReopen: true, canDecide: false });
+      await act(imran, resolve);
+      expect((await sara.history({ topicId })).topic.resolvedBy).toBe(imranId);
+      await refused(act(outside, reopen), "NOT_FOUND");
+      await act(sara, reopen);
+
+      // A lock holds the conversation as it is, open or resolved.
+      await act(head, { kind: "lock", locked: true });
+      await refused(act(imran, resolve));
+      await act(head, { kind: "lock", locked: false });
+      await act(imran, resolve);
+      await act(head, { kind: "lock", locked: true });
+      expect(await rights(sara)).toEqual({ canResolve: false, canReopen: false, canDecide: false });
+      for (const who of [sara, imran, head]) await refused(act(who, reopen));
+      await act(head, { kind: "lock", locked: false });
+
+      // A member who can only read stays refused, under this setting too.
+      const configure = async (change: Partial<{ reply: "publishers"; archived: boolean }>) =>
+        head.channel({
+          kind: "configure",
+          channelId: group.id,
+          settings: { ...settings, ...change },
+          audience: (await head.directory()).channels.find((c) => c.id === group.id)!.audience,
+          discloseHistory: false,
+        });
+      await configure({ reply: "publishers" });
+      expect(await rights(imran)).toEqual({
+        canResolve: false,
+        canReopen: false,
+        canDecide: false,
+      });
+      await refused(act(imran, reopen));
+      await act(head, reopen);
+      await refused(act(imran, resolve));
+      // So does everyone once the channel is archived.
+      await configure({ archived: true });
+      for (const who of [sara, imran, head]) await refused(act(who, resolve));
+      const chat = await sara.send(
+        send(DEMO.teacher, { kind: "direct", recipients: [imranId] }, "Can you swap?"),
+      );
+      await refused(sara.organise({ topicId: chat.topicId!, action: resolve }));
+    } finally {
+      await head.policy(policy);
+    }
+  });
+
+  it("gives a policy saved before the resolve setting its default (issue 753)", async () => {
+    const { policy } = await head.directory();
+    await head.policy(policy);
+    await db().execute(sql`update hub_policy set policy = policy - 'resolve'`);
+    expect((await head.directory()).policy).toEqual(policy);
+  });
+
+  it("takes a resolved conversation out of Needs you for everyone, and Undo puts it back (issue 753)", async () => {
+    const group = await makeGroup("Gate keys", [DEMO.teacher, imranId]);
+    const sent = await sara.send(
+      send(DEMO.teacher, toChannel(group), "Who has the gate key?", {
+        mentions: [imranId, DEMO.principal],
+      }),
+    );
+    const topicId = sent.topicId!;
+    await imran.send(send(imranId, await reply(topicId), "Not me."));
+    const waits = async (who: typeof sara) =>
+      (await who.front()).items.some((item) => item.topicId === topicId);
+    const everyone = async () => [await waits(sara), await waits(head)];
+    expect(await everyone()).toEqual([true, true]);
+    const closesAt = "2027-01-20T15:30:00.000Z";
+    await sara.organise({ topicId, action: { kind: "closeAt", closesAt } });
+    await sara.organise({ topicId, action: { kind: "resolve", summary: "" } });
+    expect(await everyone()).toEqual([false, false]);
+    // Out of the open list, still in the channel's resolved list and in search, marked.
+    const inbox = async (filter: "all" | "resolved") =>
+      (await imran.inbox({ channelId: group.id, filter })).topics.map((topic) => topic.id);
+    expect(await inbox("all")).toEqual([]);
+    expect(await inbox("resolved")).toEqual([topicId]);
+    const found = (await imran.activity({ phrase: "gate key" })).items;
+    expect(new Set(found.map((item) => item.resolved))).toEqual(new Set([true]));
+
+    // Undo is the resolver's own, for that one resolution, and leaves no trace of it in the conversation.
+    const undo = (await sara.history({ topicId })).topic.resolvedAt!;
+    await refused(imran.organise({ topicId, action: { kind: "reopen", undo } }), "CONFLICT");
+    await refused(
+      sara.organise({ topicId, action: { kind: "reopen", undo: closesAt } }),
+      "CONFLICT",
+    );
+    await sara.organise({ topicId, action: { kind: "reopen", undo } });
+    expect(await everyone()).toEqual([true, true]);
+    expect((await sara.history({ topicId })).topic).toMatchObject({ resolvedAt: null, closesAt });
+    expect((await sara.resolutions({ topicId })).items).toEqual([]);
+
+    // Undoing one that already has a note keeps the note with the earlier decisions.
+    await sara.organise({ topicId, action: { kind: "resolve", summary: "In the office" } });
+    await sara.organise({ topicId, action: { kind: "reopen", undo } });
+    expect((await sara.resolutions({ topicId })).items).toMatchObject([
+      { summary: "In the office", reopenedBy: DEMO.teacher },
+    ]);
+    expect((await sara.history({ topicId })).topic).toMatchObject({ summary: null, closesAt });
+  });
+
+  it("adds what was decided after resolving, by the resolver or a manager only (issue 753)", async () => {
+    const group = await makeGroup("Hall booking", [DEMO.teacher, imranId]);
+    const sent = await sara.send(send(DEMO.teacher, toChannel(group), "Hall or library?"));
+    const topicId = sent.topicId!;
+    const receipts = [{ messageId: sent.messageId!, editedAt: null }];
+    const { policy } = await head.directory();
+    await head.policy({ ...policy, resolve: "members" });
+    try {
+      await imran.organise({ topicId, action: { kind: "resolve", summary: "" } });
+      const resolvedAt = (await imran.history({ topicId })).topic.resolvedAt!;
+      const note = (summary: string, previous: string | null) =>
+        ({
+          kind: "decide",
+          summary,
+          receipts,
+          resolvedAt,
+          previous: { summary: previous, receipts: previous === null ? [] : receipts },
+        }) as const;
+      // Supporting messages alone are a change too: a note begun before them doesn't wipe them.
+      await sara.organise({ topicId, action: note("", null) });
+      await refused(
+        imran.organise({ topicId, action: { ...note("Room 4", null), receipts: [] } }),
+        "CONFLICT",
+      );
+      await imran.organise({
+        topicId,
+        action: { ...note("The hall", null), previous: { summary: null, receipts } },
+      });
+      expect(await sara.history({ topicId })).toMatchObject({
+        topic: { summary: "The hall", resolvedBy: imranId, resolvedAt },
+        receipts: [{ messageId: sent.messageId, excerpt: "Hall or library?" }],
+      });
+      await sara.organise({ topicId, action: note("The library", "The hall") });
+      // A correction over a note its writer never saw, or for another resolution, is refused.
+      await refused(imran.organise({ topicId, action: note("The gym", "The hall") }), "CONFLICT");
+      await refused(
+        imran.organise({
+          topicId,
+          action: { ...note("The gym", "The library"), resolvedAt: "2026-01-01T08:00:00.000Z" },
+        }),
+        "CONFLICT",
+      );
+      await refused(
+        imran.organise({
+          topicId,
+          action: {
+            ...note("The gym", "The library"),
+            receipts: [{ messageId: "demo-message-library", editedAt: null }],
+          },
+        }),
+        "CONFLICT",
+      );
+      // A source removed since is not a colleague's change, so the note can still be corrected.
+      await head.act({
+        messageId: sent.messageId!,
+        action: { kind: "delete", reason: "Asked in the wrong place" },
+      });
+      await imran.organise({
+        topicId,
+        action: {
+          ...note("The gym", "The library"),
+          receipts: [],
+          previous: { summary: "The library", receipts: [] },
+        },
+      });
+      expect((await sara.history({ topicId })).topic.summary).toBe("The gym");
+      await imran.organise({ topicId, action: { kind: "reopen" } });
+      await refused(imran.organise({ topicId, action: note("Too late", null) }));
+      await sara.organise({ topicId, action: { kind: "resolve", summary: "" } });
+      const again = (await sara.history({ topicId })).topic.resolvedAt!;
+      await refused(
+        imran.organise({ topicId, action: { ...note("Not mine", null), resolvedAt: again } }),
+      );
+    } finally {
+      await head.policy(policy);
+    }
+  });
+
   it("requires a separate grant to moderate and keeps reasoned exceptional access within the reported message", async () => {
     const office = as(DEMO.office).staffHub;
     const member = (await office.directory()).channels.find((row) => row.id === "staff")!;

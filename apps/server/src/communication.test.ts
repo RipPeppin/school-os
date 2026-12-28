@@ -594,6 +594,75 @@ describePostgres("communication on PostgreSQL", () => {
     await principal.core.deleteGroup({ groupId: maths.id });
   });
 
+  it("takes news off Home when it is old, and keeps it in the full list (issue 771)", async () => {
+    const { setNow } = await import("./clock.ts");
+    const principal = as(DEMO.principal);
+    const parent = as(DEMO.parent);
+    const post = (title: string, lastDay?: string) =>
+      principal.announcements.create({ title, body: "y", audience: { scope: "school" }, lastDay });
+    const ids: string[] = [];
+    const onHome = async (who: ApiClient) =>
+      (await who.announcements.list({ onHome: true }))
+        .map((a) => a.id)
+        .filter((id) => ids.includes(id));
+    try {
+      const plain = await post("Follows the school");
+      const short = await post("Today only", "2026-12-09");
+      const long = await post("Until January", "2027-01-15");
+      ids.push(plain.id, short.id, long.id);
+      expect([plain.lastDay, short.lastDay]).toEqual([undefined, "2026-12-09"]);
+      expect((await onHome(parent)).toSorted()).toEqual(ids.toSorted());
+      expect(await code(post("Over", "2026-12-08"))).toBe("BAD_REQUEST");
+
+      // The school's day decides, not the server's: it is still December 9, then 22, in New York.
+      setNow("2026-12-10T04:30:00Z");
+      expect(await onHome(parent)).toContain(short.id);
+      setNow("2026-12-10T05:30:00Z");
+      expect(await onHome(parent)).not.toContain(short.id);
+      setNow("2026-12-23T04:30:00Z");
+      expect(await onHome(parent)).toContain(plain.id);
+      setNow("2026-12-23T05:30:00Z");
+      expect(await onHome(parent)).toEqual([long.id]);
+
+      // Still in the full list, in pages, and behind its link.
+      const all = await parent.announcements.list({});
+      expect(all.map((a) => a.id)).toEqual(expect.arrayContaining(ids));
+      const paged: string[] = [];
+      let before: { id: string; publishedAt: string } | undefined;
+      do {
+        const page = await parent.announcements.list({ before, limit: 2 });
+        paged.push(...page.map((a) => a.id));
+        before =
+          page.length === 2
+            ? page[1] && { id: page[1].id, publishedAt: page[1].publishedAt }
+            : undefined;
+      } while (before);
+      expect(paged).toEqual(all.map((a) => a.id));
+      expect(await parent.announcements.list({ announcementId: plain.id })).toHaveLength(1);
+
+      // The school keeps news longer, and only who may change its settings decides that.
+      expect(await code(parent.core.setNewsDays({ days: 30 }))).toBe("FORBIDDEN");
+      expect(await code(principal.core.setNewsDays({ days: 0 }))).toBe("BAD_REQUEST");
+      await principal.core.setNewsDays({ days: 15 });
+      expect(await onHome(parent)).toContain(plain.id);
+
+      // An old day may stay when only the text changes; a new one can't be over already.
+      const text = { id: short.id, title: "Corrected", body: "y" };
+      expect((await principal.announcements.update(text)).lastDay).toBe("2026-12-09");
+      expect(await code(principal.announcements.update({ ...text, lastDay: "2026-12-10" }))).toBe(
+        "BAD_REQUEST",
+      );
+      expect(
+        (await principal.announcements.update({ ...text, lastDay: null })).lastDay,
+      ).toBeUndefined();
+      expect(await onHome(parent)).toContain(short.id);
+    } finally {
+      setNow(FAKE_SCHOOL_NOW);
+      await principal.core.setNewsDays({ days: 14 });
+      for (const id of ids) await principal.announcements.delete({ id });
+    }
+  });
+
   it("shows a staff notice's sender who has read it, and reminds only the rest (issue 470)", async () => {
     const t = index.schoolSchema;
     const db = index.schoolDb(dbUrl("school"));
@@ -637,6 +706,16 @@ describePostgres("communication on PostgreSQL", () => {
     });
     expect(await sent(DEMO.teacher)).toBe(readerBefore);
     expect(await sent(DEMO.homeroomTeacher)).toBe(otherBefore + 1);
+
+    // Another last day on Home keeps the read marks, and doesn't say the text was edited (issue 771).
+    const moved = await principal.announcements.update({
+      id: notice.id,
+      title: notice.title,
+      body: notice.body,
+      lastDay: "2026-12-20",
+    });
+    expect([moved.lastDay, moved.editedAt]).toEqual(["2026-12-20", undefined]);
+    expect((await principal.announcements.readers({ id: notice.id })).read).toHaveLength(1);
 
     // A correction makes everyone unread again, so a reminder reaches them all.
     await principal.announcements.update({

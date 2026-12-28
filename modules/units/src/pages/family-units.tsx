@@ -57,7 +57,7 @@ export function FamilyUnitsPage({
         <p className="text-muted-foreground">
           {isParent ? t("units.leftChild", { name: firstName(student) }) : t("units.leftSelf")}{" "}
           <Link
-            to="/grades"
+            to="/classes"
             search={{ student: isParent ? student.id : undefined }}
             className="underline underline-offset-4"
           >

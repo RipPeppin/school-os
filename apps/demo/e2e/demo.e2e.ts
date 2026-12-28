@@ -14,7 +14,7 @@ async function viewAs(page: Page, role: string, givenName: string) {
 }
 
 const todo = (page: Page) =>
-  appIn(page).getByRole("region", { name: "To do" }).getByRole("link", { name: title });
+  appIn(page).getByRole("region", { name: "Coming up" }).getByRole("link", { name: title });
 
 test("a teacher's change reaches the student, survives a refresh, and goes with Start over", async ({
   page,
@@ -54,7 +54,7 @@ test("a teacher's change reaches the student, survives a refresh, and goes with 
     timeout: 45_000,
   });
   await viewAs(page, "Student", "Abdur-Rahman");
-  await expect(app.getByRole("region", { name: "To do" })).toBeVisible();
+  await expect(app.getByRole("region", { name: "Coming up" })).toBeVisible();
   await expect(todo(page)).toHaveCount(0);
   expect(outside).toEqual([]);
 });

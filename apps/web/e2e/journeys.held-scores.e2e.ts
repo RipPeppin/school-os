@@ -50,8 +50,8 @@ test("a teacher grades in the gradebook, sees that families can't, and posts fro
   const post = (page: Page, work: string) =>
     column(page, work).getByRole("link", { name: "Post scores" });
   const parentOpensClass = async () => {
-    await open(parent, `/grades?student=${layth?.student.id}`);
-    await parent.getByRole("main").getByRole("link", { name: "Open class page" }).click();
+    await open(parent, `/classes?student=${layth?.student.id}`);
+    await parent.getByRole("main").getByRole("listitem").getByRole("link").click();
     await expect(
       parent.getByText("Not graded yet").or(parent.getByText("90%")).first(),
     ).toBeVisible();

@@ -16,7 +16,7 @@ import {
   Section,
   SectionId,
 } from "../schemas.ts";
-import { PrintSettings, QuietHours, SchoolHours } from "../school-settings.ts";
+import { NewsDays, PrintSettings, QuietHours, SchoolHours } from "../school-settings.ts";
 
 // A small fixed palette, so every tint has a token that passes contrast in both themes (ADR 0006).
 export const ClassColor = z.enum(["blue", "teal", "green", "amber", "rose", "violet"]);
@@ -290,6 +290,16 @@ export const coreProcedures = {
     .errors({ FORBIDDEN: {} })
     // Only the settings that changed, so two people saving at once don't undo each other.
     .input(PrintSettings.partial())
+    .output(z.void()),
+  setNewsDays: api
+    .route({
+      method: "PUT",
+      path: "/school/news-days",
+      summary:
+        "For how many days news stays on Home, unless its sender picked a last day (issue 771). Needs changeSchoolSettings",
+    })
+    .errors({ FORBIDDEN: {} })
+    .input(z.object({ days: NewsDays }))
     .output(z.void()),
   setStaffAlerts: api
     .route({

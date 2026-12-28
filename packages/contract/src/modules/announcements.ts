@@ -1,7 +1,7 @@
 import * as z from "zod";
 import { apiErrors } from "../errors.ts";
 import { ByStudent, api, id, postRead } from "../procedure.ts";
-import { IsoDateTime, SchoolScoped } from "../record.ts";
+import { IsoDate, IsoDateTime, SchoolScoped } from "../record.ts";
 import { Audience, Person, PersonId } from "../schemas.ts";
 
 /**
@@ -38,6 +38,11 @@ export const Announcement = SchoolScoped.extend({
   urgent: z.boolean(),
   /** Set only on an emergency alert's notice (issue 734): who it was for when it was sent. */
   alertTo: AlertTo.optional(),
+  /**
+   * The last day it shows on Home, when the sender picked one (issue 771). Otherwise the school's
+   * `newsDays` decides. After it the notice stays in the full list, for the same readers.
+   */
+  lastDay: IsoDate.optional(),
 });
 
 /** An announcement as readers see it: who sent it, and which class for a class notice. */
@@ -63,6 +68,8 @@ export const AnnouncementInput = z.object({
   title: z.string().trim().min(1).max(120),
   body: z.string().trim().min(1).max(5000),
   urgent: z.boolean().default(false),
+  /** The last day on Home, today or later. Null: the school's number of days. Left out of an edit: as it was. */
+  lastDay: z.iso.date().nullish(),
 });
 
 export const announcementsProcedures = {
@@ -74,7 +81,16 @@ export const announcementsProcedures = {
         "Announcements the signed-in person, or one of their students, receives, newest first",
     })
     .errors({ FORBIDDEN: {} })
-    .input(ByStudent.partial().extend({ announcementId: id.optional() }))
+    .input(
+      ByStudent.partial().extend({
+        announcementId: id.optional(),
+        /** Only news that hasn't left Home yet (issue 771). */
+        onHome: z.boolean().optional(),
+        /** Only those older than this one, for the next page of the full list. */
+        before: z.object({ id, publishedAt: IsoDateTime }).optional(),
+        limit: z.number().int().min(1).max(200).default(200),
+      }),
+    )
     .output(z.array(AnnouncementCard)),
   /** How many families, or staff for a staff audience, a post would reach, shown beside Post. */
   reach: postRead
@@ -114,7 +130,7 @@ export const announcementsProcedures = {
   /** A teacher posts to their own class; who posts to a grade, the school, all staff or a staff group is the school's grant (canAnnounce). */
   create: api
     .route({ method: "POST", path: "/announcements", summary: "Post an announcement" })
-    .errors({ FORBIDDEN: {}, NOT_FOUND: {} })
+    .errors({ FORBIDDEN: {}, NOT_FOUND: {}, BAD_REQUEST: apiErrors.BAD_REQUEST })
     .input(AnnouncementInput.extend({ audience: AnnouncementAudience }))
     .output(AnnouncementCard),
   /** The author changes the text; the audience stays. */

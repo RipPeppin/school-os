@@ -1,4 +1,5 @@
 import type { SchoolHit } from "./modules/core.ts";
+import type { HomeKind, SavedHomeLayout } from "./modules/home.ts";
 import type { ParseKeys } from "i18next";
 import type { ComponentType, LazyExoticComponent } from "react";
 import { holds, sectionsHeld, type CLASS_ABILITIES } from "./abilities.ts";
@@ -12,6 +13,8 @@ export type ModuleNavItem = {
   /** One short line on what is there, shown on the phone's More page. */
   hintKey: ParseKeys;
   icon: ComponentType<{ className?: string }>;
+  /** Another name people look for in the palette, for example "Grades" for a family's Classes. */
+  alsoKey?: ParseKeys;
   /** The help page for this screen: apps/help/src/content/docs/<helpSlug>.md (#29). */
   helpSlug: string;
   /** Narrower than the module's roles, for example admins with one permission. Default: everyone in `roles`. */
@@ -83,13 +86,13 @@ export function navFor(
  * is skipped and the next one moves up; anything not named follows in menu order.
  */
 const PHONE_ORDER: Record<"family" | "teacher" | "office", readonly string[]> = {
-  family: ["/", "/grades", "/inbox", "/calendar", "/discussions"],
+  family: ["/", "/classes", "/inbox", "/calendar", "/discussions"],
   teacher: ["/", "/classes", "/inbox", "/staff-hub", "/calendar"],
   office: ["/", "/inbox", "/staff-hub", "/calendar", "/classes"],
 };
 
 /** The bar holds five places; past that, the fifth is "More" and `more` holds the rest. */
-export function phonePlaces<T extends { to: string; labelKey: ParseKeys }>(
+export function phonePlaces<T extends { to: string }>(
   items: readonly T[],
   person: Person,
 ): { bar: T[]; more: T[] } {
@@ -103,25 +106,12 @@ export function phonePlaces<T extends { to: string; labelKey: ParseKeys }>(
     const i = order.indexOf(item.to);
     return i === -1 ? order.length : i;
   };
-  // Families have no class list of their own: their grades page is it, so the bar calls it that.
-  const sorted = items
-    .map((item) =>
-      kind === "family" && item.to === "/grades"
-        ? { ...item, labelKey: "nav.classes" as const }
-        : item,
-    )
-    .toSorted((a, b) => rank(a) - rank(b));
+  const sorted = items.toSorted((a, b) => rank(a) - rank(b));
   if (sorted.length <= 5) return { bar: sorted, more: [] };
   const bar = sorted.slice(0, 4);
   // More keeps the menu's own order.
   return { bar, more: items.filter((item) => !bar.some((b) => b.to === item.to)) };
 }
-
-/**
- * The home screens a person can customize (issue 435). The fixed K–5 student home is not one of them:
- * which students get it is the home module's choice, not a widget's.
- */
-export type HomeKind = "parent" | "student" | "teacher" | "office";
 
 /** A block on a home screen that a module supplies (issue 436). `home` only arranges them (ADR 0005). */
 export type ModuleWidget = {
@@ -143,16 +133,6 @@ export type ModuleWidget = {
   defaultShown: boolean;
   /** Lazy, so a hidden widget downloads no code (`React.lazy(() => import(...))`). */
   component: LazyExoticComponent<ComponentType>;
-};
-
-/** One person's changes to the default layout of one home (issue 438 stores it). */
-export type SavedHomeLayout = {
-  /** Widget ids in the order the person chose. */
-  order: readonly string[];
-  /** Hidden widgets that are shown by default. Ignored for pinned ones. */
-  hidden: readonly string[];
-  /** Widgets the person added that are not shown by default. */
-  added: readonly string[];
 };
 
 /** The widgets this person may use on this home, in default order. */
@@ -192,6 +172,13 @@ export function homeLayout(
 /** May this person do this in at least one class: their own as a teacher, or through a staff role? */
 export const mayInSomeClass = (person: Person, ability: (typeof CLASS_ABILITIES)[number]) =>
   hasRole(person, "teacher") || holds(person, ability) || sectionsHeld(person, ability).length > 0;
+
+/**
+ * Does the menu's Classes entry open this person's own classes? Someone whose role covers only some
+ * classes works in them, as a teacher does (issue 383). A family's entry opens a student's classes.
+ */
+export const worksInClasses = (person: Person) =>
+  hasRole(person, "teacher") || sectionsHeld(person, "viewStudents").length > 0;
 
 /** The palette commands this person may use, in manifest order, filtered like `navFor`. */
 export function commandsFor(manifests: readonly ModuleManifest[], person: Person): ModuleCommand[] {

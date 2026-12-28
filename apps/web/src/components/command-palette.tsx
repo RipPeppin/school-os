@@ -35,6 +35,8 @@ export type GoToCommand = {
   label: string;
   keywords: string[];
   href: string;
+  /** The child it opens for a parent (`childFor`). */
+  student?: string | undefined;
   icon: ComponentType<{ className?: string }>;
   /** `g` then this letter goes here too, when the person has single-key shortcuts on (issue 475). */
   sequence?: string | undefined;
@@ -268,7 +270,7 @@ export function CommandPalette({
                     keywords={c.keywords}
                     onSelect={() => {
                       setOpen(false);
-                      void navigate({ to: c.href });
+                      void navigate({ to: c.href, search: { student: c.student } });
                     }}
                   >
                     <c.icon />

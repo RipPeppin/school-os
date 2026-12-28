@@ -231,6 +231,15 @@ function Policy({ close }: Close) {
           checked={p.allowForward}
           set={(allowForward) => set({ ...p, allowForward })}
         />
+        <Choice
+          label={t("whoResolves")}
+          value={p.resolve}
+          set={(resolve) => set({ ...p, resolve })}
+          options={[
+            { value: "managers", label: t("resolveManagers") },
+            { value: "members", label: t("resolveMembers") },
+          ]}
+        />
         <Field>
           <FieldLabel htmlFor="edit-minutes">{t("editLimit")}</FieldLabel>
           <Input

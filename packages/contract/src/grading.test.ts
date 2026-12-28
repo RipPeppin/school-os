@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { GradeInput, ownDueDates } from "./assignments.ts";
 import {
   gradeMove,
+  gradeWorkings,
   countedScore,
   handInStatus,
   letterFor,
@@ -118,6 +119,88 @@ describe("drop lowest scores (issue 204)", () => {
   it("drops missing work like any other score", () => {
     const withMissing = [result("h1", null, "missing"), result("h3", 8)];
     expect(weightedPercent([cat("hw", 1, 1)], items, withMissing, noRules, [])).toBe(80);
+  });
+});
+
+describe("how a grade is worked out (issue 801)", () => {
+  const rules = { latePercentPerDay: 10, missingPercent: 50 };
+  const kinds = (part: { reasons: { kind: string; title: string }[] } | undefined) =>
+    part?.reasons.map((r) => `${r.kind} ${r.title}`);
+
+  it("lists each category's share and average, and says which rule changed which score", () => {
+    const items = ["h1", "h2", "h3", "h4", "h5", "h6"].map((id) => item(id, "hw"));
+    const book = [
+      [cat("hw", 0.3, 1), cat("quiz", 0.3), cat("test", 0.4)],
+      [...items, item("t1", "test")],
+      [
+        result("h1", 2),
+        result("h2", 9, "late", "2026-12-04T08:00:00"),
+        result("h3", null, "missing"),
+        result("h4", null, "excused"),
+        result("h5", 12),
+        result("h6", null, "submitted"),
+        result("t1", 8),
+      ],
+      rules,
+      [],
+    ] satisfies Parameters<typeof weightedPercent>;
+    const { percent, parts } = gradeWorkings(...book);
+    // hw (7 + 5 + 12) / 30 = 80%, tests 80%, and quizzes wait.
+    expect(percent).toBe(80);
+    expect(percent).toBe(weightedPercent(...book));
+    const [hw, quiz, test] = parts;
+    expect(hw).toMatchObject({ share: 0.3, points: { earned: 24, possible: 30, percent: 80 } });
+    expect(hw?.shareNow).toBeCloseTo(3 / 7);
+    expect(kinds(hw)).toEqual([
+      "dropped h1",
+      "late h2",
+      "missing h3",
+      "excused h4",
+      "extraCredit h5",
+    ]);
+    expect(hw?.reasons[1]).toMatchObject({ score: 7, beforePenalty: 9, pointsPossible: 10 });
+    expect(hw?.reasons[2]).toMatchObject({ score: 5 });
+    expect(quiz).toMatchObject({ share: 0.3, shareNow: 0, points: null, reasons: [] });
+    expect(test?.shareNow).toBeCloseTo(4 / 7);
+  });
+
+  it("gives a dropped score one reason, and one that is late with extra credit both", () => {
+    const items = [item("h1", "hw"), item("h2", "hw")];
+    const late = "2026-12-04T08:00:00";
+    const { parts } = gradeWorkings(
+      [cat("hw", 1, 1)],
+      items,
+      [result("h1", null, "missing"), result("h2", 14, "late", late)],
+      rules,
+      [],
+    );
+    expect(kinds(parts[0])).toEqual(["dropped h1", "late h2", "extraCredit h2"]);
+  });
+
+  it("shares weights out of their total, and leaves out a category that never counts", () => {
+    const items = [item("h1", "hw"), item("x1", "extra"), item("x2", "extra")];
+    const categories = [cat("hw", 0.2), cat("test", 0.3), cat("extra", 0), cat("unused", 0)];
+    const results = [result("h1", 5), result("x1", 12), result("x2", 1)];
+    const { percent, parts } = gradeWorkings(categories, items, results, noRules, []);
+    expect(percent).toBe(50);
+    expect(parts.map((p) => [p.name, p.share, p.shareNow, p.reasons.length])).toEqual([
+      ["hw", 0.4, 1, 0],
+      ["test", 0.6, 0, 0],
+      ["extra", 0, 0, 0],
+    ]);
+  });
+
+  it("has no percent, and no share so far, before anything counts", () => {
+    const none = gradeWorkings([cat("hw", 1)], [item("h1", "hw")], [], noRules, []);
+    expect(none).toMatchObject({ percent: null, parts: [{ share: 1, shareNow: 0, points: null }] });
+    const weightless = gradeWorkings(
+      [cat("hw", 0)],
+      [item("h1", "hw")],
+      [result("h1", 5)],
+      noRules,
+      [],
+    );
+    expect(weightless).toMatchObject({ percent: null, parts: [{ share: 0, shareNow: 0 }] });
   });
 });
 

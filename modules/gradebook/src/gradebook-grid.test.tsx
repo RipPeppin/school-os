@@ -120,6 +120,7 @@ describe("GradebookGrid", () => {
           today="2026-02-01"
           gradingPeriodId="q1"
           mayPost={c.mayPost}
+          current={false}
         />,
       ),
     );
@@ -139,6 +140,7 @@ describe("GradebookGrid", () => {
           gradingPeriodId="q1"
           lockedBy="note"
           mayPost={false}
+          current={false}
         />,
       ),
     );
@@ -166,6 +168,7 @@ describe("GradebookGrid", () => {
           today="2026-02-01"
           gradingPeriodId="q1"
           mayPost
+          current={false}
         />,
       ),
     );
@@ -173,7 +176,15 @@ describe("GradebookGrid", () => {
     expect(note?.textContent).toBe("classes.gradebook.countsAs");
     expect(cell("0:0").getAttribute("aria-describedby")).toBe("0:0-counts");
     await act(async () =>
-      root.render(<GradebookGrid book={book(9)} today="2026-02-01" gradingPeriodId="q1" mayPost />),
+      root.render(
+        <GradebookGrid
+          book={book(9)}
+          today="2026-02-01"
+          gradingPeriodId="q1"
+          mayPost
+          current={false}
+        />,
+      ),
     );
     expect(cell("0:0").hasAttribute("aria-describedby")).toBe(false);
   });
@@ -181,7 +192,13 @@ describe("GradebookGrid", () => {
   it.each(["Enter", "ArrowDown", "ArrowUp"])("saves once when %s moves focus", async (key) => {
     await act(async () =>
       root.render(
-        <GradebookGrid book={book(null)} today="2026-02-01" gradingPeriodId="q1" mayPost />,
+        <GradebookGrid
+          book={book(null)}
+          today="2026-02-01"
+          gradingPeriodId="q1"
+          mayPost
+          current={false}
+        />,
       ),
     );
     await typeAndPress("8", key);
@@ -194,7 +211,13 @@ describe("GradebookGrid", () => {
   it("moves to the next student on Enter", async () => {
     await act(async () =>
       root.render(
-        <GradebookGrid book={book(null)} today="2026-02-01" gradingPeriodId="q1" mayPost />,
+        <GradebookGrid
+          book={book(null)}
+          today="2026-02-01"
+          gradingPeriodId="q1"
+          mayPost
+          current={false}
+        />,
       ),
     );
     await typeAndPress("8", "Enter");
@@ -204,7 +227,13 @@ describe("GradebookGrid", () => {
   it("rejects a score that isn't a finite number", async () => {
     await act(async () =>
       root.render(
-        <GradebookGrid book={book(null)} today="2026-02-01" gradingPeriodId="q1" mayPost />,
+        <GradebookGrid
+          book={book(null)}
+          today="2026-02-01"
+          gradingPeriodId="q1"
+          mayPost
+          current={false}
+        />,
       ),
     );
     await typeAndPress("Infinity", "Enter");
@@ -214,18 +243,42 @@ describe("GradebookGrid", () => {
 
   it("shows the server's score after a refetch when nothing is being typed", async () => {
     await act(async () =>
-      root.render(<GradebookGrid book={book(5)} today="2026-02-01" gradingPeriodId="q1" mayPost />),
+      root.render(
+        <GradebookGrid
+          book={book(5)}
+          today="2026-02-01"
+          gradingPeriodId="q1"
+          mayPost
+          current={false}
+        />,
+      ),
     );
     expect(cell("0:0").value).toBe("5");
     await act(async () =>
-      root.render(<GradebookGrid book={book(7)} today="2026-02-01" gradingPeriodId="q1" mayPost />),
+      root.render(
+        <GradebookGrid
+          book={book(7)}
+          today="2026-02-01"
+          gradingPeriodId="q1"
+          mayPost
+          current={false}
+        />,
+      ),
     );
     expect(cell("0:0").value).toBe("7");
   });
 
   it("sets a final grade once, with the average as the hint, and clears one back to the average", async () => {
     await act(async () =>
-      root.render(<GradebookGrid book={book(8)} today="2026-02-01" gradingPeriodId="q1" mayPost />),
+      root.render(
+        <GradebookGrid
+          book={book(8)}
+          today="2026-02-01"
+          gradingPeriodId="q1"
+          mayPost
+          current={false}
+        />,
+      ),
     );
     const [a, b] = container.querySelectorAll<HTMLInputElement>(
       'input[aria-label^="classes.gradebook.finalGradeLabel"]',
@@ -267,6 +320,7 @@ it("takes no score for work due after a student's last day", async () => {
           today="2026-02-01"
           gradingPeriodId="q1"
           mayPost={false}
+          current={false}
         />
       </I18nextProvider>,
     ),

@@ -47,9 +47,12 @@ const RETIRE_AFTER_MS = 6 * 60_000;
 /**
  * An idle connection that Postgres drops (a restart, a failover) makes the pool emit "error";
  * with no listener that crashes the whole server. Log it instead: the pool reconnects on next use.
+ * While a connection is in use the pool doesn't listen to it. Its holder's next query fails, so
+ * there it only has to not crash.
  */
 function survivesDrops<T extends { $client: Pool }>(db: T): T {
   db.$client.on("error", (error) => log.error("postgres pool error", { error }));
+  db.$client.on("connect", (client) => client.on("error", () => {}));
   return db;
 }
 

@@ -40,7 +40,7 @@ export function StudentDiscussionsPage({
         <PageHeader title={t("discussions.title")} />
         <p className="text-muted-foreground">
           {t("discussions.left")}{" "}
-          <Link to="/grades" className="underline underline-offset-4">
+          <Link to="/classes" className="underline underline-offset-4">
             {t("discussions.seeGrades")}
           </Link>
         </p>

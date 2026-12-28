@@ -7,6 +7,7 @@ import {
   QueueEntry,
   Submission,
   SubmissionDraft,
+  SubmissionMode,
 } from "../assignments.ts";
 import { apiErrors } from "../errors.ts";
 import { IsoDateTime } from "../record.ts";
@@ -20,6 +21,7 @@ export const TodoItem = z.object({
   lineItem: LineItem,
   section: Section,
   result: Result.nullable(),
+  submission: SubmissionMode,
   /** "overdue" is past due and not turned in. */
   state: z.enum(["overdue", "dueToday", "upcoming", "done"]),
 });

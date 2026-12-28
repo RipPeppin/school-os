@@ -47,6 +47,14 @@ export const schoolSettings = {
     staffHelp:
       "Each alert and its “All clear” show at the top of Home for every staff member. When this is off, only families get them, and staff who may read every notice, such as the office, still find them under Announcements. A change counts from the next alert.",
   },
+  news: {
+    title: "News on Home",
+    stays: "News stays on Home for",
+    days_one: "{{count}} day",
+    days_other: "{{count}} days",
+    staysHelp:
+      "Counted from the day it is posted. Whoever posts can pick another last day. Older news is never deleted: everyone still finds theirs with “See all news” on Home.",
+  },
   hours: {
     title: "School hours and quiet hours",
     open: "Tell families the school’s hours",

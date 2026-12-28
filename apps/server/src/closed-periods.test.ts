@@ -260,6 +260,78 @@ describePostgres("closed grading periods on PostgreSQL", () => {
     expect(await screens()).toEqual(before);
   });
 
+  it("how a grade is worked out always comes to the grade everyone else shows (issue 801)", async () => {
+    const id = await newClass();
+    const everywhere = async () => {
+      const gradingBook = await teacher.gradebook.section({ sectionId: id });
+      const pages = await Promise.all(
+        [teacher, student, parent].map((c) => c.gradebook.classPage({ studentId, sectionId: id })),
+      );
+      const lists = await Promise.all(
+        [student, parent].map(async (c) =>
+          (await c.gradebook.studentGrades({ studentId })).find((g) => g.section.id === id),
+        ),
+      );
+      return {
+        average: gradingBook.averages[studentId],
+        shown: [...pages, ...lists].map((p) => p?.percent),
+        workings: pages.map((p) => p.workings?.percent),
+        pages,
+      };
+    };
+    const same = async (percent: number | null) => {
+      const now = await everywhere();
+      expect(now.average).toBe(percent);
+      expect(now.shown).toEqual(Array(5).fill(percent));
+      expect(now.workings).toEqual([percent, percent, percent]);
+      return now.pages;
+    };
+    await same(null);
+    await fill(id, Q2_DUE);
+    await same(50);
+    await changeRules(id);
+    const [staff, own] = await same(82.5);
+    expect(staff!.student?.heldScores).toBe(0);
+    expect(own!.workings).toEqual(staff!.workings);
+    // Homework drops the missing one and Tests takes 20% off: each says so. Quizzes wait.
+    expect(own!.workings?.parts.map((p) => p.reasons.map((r) => r.kind))).toEqual([
+      ["dropped"],
+      [],
+      ["late"],
+    ]);
+
+    // A held score counts for the class's staff alone, who are told so.
+    const quizzes = (await rules(id)).categories[1]!;
+    const quiz = await scored(id, quizzes.id, Q2_DUE, 0);
+    const held = { assignmentId: quiz.id };
+    await teacher.assignments.setPosted({ ...held, posted: false });
+    // (60 + 0 + 6) / 100
+    const holding = await everywhere();
+    expect(holding.average).toBe(66);
+    expect(holding.shown).toEqual([66, 82.5, 82.5, 82.5, 82.5]);
+    expect(holding.workings).toEqual([66, 82.5, 82.5]);
+    expect(holding.pages.map((p) => p.student?.heldScores)).toEqual([1, undefined, undefined]);
+    expect(JSON.stringify(holding.pages.slice(1))).not.toContain(quiz.id);
+    await teacher.assignments.setPosted({ ...held, posted: true });
+    await same(66);
+
+    // A final grade the teacher typed: a family isn't told that the scores come to another one (issue 203).
+    const final = { sectionId: id, studentId, gradingPeriodId: "q2" };
+    await teacher.gradebook.setFinalGrade({ ...final, percent: 91 });
+    const typed = await everywhere();
+    expect(typed.shown).toEqual(Array(5).fill(91));
+    expect(typed.workings).toEqual([66, undefined, undefined]);
+    // The family then sees the typed grade whatever is held, so no held score makes theirs differ.
+    await teacher.assignments.setPosted({ ...held, posted: false });
+    const both = await everywhere();
+    expect(both.shown).toEqual(Array(5).fill(91));
+    expect(both.pages[0]!.student?.heldScores).toBe(0);
+    await teacher.assignments.setPosted({ ...held, posted: true });
+    // The same number as the scores hides nothing.
+    await teacher.gradebook.setFinalGrade({ ...final, percent: 66 });
+    await same(66);
+  });
+
   it("a quarter closes when its last day ends in the school's time zone", async () => {
     const id = await newClass();
     await fill(id, Q1_DUE);

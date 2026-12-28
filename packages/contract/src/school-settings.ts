@@ -14,6 +14,10 @@ export const DEFAULT_PRINT_SETTINGS: PrintSettings = {
   confidentialLine: true,
 };
 
+/** For how many days news stays on Home, the day it is posted included (issue 771). */
+export const NewsDays = z.number().int().min(1).max(365);
+export const DEFAULT_NEWS_DAYS = 14;
+
 /** A time on the school's clock, "21:00". */
 const Clock = z.iso.time({ precision: -1 });
 

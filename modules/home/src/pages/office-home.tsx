@@ -453,7 +453,7 @@ function SchoolNews({ className }: { className?: string }) {
         }
       >
         {announcements.data ? (
-          <AnnouncementList items={announcements.data} today={me.today} />
+          <AnnouncementList onHome items={announcements.data} today={me.today} />
         ) : announcements.isError ? (
           <QueryError kind={errorKind(announcements.error)} onRetry={announcements.refetch} />
         ) : (

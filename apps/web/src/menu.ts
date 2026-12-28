@@ -1,4 +1,10 @@
-import type { ModuleManifest } from "@school-os/contract";
+import {
+  hasRole,
+  type ModuleManifest,
+  navFor,
+  type Person,
+  worksInClasses,
+} from "@school-os/contract";
 import { manifest as attendance } from "@school-os/module-attendance";
 import { manifest as admin } from "@school-os/module-admin";
 import { manifest as cafeteria } from "@school-os/module-cafeteria";
@@ -53,12 +59,35 @@ const covers = (to: string, pathname: string) => {
     : to.split("/").every((seg, i) => (seg.startsWith("$") ? !!parts[i] : seg === parts[i]));
 };
 
-/** The help page for the screen at this path (#29): the closest menu entry or module screen. */
-export function helpSlugFor(pathname: string): string {
-  const screens = manifests.flatMap((m) => [
-    ...(m.nav ?? []),
-    ...m.pages.flatMap((p) => ("helpSlug" in p ? [{ to: p.path, helpSlug: p.helpSlug }] : [])),
-  ]);
+/**
+ * The child a menu entry opens for a parent: Home and Classes keep the one picked (issue 800).
+ * Staff who are also parents but have no classes of their own open Classes on a child.
+ */
+export function childFor(
+  to: string,
+  { person, students }: { person: Person; students: readonly Person[] },
+  picked?: string,
+) {
+  if (!hasRole(person, "parent")) return undefined;
+  const child = students.find((s) => s.id === picked)?.id;
+  const staff = hasRole(person, "teacher") || hasRole(person, "admin");
+  if (to === "/") return staff ? undefined : child;
+  if (to !== "/classes" || worksInClasses(person)) return undefined;
+  return child ?? (staff ? students[0]?.id : undefined);
+}
+
+/**
+ * The help page for the screen at this path (#29): the closest menu entry or module screen. Staff and
+ * families share the address of Classes, so the person's own menu entry comes first.
+ */
+export function helpSlugFor(pathname: string, person: Person): string {
+  const screens = [
+    ...navFor(manifests, person),
+    ...manifests.flatMap((m) => [
+      ...m.nav,
+      ...m.pages.flatMap((p) => ("helpSlug" in p ? [{ to: p.path, helpSlug: p.helpSlug }] : [])),
+    ]),
+  ];
   const match = screens
     .filter((s) => covers(s.to, pathname))
     .sort((a, b) => b.to.length - a.to.length)[0];

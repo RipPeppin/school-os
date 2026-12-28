@@ -14,12 +14,22 @@ const SHOWN = 5;
 export type NeedRow = {
   id: string;
   /** Stable, so a person can turn a kind of row off (issue 438). */
-  kind: "attendance" | "family" | "staffHub" | "grading" | "memo";
+  kind:
+    | "attendance"
+    | "family"
+    | "staffHub"
+    | "grading"
+    | "memo"
+    | "calledOff"
+    | "missing"
+    | "dueToday";
   icon: LucideIcon;
   /** Only for a status, such as a register not taken. */
-  tone?: "warning" | undefined;
+  tone?: "warning" | "destructive" | undefined;
   title: ReactNode;
   detail: ReactNode;
+  /** What the person can do about it, when the row alone doesn't say. Never cut short. */
+  note?: string | undefined;
   /** The exact thing the row is about. */
   link: LinkProps;
 };
@@ -58,6 +68,7 @@ export function NeedsYou({ rows, error }: { rows: NeedRow[] | undefined; error: 
                   <span className="flex min-w-0 flex-1 flex-col wrap-anywhere large-text:@max-[12em]:basis-full">
                     <span className="font-medium">{row.title}</span>
                     <span className="line-clamp-2 text-sm text-muted-foreground">{row.detail}</span>
+                    {row.note && <span className="text-sm">{row.note}</span>}
                   </span>
                   <ChevronRightIcon
                     className="size-4 shrink-0 text-muted-foreground large-text:@max-[12em]:hidden rtl:rotate-180"

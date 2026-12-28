@@ -1,5 +1,13 @@
 import { dueAtFor } from "./assignments.ts";
-import type { Category, DueDate, GradingRules, LineItem, Result } from "./modules/gradebook.ts";
+import type {
+  Category,
+  DueDate,
+  GradeReason,
+  GradeWorkings,
+  GradingRules,
+  LineItem,
+  Result,
+} from "./modules/gradebook.ts";
 import type { School } from "./schemas.ts";
 
 // The school's grading rules, shared by the server and the fake school so both grade alike (issue 129).
@@ -93,37 +101,101 @@ export function scoreAsCounted(
 }
 
 /**
- * Weighted percent for one student in one section. Each category drops its lowest scores (by percent,
- * always keeping one), then categories with nothing graded yet drop out and the other weights scale
- * up. Null when nothing counts yet.
+ * One student's grade in one section, category by category. Each category drops its lowest scores (by
+ * percent, always keeping one), then categories with nothing graded yet drop out and the other weights
+ * scale up. The percent is null when nothing counts yet. Every average in the app comes from here.
  */
-export function weightedPercent(
+function workOut(
   categories: Category[],
   lineItems: LineItem[],
   results: Result[],
   rules: GradingRules,
   dueDates: readonly DueDate[],
-): number | null {
+) {
   const itemById = new Map(lineItems.map((item) => [item.id, item]));
   let weighted = 0;
   let weightUsed = 0;
-  for (const category of categories) {
-    const scores: { earned: number; possible: number }[] = [];
+  const parts = categories.map((category) => {
+    const scores: { id: string; earned: number; possible: number }[] = [];
     for (const result of results) {
       const item = itemById.get(result.lineItemId);
       if (!item || item.categoryId !== category.id) continue;
       const earned = countedScore(result, item, rules, dueDates);
-      if (earned !== null) scores.push({ earned, possible: item.pointsPossible });
+      if (earned !== null) scores.push({ id: item.id, earned, possible: item.pointsPossible });
     }
-    if (scores.length === 0) continue;
+    const none: string[] = [];
+    if (scores.length === 0) return { category, points: null, dropped: none };
     scores.sort((a, b) => a.earned / a.possible - b.earned / b.possible);
-    const kept = scores.slice(Math.min(category.dropLowest, scores.length - 1));
+    const drops = Math.min(category.dropLowest, scores.length - 1);
+    const kept = scores.slice(drops);
     const earned = kept.reduce((n, s) => n + s.earned, 0);
     const possible = kept.reduce((n, s) => n + s.possible, 0);
     weighted += (earned / possible) * category.weight;
     weightUsed += category.weight;
-  }
-  return weightUsed === 0 ? null : Math.round((weighted / weightUsed) * 1000) / 10;
+    return {
+      category,
+      points: { earned, possible },
+      dropped: scores.slice(0, drops).map((s) => s.id),
+    };
+  });
+  const percent = weightUsed === 0 ? null : Math.round((weighted / weightUsed) * 1000) / 10;
+  return { percent, weightUsed, parts };
+}
+
+/** Weighted percent for one student in one section, or null when nothing counts yet. */
+export const weightedPercent = (...book: Parameters<typeof workOut>): number | null =>
+  workOut(...book).percent;
+
+/**
+ * The same grade with how it came about (issue 801): what counts, how much, the student's average in
+ * each category, and each score that a rule changed.
+ */
+export function gradeWorkings(...book: Parameters<typeof workOut>): GradeWorkings {
+  const [categories, lineItems, results, rules, dueDates] = book;
+  const { percent, weightUsed, parts } = workOut(...book);
+  const total = categories.reduce((n, c) => n + c.weight, 0);
+  const itemById = new Map(lineItems.map((item) => [item.id, item]));
+
+  const reasonsFor = (result: Result, item: LineItem, dropped: boolean): GradeReason[] => {
+    const { score, beforePenalty } = scoreAsCounted(result, item, rules, dueDates);
+    const work = { lineItemId: item.id, title: item.title, pointsPossible: item.pointsPossible };
+    if (result.status === "excused") return [{ kind: "excused", ...work }];
+    if (score === null) return [];
+    // A dropped score counts for nothing, whatever else happened to it.
+    if (dropped) return [{ kind: "dropped", ...work, score }];
+    const reasons: GradeReason[] = [];
+    if (result.score === null) reasons.push({ kind: "missing", ...work, score });
+    if (beforePenalty !== null) reasons.push({ kind: "late", ...work, score, beforePenalty });
+    if (score > item.pointsPossible) reasons.push({ kind: "extraCredit", ...work, score });
+    return reasons;
+  };
+
+  return {
+    percent,
+    parts: parts
+      .filter(({ category, points }) => category.weight > 0 || points)
+      .map(({ category, points, dropped }) => ({
+        id: category.id,
+        name: category.name,
+        share: total === 0 ? 0 : category.weight / total,
+        shareNow: points && weightUsed > 0 ? category.weight / weightUsed : 0,
+        points: points && {
+          earned: round2(points.earned),
+          possible: round2(points.possible),
+          percent: Math.round((points.earned / points.possible) * 1000) / 10,
+        },
+        // In a category without weight no score changes the grade.
+        reasons:
+          category.weight === 0
+            ? []
+            : results.flatMap((result) => {
+                const item = itemById.get(result.lineItemId);
+                return item?.categoryId === category.id
+                  ? reasonsFor(result, item, dropped.includes(item.id))
+                  : [];
+              }),
+      })),
+  };
 }
 
 /** Values of `workStatus` that count as handed in for a class's "turned in" count. */

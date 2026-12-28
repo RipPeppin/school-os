@@ -26,6 +26,10 @@ Students and parents can't see the scores of a new assignment until you post the
 
 You can still change a score after you post it.
 
+## See how an average is worked out
+
+In the gradebook, press a student's average in the current quarter. The page shows what counts, how much, and each score that was left out, late, missing, excused or extra credit. The student and their parents can open the same page, without the scores you hold.
+
 ## Change the categories of a class
 
 A new class starts with the school's categories and weights, such as **Homework** and **Tests**.

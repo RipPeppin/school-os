@@ -72,17 +72,11 @@ export type ProcedurePath<T = Contract, P extends string = ""> = {
     ? `${P}${K}`
     : ProcedurePath<T[K], `${P}${K}.`>;
 }[keyof T & string];
-export type {
-  HomeKind,
-  ModuleCommand,
-  ModuleManifest,
-  ModuleNavItem,
-  ModuleWidget,
-  SavedHomeLayout,
-} from "./module.ts";
+export type { ModuleCommand, ModuleManifest, ModuleNavItem, ModuleWidget } from "./module.ts";
 export {
   commandsFor,
   mayInSomeClass,
+  worksInClasses,
   homeLayout,
   navFor,
   phonePlaces,
@@ -116,6 +110,7 @@ export {
   daysLate,
   gradeMove,
   gradeTrend,
+  gradeWorkings,
   handInStatus,
   letterFor,
   noRules,

@@ -225,7 +225,7 @@ Modules are listed in the order the [roadmap](roadmap.md) proposes to build them
 | Attachments | The teacher attaches links and files. | T | Canvas, Classroom | pilot | Working |
 | Ways to hand in | Students upload a file, type text, send a link, hand in on paper, or nothing. | 612, T | Canvas, Classroom | pilot | Working |
 | Grade and comment | The teacher opens each piece of work, gives a score and a comment, and returns it. | T, 612 | Canvas, Classroom | pilot | Working |
-| Due soon list | Students see what is due, with missing work first. | 612 | Canvas, Classroom | pilot | Working |
+| Due soon list | Students see work due today and missing work first, then the next week by day. | 612 | Canvas, Classroom | pilot | Working |
 | Parent view of work | Parents see what is due and what is missing for each child. | P | Canvas (Classroom sends emails only) | pilot | Working |
 | Different due dates | A due date can differ for one section or one student. | T | Canvas | beta | Working |
 | Schedule and reuse | A teacher posts an assignment later, or reuses it in another class. | T | Canvas, Classroom | beta | Working |
@@ -250,6 +250,7 @@ Modules are listed in the order the [roadmap](roadmap.md) proposes to build them
 | Drop lowest scores | A category can drop its lowest scores. | T | Canvas | 1.0 | Working |
 | Rubrics | The teacher grades against criteria and levels. | T | Canvas, Classroom | 1.0 | Working |
 | How am I doing | A student or parent sees, in charts, their grade over time, each category against its weight, and the work that is missing or late, with what to do next. | P, 612 | new | beta | Working |
+| How a grade is worked out | A student, their parent or the class's teacher sees what counts, how much, the average in each category, and each score that a rule changed: dropped, late, missing, excused or extra credit ([#801](https://github.com/Today20092/school-os/issues/801)). | P, 612, T | new | beta | Working |
 | Strengths and weak spots | Rubric scores add up across assignments, so a student, parent or teacher sees which criteria are strong and which need work. | P, 612, T | new | 1.0 | Planned |
 | Class at a glance | The teacher sees the whole class in charts: grade spread, missing work, which assignments most students struggled with, and who is falling behind. | T, A | Canvas (paid) | beta | Working |
 | Curriculum standard sets | Staff with `manageStandards` import standards from a CASE link or file (Florida publishes its own) or the school's spreadsheet, see what changes before saving, and turn each set on or off. A re-import matches on permanent IDs: standards are updated, added, retired or brought back, never deleted ([#606](https://github.com/Today20092/school-os/issues/606)). | A | Canvas, Schoology | later | Working |
@@ -290,6 +291,7 @@ No unrestricted peer messaging. See the [communications plan](communications/REA
 | Feature | What it does | Roles | Found in | Stage | Status |
 |---|---|---|---|---|---|
 | Announcements | Staff post a notice to a class, a grade or the whole school, with an email copy. This replaces a separate mass-email tool. | all | Canvas, School Pro, Classroom | pilot | Working |
+| News leaves Home | News leaves Home 14 days after it was posted; the school can change the number of days, and the sender can pick a last day instead. "See all news" on Home lists everything the person was sent (#771). | all | new | pilot | Working |
 | Draft and schedule | Staff save a draft or choose when a notice goes out. | T, A | Classroom | beta | Planned |
 | Read tracking | The sender sees who has read a notice. | T, A | Classroom (paid) | beta | Planned |
 | Staff announcements | Notices only staff see: all staff or one of the school's staff groups (#492). Teachers see them on Home; the sender sees who has read one and reminds only the rest (#470). Who may post to all staff or to a staff group is a permission the school grants. | T, A | new | beta | Working |
@@ -499,7 +501,7 @@ Florida and scholarship reports. What each report must contain is in the roles n
 | Staff conversations | Write to a colleague or start a topic in a team channel. Staff can check who can read a conversation. Parents and students have no access to Staff Hub. | T, A | new | alpha | Working |
 | Needs you | Find mentions, direct messages and replies to topics you started. Reply or mark a message as needing no reply. | T, A | new | alpha | Working |
 | Staff polls | Ask colleagues to vote in a conversation. For an anonymous poll, totals appear only after voting closes and enough people vote. | T, A | new | alpha | Working |
-| Record a decision | Resolve a topic with the messages behind the decision. Staff can reopen it and check earlier decisions. | T, A | new | alpha | Working |
+| Record a decision | Resolve a conversation in one click, then note what was decided and the messages behind it. The school chooses who may resolve. Anyone who can post in the channel can reopen it and check earlier decisions. | T, A | new | alpha | Working |
 
 ### zulip
 

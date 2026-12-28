@@ -353,7 +353,12 @@ ok "a lost server comes back from its backup folder alone, in ${took}s"
 # Lost again, and this time nothing was kept but .env: one command brings everything back.
 add_family "$elm" "$elm_jar" Newest
 "${compose[@]}" exec -T backup school-os backup --dir /backups --json >/dev/null || fail "a last backup"
-routine backup-run >/dev/null || fail "copy the last backup off the server"
+for attempt in {1..60}; do
+  if report=$(routine backup-run 2>&1); then break; fi
+  [[ $report == *'"reason":"busy"'* && $attempt -lt 60 ]] \
+    || fail "copy the last backup off the server (got: $report)"
+  sleep 1
+done
 smoke_rows=$(rows smoke) elm_rows=$(rows elm)
 "${compose[@]}" down -v >/dev/null 2>&1 || fail "lose the server again"
 started=$SECONDS

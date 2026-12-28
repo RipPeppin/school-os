@@ -4,6 +4,7 @@ import { canMarkUrgent, errorKind } from "@school-os/contract";
 import { useSyncExternalStore } from "react";
 import {
   onlineManager,
+  useInfiniteQuery,
   useMutation,
   useQuery,
   useQueryClient,
@@ -78,13 +79,38 @@ export function useLatestAlert(enabled: boolean) {
   return useQuery({ ...api.alerts.latest.queryOptions(), enabled });
 }
 
+/** The news that is on Home now, or the one notice a link names, however old. */
 export function useAnnouncements(studentId?: string, announcementId?: string) {
   const api = useApi();
   return useQuery({
-    ...api.announcements.list.queryOptions({ input: { studentId, announcementId } }),
+    ...api.announcements.list.queryOptions({
+      input: announcementId ? { announcementId } : { studentId, onHome: true },
+    }),
     // A notice opened by link: never an old answer, and nothing left of one that is refused.
     ...(announcementId && { gcTime: 0, refetchOnMount: "always" as const }),
   });
+}
+
+const NEWS_PAGE = 30;
+
+/** Everything the viewer was sent, newest first, a page at a time (issue 771). */
+export function useAllNews() {
+  const api = useApi();
+  const query = useInfiniteQuery(
+    api.announcements.list.infiniteOptions({
+      // One more than a page shows says whether there is a next page.
+      input: (before: { id: string; publishedAt: string } | undefined) => ({
+        before,
+        limit: NEWS_PAGE + 1,
+      }),
+      initialPageParam: undefined,
+      getNextPageParam: (page) => {
+        const last = page.length > NEWS_PAGE ? page[NEWS_PAGE - 1] : undefined;
+        return last && { id: last.id, publishedAt: last.publishedAt };
+      },
+    }),
+  );
+  return { ...query, items: query.data?.pages.flatMap((page) => page.slice(0, NEWS_PAGE)) };
 }
 
 /** One announcement as it is stored now; null once it is gone. */

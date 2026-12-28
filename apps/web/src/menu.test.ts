@@ -14,7 +14,7 @@ import {
 import { createInstance } from "i18next";
 import { ar } from "./locales/ar.ts";
 import { en } from "./locales/en.ts";
-import { helpSlugFor, manifests, recordLabels } from "./menu.ts";
+import { childFor, helpSlugFor, manifests, recordLabels } from "./menu.ts";
 
 // #26 "done means": each role and each admin permission set sees only its own menu.
 const person = (
@@ -42,7 +42,7 @@ describe("menus by role (#26)", () => {
     expect(menu(person("parent"))).toEqual([
       "home",
       "memo",
-      "grades",
+      "classes",
       "units",
       "messages",
       "calendar",
@@ -53,7 +53,7 @@ describe("menus by role (#26)", () => {
     expect(menu(person("student"))).toEqual([
       "home",
       "memo",
-      "grades",
+      "classes",
       "units",
       "discussions",
       "calendar",
@@ -127,7 +127,6 @@ describe("menus by role (#26)", () => {
       "memo",
       "classes",
       "groups",
-      "grades",
       "units",
       "messages",
       "staffHub",
@@ -138,6 +137,27 @@ describe("menus by role (#26)", () => {
       "surveys",
       "drills",
     ]);
+  });
+});
+
+describe("the child a menu entry keeps (issue 800)", () => {
+  const students = ["a", "b"].map((x) => ({ ...person("student"), id: PersonId.parse(x) }));
+  const child = (roles: Person["roles"], to: string, picked?: string) =>
+    childFor(to, { person: person(roles), students }, picked);
+
+  it("keeps a parent's child between Home and Classes, and only a child of theirs", () => {
+    expect(child(["parent"], "/", "b")).toBe("b");
+    expect(child(["parent"], "/classes", "b")).toBe("b");
+    expect(child(["parent"], "/classes", "someone")).toBeUndefined();
+    expect(child(["parent"], "/calendar", "b")).toBeUndefined();
+    expect(child(["student"], "/classes", "a")).toBeUndefined();
+  });
+
+  it("opens staff on their own classes, or on a child when they have none", () => {
+    expect(child(["teacher", "parent"], "/classes", "b")).toBeUndefined();
+    expect(child(["admin", "parent"], "/classes")).toBe("a");
+    expect(child(["admin", "parent"], "/classes", "b")).toBe("b");
+    expect(child(["admin", "parent"], "/", "b")).toBeUndefined();
   });
 });
 
@@ -256,13 +276,19 @@ describe("help pages (#29)", () => {
   });
 
   it("picks the page for each screen, including ones off the menu", () => {
-    expect(helpSlugFor("/")).toBe("getting-started");
-    expect(helpSlugFor("/classes/sec-1/people")).toBe("take-attendance");
-    expect(helpSlugFor("/classes/sec-1/grades")).toBe("enter-grades");
-    expect(helpSlugFor("/grades")).toBe("see-grades");
-    expect(helpSlugFor("/alerts")).toBe("send-emergency-alert");
-    expect(helpSlugFor("/import")).toBe("import-students");
-    expect(helpSlugFor("/importer")).toBe("getting-started");
+    const teacher = person("teacher");
+    expect(helpSlugFor("/", teacher)).toBe("getting-started");
+    expect(helpSlugFor("/classes/sec-1/people", teacher)).toBe("take-attendance");
+    expect(helpSlugFor("/classes/sec-1/grades", teacher)).toBe("enter-grades");
+    // One address, two pages: staff take attendance from theirs, families read grades on theirs.
+    expect(helpSlugFor("/classes", teacher)).toBe("take-attendance");
+    for (const role of ["parent", "student"] as const) {
+      expect(helpSlugFor("/classes", person(role))).toBe("see-grades");
+      expect(helpSlugFor("/classes/sec-1/student/p", person(role))).toBe("see-grades");
+    }
+    expect(helpSlugFor("/alerts", teacher)).toBe("send-emergency-alert");
+    expect(helpSlugFor("/import", teacher)).toBe("import-students");
+    expect(helpSlugFor("/importer", teacher)).toBe("getting-started");
     expect(helpPages("ar").has("send-emergency-alert")).toBe(true);
   });
 });

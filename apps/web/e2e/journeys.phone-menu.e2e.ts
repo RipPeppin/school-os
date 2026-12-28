@@ -20,7 +20,7 @@ const roles: { who: string; person: string; places: Place[]; more: Place }[] = [
   {
     who: "a parent",
     person: "guardian-demo-1",
-    places: [home, ["Classes", /\/grades$/, /doing$/], messages, calendar],
+    places: [home, ["Classes", /\/classes$/, /'s classes$/], messages, calendar],
     more: ["Weekly memo", /\/memo$/, /^Memo/],
   },
   {
@@ -28,7 +28,7 @@ const roles: { who: string; person: string; places: Place[]; more: Place }[] = [
     person: "student-demo-10",
     places: [
       home,
-      ["Classes", /\/grades$/, /doing$/],
+      ["Classes", /\/classes$/, /^Your classes$/],
       calendar,
       ["Discussions", /\/discussions$/, /./],
     ],

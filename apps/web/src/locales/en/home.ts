@@ -40,8 +40,8 @@ export const home = {
     seeGrades: "See grades",
   },
   student: {
-    summary: "{{overdue}} overdue · {{dueToday}} due today",
-    todo: "To do",
+    quietWeek: "Nothing in the next week.",
+    calendar: "See the whole calendar",
     recentGrades: "Recent grades",
   },
   k5: {

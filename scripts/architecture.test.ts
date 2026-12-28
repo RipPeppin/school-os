@@ -136,6 +136,8 @@ const HARD_DELETE_ALLOWED = new Set([
   "closedGradingRules",
   "conferenceSlot",
   "staffLinkPin",
+  // How a person arranged their own Home, no school record; back to the default (issue 438).
+  "homeLayout",
   // An address of a file kept elsewhere, not a school record; removing it is redone by adding it again.
   "staffLink",
   // A cleared lunch order, and a menu option nobody ordered (issue 487).
@@ -438,7 +440,6 @@ const EMPTY_FALLBACK_ALLOWED: Record<string, number> = {
   "modules/calendar/src/components/event-form.tsx": 1,
   "modules/calendar/src/pages/calendar.tsx": 3,
   "modules/discussions/src/components/new-discussion.tsx": 1,
-  "modules/gradebook/src/pages/grades.tsx": 1,
   "modules/home/src/pages/k5-home.tsx": 1,
   "modules/home/src/pages/office-home.tsx": 1,
   "modules/home/src/pages/parent-home.tsx": 2,

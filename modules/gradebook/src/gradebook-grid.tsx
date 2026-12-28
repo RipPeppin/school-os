@@ -60,12 +60,15 @@ export function GradebookGrid({
   gradingPeriodId,
   lockedBy,
   mayPost,
+  current,
 }: {
   book: Book;
   today: string;
   gradingPeriodId: string;
   lockedBy?: string | undefined;
   mayPost: boolean;
+  /** This is today's grading period, the one whose averages have a page that explains them (issue 801). */
+  current: boolean;
 }) {
   const { t } = useTranslation();
   const gridId = useId();
@@ -149,6 +152,7 @@ export function GradebookGrid({
           <tbody>
             {book.students.map((student, row) => {
               const average = book.averages[student.id] ?? null;
+              const averageId = `${gridId}-average-${student.id}`;
               const lastDay = book.lastDays?.[student.id];
               return (
                 <tr key={student.id} className="border-b last:border-0">
@@ -167,11 +171,26 @@ export function GradebookGrid({
                       </span>
                     )}
                   </th>
-                  <td id={`${gridId}-average-${student.id}`} className="p-3 text-end tabular-nums">
-                    {average === null ? (
-                      <span className="text-muted-foreground">{t("classes.grades.noneYet")}</span>
+                  <td className="p-3 text-end tabular-nums">
+                    {average !== null && current ? (
+                      <Link
+                        to="/classes/$sectionId/student/$studentId/grade"
+                        params={{ sectionId: book.section.id, studentId: student.id }}
+                        aria-label={t("classes.workings.open", {
+                          average: percent(average),
+                          student: personName(student),
+                        })}
+                        className="inline-flex min-h-6 items-center rounded-sm font-medium text-primary underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring max-sm:min-h-11"
+                      >
+                        <span id={averageId}>{percent(average)}</span>
+                      </Link>
                     ) : (
-                      percent(average)
+                      <span
+                        id={averageId}
+                        className={average === null ? "text-muted-foreground" : undefined}
+                      >
+                        {average === null ? t("classes.grades.noneYet") : percent(average)}
+                      </span>
                     )}
                   </td>
                   <td className="p-1.5">
@@ -181,7 +200,7 @@ export function GradebookGrid({
                       gradingPeriodId={gradingPeriodId}
                       saved={book.overrides[student.id]}
                       average={average}
-                      averageId={`${gridId}-average-${student.id}`}
+                      averageId={averageId}
                       lockedBy={lockedBy}
                     />
                   </td>

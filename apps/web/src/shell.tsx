@@ -1,5 +1,5 @@
 import { SourceHash } from "@school-os/ui/lib/source-target";
-import { Link, Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
+import { Link, Outlet, useNavigate, useParams, useRouterState } from "@tanstack/react-router";
 import { onlineManager } from "@tanstack/react-query";
 import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
@@ -49,7 +49,7 @@ import {
 } from "./lib/device.ts";
 import { isRegister, type RefusedChange } from "./lib/offline-queue.ts";
 import i18next, { storedLanguage } from "./lib/i18n.ts";
-import { manifests, recordLabels } from "./menu.ts";
+import { childFor, manifests, recordLabels } from "./menu.ts";
 
 const QuickMessage = lazy(() => import("@school-os/module-staff-hub/pages/quick-message.tsx"));
 
@@ -159,8 +159,9 @@ function Menu({ me }: { me: ReturnType<typeof useMe> }) {
   useStaffAlerts(live, watching, search.message);
   const [composing, setComposing] = useState(false);
   const entries = navFor(manifests, me.person);
-  // A student's or parent's class page lives under /classes, but is reached from their grades.
-  const familyClass = pathname.startsWith("/classes/") && !entries.some((e) => e.to === "/classes");
+  // The child on screen, whether the address picks one or the page is about one.
+  const { studentId } = useParams({ strict: false });
+  const child = (to: string) => childFor(to, me, search.student ?? studentId);
   const items = entries.map((item) => {
     const count =
       item.badge === "unread-messages"
@@ -170,29 +171,26 @@ function Menu({ me }: { me: ReturnType<typeof useMe> }) {
           : 0;
     return {
       label: t(item.labelKey),
-      keywords: ["en", "ar"].map((lng) => t(item.labelKey, { lng })),
+      keywords: ["en", "ar"].flatMap((lng) =>
+        [item.labelKey, ...(item.alsoKey ? [item.alsoKey] : [])].map((key) => t(key, { lng })),
+      ),
       href: item.to,
+      student: child(item.to),
       icon: item.icon,
-      isActive:
-        item.to === "/"
-          ? pathname === "/"
-          : pathname.startsWith(item.to) || (familyClass && item.to === "/grades"),
+      isActive: item.to === "/" ? pathname === "/" : pathname.startsWith(item.to),
       badge: count || undefined,
       badgeLabel: count ? t("nav.unread", { count }) : undefined,
       sequence: me.singleKeyShortcuts ? item.sequence : undefined,
     };
   });
   const places = phonePlaces(entries, me.person);
-  const bar = places.bar.flatMap((place) =>
-    items
-      .filter((item) => item.href === place.to)
-      .map((item) => ({ ...item, label: t(place.labelKey) })),
-  );
+  const bar = places.bar.flatMap((place) => items.filter((item) => item.href === place.to));
   if (places.more.length)
     bar.push({
       label: t("nav.more"),
       keywords: [],
       href: "/more",
+      student: undefined,
       icon: EllipsisIcon,
       isActive:
         pathname === "/more" ||
@@ -216,7 +214,7 @@ function Menu({ me }: { me: ReturnType<typeof useMe> }) {
       bar={bar}
       barLabel={t("common.menu")}
       accountLabel={t("common.account")}
-      renderLink={(item) => <Link to={item.href} />}
+      renderLink={(item) => <Link to={item.href} search={{ student: child(item.href) }} />}
       headerActions={
         <>
           {staff && live?.enabled !== false && pathname !== "/staff-hub" && (

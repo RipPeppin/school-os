@@ -314,7 +314,7 @@ function Details({
             </Link>
           )
         ) : (
-          <Link to="/grades" className={link}>
+          <Link to="/classes" className={link}>
             {t("calendar.detail.seeGrades")}
           </Link>
         ))

@@ -522,6 +522,26 @@ export function useSetStaffAlerts() {
   );
 }
 
+/** For how many days news stays on Home (issue 771). */
+export function useSetNewsDays() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation(
+    api.core.setNewsDays.mutationOptions({
+      onSuccess: (_, { days }) => {
+        queryClient.setQueryData(
+          api.core.me.queryKey(),
+          (me) => me && { ...me, school: { ...me.school, newsDays: days } },
+        );
+        return Promise.all([
+          queryClient.invalidateQueries({ queryKey: api.announcements.list.key() }),
+          queryClient.invalidateQueries({ queryKey: api.home.key() }),
+        ]);
+      },
+    }),
+  );
+}
+
 /** Saves the school's hours or its starting quiet hours (issue 759); core.me carries both. */
 export function useSetHours() {
   const api = useApi();

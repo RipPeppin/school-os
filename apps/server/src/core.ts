@@ -269,6 +269,11 @@ export const core = {
     await context.db.update(t.school).set({ staffAlerts: input.on });
   }),
 
+  setNewsDays: os.core.setNewsDays.handler(async ({ context, input }) => {
+    can.changeSchoolSettings(context.viewer);
+    await context.db.update(t.school).set({ newsDays: input.days });
+  }),
+
   sections: os.core.sections.handler(({ context, input }) => sectionsFor(context, input)),
 
   departed: os.core.departed.handler(async ({ context, input }) => {

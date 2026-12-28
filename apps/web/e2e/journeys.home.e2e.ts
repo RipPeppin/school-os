@@ -95,3 +95,97 @@ test("on a phone the main button stays at the bottom of the screen", async ({ as
   expect(gap).toBeGreaterThanOrEqual(0);
   expect(gap).toBeLessThan(24);
 });
+
+// Student Home (issue 770), in Science 8, which no other journey gives work to.
+test("a student turns in missing work and today's work from Home, and sees only the next week", async ({
+  as,
+}) => {
+  const teacher = await as("staff-science");
+  const sectionId = "section-43"; // Science 8
+  const studentId = "student-20";
+  const call = async (method: string, path: string, data?: object) => {
+    const answer = await teacher.request.fetch(`/api${path}`, { method, ...(data && { data }) });
+    expect(answer.status(), path).toBe(200);
+    return answer.json();
+  };
+  const { categories }: { categories: { id: string }[] } = await call(
+    "GET",
+    `/sections/${sectionId}/assignments`,
+  );
+  const setWork = async (title: string, dueAt: string, submission: string, missing = false) => {
+    const { lineItem }: { lineItem: { id: string } } = await call("POST", "/assignments", {
+      sectionId,
+      categoryId: categories[0]?.id,
+      title,
+      kind: "homework",
+      description: "",
+      dueAt,
+      pointsPossible: 10,
+      submission,
+      attachments: [],
+    });
+    if (missing)
+      await call("PUT", `/assignments/${lineItem.id}/results/${studentId}`, {
+        score: null,
+        status: "missing",
+      });
+  };
+  await setWork("Home: older report", "2026-12-07T15:00:00", "online", true);
+  await setWork("Home: paper drawing", "2026-12-08T15:00:00", "paper", true);
+  await setWork("Home: due today", "2026-12-09T15:00:00", "online");
+  await setWork("Home: within the week", "2026-12-16T15:00:00", "online");
+  await setWork("Home: after the week", "2026-12-17T15:00:00", "online");
+
+  const page = await as(studentId);
+  await open(page, "/");
+  const row = (title: string) => needs(page).getByRole("link", { name: new RegExp(title) });
+  const week = page.getByRole("region", { name: "Coming up" });
+
+  // What is due today, then missing work, newest first. Only what can still come in here says so.
+  await showAll(page, row("Home: older report"));
+  const mine = needs(page).getByRole("link", { name: /Home: / });
+  await expect(mine).toHaveText([/due today.*Due today/, /paper drawing/, /older report/]);
+  await expect(row("Home: older report")).toContainText("Missing");
+  await expect(row("Home: older report")).toContainText("You can still turn this in.");
+  await expect(row("Home: paper drawing")).toContainText(
+    "Ask your teacher if you can still turn this in.",
+  );
+  await expect(row("Home: paper drawing")).not.toContainText("You can still");
+
+  // The next week by day, without today's work, and a way to the rest.
+  await expect(week.getByRole("link", { name: /Home: within the week/ })).toBeVisible();
+  await expect(week.getByRole("link", { name: /Home: (after|due today|older|paper)/ })).toHaveCount(
+    0,
+  );
+  await expect(page.getByRole("region", { name: "Recent grades" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Announcements" })).toBeVisible();
+
+  // Each opens the work itself, and leaves the list only once it is turned in.
+  for (const title of ["Home: due today", "Home: older report"]) {
+    await showAll(page, row(title));
+    await row(title).click();
+    await expect(page.getByRole("heading", { name: title })).toBeVisible();
+    await open(page, "/");
+    await showAll(page, row(title));
+    await row(title).click();
+    await page.getByLabel("Your answer").fill("Here it is.");
+    await page.getByRole("button", { name: "Turn in" }).click();
+    await expect(page.getByText(/^Turned in \w/)).toBeVisible();
+    await open(page, "/");
+    await showAll(page, row("Home: paper drawing"));
+    await expect(row(title)).toHaveCount(0);
+  }
+
+  // The calendar holds what comes after the week.
+  await week.getByRole("link", { name: "See the whole calendar" }).click();
+  await expect(page).toHaveURL(/\/calendar/);
+
+  // The same on a phone in Arabic.
+  const phone = await as(studentId, { phone: true, language: "ar" });
+  await open(phone, "/");
+  await expect(phone.getByRole("region", { name: /^بانتظارك/ })).toContainText(
+    "اسأل معلمك هل يمكنك تسليمه الآن.",
+  );
+  await expect(phone.getByRole("region", { name: "قريبًا" })).toContainText("Home: within the week");
+  expect(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});

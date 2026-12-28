@@ -1,0 +1,12 @@
+{
+  "date": "2026-12-28",
+  "kind": "new",
+  "en": {
+    "title": "See how a grade is worked out",
+    "detail": "Students and parents can open a page from a class that shows what counts, how much, and each score that was left out, late, missing, excused or extra credit. Teachers open it by pressing a student's average in the gradebook."
+  },
+  "ar": {
+    "title": "كيف تُحسب الدرجة",
+    "detail": "يمكن للطالب وولي الأمر أن يفتحا من صفحة المادة صفحة تعرض ما الذي يُحسب وبأي نسبة، وكل درجة لم تُحسب أو عمل متأخر أو ناقص أو معفى أو فيه درجات إضافية. ويفتحها المعلم بالضغط على معدل الطالب في سجل الدرجات."
+  }
+}

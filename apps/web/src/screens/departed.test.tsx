@@ -36,26 +36,28 @@ const missingClass = async () => {
 // One page per test: a rendered app stays on screen until its test ends.
 describeServer("the pages of a student who left", () => {
   let section = "";
-  const grades = () => `/grades?student=${STUDENT}&class=${section}`;
   const classPage = () => `/classes/${section}/student/${STUDENT}`;
 
   it("asks for the work while they attend", async () => {
     section = await missingClass();
-    await renderApp(grades(), PARENT);
-    expect(await findText("To raise this grade")).toBeTruthy();
+    await renderApp(classPage(), PARENT);
+    expect(await findText("Start here to raise this grade.")).toBeTruthy();
+    expect(queryText("Due next")).toBe(true);
     await leave();
   });
 
-  it.each([PARENT, STUDENT])("asks %s for nothing on Grades", async (who) => {
-    await renderApp(grades(), who);
-    await findText("Recent grades");
-    expect(queryText("To raise this grade")).toBe(false);
+  it.each([PARENT, STUDENT])("says so above the classes for %s, and keeps them", async (who) => {
+    await renderApp(`/classes?student=${STUDENT}`, who);
+    await findText("Missing work");
+    expect(queryText("left the school")).toBe(true);
   });
 
   it.each([PARENT, STUDENT])("keeps the missing work as a record for %s", async (who) => {
     await renderApp(classPage(), who);
     await findText("Missing");
     expect(queryText("Still to turn in")).toBe(false);
+    expect(queryText("raise this grade")).toBe(false);
+    expect(queryText("Due next")).toBe(false);
     expect(queryText("turn this in")).toBe(false);
     expect(queryText("turned in.")).toBe(false);
   });

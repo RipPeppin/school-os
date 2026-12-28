@@ -21,6 +21,7 @@ export default function SchoolNews() {
     >
       {announcements.data ? (
         <AnnouncementList
+          onHome
           quiet
           // Class notices are the teacher's own posts (issue 470).
           items={announcements.data.filter(

@@ -3,10 +3,11 @@ import {
   createRoute,
   createRouter,
   lazyRouteComponent as lazy,
+  Navigate,
   Outlet,
   type RouterHistory,
 } from "@tanstack/react-router";
-import { AlertTemplate, PersonId, SectionId } from "@school-os/contract";
+import { AlertTemplate, hasRole, PersonId, SectionId } from "@school-os/contract";
 import { ListSkeleton } from "@school-os/ui/components/list-skeleton";
 import type { ApiCache } from "@school-os/contract/react";
 import { preloadAttendance } from "@school-os/module-attendance";
@@ -16,6 +17,7 @@ import type { ReactNode } from "react";
 import { z } from "zod";
 import { AppError, NotFound, ScreenError } from "./components/app-error.tsx";
 import { SignIn } from "./components/sign-in.tsx";
+import { useMe } from "./core/hooks.ts";
 import { isSignedOut } from "./lib/api-client.ts";
 import { manifests } from "./menu.ts";
 import { Shell } from "./shell.tsx";
@@ -27,6 +29,7 @@ const ProjectsPage = lazy(
   () => import("@school-os/module-projects/pages/projects.tsx"),
   "ProjectsPage",
 );
+const NewsPage = lazy(() => import("@school-os/module-home/pages/news.tsx"), "NewsPage");
 const MemoPage = lazy(() => import("@school-os/module-home/pages/memo.tsx"), "MemoPage");
 const HomePage = lazy(() => import("@school-os/module-home/pages/home.tsx"), "HomePage");
 const WorkPage = lazy(() => import("@school-os/module-home/pages/work.tsx"), "WorkPage");
@@ -34,7 +37,15 @@ const FamilyClassPage = lazy(
   () => import("@school-os/module-gradebook/pages/family-class.tsx"),
   "FamilyClassPage",
 );
-const GradesPage = lazy(() => import("@school-os/module-gradebook/pages/grades.tsx"), "GradesPage");
+const GradeWorkingsPage = lazy(
+  () => import("@school-os/module-gradebook/pages/grade-workings.tsx"),
+  "GradeWorkingsPage",
+);
+const FamilyClassesPage = lazy(
+  () => import("@school-os/module-gradebook/pages/family-classes.tsx"),
+  "FamilyClassesPage",
+);
+const ClassesPage = lazy(() => import("@school-os/module-roster/pages/classes.tsx"), "ClassesPage");
 const FamilyUnitsPage = lazy(
   () => import("@school-os/module-units/pages/family-units.tsx"),
   "FamilyUnitsPage",
@@ -138,6 +149,13 @@ const memoRoute = createRoute({
   }),
 });
 
+// All the news a person was sent; Home links here (issue 771).
+const newsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/news",
+  component: NewsPage,
+});
+
 // The places a phone's bottom menu has no room for (issue 840).
 const moreRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -155,7 +173,22 @@ const quietHoursRoute = createRoute({
 const classesRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/classes",
-  component: lazy(() => import("@school-os/module-roster/pages/classes.tsx"), "ClassesPage"),
+  // ?student= is the child a parent picked, the same one as on Home (issue 800).
+  validateSearch: z.object({ student: id }),
+  component: showing(
+    { preload: () => Promise.all([ClassesPage.preload?.(), FamilyClassesPage.preload?.()]) },
+    function Classes(): ReactNode {
+      const { student } = classesRoute.useSearch();
+      const me = useMe();
+      // Staff see their own classes, and a child of theirs only when the address names one.
+      const staff = hasRole(me.person, "teacher") || hasRole(me.person, "admin");
+      return staff && !me.students.some((s) => s.id === student) ? (
+        <ClassesPage />
+      ) : (
+        <FamilyClassesPage studentId={student} />
+      );
+    },
+  ),
 });
 
 // Everyone at school, and one student's page (issue 946). The search stays out of the address.
@@ -183,12 +216,26 @@ const studentRoute = createRoute({
 const gradesRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/grades",
-  // ?student= picks a parent's child, ?class= the class shown, so links and Back work.
+  // Families' grades until issue 800. Old links and bookmarks open the same child and class.
   validateSearch: z.object({ student: id, class: id }),
-  component: showing(GradesPage, function Grades() {
+  component: function Grades(): ReactNode {
     const search = gradesRoute.useSearch();
-    return <GradesPage studentId={search.student} classId={search.class} />;
-  }),
+    const me = useMe();
+    const student = me.students.find((s) => s.id === search.student) ?? me.students[0];
+    return student && search.class ? (
+      <Navigate
+        to="/classes/$sectionId/student/$studentId"
+        params={{ sectionId: search.class, studentId: student.id }}
+        replace
+      />
+    ) : (
+      <Navigate
+        to="/classes"
+        search={{ student: hasRole(me.person, "student") ? undefined : student?.id }}
+        replace
+      />
+    );
+  },
 });
 
 // One student's page for one class (issue 799), beside the staff's pages inside a class.
@@ -201,10 +248,19 @@ const familyClassRoute = createRoute({
   }),
 });
 
+const gradeWorkingsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/classes/$sectionId/student/$studentId/grade",
+  component: showing(GradeWorkingsPage, function GradeWorkings() {
+    const { sectionId, studentId } = gradeWorkingsRoute.useParams();
+    return <GradeWorkingsPage sectionId={sectionId} studentId={studentId} />;
+  }),
+});
+
 const unitsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/units",
-  // ?student= picks a parent's child, ?class= the class shown, like Grades.
+  // ?student= picks a parent's child, ?class= the class shown.
   validateSearch: z.object({ student: id, class: id }),
   component: showing(FamilyUnitsPage, function Units() {
     const search = unitsRoute.useSearch();
@@ -499,6 +555,7 @@ const routeTree = rootRoute.addChildren([
   homeRoute,
   workRoute,
   memoRoute,
+  newsRoute,
   moreRoute,
   quietHoursRoute,
   classesRoute,
@@ -518,6 +575,7 @@ const routeTree = rootRoute.addChildren([
   groupAttendanceRoute,
   gradesRoute,
   familyClassRoute,
+  gradeWorkingsRoute,
   unitsRoute,
   studentDiscussionsRoute,
   importRoute,

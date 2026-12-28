@@ -316,6 +316,12 @@ describePostgres("server on PostgreSQL", () => {
     const page = () => student.gradebook.classPage({ studentId, sectionId });
     const missing = (await page()).missing;
     expect(missing.map((m) => m.turnIn)).toContain("online");
+    // Home says the same about each piece (issue 770).
+    const onHome = async () =>
+      (await student.home.student()).todo.flatMap((x) =>
+        x.section.id === sectionId && x.state === "overdue" ? [x.canTurnIn] : [],
+      );
+    expect(await onHome()).toEqual(missing.map((m) => m.turnIn === "online"));
     const membership = and(
       eq(t.sectionMember.sectionId, sectionId),
       eq(t.sectionMember.personId, studentId),
@@ -326,6 +332,7 @@ describePostgres("server on PostgreSQL", () => {
       const left = (await page()).missing;
       expect(left).toHaveLength(missing.length);
       expect(left.map((m) => m.turnIn)).not.toContain("online");
+      expect(await onHome()).not.toContain(true);
     } finally {
       await db.update(t.sectionMember).set(seeded!).where(membership);
     }
@@ -393,7 +400,18 @@ describePostgres("server on PostgreSQL", () => {
     const student = server(DEMO.student612);
     const studentId = DEMO.student612;
     const home = await student.home.student();
-    expect(home.todo).toEqual(await student.assignments.todo({ studentId }));
+    const { today } = await student.core.me();
+    const { addDays } = await import("./clock.ts");
+    const nextWeek = addDays(today, 7);
+    const todo = await student.assignments.todo({ studentId });
+    const shown = todo.filter(
+      (x) => x.state !== "done" && x.lineItem.dueAt.slice(0, 10) <= nextWeek,
+    );
+    expect(shown.length).toBeLessThan(todo.filter((x) => x.state !== "done").length);
+    expect(home.todo).toEqual(shown.map((x) => ({ ...x, canTurnIn: expect.any(Boolean) })));
+    // Today and the next week, all of it, without the schoolwork that is in `todo`.
+    const week = await student.calendar.events({ from: today, to: nextWeek, studentId });
+    expect(home.events).toEqual(week.filter((e) => !e.workKind));
     const announcements = await student.announcements.list({ studentId });
     expect(home.announcements).toEqual(announcements.slice(0, HOME_LIMITS.announcements));
     const recent = (await student.gradebook.studentGrades({ studentId })).flatMap((g) => g.recent);
@@ -1515,6 +1533,55 @@ describePostgres("server on PostgreSQL", () => {
       (await server(DEMO.principal).core.sections({})).find((s) => s.courseName === name)!;
     /** The clock `minutes` after the fake school's now. */
     const at = (minutes: number) => new Date(Date.parse(FAKE_SCHOOL_NOW) + minutes * 60_000);
+
+    it("doesn't offer turning in a missing quiz once its attempts are used up (issue 770)", async () => {
+      const studentId = PersonId.parse("student-demo-10");
+      const [student, principal] = [server(studentId), server(DEMO.principal)];
+      const sectionId = SectionId.parse("section-55");
+      const { categories } = await principal.assignments.list({ sectionId });
+      const { lineItem } = await principal.assignments.save({
+        sectionId,
+        categoryId: categories[0]!.id,
+        title: "Used-up quiz",
+        kind: "quiz",
+        description: "",
+        dueAt: "2026-12-08T15:00:00",
+        pointsPossible: 5,
+        submission: "quiz",
+        attachments: [],
+      });
+      const assignmentId = lineItem.id;
+      const quiz = {
+        assignmentId,
+        questions: [{ kind: "essay" as const, id: "why", prompt: "Why?", points: 5 }],
+        attempts: 1,
+      };
+      await principal.quizzes.save(quiz);
+      const says = async () => {
+        await principal.assignments.grade({
+          assignmentId,
+          studentId,
+          score: null,
+          status: "missing",
+        });
+        const isIt = (x: { lineItem: { id: string } }) => x.lineItem.id === assignmentId;
+        const page = await student.gradebook.classPage({ studentId, sectionId });
+        return [
+          (await student.home.student()).todo.find(isIt)?.canTurnIn,
+          page.missing.find(isIt)?.turnIn,
+        ];
+      };
+      expect(await says()).toEqual([true, "online"]);
+      await student.quizzes.start({ assignmentId });
+      await student.quizzes.submit({ assignmentId, answers: [{ kind: "essay", text: "" }] });
+      expect(await says()).toEqual([false, "teacher"]);
+      // One more attempt for this student opens it again.
+      await principal.quizzes.save({
+        ...quiz,
+        accommodations: [{ studentId, extraMinutes: 0, extraAttempts: 1, dueAt: null }],
+      });
+      expect(await says()).toEqual([true, "online"]);
+    });
 
     it("reads the seeded quizzes, and never shows families the answers", async () => {
       const geometry = await course("Geometry");

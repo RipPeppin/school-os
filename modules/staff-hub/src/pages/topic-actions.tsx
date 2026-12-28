@@ -1,5 +1,4 @@
 import { useId, useState, type ReactNode } from "react";
-import { CheckCheckIcon, RotateCcwIcon } from "lucide-react";
 import type {
   HubFilter,
   HubMessage,
@@ -46,7 +45,7 @@ import {
 import { MessageMenu, useActionMenu } from "./action-menu.tsx";
 import { Media } from "./media.tsx";
 
-type Sources = { messageId: string; excerpt: string }[];
+type Sources = { messageId: string; editedAt: string | null; excerpt: string }[];
 
 export function DecisionSources({
   receipts,
@@ -78,6 +77,104 @@ export function DecisionSources({
         ))}
       </ul>
     </details>
+  );
+}
+
+/** "What was decided?", written or corrected after resolving. */
+export function DecisionNote({
+  topic: h,
+  resolvedAt,
+  receipts: saved,
+  messages,
+  close,
+}: {
+  topic: HubTopic;
+  resolvedAt: string;
+  receipts: Sources;
+  messages: HubMessage[];
+  close: () => void;
+}) {
+  const { t, name, channelName } = useHub();
+  // What the writer saw, so a note a colleague changes meanwhile is never replaced unseen.
+  const [previous] = useState(() => ({
+    summary: h.summary,
+    receipts: saved.map(({ messageId, editedAt }) => ({ messageId, editedAt })),
+  }));
+  const [summary, summarize] = useState(h.summary ?? "");
+  const [receipts, select] = useState(previous.receipts);
+  const action = useOrganise();
+  const choices = [
+    ...saved
+      .filter((r) => !messages.some((m) => m.id === r.messageId))
+      .map(({ messageId, editedAt, excerpt }) => ({ messageId, editedAt, label: excerpt })),
+    ...messages
+      .filter((m) => !m.deleted && !m.forwardedBy)
+      .map((m) => ({
+        messageId: m.id,
+        editedAt: m.editedAt,
+        label:
+          name(m.authorId) +
+          " · " +
+          (m.body || m.poll?.question || m.files[0]?.name || "").slice(0, 120),
+      })),
+  ];
+  return (
+    <Modal
+      title={t("whatDecided")}
+      description={t("decideHelp", { channel: channelName(h.channelId ?? "") })}
+      close={close}
+    >
+      <Textarea
+        aria-label={t("whatDecided")}
+        dir="auto"
+        value={summary}
+        maxLength={500}
+        onChange={(e) => summarize(e.target.value)}
+      />
+      <details open={saved.length > 0}>
+        <summary className="cursor-pointer py-1 text-sm font-medium">{t("selectSources")}</summary>
+        <div className="max-h-52 space-y-2 overflow-y-auto px-1 py-1 wrap-anywhere">
+          {choices.map(({ messageId, editedAt, label }) => {
+            const checked = receipts.some((r) => r.messageId === messageId);
+            return (
+              <Check
+                key={messageId}
+                label={label}
+                checked={checked}
+                disabled={!checked && receipts.length >= 10}
+                set={(on) =>
+                  select(
+                    on
+                      ? [...receipts, { messageId, editedAt }]
+                      : receipts.filter((r) => r.messageId !== messageId),
+                  )
+                }
+              />
+            );
+          })}
+        </div>
+      </details>
+      <Failure error={action.error} />
+      <div className="flex justify-end gap-2">
+        <Button variant="ghost" onClick={close}>
+          {t("cancel")}
+        </Button>
+        <Button
+          disabled={action.isPending}
+          onClick={() =>
+            action.mutate(
+              {
+                topicId: h.id,
+                action: { kind: "decide", summary, receipts, resolvedAt, previous },
+              },
+              { onSuccess: close },
+            )
+          }
+        >
+          {t("save")}
+        </Button>
+      </div>
+    </Modal>
   );
 }
 
@@ -134,7 +231,6 @@ function ResolutionHistory({ topicId, jump }: { topicId: string; jump: Navigatio
 
 type TopicForm =
   | "details"
-  | "resolve"
   | "rename"
   | "move"
   | "promote"
@@ -151,10 +247,11 @@ type Navigation = {
 };
 type Props = Navigation & {
   topic: HubTopic;
-  messages: HubMessage[];
   moveAudiences: string[];
   latestSeq: number;
   firstUnread: () => void;
+  /** The conversation's own button, between who can read it and the menu. */
+  children: ReactNode;
 };
 
 function FileIndex({ topic, jump }: { topic: HubTopic; jump: Navigation["jump"] }) {
@@ -240,7 +337,6 @@ function FileIndex({ topic, jump }: { topic: HubTopic; jump: Navigation["jump"] 
 
 function TopicDialog({
   topic: h,
-  messages,
   moveAudiences,
   kind,
   close,
@@ -249,7 +345,6 @@ function TopicDialog({
   day,
 }: {
   topic: HubTopic;
-  messages: HubMessage[];
   moveAudiences: string[];
   kind: TopicForm;
   close: () => void;
@@ -258,8 +353,6 @@ function TopicDialog({
   const c = h.channelId ? channels.get(h.channelId) : undefined;
   const members = h.participants.length ? h.participants : (c?.members ?? []);
   const [text, set] = useState(kind === "rename" ? h.title : "");
-  const [summary, summarize] = useState("");
-  const [receipts, select] = useState<{ messageId: string; editedAt: string | null }[]>([]);
   const [other, choose] = useState("");
   const [at, schedule] = useState(h.closesAt);
   const [extra, invite] = useState<PersonId[]>([]);
@@ -299,8 +392,6 @@ function TopicDialog({
         day(text);
         close();
         return;
-      case "resolve":
-        return ok({ kind, summary, receipts });
       case "rename":
         return ok({ kind, title: text });
       case "closeAt":
@@ -393,47 +484,6 @@ function TopicDialog({
     (kind === "closeAt" && !!at && at <= d.now);
   return (
     <Modal title={t(kind === "link" ? "linkTopic" : kind)} close={close}>
-      {kind === "resolve" && (
-        <>
-          <p>{t("resolveHelp")}</p>
-          <Field>
-            <FieldLabel htmlFor="hub-summary">{t("summary")}</FieldLabel>
-            <Textarea
-              id="hub-summary"
-              dir="auto"
-              value={summary}
-              maxLength={500}
-              onChange={(e) => summarize(e.target.value)}
-            />
-          </Field>
-          <fieldset className="min-w-0 space-y-2">
-            <legend className="text-sm font-medium">{t("selectSources")}</legend>
-            <div className="max-h-52 space-y-2 overflow-y-auto px-1 py-1 wrap-anywhere">
-              {messages
-                .filter((m) => !m.deleted && !m.forwardedBy)
-                .map((m) => {
-                  const checked = receipts.some((r) => r.messageId === m.id);
-                  const preview = m.body || m.poll?.question || m.files[0]?.name || "";
-                  return (
-                    <Check
-                      key={m.id}
-                      label={name(m.authorId) + " · " + preview.slice(0, 120)}
-                      checked={checked}
-                      disabled={!checked && receipts.length >= 10}
-                      set={(on) =>
-                        select(
-                          on
-                            ? [...receipts, { messageId: m.id, editedAt: m.editedAt }]
-                            : receipts.filter((r) => r.messageId !== m.id),
-                        )
-                      }
-                    />
-                  );
-                })}
-            </div>
-          </fieldset>
-        </>
-      )}
       {requireText && (
         <Field>
           <FieldLabel htmlFor="hub-title">
@@ -503,14 +553,14 @@ function TopicDialog({
           {t("cancel")}
         </Button>
         <Button disabled={disabled} onClick={submit}>
-          {kind === "resolve" ? t("resolve") : kind === "jumpDate" ? t("jump") : t("save")}
+          {kind === "jumpDate" ? t("jump") : t("save")}
         </Button>
       </div>
     </Modal>
   );
 }
 
-export function TopicActions({ topic: h, latestSeq, firstUnread, ...nav }: Props) {
+export function TopicActions({ topic: h, latestSeq, firstUnread, children, ...nav }: Props) {
   const { t, d, channels, reach } = useHub();
   const members = h.participants.length
     ? h.participants
@@ -572,31 +622,7 @@ export function TopicActions({ topic: h, latestSeq, firstUnread, ...nav }: Props
           </span>
         )}
       </Button>
-      {channel &&
-        canManage &&
-        (h.resolvedAt ? (
-          <Button
-            size="sm"
-            variant="outline"
-            title={t("reopen")}
-            aria-label={t("reopen")}
-            onClick={() => act({ kind: "reopen" })}
-          >
-            <RotateCcwIcon aria-hidden />
-            <span className="hidden lg:inline">{t("reopen")}</span>
-          </Button>
-        ) : (
-          <Button
-            size="sm"
-            variant="outline"
-            title={t("resolve")}
-            aria-label={t("resolve")}
-            onClick={() => show("resolve")}
-          >
-            <CheckCheckIcon aria-hidden />
-            <span className="hidden lg:inline">{t("resolve")}</span>
-          </Button>
-        ))}
+      {children}
       <MessageMenu
         label={t("menu")}
         actions={[
@@ -685,14 +711,14 @@ export function TopicCardMenu({
   children: ReactNode;
   className?: string;
 }) {
-  const { t } = useHub();
+  const { t, channelName } = useHub();
   const menu = useActionMenu();
   const description = useId();
   const [opened, setOpened] = useState(false);
-  const [modal, show] = useState<"resolve" | "rename" | null>(null);
-  const details = useTopicMenu(topicId, (opened && !topic) || modal === "resolve");
+  const [modal, show] = useState(false);
+  const details = useTopicMenu(topicId, opened && !topic);
   const page = details.isSuccess ? details.data : undefined;
-  const h = page?.topic ?? topic;
+  const h = topic ?? page?.topic;
   const state = useTopicState();
   const organise = useOrganise();
   const change = (action: HubStateChange) => {
@@ -700,7 +726,6 @@ export function TopicCardMenu({
   };
   const manage = !!h?.canManage && !!h.channelId && !h.locked;
   const newest = h?.latest?.seq ?? page?.messages.at(-1)?.seq ?? 0;
-  const resolving = modal === "resolve";
   return (
     // oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- The wrapper delegates context shortcuts from the conversation link and visible menu button.
     <div
@@ -733,13 +758,20 @@ export function TopicCardMenu({
         actions={
           h
             ? [
-                manage && {
-                  label: t(h.resolvedAt ? "reopen" : "resolve"),
-                  run: () =>
-                    h.resolvedAt
-                      ? organise.mutate({ topicId: h.id, action: { kind: "reopen" } })
-                      : show("resolve"),
-                },
+                !organise.isPending &&
+                  h.canResolve &&
+                  h.channelId !== null &&
+                  !h.resolvedAt && {
+                    label: t("resolveFor", { channel: channelName(h.channelId) }),
+                    run: () =>
+                      organise.mutate({ topicId: h.id, action: { kind: "resolve", summary: "" } }),
+                  },
+                !organise.isPending &&
+                  h.canReopen &&
+                  !!h.resolvedAt && {
+                    label: t("reopen"),
+                    run: () => organise.mutate({ topicId: h.id, action: { kind: "reopen" } }),
+                  },
                 {
                   label: t(h.muted ? "unmute" : "mute"),
                   run: () => change({ kind: "mute", active: !h.muted }),
@@ -750,27 +782,21 @@ export function TopicCardMenu({
                     run: () => change({ kind: "read", through: newest }),
                   },
                 { label: t("markUnread"), run: () => change({ kind: "unread" }) },
-                manage && { label: t("rename"), run: () => show("rename") },
+                manage && { label: t("rename"), run: () => show(true) },
               ]
             : []
         }
       />
-      {modal && h && (!resolving || page) && (
+      {modal && h && (
         <TopicDialog
           topic={h}
-          kind={modal}
-          messages={page?.messages ?? []}
+          kind="rename"
           moveAudiences={[]}
-          close={() => show(null)}
+          close={() => show(false)}
           open={open}
           jump={() => open(h.id)}
           day={() => open(h.id)}
         />
-      )}
-      {resolving && !page && (
-        <Modal title={t("resolve")} close={() => show(null)}>
-          {details.isError ? <Failure error={details.error} /> : <Loading />}
-        </Modal>
       )}
       {(state.error || organise.error) && (
         <Modal

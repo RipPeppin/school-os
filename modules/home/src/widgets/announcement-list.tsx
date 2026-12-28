@@ -39,7 +39,8 @@ const marked = new Set<string>();
 /**
  * Newest first, cut to two lines. Each opens in full in a dialog, where its author can edit or
  * delete it. Each card says who sent it and to whom, so a family knows whether it's theirs and who
- * to ask. Emergency notices carry an icon and colour, never colour alone.
+ * to ask. Urgent notices carry an icon and colour, never colour alone, and only on the day they were
+ * sent: after it they look like other news (issue 771).
  */
 export function AnnouncementList({
   items,
@@ -48,6 +49,7 @@ export function AnnouncementList({
   full = false,
   showAudience = true,
   quiet = false,
+  onHome = false,
   none,
 }: {
   items: AnnouncementCard[];
@@ -58,6 +60,8 @@ export function AnnouncementList({
   showAudience?: boolean;
   /** No card around each, for where other things come first. */
   quiet?: boolean;
+  /** On Home: old news has left, so a link opens all of it. */
+  onHome?: boolean;
   /** What to say when there are none, if not the usual words. */
   none?: string;
 }) {
@@ -83,6 +87,7 @@ export function AnnouncementList({
       open,
       groups.isSuccess ? groups.data.filter((g) => g.member).map((g) => g.id) : [],
     );
+  const isUrgent = (a: AnnouncementCard) => a.urgent && a.publishedAt.startsWith(today);
   const meta = (a: AnnouncementCard) => {
     const from = a.postedAs ? t(`announcements.${a.postedAs}`) : personName(a.author);
     const to =
@@ -139,7 +144,9 @@ export function AnnouncementList({
   return (
     <>
       {items.length === 0 && (
-        <p className="text-sm text-muted-foreground">{none ?? t("announcements.none")}</p>
+        <p className="text-sm text-muted-foreground">
+          {none ?? t(onHome ? "announcements.noneOnHome" : "announcements.none")}
+        </p>
       )}
       <ul
         className={cn(
@@ -149,7 +156,8 @@ export function AnnouncementList({
         )}
       >
         {items.slice(0, limit).map((a) => {
-          const Icon = a.urgent ? messageIcon.urgent : messageIcon.announcement;
+          const urgent = isUrgent(a);
+          const Icon = urgent ? messageIcon.urgent : messageIcon.announcement;
           return (
             <li key={a.id}>
               <button
@@ -162,7 +170,7 @@ export function AnnouncementList({
               >
                 <Icon
                   className={
-                    a.urgent
+                    urgent
                       ? "mt-0.5 size-4 shrink-0 text-destructive"
                       : "mt-0.5 size-4 shrink-0 text-muted-foreground"
                   }
@@ -170,7 +178,7 @@ export function AnnouncementList({
                 />
                 <span className="flex min-w-0 flex-col gap-1">
                   <span className="font-medium">
-                    {a.urgent && <span className="sr-only">{t("announcements.urgent")}: </span>}
+                    {urgent && <span className="sr-only">{t("announcements.urgent")}: </span>}
                     <bdi>{a.title}</bdi>
                   </span>
                   <span
@@ -190,6 +198,7 @@ export function AnnouncementList({
           );
         })}
       </ul>
+      {onHome && <AllNewsLink />}
       <Dialog open={open !== null} onOpenChange={(o) => !o && show(null)}>
         <DialogContent>
           {open && (
@@ -197,7 +206,7 @@ export function AnnouncementList({
               <DialogHeader>
                 <DialogTitle dir="auto">{open.title}</DialogTitle>
                 <DialogDescription>
-                  {open.urgent && `${t("announcements.urgent")} · `}
+                  {isUrgent(open) && `${t("announcements.urgent")} · `}
                   <bdi>{meta(open)}</bdi>
                 </DialogDescription>
               </DialogHeader>
@@ -279,6 +288,21 @@ export function AnnouncementList({
         />
       )}
     </>
+  );
+}
+
+/** To everything the person was sent, older news included (issue 771). */
+export function AllNewsLink() {
+  const { t } = useTranslation();
+  return (
+    <Button
+      variant="ghost"
+      size="sm"
+      className="self-start max-sm:min-h-11"
+      render={<Link to="/news" />}
+    >
+      {t("announcements.seeAll")}
+    </Button>
   );
 }
 

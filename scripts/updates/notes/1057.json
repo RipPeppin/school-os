@@ -1,0 +1,12 @@
+{
+  "date": "2026-12-28",
+  "kind": "improved",
+  "en": {
+    "title": "Classes shows missing work first",
+    "detail": "Students and parents open Classes to see each class and its grade, with missing work at the top. Open a class to see what is due next and how the grade changed. Classes replaces Grades in the menu."
+  },
+  "ar": {
+    "title": "الأعمال الناقصة أولًا في الفصول",
+    "detail": "يفتح الطالب أو ولي الأمر «الفصول» ليرى كل فصل ودرجته، والأعمال الناقصة في الأعلى. وتعرض صفحة الفصل ما هو مطلوب بعد ذلك وكيف تغيّرت الدرجة. تحل «الفصول» محل «الدرجات» في القائمة."
+  }
+}

@@ -40,16 +40,19 @@ describeServer("the sibling switcher", () => {
 });
 
 describeServer("the pages for students and parents", () => {
-  it.each([
-    ["/grades", "Grades"],
-    ["/units", "Units"],
-  ])("tells staff who %s is for", async (path, title) => {
-    await renderApp(path, DEMO.teacher);
+  it("tells staff who /units is for", async () => {
+    await renderApp("/units", DEMO.teacher);
     await findText("This page is for students and parents.");
-    expect(document.querySelector("h1")?.textContent).toBe(title);
+    expect(document.querySelector("h1")?.textContent).toBe("Units");
   });
 
-  it.each(["/grades", "/units"])(
+  it("takes staff from an old /grades address to their own classes (issue 800)", async () => {
+    const { router } = await renderApp("/grades", DEMO.teacher);
+    await findText("Your classes");
+    expect(router.state.location.pathname).toBe("/classes");
+  });
+
+  it.each(["/classes", "/grades", "/units"])(
     "tells a parent with no linked children what to do on %s",
     async (path) => {
       const { client } = fakeSchool(DEMO.parent);
