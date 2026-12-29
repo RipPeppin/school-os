@@ -137,7 +137,9 @@ Why it is worth having, the ticket it comes from, and what we left out.
 ## Screens
 A screenshot of every screen this adds or changes, with the feature in use:
 phone and computer width, and one in Arabic. For a screen that already existed,
-show before and after. Write under each picture which screen it is and who sees it.
+show before and after side by side in ONE picture, with a red box around what
+changed. Write under each picture which screen it is, who sees it and what to
+look for in the box.
 ## Checked
 What you did in the running app, as whom, and what happened. Write "not run"
 and why for anything you did not check.
@@ -148,8 +150,14 @@ evidence, so don't write that twice.
 Find the screens in docs/agents/feature-map.md. Take the pictures from the
 running app on the fake school with:
   pnpm verify:screen --route <path> --as <personId> --viewport phone --screenshot <file.png>
-Open the menu or dialog first when the feature is inside one. Look at each
-picture before you use it. Upload them with
+Open the menu or dialog first when the feature is inside one. Take the same view
+on main for "before", then join the two:
+  pnpm compare:shots --before <main.png> --after <new.png> --out <both.png>
+    --box x,y,width,height --before-box x,y,width,height --crop x,y,width,height
+--box marks the change, --before-box the same place before, and --crop zooms in on
+the part that matters, so the text is readable. Numbers are pixels of the picture.
+Never post the before and after as two pictures. Look at each picture before you
+use it: can someone see the change in five seconds? Upload them with
   gh pr create --body-file <file> --attach <file.png>
 or gh pr edit / gh pr comment with --attach, once per picture. Keep the
 picture files out of the commit.
@@ -165,6 +173,8 @@ pull request #<N> for issue #<M>. Change nothing.
 ```
 
 Fix what would go wrong for a real person. Answer a far-fetched case with one sentence instead of more code. Stop after three rounds and ask for help on the pull request.
+
+The `cold-review` check on your pull request stays yellow until a maintainer records a review of your newest commit ([how it works](branch-workflow.md#the-cold-review-status)). You can't turn it green yourself, and you don't need to.
 
 ## 5. Turn a repeated mistake into a check
 

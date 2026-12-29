@@ -61,6 +61,8 @@ function VisibilityPicker({
   return (
     <FieldSet className="gap-2">
       <FieldLegend variant="label">{t("projects.visibility.ask")}</FieldLegend>
+      {/* Above the choices, so a phone never hides it below the part of the form on screen. */}
+      <FieldDescription id={`${id}-help`}>{t("projects.visibility.peopleHelp")}</FieldDescription>
       {(["staff", "people"] as const).map((option) => (
         <label key={option} className="flex min-h-6 items-center gap-2 text-sm">
           <input
@@ -74,7 +76,6 @@ function VisibilityPicker({
           {t(`projects.visibility.${option}`)}
         </label>
       ))}
-      <FieldDescription id={`${id}-help`}>{t("projects.visibility.peopleHelp")}</FieldDescription>
     </FieldSet>
   );
 }

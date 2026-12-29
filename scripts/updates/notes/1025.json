@@ -1,0 +1,12 @@
+{
+  "date": "2026-12-28",
+  "kind": "fixed",
+  "en": {
+    "title": "Fewer surprises on a slow connection",
+    "detail": "On a group's page the attendance switch no longer moves while the page loads, and the list of who is in a group waits for the latest names. “Saved” always shows after a staff role changes, Staff Hub keeps the list width you chose, and a new project explains who can see it above the choices."
+  },
+  "ar": {
+    "title": "مفاجآت أقل مع الاتصال البطيء",
+    "detail": "في صفحة المجموعة لم يعد زر أخذ الحضور يتحرك أثناء تحميل الصفحة، وتنتظر قائمة طلاب المجموعة أحدث الأسماء. وتظهر رسالة الحفظ دائمًا بعد تغيير دور أحد الموظفين، ويحتفظ ملتقى الموظفين بعرض القائمة الذي اخترته، ويشرح نموذج المشروع الجديد من يمكنه رؤيته فوق الخيارات."
+  }
+}

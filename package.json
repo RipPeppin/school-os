@@ -27,6 +27,7 @@
     "check:e2e:server": "pnpm --filter @school-os/web e2e:server",
     "check:journeys": "pnpm --filter @school-os/web journeys",
     "verify:screen": "node scripts/verify-screen.mjs",
+    "compare:shots": "node scripts/compare-shots.mjs",
     "screenshots": "node scripts/screenshots/main.mjs",
     "check:db": "node scripts/check-db.mjs",
     "load": "node apps/server/load.ts",
@@ -37,6 +38,7 @@
     "check:unused": "knip --no-progress",
     "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm check:unused && pnpm test && pnpm check:ui && pnpm check:rtl",
     "fix": "oxfmt && oxlint --fix",
+    "cold-review": "node scripts/cold-review/main.ts",
     "ticket": "node scripts/ticket/main.ts",
     "worktrees": "node scripts/worktrees/main.ts"
   },

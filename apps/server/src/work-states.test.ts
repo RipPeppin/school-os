@@ -14,6 +14,8 @@ type Said = {
   /** The teacher's "turned in" count, and whether it is on the student's to-do list. */
   turnedIn: 0 | 1;
   todo: boolean;
+  /** The class's "waiting for a score" count; the teacher's Home must say the same (issue 1059). */
+  waiting: 0 | 1;
   /** The family's page for the work: its status, and the score with whether it was late. */
   status: string | null;
   score: number | null;
@@ -21,15 +23,16 @@ type Said = {
   /** The average, out of 100, with this as the class's only work: 10% off a day late, missing work 0. */
   average: number | null;
 };
-const none = { score: null, late: false, average: null };
-const awaiting = { turnedIn: 1, todo: false, status: "submitted", ...none } as const;
+const none = { waiting: 0, score: null, late: false, average: null } as const;
+const awaiting = { turnedIn: 1, todo: false, status: "submitted", ...none, waiting: 1 } as const;
 const missing = { turnedIn: 0, todo: true, status: "missing", ...none, average: 0 } as const;
 /** Missing in a closed quarter, but handed in since. */
-const cameIn = { ...missing, turnedIn: 1, todo: false } as const;
+const cameIn = { ...missing, turnedIn: 1, todo: false, waiting: 1 } as const;
 const excused = { turnedIn: 0, todo: false, status: "excused", ...none } as const;
 const graded = (score: number, late = false): Said => ({
   turnedIn: 1,
   todo: false,
+  waiting: 0,
   status: "graded",
   score,
   late,
@@ -116,7 +119,7 @@ const EVERY_KIND: Record<string, State> = {
       ["twoLate", "score", 9],
       ["twoLate", "hold"],
     ],
-    open: { ...awaiting, average: 80 },
+    open: { ...awaiting, waiting: 0, average: 80 },
   },
   "missing, held": {
     steps: [
@@ -395,24 +398,27 @@ describePostgres("the states of a piece of work on PostgreSQL", () => {
     at("12-15");
     const { result, counted } = await parent.assignments.get({ assignmentId, studentId });
     const { assignments } = await principal.assignments.list({ sectionId: id });
+    const toGrade = await teacher.assignments.toGrade();
     const todo = await student.assignments.todo({ studentId });
     const book = await principal.gradebook.section({ sectionId: id, gradingPeriodId: period });
     const said = {
       turnedIn: assignments[0]!.turnedIn,
       todo: todo.some((x) => x.lineItem.id === assignmentId),
+      waiting: assignments[0]!.waiting,
       status: result?.status ?? null,
       score: counted?.score ?? null,
       late: counted?.late ?? false,
       average: book.averages[studentId] ?? null,
     };
+    const onHome = toGrade.find((x) => x.lineItem.id === assignmentId)?.waiting ?? 0;
     // The family's other pages must agree with that one, and with the average.
     const isMissing = said.status === "missing";
     const shown = steps.some((x) => x[1] === "hold") ? null : said.average;
     const grades = (
       await parent.gradebook.studentGrades({ studentId, gradingPeriodId: period })
     ).find((g) => g.section.id === id);
-    const pages = [[grades?.percent, grades?.missingCount]];
-    const agreed = [[shown, isMissing ? 1 : 0]];
+    const pages = [[onHome], [grades?.percent, grades?.missingCount]];
+    const agreed = [[said.waiting], [shown, isMissing ? 1 : 0]];
     // The class page is about today's grading period.
     if (period === "q2") {
       const page = await parent.gradebook.classPage({ studentId, sectionId: id });

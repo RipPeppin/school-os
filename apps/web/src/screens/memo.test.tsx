@@ -4,6 +4,7 @@ import { PersonId } from "@school-os/contract";
 import { act } from "react";
 import { expect, it } from "vitest";
 import {
+  choose,
   click,
   DEMO,
   describeServer,
@@ -364,5 +365,27 @@ describeServer("a memo item on the checker's page", () => {
     expect((await card("Waits unchecked")).textContent).toContain(
       "It is waiting for someone to check it.",
     );
+  });
+});
+
+describeServer("a memo item from the office for a group's families (issue 609)", () => {
+  it("names the group and waits to be checked", async () => {
+    await fakeSchool(DEMO.principal).client.memo.setSettings({ check: true, allStaff: true });
+    await renderApp("/memo?week=2027-06-14", DEMO.office);
+    await click(await findButton("Add to the memo"));
+    await type(await findField("Heading"), "Office to readers");
+    await type(await findField("Text"), "This week.");
+    await choose("For", "Reading intervention families");
+    await click(await findButton("Send for review"));
+    await findText("Sent for review.");
+    const card = await waitFor(
+      () =>
+        [...document.querySelectorAll("main li")].find((li) =>
+          li.textContent?.includes("Office to readers"),
+        ),
+      "the item",
+    );
+    expect(card.textContent).toContain("Reading intervention families");
+    expect(card.textContent).toContain("Waiting to be checked");
   });
 });

@@ -64,6 +64,20 @@ describeServer("searching people and classes in the palette (issue 476)", () => 
     expect((await field()).value).toBe("");
   });
 
+  it("finds a student for the office and opens their class's people", async () => {
+    const { router } = await renderApp("/", DEMO.office);
+    await click(await findButton(/Search or jump to/));
+    await type(await field(), "Abdur-Rahman");
+    const found = await option("Abdur-Rahman");
+    expect(found.closest("[role=group]")?.textContent).toContain("Students");
+    await click(found);
+    await waitFor(
+      () => /^\/classes\/[^/]+\/people$/.test(router.state.location.pathname),
+      "their class's people",
+    );
+    await findText("Abdur-Rahman", document.querySelector("main")!);
+  });
+
   it("finds a teacher's class by name and opens it", async () => {
     const { router } = await renderApp("/", DEMO.teacher);
     await click(await findButton(/Search or jump to/));

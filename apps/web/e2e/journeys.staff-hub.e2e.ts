@@ -648,12 +648,6 @@ for (const ar of [false, true])
     for (const each of await bars.all()) await expect(each).toBeVisible();
   });
 
-test("an old activity link lands on the front page", async ({ as }) => {
-  const teacher = await as("staff-homeroom-1");
-  await open(teacher, "/staff-hub?view=activity");
-  await expect(needs(teacher)).toBeVisible();
-});
-
 test("a mention stays on the row under a later reply (issue 848)", async ({ as }) => {
   const started = "Journey 848: who has the art trolley?";
   const asked = "can you bring it on Monday?";

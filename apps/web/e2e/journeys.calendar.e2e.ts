@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { expect, type Page, type Route } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import * as z from "zod";
 import { open, test, toast } from "./people.ts";
 
@@ -293,29 +293,33 @@ test("a delete answered after the pop-up is closed still offers Undo, or says it
   });
   await shared(page, "Journey: other fair", "2027-02-11");
   await agenda(page, "2027-02-11");
-  const deleteRequest = "**/rpc/calendar/deleteEvent";
+  let answer: (fail: boolean) => void = () => {};
+  await page.route("**/rpc/calendar/deleteEvent", async (route) => {
+    const fail = await new Promise<boolean>((resolve) => {
+      answer = resolve;
+      held();
+    });
+    await (fail ? route.fulfill({ status: 500, body: "{}" }) : route.continue());
+  });
+  // Set anew by each press. The browser's own request event can come before the route has this delete's
+  // `answer`, and then the test would answer the one before it (issue 998).
+  let held = () => {};
   const press = async () => {
     await row(page, "Journey: slow fair").click();
-    // Request events can arrive before interception. Wait for the route we can actually answer.
-    let receive: (route: Route) => void = () => {};
-    const intercepted = new Promise<Route>((resolve) => {
-      receive = resolve;
-    });
-    await page.route(deleteRequest, receive, { times: 1 });
+    const sent = new Promise<void>((resolve) => (held = resolve));
     await popup(page).getByRole("button", { name: "Delete for everyone" }).click();
-    return intercepted;
+    await sent;
   };
   const deleteAndLeave = async () => {
-    const request = await press();
+    await press();
     await page.keyboard.press("Escape");
     await expect(popup(page)).toBeHidden();
-    return request;
   };
-  const failed = await deleteAndLeave();
-  await failed.fulfill({ status: 500, body: "{}" });
+  await deleteAndLeave();
+  answer(true);
   await expect(page.getByText("“Journey: slow fair” was not deleted. Try again.")).toBeVisible();
-  const left = await deleteAndLeave();
-  await left.continue();
+  await deleteAndLeave();
+  answer(false);
   await expect(page.getByText("Deleted “Journey: slow fair” for everyone.")).toBeVisible();
   const undo = page.getByRole("button", { name: "Undo" });
   await expect(undo).toBeFocused();
@@ -323,18 +327,18 @@ test("a delete answered after the pop-up is closed still offers Undo, or says it
   await expect(row(page, "Journey: slow fair")).toBeVisible();
 
   // Answered while the pop-up waits for it: the pop-up closes and Undo takes focus.
-  const waiting = await press();
-  await waiting.continue();
+  await press();
+  answer(false);
   await expect(undo).toBeFocused();
   await undo.click();
 
   // Answered while another event is being changed: typing there goes on.
-  const editing = await deleteAndLeave();
+  await deleteAndLeave();
   await row(page, "Journey: other fair").click();
   await popup(page).getByRole("button", { name: "Change" }).click();
   const title = popup(page).getByLabel("Name");
   await title.fill("Journey: typing");
-  await editing.continue();
+  answer(false);
   await expect(page.getByText("Deleted “Journey: slow fair” for everyone.")).toBeVisible();
   // Past the moment Undo would take focus.
   await page.waitForTimeout(500);
@@ -343,11 +347,11 @@ test("a delete answered after the pop-up is closed still offers Undo, or says it
   await undo.click();
 
   // Answered after leaving Calendar: the person stays where they went.
-  const navigating = await press();
+  await press();
   await popup(page).getByRole("link", { name: "Open the class" }).click();
   await expect(page).toHaveURL(/\/classes\//);
-  const answered = page.waitForResponse(deleteRequest);
-  await navigating.continue();
+  const answered = page.waitForResponse("**/rpc/calendar/deleteEvent");
+  answer(false);
   await answered;
   await page.waitForTimeout(500);
   await expect(page).toHaveURL(/\/classes\//);

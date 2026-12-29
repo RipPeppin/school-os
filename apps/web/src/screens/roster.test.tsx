@@ -164,3 +164,38 @@ describeServer("grading one assignment", () => {
     expect(after.entries[1]?.result).toEqual(entries[1]?.result);
   });
 });
+
+describeServer("a class's people", () => {
+  it("sorts by either name, filters by part of one, and sends custody to the office", async () => {
+    await renderApp("/classes/section-57/people", "staff-islamic");
+    await findText("15 students");
+    const rows = () => [...document.querySelectorAll("tbody tr")];
+    /** Top to bottom: 0 the family names, 1 the given names. */
+    const column = (i: number) => rows().map((r) => r.children[i]?.textContent ?? "");
+    const isSorted = (names: string[]) =>
+      names.every((n, i) => i === 0 || names[i - 1]!.localeCompare(n) <= 0);
+    // By family name first; a press on a heading sorts by it, and another turns it round.
+    expect(column(0)[0]).toContain("Aziz");
+    expect(column(0).at(-1)).toContain("Zaman");
+    const givenName = await findButton("Given name");
+    await click(givenName);
+    expect(givenName.closest("th")?.getAttribute("aria-sort")).toBe("ascending");
+    expect(isSorted(column(1))).toBe(true);
+    await click(givenName);
+    expect(column(1)[0]).toContain("Yusuf");
+
+    // By part of a name, in any case; clearing it brings everyone back.
+    const filter = await findField("Filter by name");
+    await type(filter, "johns");
+    await findText("1 of 15 students");
+    // There is a court order on file. He sees only where to ask.
+    expect(rows()).toHaveLength(1);
+    expect(rows()[0]?.textContent).toContain("Safiya");
+    expect(rows()[0]?.textContent).toContain("Custody: ask the office");
+    expect(document.querySelector("main")?.textContent).not.toMatch(/court|pickup/i);
+    await type(filter, "nobody");
+    await findText("No students match that name.");
+    await type(filter, "");
+    await waitFor(() => rows().length === 15, "everyone");
+  });
+});

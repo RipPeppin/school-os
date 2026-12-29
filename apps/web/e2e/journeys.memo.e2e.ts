@@ -1013,25 +1013,6 @@ test("weekly memo: a part for a group's families and one for its staff reach onl
   }
 });
 
-test("weekly memo: the office adds an item for a group's families and it waits to be checked (issue 609)", async ({
-  page,
-}) => {
-  test.setTimeout(30_000);
-  const heading = "Journey: office to readers";
-  const card = page.getByRole("main").getByRole("listitem").filter({ hasText: heading });
-  await start(page, "staff-office");
-  await go(page, "/memo?week=2027-06-14");
-  await page.getByRole("button", { name: "Add to the memo" }).click();
-  const adding = page.getByRole("dialog", { name: "Add to the memo" });
-  await adding.getByLabel("Heading").fill(heading);
-  await adding.getByLabel("Text").fill("This week.");
-  await choose(page, adding, "For", "Reading intervention families");
-  await adding.getByRole("button", { name: "Send for review" }).click();
-  await expect(toast(page, "Sent for review.")).toBeVisible();
-  await expect(card).toContainText("Reading intervention families");
-  await expect(card).toContainText("Waiting to be checked");
-});
-
 test("weekly memo: a deleted group is said so, and a new audience recovers its item (issue 609)", async ({
   page,
 }) => {

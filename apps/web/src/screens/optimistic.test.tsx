@@ -160,17 +160,22 @@ describeServer("changes that show before the server answers", () => {
     const queryKey = createApiUtils(school.client).staffHub.history.key();
     const page = () =>
       queryClient.getQueriesData<object>({ queryKey }).flatMap(([, data]) => data ?? [])[0]!;
-    await findButton("🎉 · 1 reaction");
+    const reaction = await findButton("🎉 · 1 reaction");
 
     const pages = [new WeakRef(page())];
-    for (let turn = 0; turn < 20; turn++) {
-      const count = turn % 2 === 0 ? "1 reaction" : "2 reactions";
-      await click(await findButton(`🎉 · ${count}`));
-      await findButton(turn % 2 === 0 ? "🎉 · 2 reactions" : "🎉 · 1 reaction");
+    // Eight changes still leave more pages than the five allowed if the old chain stays alive.
+    // The colleague's reaction keeps this button mounted through every toggle.
+    for (let turn = 0; turn < 8; turn++) {
+      await click(reaction);
+      const label = turn % 2 === 0 ? "🎉 · 2 reactions" : "🎉 · 1 reaction";
       await waitFor(
-        () => !queryClient.isMutating() && !queryClient.isFetching({ queryKey }),
-        "the answer",
+        () =>
+          reaction.getAttribute("aria-label") === label &&
+          !queryClient.isMutating() &&
+          !queryClient.isFetching({ queryKey }),
+        `the settled reaction ${label}`,
       );
+      expect(page()).not.toBe(pages.at(-1)?.deref());
       pages.push(new WeakRef(page()));
     }
     setFlagsFromString("--expose-gc");

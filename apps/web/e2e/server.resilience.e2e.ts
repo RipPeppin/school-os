@@ -339,22 +339,6 @@ test("Staff Hub reloads the attachment list and draft destinations without losin
   await expect(editor).toHaveValue(note);
 });
 
-test("a server error shows a message in the reader's language, and Try again recovers", async ({
-  page,
-}) => {
-  const restore = await interrupt(page, "messaging/inbox");
-  await signIn(page, TEACHER);
-  await page.goto("/inbox");
-  const problem = page.getByText("The school system had a problem. Try again in a moment.");
-  // After the query's own retries give up.
-  await expect(problem).toBeVisible({ timeout: 30_000 });
-
-  restore();
-  await page.getByRole("button", { name: "Try again" }).click();
-  await expect(page.getByRole("main").getByRole("listitem").first()).toBeVisible();
-  await expect(problem).toBeHidden();
-});
-
 test("Try again loads the app after its first request failed, also when it fails twice (issue 864)", async ({
   page,
 }) => {

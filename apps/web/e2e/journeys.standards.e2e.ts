@@ -101,6 +101,8 @@ test("a teacher tags a unit, makes work in it with those standards ticked and un
   await card.getByText("2 curriculum standards").click();
   await expect(codes(card)).toHaveText(["MA.912.GR.1.2", "MA.912.GR.1.3"]);
   await card.getByRole("link", { name: title }).click();
+  // The unit page stays until the assignment's has loaded, and has a "1 curriculum standard" too (issue 998).
+  await expect(teacher.getByRole("heading", { name: title })).toBeVisible();
   await teacher.getByText("1 curriculum standard", { exact: true }).click();
   await expect(teacher.getByRole("main").getByText("MA.912.GR.1.1")).toBeVisible();
 

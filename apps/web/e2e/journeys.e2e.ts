@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { expect, test, type Locator, type Page, type Route } from "@playwright/test";
 import { ThreadWithPeople } from "@school-os/contract";
+import { toastGone } from "./people.ts";
 import { signIn } from "./sign-in.ts";
 import { slowFrames } from "./slow-frames.ts";
 
@@ -1446,23 +1447,6 @@ test("survey: the principal sends a staff survey, five answer, and the counts do
   await page.emulateMedia({ media: "screen" });
 });
 
-test("palette search: the office finds a student and opens their class (issue 476)", async ({
-  page,
-}) => {
-  const palette = page.getByRole("dialog");
-  await start(page, "staff-office");
-  await page.keyboard.press("Control+k");
-  await palette.getByRole("combobox").fill(student);
-  await palette
-    .getByRole("group", { name: "Students" })
-    .getByRole("option", { name: new RegExp(student) })
-    .first()
-    .click();
-  await expect(page).toHaveURL(/\/classes\/[^/]+\/people$/);
-  await settled(page);
-  await expect(page.getByRole("main").getByText(new RegExp(student)).first()).toBeVisible();
-});
-
 test("palette search: a parent finds only their own child, in Arabic with harakat (issue 476)", async ({
   page,
 }) => {
@@ -2769,8 +2753,15 @@ test.describe("Staff Hub", () => {
     };
     await grip.press("Home");
     await expect(grip).toHaveValue("17");
+    // Kept at once, for a person who resizes and leaves straight away (issue 998).
+    await grip.evaluate((bar) => {
+      const read = () =>
+        bar.setAttribute("data-kept", localStorage.getItem("school-os:hub-list-width") ?? "");
+      bar.addEventListener("input", () => setTimeout(read, 50), { once: true });
+    });
     await grip.press("ArrowRight");
     await expect(grip).toHaveValue("18");
+    await expect(grip).toHaveAttribute("data-kept", "18");
     await drag(64);
     await expect(grip).toHaveValue("22");
     const focus = button(page, "Focus on conversation");
@@ -4542,32 +4533,6 @@ for (const [language, viewer, title] of [
   });
 }
 
-for (const [viewer, action, path] of [
-  ["staff-principal", "Give someone a role", "/permissions"],
-  ["staff-office", "Arrange cover", "/cover"],
-  ["guardian-demo-1", "New message", "/inbox?compose=true"],
-  ["staff-assistant", "Take attendance", "/classes/section-36/attendance"],
-  ["staff-math", "Open a gradebook", "/classes/section-36/grades"],
-] as const) {
-  test(`palette commands: ${viewer} chooses ${action}`, async ({ page }) => {
-    await start(page, viewer);
-    await page.keyboard.press("ControlOrMeta+k");
-    const dialog = page.getByRole("dialog");
-    if (viewer === "staff-assistant") {
-      await expect(dialog.getByRole("option", { name: "Open a gradebook" })).toHaveCount(0);
-    }
-    await dialog.getByRole("option", { name: action, exact: true }).click();
-    if (path.startsWith("/classes/")) {
-      if (viewer === "staff-assistant") await expect(dialog.getByRole("option")).toHaveCount(1);
-      await dialog.getByRole("option", { name: /Math 7/ }).click();
-    }
-    await expect(page).toHaveURL(path);
-    await settled(page);
-    if (viewer === "guardian-demo-1")
-      await expect(page.getByRole("form", { name: action })).toBeVisible();
-  });
-}
-
 test("palette commands: Arabic keywords match with harakat and either alef", async ({ page }) => {
   await start(page, "guardian-demo-1", "ar");
   await page.keyboard.press("ControlOrMeta+k");
@@ -4599,14 +4564,6 @@ test("palette commands: step through students while grading", async ({ page }) =
   await page.reload();
   await expect(page.getByText(/^1 \/ \d+$/)).toBeVisible();
   await expect(score).toHaveValue(nextScore);
-});
-
-test("palette commands: add an event from Calendar", async ({ page }) => {
-  await start(page, "staff-math");
-  await go(page, "/calendar");
-  await page.keyboard.press("ControlOrMeta+k");
-  await page.getByRole("option", { name: "Add event" }).click();
-  await expect(page.getByRole("dialog", { name: "Add event" })).toBeVisible();
 });
 
 for (const [language, palette, search, calendar] of [
@@ -4847,6 +4804,7 @@ test("curriculum standards: the principal imports, updates and turns off sets, a
   await page.getByRole("button", { name: "Check this file" }).click();
   await expect(change("Added")).toHaveText("2");
   await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(toast(page, "Quran journey is saved")).toBeVisible();
 
   // The download has the IDs filled in, and updating from it matches every row.
   await expect(main.getByText("Keep the spreadsheet with its IDs")).toBeVisible();
@@ -4872,6 +4830,7 @@ test("curriculum standards: the principal imports, updates and turns off sets, a
   await main.getByText("Reworded or changed (1)").click();
   await expect(main.getByText(/^Grades: .*Grade 4.* \(before: .*Grade 5.*\)$/)).toBeVisible();
   await expect(main.getByText(/^Parent: none \(before: .*Q.*\)$/)).toBeVisible();
+  await toastGone(page, "Quran journey is saved");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(toast(page, "Quran journey is saved")).toBeVisible();
 

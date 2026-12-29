@@ -140,7 +140,10 @@ test("on an Arabic phone the office picks who can see a project, and a refused l
   const popup = page.getByRole("dialog");
   await popup.getByLabel("العنوان").fill(title);
   const choice = popup.getByRole("group", { name: "من يمكنه رؤيته؟" });
-  await choice.getByRole("radio", { name: "المشاركون فيه فقط" }).check();
+  const onlyPeople = choice.getByRole("radio", { name: "المشاركون فيه فقط" });
+  // Scrolled only as far as the choice itself: what it means is on screen too (issue 998).
+  await onlyPeople.evaluate((radio) => radio.scrollIntoView({ block: "end" }));
+  await onlyPeople.check();
   await expect(choice.getByText("ويمكن للمدير فتح كل المشاريع.")).toBeInViewport({ ratio: 1 });
   await expect(popup.getByRole("button", { name: "أضف المشروع" })).toBeInViewport({ ratio: 1 });
   await fits();

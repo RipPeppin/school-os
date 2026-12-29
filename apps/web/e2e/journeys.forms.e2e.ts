@@ -114,6 +114,8 @@ test("a posted announcement draft clears after leaving the page during the save"
     await teacher.keyboard.press("Escape");
     await teacher.getByRole("link", { name: "Assignments", exact: true }).click();
     await expect(teacher).toHaveURL(/\/assignments$/);
+    // The address changes first: until this page has loaded, the form just left is still there (issue 998).
+    await expect(teacher.getByRole("heading", { name: "Assignments", exact: true })).toBeVisible();
     expect(await storedDraft(teacher, "announcement:section-49:title")).toBe(title);
     await teacher.getByRole("link", { name: "Announcements", exact: true }).click();
     await add.click();

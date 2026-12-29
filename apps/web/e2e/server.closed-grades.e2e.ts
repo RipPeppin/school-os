@@ -7,7 +7,7 @@ import {
   importClassWithTeacher,
   STUDENTS,
 } from "./import-files.ts";
-import { open, test, toast } from "./people.ts";
+import { open, test, toast, toastGone } from "./people.ts";
 
 // What can still change after a quarter closes (issue 893). The choices are the whole school's, so this
 // runs alone and puts them back. The fake school's today is Dec 9: Quarter 1 ended on Oct 23.
@@ -102,6 +102,7 @@ test("the principal lets teachers correct a closed quarter and lets it follow ne
   const asked = rules.getByRole("group", { name: /This changed after you opened it/ });
   await expect(asked).toContainText("Closed quarters keep their grades: Quarter 1.");
   await expect(rules.getByText(/closed quarters change too/)).toHaveCount(0);
+  await toastGone(teacher, "Grading rules saved");
   await asked.getByRole("button", { name: "Save mine in place of the other version" }).click();
   await expect(toast(teacher, "Grading rules saved")).toBeVisible();
   await openQuarter(teacher);

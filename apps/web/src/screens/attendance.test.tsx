@@ -309,6 +309,7 @@ describeServer("a register two people have open", () => {
     return {
       school,
       ids,
+      read,
       press: async (student: number, mark: string) =>
         click(await findMark(mark, await findGroup(nameOf(entries[student]!)))),
       /** Saves while nothing gets an answer. */
@@ -403,11 +404,14 @@ describeServer("a register two people have open", () => {
   });
 
   it("leaves a mark corrected after the office's save arrived, though its answer was lost", async () => {
-    const { school, ids, press, save, elsewhere, reconnect, told } = await officeOffline();
+    const { school, ids, press, save, read, elsewhere, reconnect, told } = await officeOffline();
     school.network.lost = "attendance/takeGroup";
     await press(0, "Absent");
     await press(1, "Absent");
     await save();
+    // The queue counts a save before the server has it; the correction comes after it (issue 998).
+    const first = async () => (await read()).entries[0]?.status;
+    await expect.poll(first, { timeout: 4000 }).toBe("absent");
     await elsewhere(0, "present");
     school.network.offline = true;
     await press(1, "Late");

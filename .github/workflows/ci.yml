@@ -16,18 +16,45 @@ concurrency:
 
 # A hang (a stalled download) fails at a job's timeout-minutes, not after GitHub's six hours (issue 900).
 jobs:
-  # The required check: passes only when the test, browser and site jobs passed, so they can run side by side.
-  # The image job stays outside it, as before this split.
+  # Which of the jobs below a pull request needs, from the files it changes (scripts/ci-jobs.ts). A push to
+  # main, a run by hand and a pull request into another branch get every job.
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      jobs: ${{ steps.jobs.outputs.jobs }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # The merge commit and its parents: the script compares it with parent 1, the base.
+          fetch-depth: 2
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - id: jobs
+        run: |
+          jobs=$(node scripts/ci-jobs.ts)
+          echo "jobs=$jobs" | tee -a "$GITHUB_OUTPUT" "$GITHUB_STEP_SUMMARY"
+
+  # The required check: passes only when `changes` worked and every job passed or wasn't needed. GitHub also
+  # counts a skipped `image`, which is required by name, as passed, so `image` is checked here too.
   check:
     if: always()
-    needs: [test, e2e, e2e-server, screens, site, demo]
+    needs: [changes, test, e2e, e2e-server, screens, site, demo, image]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped')
-        run: exit 1
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: node scripts/ci-jobs.ts check
+        env:
+          NEEDS: ${{ toJSON(needs) }}
 
   test:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.jobs), 'test')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     services:
@@ -67,6 +94,8 @@ jobs:
   # The browser checks, split in two so they finish sooner: the production build served by apps/server on
   # PostgreSQL seeded with the fake school (apps/web/playwright.config.ts).
   e2e:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.jobs), 'e2e')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -119,10 +148,19 @@ jobs:
       - run: pnpm check:layout --shard ${{ matrix.shard }}/2
         env:
           E2E_PREBUILT: "1"
+      # What failed journeys leave: the error, the page and screenshots. The school is fake, so no real data.
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-test-results-${{ matrix.shard }}
+          path: apps/web/test-results
+          retention-days: 7
 
   # The `server` browser checks, one at a time (apps/web/playwright.config.ts): sign-in, saved changes,
   # files, feeds, sign-out.
   e2e-server:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.jobs), 'e2e-server')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     services:
@@ -159,6 +197,8 @@ jobs:
   # Every route in docs/agents/feature-map.md as each allowed and blocked person (issue 426): fails on a
   # crash, a 5xx, the wrong person signed in, or a page with nothing below its header.
   screens:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.jobs), 'screens')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     services:
@@ -193,50 +233,39 @@ jobs:
       - run: pnpm verify:screen --all
 
   # The website's accessibility check (apps/site/e2e): every built page in light and dark at four widths, WCAG
-  # 2.2 A/AA by axe-core, no sideways scroll. Runs its steps only when apps/site or packages/ui changed, so it
-  # can stay in the required `check` without a paths filter (which would leave it pending).
+  # 2.2 A/AA by axe-core, no sideways scroll.
   site:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.jobs), 'site')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
-        with:
-          # A pull request checks out its merge commit: parent 1 is the base, so HEAD^1..HEAD is the change.
-          fetch-depth: 2
-      - id: changes
-        run: |
-          if [ "${{ github.event_name }}" != pull_request ] || git diff --name-only HEAD^1 HEAD | grep -qE '^(apps/site|packages/ui)/'; then
-            echo "site=true" >> "$GITHUB_OUTPUT"
-          fi
-      - if: steps.changes.outputs.site == 'true'
-        uses: pnpm/action-setup@v6
-      - if: steps.changes.outputs.site == 'true'
-        uses: actions/setup-node@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: pnpm
-      - if: steps.changes.outputs.site == 'true'
-        run: pnpm install --frozen-lockfile
-      - if: steps.changes.outputs.site == 'true'
-        id: playwright
+      - run: pnpm install --frozen-lockfile
+      - id: playwright
         run: echo "version=$(pnpm --filter @school-os/site exec playwright --version)" >> "$GITHUB_OUTPUT"
       # The same browser cache as the e2e jobs: apps/site pins the same Playwright as apps/web.
-      - if: steps.changes.outputs.site == 'true'
-        uses: actions/cache@v6
+      - uses: actions/cache@v6
         id: browsers
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
-      - if: steps.changes.outputs.site == 'true' && steps.browsers.outputs.cache-hit != 'true'
+      - if: steps.browsers.outputs.cache-hit != 'true'
         run: pnpm --filter @school-os/site exec playwright install --with-deps --only-shell chromium
-      - if: steps.changes.outputs.site == 'true' && steps.browsers.outputs.cache-hit == 'true'
+      - if: steps.browsers.outputs.cache-hit == 'true'
         run: pnpm --filter @school-os/site exec playwright install-deps chromium
-      - if: steps.changes.outputs.site == 'true'
-        run: pnpm --filter @school-os/site test
+      - run: pnpm --filter @school-os/site test
 
   # The public demo (apps/demo): the whole app and server in the browser, in Chromium, Firefox and WebKit,
-  # and every feature-map route in Chromium. Always runs, because any app, server or module change is in it.
+  # and every feature-map route in Chromium.
   demo:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.jobs), 'demo')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
@@ -275,6 +304,8 @@ jobs:
 
   # Builds the Docker image and checks a full install end to end (docs/deploy.md).
   image:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.jobs), 'image')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:

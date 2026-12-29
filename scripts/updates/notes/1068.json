@@ -1,0 +1,12 @@
+{
+  "date": "2026-12-28",
+  "kind": "fixed",
+  "en": {
+    "title": "Late work appears in the grading count",
+    "detail": "Teachers see late work that still needs a score on Home and in the gradebook."
+  },
+  "ar": {
+    "title": "تظهر الواجبات المتأخرة ضمن الأعمال التي تحتاج إلى تصحيح",
+    "detail": "يرى المعلّمون الواجبات المتأخرة التي لم تُرصد درجاتها بعد في الصفحة الرئيسية وسجل الدرجات."
+  }
+}

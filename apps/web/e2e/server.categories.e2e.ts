@@ -1,6 +1,6 @@
 import { expect, type Page } from "@playwright/test";
 import { importClassWithTeacher } from "./import-files.ts";
-import { open, test, toast } from "./people.ts";
+import { open, test, toast, toastGone } from "./people.ts";
 
 // The school's standard grade categories and who may change a class's own (issue 861). They are the
 // whole school's, so this runs alone and puts them back.
@@ -67,13 +67,16 @@ test("the principal sets the school's categories: a new class starts with them, 
   ).toBeVisible();
 
   // Back to how the school starts.
+  await toastGone(principal, "Saved");
   await mayChange.click();
   await expect(mayChange).toBeChecked();
+  await expect(toast(principal, /^Saved$/)).toBeVisible();
   await row(1).getByLabel("Category").fill("Quizzes");
   await row(1).getByLabel("Weight (%)").fill("30");
   await row(2).getByLabel("Weight (%)").fill("40");
+  await toastGone(principal, "Saved");
   await section.getByRole("button", { name: "Save categories" }).click();
-  await expect(toast(principal, "Saved").first()).toBeVisible();
+  await expect(toast(principal, /^Saved$/)).toBeVisible();
   await principal.reload();
   await expect(row(1).getByLabel("Category")).toHaveValue("Quizzes");
 });

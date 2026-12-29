@@ -9,7 +9,7 @@ import {
   importClassWithTeacher,
   STUDENTS,
 } from "./import-files.ts";
-import { open, test, toast } from "./people.ts";
+import { open, test, toast, toastGone } from "./people.ts";
 
 // A parent says why a child is away today (issue 769), with a class and a family of the test's own.
 test.describe.configure({ timeout: 240_000 });
@@ -234,8 +234,10 @@ test("the principal changes the ready-made reasons, and long ones fit a phone in
   await expect.poll(() => bottom(error)).toBeLessThanOrEqual(menu?.y ?? 0);
 
   await reasons.fill("Sick\nAppointment\nFamily travel");
+  await toastGone(principal, "Saved");
   await save.click();
-  await expect(toast(principal, "Saved").first()).toBeVisible();
+  // Whole: a save that fails says "That wasn't saved".
+  await expect(toast(principal, /^Saved$/)).toBeVisible();
 });
 
 test("a teacher whose own child is absent gives the reason from their Home @staffing", async ({

@@ -507,6 +507,8 @@ function OneGroup({ groupId }: { groupId: string }) {
     families.data?.students.map((f) => [f.student.id, list(f.guardians.map(personName))]),
   );
   const mayMessage = !!families.data?.students.some((f) => f.guardians.length);
+  // Holds the button's place: a row that came later would move the page under a press (issue 998).
+  const mayMessageSoon = families.isLoading && group.studentIds.length > 0;
   const loadError = (q: { error: unknown; refetch: () => unknown }) => (
     <QueryError kind={errorKind(q.error)} onRetry={() => void q.refetch()} />
   );
@@ -669,6 +671,28 @@ function OneGroup({ groupId }: { groupId: string }) {
             </Button>
           )}
         </section>
+        {/* Above everything the families' names change when they come: a late answer never moves it from
+            under a finger (issue 998). It waits for the register, whose button can move it. */}
+        {data.attendance && (group.ownerId === me.person.id || manages) && (
+          <label className="flex min-h-6 items-center gap-3 text-sm">
+            <input
+              type="checkbox"
+              className="size-4 accent-primary"
+              checked={group.takesAttendance}
+              disabled={setAttendance.isPending || register.isLoading}
+              onChange={(e) =>
+                setAttendance.mutate(
+                  { id: group.id, on: e.target.checked },
+                  {
+                    onError: (error) =>
+                      toast.add({ title: t(`errors.${errorKind(error)}`), type: "error" }),
+                  },
+                )
+              }
+            />
+            {t("groups.takesAttendance")}
+          </label>
+        )}
         {register.isError && !register.data && loadError(register)}
         {families.isError && !families.data && loadError(families)}
         {families.data?.some && (
@@ -678,8 +702,13 @@ function OneGroup({ groupId }: { groupId: string }) {
         {families.data && !families.data.some && !mayMessage && students.length > 0 && (
           <p className="text-sm text-muted-foreground">{t("groups.noFamily")}</p>
         )}
-        {(mayMessage || manages) && (
+        {(mayMessage || mayMessageSoon || manages) && (
           <div className="flex flex-wrap gap-2">
+            {mayMessageSoon && (
+              <Button variant="outline" disabled>
+                {t("groups.messageFamilies")}
+              </Button>
+            )}
             {mayMessage && (
               <Link
                 to="/inbox"
@@ -740,26 +769,6 @@ function OneGroup({ groupId }: { groupId: string }) {
             </p>
           )}
         </section>
-        {data.attendance && (group.ownerId === me.person.id || manages) && (
-          <label className="flex min-h-6 items-center gap-3 text-sm">
-            <input
-              type="checkbox"
-              className="size-4 accent-primary"
-              checked={group.takesAttendance}
-              disabled={setAttendance.isPending}
-              onChange={(e) =>
-                setAttendance.mutate(
-                  { id: group.id, on: e.target.checked },
-                  {
-                    onError: (error) =>
-                      toast.add({ title: t(`errors.${errorKind(error)}`), type: "error" }),
-                  },
-                )
-              }
-            />
-            {t("groups.takesAttendance")}
-          </label>
-        )}
         {callingOff && (
           <CallOffDialog
             group={group}

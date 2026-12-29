@@ -121,18 +121,6 @@ test("a class the student isn't in looks like no class at all (issue 799)", asyn
   await expect(page.getByRole("heading", { name: "Class not found" })).toBeVisible();
 });
 
-test("a grade that moved says so on the class page (issue 799)", async ({ as }) => {
-  const page = await as("student-demo-7");
-  await open(page, "/classes");
-  await page
-    .getByRole("main")
-    .getByRole("link", { name: /English 7/ })
-    .click();
-  await expect(page.getByRole("region", { name: "Grade", exact: true })).toContainText(
-    /Up \d+ points in two weeks/,
-  );
-});
-
 test("a teacher opens how a grade is worked out from the gradebook, and the parent reads the same page @staffing", async ({
   as,
 }) => {

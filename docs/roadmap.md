@@ -29,7 +29,7 @@ Within each stage, modules are in order of the pain they remove at the pilot sch
 
 ## Browser tests
 
-The last step of alpha. Agents check every task, not the owner: each feature has a browser test that does its tasks as each role, on the fake school, and CI runs them all on every change (see `AGENTS.md`). There is no separate owner rehearsal or sign-off.
+The last step of alpha. Agents check every task, not the owner: each feature has a browser test that does its tasks as each role, on the fake school, and CI runs them all on every change to the app (see `AGENTS.md`). There is no separate owner rehearsal or sign-off.
 
 ## Pilot
 

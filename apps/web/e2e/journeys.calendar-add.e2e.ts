@@ -164,8 +164,10 @@ test("a student adds an overnight event from search, on a phone", async ({ as })
   await expect(popup(page)).toHaveCount(1);
   await expect(popup(page).getByLabel("Name")).toBeFocused();
   await expect(popup(page).getByRole("status")).toHaveText("Only you will see this.");
-  const box = await popup(page).boundingBox();
-  expect(box).toMatchObject({ x: 0, y: 0, width: 375, height: 700 });
+  // Asked again while the pop-up still grows to its full size (issue 998).
+  await expect
+    .poll(() => popup(page).boundingBox())
+    .toMatchObject({ x: 0, y: 0, width: 375, height: 700 });
   await popup(page).getByLabel("Name").fill("Journey: sleepover");
   await popup(page).getByLabel("Day", { exact: true }).fill("2027-03-12");
   await popup(page).getByLabel("End time (optional)").fill("08:00");

@@ -18,10 +18,16 @@ const drafts = (page: Page, part: string) =>
     part,
   );
 
-/** Waits for the page a link or Back led to: until then the form just left can still hear its answer. */
-async function arrived(page: Page, path: RegExp) {
+/**
+ * Waits for the page a link or Back led to: until then the form just left can still hear its answer.
+ * The address changes first and the old page stays until the new one has loaded, so this waits for the
+ * new page's own heading (issue 998).
+ */
+async function arrived(page: Page, path: RegExp, heading: string | RegExp) {
   await expect(page).toHaveURL(path);
-  await expect(page.getByRole("main").getByRole("heading").first()).toBeVisible();
+  await expect(
+    page.getByRole("main").getByRole("heading", { level: 1, name: heading, exact: true }),
+  ).toBeVisible();
   await expect(page.locator('[data-slot="skeleton"]')).toHaveCount(0);
 }
 
@@ -31,7 +37,7 @@ async function goHome(page: Page) {
     .getByRole("link", { name: "Home", exact: true })
     .first()
     .click();
-  await arrived(page, /\/$/);
+  await arrived(page, /\/$/, /^Good (morning|afternoon|evening)/);
 }
 
 /** Work handed in online in Math 7, where Abdur-Rahman (student-demo-7) is. */
@@ -263,7 +269,7 @@ test("a student import left while it runs doesn't keep its choices", async ({ as
       .getByRole("link", { name: "Import", exact: true })
       .first()
       .click();
-    await arrived(office, /\/import$/);
+    await arrived(office, /\/import$/, "Import");
     await expect(office.getByText("Choose a CSV file", { exact: true })).toBeVisible();
   } finally {
     save.release();
@@ -310,7 +316,7 @@ test("a Google Classroom import keeps its choices when Google refuses, and drops
     await goHome(teacher);
     await expect(importNow).toHaveCount(0);
     await teacher.goBack();
-    await arrived(teacher, /\/import\?/);
+    await arrived(teacher, /\/import\?/, "Import from Google Classroom");
     await check();
     await expect(category).toHaveText("Assessments");
   } finally {

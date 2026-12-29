@@ -259,6 +259,14 @@ function GiveRoleDialog({
   const onlyFull =
     !!grant && !!role?.full && grants.filter((g) => g.roleId === role.id).length === 1;
 
+  // Said even when this dialog goes first, as it does once the person's new roles move them to another
+  // list on the page (issue 998). Closing is `onSuccess`, which is dropped then: a late answer must not
+  // close a dialog opened since. A failure shows below.
+  const sayDone = (saving: Promise<unknown>) =>
+    void saving.then(
+      () => toast.add({ title: t("permissions.saved", { name }), type: "success" }),
+      () => undefined,
+    );
   const submit = () => {
     if (!role) {
       setMissing(t("permissions.pickRole"));
@@ -269,14 +277,8 @@ function GiveRoleDialog({
       setMissing(t(pick));
       return;
     }
-    give.mutate(
-      { roleId: role.id, personId: person.id, scope },
-      {
-        onSuccess: () => {
-          toast.add({ title: t("permissions.saved", { name }), type: "success" });
-          onClose();
-        },
-      },
+    sayDone(
+      give.mutateAsync({ roleId: role.id, personId: person.id, scope }, { onSuccess: onClose }),
     );
   };
 
@@ -368,14 +370,11 @@ function GiveRoleDialog({
                 className="sm:me-auto"
                 disabled={take.isPending}
                 onClick={() =>
-                  take.mutate(
-                    { roleId: grant.roleId, personId: person.id },
-                    {
-                      onSuccess: () => {
-                        toast.add({ title: t("permissions.saved", { name }), type: "success" });
-                        onClose();
-                      },
-                    },
+                  sayDone(
+                    take.mutateAsync(
+                      { roleId: grant.roleId, personId: person.id },
+                      { onSuccess: onClose },
+                    ),
                   )
                 }
               >

@@ -193,12 +193,53 @@ describeServer("the command palette (issue 473)", () => {
     await waitFor(() => options(group("On this screen")).includes("Add event"), "Add event");
     // On this screen comes first.
     expect(options()[0]).toBe("Add event");
+    await click(await findButton(/^Add event/, await palette()));
+    await waitFor(() => document.querySelector("[role=dialog] form"), "the event's form");
+    expect((await palette()).textContent).toContain("Add event");
     await press({ key: "Escape", code: "Escape" });
+    await waitFor(() => !document.querySelector("[role=dialog]"), "the form to close");
     await act(() => router.navigate({ to: "/" }));
     await press(ctrlK);
     await palette();
     await findText("Go to");
     expect(options()).not.toContain("Add event");
+  });
+
+  it.each([
+    [DEMO.principal, "Give someone a role", "/permissions", "Staff permissions"],
+    [DEMO.office, "Arrange cover", "/cover", "Cover"],
+    [DEMO.parent, "New message", "/inbox?compose=true", "New message"],
+    ["staff-assistant", "Take attendance", "/classes/section-36/attendance", "Today's attendance"],
+    [DEMO.teacher, "Open a gradebook", "/classes/section-36/grades", "Gradebook"],
+  ])("takes %s who chooses %s to %s", async (id, action, path, heading) => {
+    const { router } = await renderApp("/", id);
+    await click(await findButton(/Search or jump to/));
+    const choose = async (name: string) =>
+      click(
+        await waitFor(
+          () =>
+            [...document.querySelectorAll<HTMLElement>("[role=dialog] [role=option]")].find((o) =>
+              spoken(o).startsWith(name),
+            ),
+          name,
+        ),
+      );
+    await waitFor(() => options().includes(action), action);
+    // An assistant takes attendance in their one class and sees no grades.
+    expect(options().includes("Open a gradebook")).toBe(
+      !["staff-assistant", DEMO.parent].includes(id),
+    );
+    await choose(action);
+    if (path.startsWith("/classes/")) {
+      if (id === "staff-assistant") await waitFor(() => options().length === 1, "their one class");
+      await choose("Math 7");
+    }
+    await waitFor(
+      () =>
+        [...document.querySelectorAll("main :is(h1, h2)")].some((h) => h.textContent === heading),
+      heading,
+    );
+    expect(router.state.location.href).toBe(path);
   });
 
   it("finds a command by its Arabic keywords (issue 474)", async () => {

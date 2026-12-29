@@ -1,0 +1,45 @@
+name: Cold review
+
+# Sets the `cold-review` status on the head commit of every open pull request that needs it
+# (docs/branch-workflow.md#the-cold-review-status). A fork's own run can't set a status, and GitHub blocks
+# pull_request_target on public repositories. This holds a token that can set one, so it runs only main's code:
+# never check out or run a pull request here, and take nothing from the event.
+on:
+  # Soon after a push: DCO is the quickest workflow that runs on every pull request.
+  workflow_run:
+    workflows: [DCO]
+    types: [completed]
+  # A fork can stop its own DCO run and add a passing job called `cold-review`, which GitHub accepts while there
+  # is no status. This also covers runs that wait for approval and pull requests with a conflict.
+  schedule:
+    - cron: "7,22,37,52 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: read
+  statuses: write
+
+# Each run checks every open pull request, so a newer one can replace a waiting one.
+concurrency:
+  group: cold-review
+
+jobs:
+  # Not named `cold-review`: that is the status, and a job by that name would add a second check.
+  set-status:
+    # The timer and DCO always use main; a run by hand could pick another branch's code.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: node scripts/cold-review/main.ts check
+        env:
+          GH_TOKEN: ${{ github.token }}

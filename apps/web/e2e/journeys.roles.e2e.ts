@@ -1,5 +1,6 @@
 import { expect, type Page } from "@playwright/test";
-import { open, test, toast } from "./people.ts";
+import { holdSave } from "./hold-save.ts";
+import { open, test, toast, toastGone } from "./people.ts";
 
 // Roles and permissions (issue 595). The staff used here hold no extra role in the fake school and
 // appear in no other journey that looks at roles, so these run beside the rest.
@@ -127,9 +128,22 @@ test("a teaching assistant opens only the classes the principal chose, and none 
   await giving.getByRole("radio", { name: "Some classes" }).check();
   await giving.getByRole("checkbox", { name: /^Chemistry/ }).check();
   await giving.getByRole("checkbox", { name: /^US Government/ }).check();
+  // Her new role takes the pop-up's button away as soon as the lists reload. "Saved" still shows when
+  // the rest of the reload is slower than that (issue 998).
+  const me = "**/rpc/core/me";
+  let answer = () => {};
+  const rest = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  await principal.route(me, async (route) => {
+    await rest;
+    await route.continue();
+  });
   await giving.getByRole("button", { name: "Give a role" }).click();
-  await expect(toast(principal, /^Saved\. Hana Saleh sees the change/)).toBeVisible();
   await expect(giving).toHaveCount(0);
+  answer();
+  await expect(toast(principal, /^Saved\. Hana Saleh sees the change/)).toBeVisible();
+  await principal.unroute(me);
 
   await expectClass(assistant, ...chemistry, true);
   await expectClass(assistant, ...government, true);
@@ -144,7 +158,22 @@ test("a teaching assistant opens only the classes the principal chose, and none 
     name: "Change Teaching assistant for Hana Saleh",
   });
   await changing.getByRole("checkbox", { name: /^US Government/ }).uncheck();
-  await changing.getByRole("button", { name: "Save", exact: true }).click();
+  // Closed and opened again while it saves: the late answer says "Saved" and leaves what is ticked since.
+  await toastGone(principal, /Saved\. Hana Saleh/);
+  const save = await holdSave(principal, "core/giveRole");
+  try {
+    await changing.getByRole("button", { name: "Save", exact: true }).click();
+    expect(await save.saved).toBe(200);
+    await principal.keyboard.press("Escape");
+    await expect(changing).toHaveCount(0);
+    await change.click();
+    await changing.getByRole("checkbox", { name: /^English 11–12/ }).check();
+  } finally {
+    save.release();
+  }
+  await expect(toast(principal, /^Saved\. Hana Saleh/)).toBeVisible();
+  await expect(changing.getByRole("checkbox", { name: /^English 11–12/ })).toBeChecked();
+  await changing.getByRole("button", { name: "Cancel" }).click();
   await expect(changing).toHaveCount(0);
   await expectClass(assistant, ...government, false);
   await expectClass(assistant, ...chemistry, true);

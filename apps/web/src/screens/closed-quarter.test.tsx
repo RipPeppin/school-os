@@ -24,6 +24,49 @@ beforeAll(async () => {
   ({ setNow } = await import("../../../server/src/clock.ts"));
 });
 
+type ResultInput = Parameters<ReturnType<typeof fakeSchool>["client"]["gradebook"]["setResult"]>[0];
+
+/** Layla's essay quizzes in Geometry by the principal, who may still add to a closed quarter. */
+async function essays() {
+  const { school, sectionId } = await geometry(DEMO.principal);
+  const student = fakeSchool(DEMO.studentHigh).client.quizzes;
+  const studentId = PersonId.parse(DEMO.studentHigh);
+  const [category] = (await school.client.assignments.list({ sectionId })).categories;
+  /** One due on `due`, given `mark` first and handed in after it. */
+  const handedIn = async (due: string, mark?: Pick<ResultInput, "score" | "status">) => {
+    const { lineItem } = await school.client.assignments.save({
+      sectionId,
+      categoryId: category!.id,
+      title: "Why do leaves fall?",
+      kind: "quiz",
+      description: "",
+      dueAt: `${due}T15:00:00`,
+      pointsPossible: 10,
+      submission: "quiz",
+      attachments: [],
+    });
+    const assignmentId = lineItem.id;
+    await school.client.quizzes.save({
+      assignmentId,
+      questions: [{ kind: "essay", id: "q", prompt: "Why?", points: 10 }],
+      attempts: 1,
+      accommodations: [],
+    });
+    await school.client.assignments.setPosted({ assignmentId, posted: true });
+    if (mark)
+      await school.client.gradebook.setResult({ lineItemId: assignmentId, studentId, ...mark });
+    await student.start({ assignmentId });
+    await student.submit({ assignmentId, answers: [{ kind: "essay", text: "To save water." }] });
+    return assignmentId;
+  };
+  /** The result as the grading page gets it. */
+  const resultOf = async (assignmentId: string) =>
+    (await school.client.assignments.queue({ assignmentId })).entries.find(
+      (e) => e.student.id === studentId,
+    )!;
+  return { school, sectionId, studentId, handedIn, resultOf };
+}
+
 /** The demo teacher's Geometry class, which the high-school demo student is in. */
 async function geometry(viewer = DEMO.teacher) {
   const school = fakeSchool(viewer);
@@ -169,6 +212,55 @@ describeServer("a closed quarter on the screens", () => {
       ["Took the quiz on Mon, Oct 19. The best attempt is the score.", false],
       ["Took the quiz on Mon, Oct 19.", false],
     ]);
+  });
+
+  it.each(
+    // Due in the open quarter, then in the closed one.
+    ["2026-12-05", "2026-10-20"].flatMap((due) => [
+      { due, mark: undefined },
+      ...(["missing", "late", "excused", "graded"] as const).flatMap((status) =>
+        [null, 0].map((score) => ({ due, mark: { score, status } })),
+      ),
+    ]),
+  )("changes no score or mark when only a comment is saved: $due $mark", async ({ due, mark }) => {
+    const { school, sectionId, studentId, handedIn, resultOf } = await essays();
+    const parent = fakeSchool(DEMO.parent).client.gradebook;
+    const missing = async () => {
+      const gradingPeriodId = due === "2026-12-05" ? "q2" : "q1";
+      const grades = await parent.studentGrades({ studentId, gradingPeriodId });
+      return grades.find((g) => g.section.id === sectionId)!.missingCount;
+    };
+    const others = await missing();
+    const id = await handedIn(due, mark);
+    const { result, student } = await resultOf(id);
+    // Handed in after its mark, which a typed zero and a closed quarter keep.
+    const kept = mark?.status === "missing" && (mark.score === 0 || due === "2026-10-20");
+    expect(result?.status === "missing").toBe(kept);
+    expect(!!result?.handedInSince).toBe(kept);
+    expect(await missing()).toBe(others + (kept ? 1 : 0));
+
+    const name = `${student.givenName} ${student.familyName}`;
+    await renderApp(`/classes/${sectionId}/assignments/${id}`, school);
+    await click(await findButton(new RegExp(`^${student.familyName}, ${student.givenName}`)));
+    const form = await waitFor(
+      () => document.querySelector<HTMLElement>(`form[aria-label="${name}"]`),
+      "the form",
+    );
+    await type(await findField("Comment for the student"), "Thank you.");
+    await click(await findButton("Save and next", form));
+    await findText(`Saved for ${name}`);
+    expect((await resultOf(id)).result).toEqual({ ...result, comment: "Thank you." });
+    expect(await missing()).toBe(others + (kept ? 1 : 0));
+  });
+
+  it("tells a parent that work turned in after its mark still counts as missing", async () => {
+    const { sectionId, studentId, handedIn } = await essays();
+    await handedIn("2026-12-05", { score: 0, status: "missing" });
+    await renderApp(`/classes/${sectionId}/student/${studentId}`, DEMO.parent);
+    // Exactly this: the open quarter's page doesn't say that it closed.
+    expect((await findText("It still counts as missing.")).textContent).toBe(
+      "Turned in. It still counts as missing.",
+    );
   });
 
   it("says so when it can't tell who may change closed grades, and tries again", async () => {

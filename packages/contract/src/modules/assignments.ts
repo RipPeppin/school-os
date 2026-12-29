@@ -57,7 +57,14 @@ export const assignmentsProcedures = {
       z.object({
         categories: z.array(Category),
         students: z.number().int(),
-        assignments: z.array(z.object({ assignment: Assignment, turnedIn: z.number().int() })),
+        assignments: z.array(
+          z.object({
+            assignment: Assignment,
+            turnedIn: z.number().int(),
+            /** Turned in and due, with no score yet. */
+            waiting: z.number().int(),
+          }),
+        ),
       }),
     ),
   get: api
