@@ -125,6 +125,8 @@ export function MessageMenu({
       </DropdownMenuTrigger>
       <DropdownMenuContent
         {...(menu && { finalFocus: menu.finalFocus })}
+        // Outside its row: the browser closes a menu whose row moves up or down the list.
+        container={document.body}
         align={menu ? "start" : "end"}
         className={cn("w-60", touchSizes)}
         // On Windows the menu key asks for the browser's menu on key up, when focus is already in here.

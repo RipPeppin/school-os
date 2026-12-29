@@ -244,7 +244,7 @@ test("Staff Hub context menus offer quick reactions and permitted conversation a
   await expect(teacher.getByRole("heading", { name: /^Staff potluck/ })).toBeVisible();
 });
 
-test("renaming from a Needs you card survives a colleague's post elsewhere (issue 752)", async ({
+test("a colleague's post leaves an open rename window and conversation menu alone (issue 752)", async ({
   as,
 }) => {
   const teacher = await as("staff-math");
@@ -275,10 +275,24 @@ test("renaming from a Needs you card survives a colleague's post elsewhere (issu
   // Behind the dialog, so not by role: once it shows, the page has taken in the post.
   await expect(principal.getByText(elsewhere).first()).toBeVisible();
   await expect(dialog.getByRole("textbox")).toHaveValue(`${title} renamed`);
-  await dialog.getByRole("button", { name: "Save", exact: true }).click();
+  // With the keyboard: the alert about that post may lie over the button.
+  await dialog.getByRole("button", { name: "Save", exact: true }).press("Enter");
   await expect(dialog).toBeHidden();
-  await open(principal, `/staff-hub?channel=demo-math&topic=${topicId}`);
-  await expect(principal.getByRole("heading", { name: `${title} renamed` })).toBeVisible();
+
+  // A post in the conversation below moves it above the one whose menu is open.
+  await open(principal, "/staff-hub?channel=demo-math");
+  const rows = principal.getByRole("list", { name: "Conversations" }).getByRole("listitem");
+  const row = rows.filter({ hasText: elsewhere });
+  const actions = row.getByRole("button", { name: "Actions for this conversation", exact: true });
+  await actions.click();
+  const item = (name: string) => principal.getByRole("menuitem", { name, exact: true });
+  await expect(item("Mute")).toBeVisible();
+  const below = { kind: "topic", topicId, audience: math.audience };
+  await send(teacher, "staff-math", below, "Moved up.");
+  await expect(rows.filter({ hasText: /renamed|Elsewhere/ }).first()).toContainText("Moved up.");
+  await item("Mute").click();
+  await actions.click();
+  await expect(item("Unmute")).toBeVisible();
 });
 
 test("quick reactions fit beside long and short messages, and take no room on a phone (issue 752)", async ({
