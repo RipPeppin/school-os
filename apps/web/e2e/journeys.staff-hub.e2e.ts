@@ -15,6 +15,9 @@ const Front = z.object({
   }),
 });
 const Inbox = z.object({ json: z.looseObject({ more: z.boolean() }) });
+const Directory = z.object({
+  json: z.looseObject({ preferences: z.looseObject({ favorites: z.array(z.string()) }) }),
+});
 const needs = (page: Page) => page.getByRole("region", { name: "Needs you" });
 const places = (page: Page) => page.getByRole("navigation", { name: "Staff Hub places" });
 const button = (page: Page, name: string | RegExp) =>
@@ -88,6 +91,11 @@ test("Staff Hub context menus offer quick reactions and permitted conversation a
   await expect(message.getByRole("button", { name: "👍 · 1 reaction" })).toBeVisible();
 
   const trigger = message.getByRole("button", { name: /^Message actions/ });
+  // The words can't hold focus, so after a right-click Escape leaves it on the message's button.
+  await words.click({ button: "right", position: { x: 8, y: 8 } });
+  await expect(item(teacher, "React with 👍")).toBeFocused();
+  await teacher.keyboard.press("Escape");
+  await expect(trigger).toBeFocused();
   await trigger.press("Shift+F10");
   await expect(item(teacher, "React with 👍")).toBeFocused();
   // Windows asks for the browser's menu when the menu key is let go, after focus moved into ours.
@@ -331,15 +339,28 @@ test("quick reactions fit beside long and short messages, and take no room on a 
   };
   const phone = await as("staff-principal", { phone: true });
   expect.soft(await (await sideways(phone))(), "pixels too wide on a phone").toBe(0);
-  for (const language of ["en", "ar"] as const) {
+  // Five favourites unless someone chooses their own, and twelve at most.
+  const more = ["🎉", "🙏", "🤲", "💡", "🔥", "🌟", "💯"];
+  for (const { language, added } of [
+    { language: "en", added: [] },
+    { language: "ar", added: [] },
+    { language: "en", added: more },
+  ] as const) {
     const computer = await as("staff-principal", { language });
+    await computer.route("**/rpc/staffHub/directory", async (route) => {
+      const response = await route.fetch();
+      const { json } = Directory.parse(await response.json());
+      json.preferences.favorites.push(...added);
+      await route.fulfill({ response, json: { json } });
+    });
     const extra = await sideways(computer);
-    expect.soft(await extra(), `pixels too wide on a computer, ${language}`).toBe(0);
+    const which = `${language}, ${5 + added.length} favourites`;
+    expect.soft(await extra(), `pixels too wide on a computer, ${which}`).toBe(0);
     for (const text of ["Mine.", "Fit 39.", "Fit 38.", "Fit 4.", "Fit 3."]) {
       const message = computer.getByRole("article").filter({ hasText: text });
       await message.getByText(text).hover({ timeout: 10_000 });
       // A trial click fails when anything covers the button or cuts it off.
-      for (const emoji of [/👍$/, /✅$/])
+      for (const emoji of [/👍$/, /✅$/, ...(added.length ? [/💯$/] : [])])
         await message.getByRole("button", { name: emoji }).click({ trial: true, timeout: 10_000 });
     }
   }
