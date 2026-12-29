@@ -271,7 +271,7 @@ test("a colleague's post leaves an open rename window and conversation menu alon
   const dialog = principal.getByRole("dialog");
   await dialog.getByRole("textbox").fill(`${title} renamed`);
   const elsewhere = `Elsewhere ${crypto.randomUUID().slice(0, 8)}`;
-  await mention(elsewhere);
+  const second = await mention(elsewhere);
   // Behind the dialog, so not by role: once it shows, the page has taken in the post.
   await expect(principal.getByText(elsewhere).first()).toBeVisible();
   await expect(dialog.getByRole("textbox")).toHaveValue(`${title} renamed`);
@@ -293,6 +293,20 @@ test("a colleague's post leaves an open rename window and conversation menu alon
   await item("Mute").click();
   await actions.click();
   await expect(item("Unmute")).toBeVisible();
+
+  // The same with the rename window open: it stays whole, and the mouse still reaches Save.
+  await principal.keyboard.press("Escape");
+  await expect(principal.getByRole("menu")).toBeHidden();
+  await rows
+    .filter({ hasText: "Moved up." })
+    .getByRole("button", { name: "Actions for this conversation", exact: true })
+    .click();
+  await item("Rename").click();
+  await dialog.getByRole("textbox").fill(`${title} moved`);
+  await send(teacher, "staff-math", { ...below, topicId: second.topicId }, "Above again.");
+  await expect(principal.getByText("Above again.").first()).toBeVisible();
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(rows.filter({ hasText: `${title} moved` })).toBeVisible();
 });
 
 test("quick reactions fit beside long and short messages, and take no room on a phone (issue 752)", async ({
