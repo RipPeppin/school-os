@@ -15,7 +15,7 @@ const Front = z.object({
   }),
 });
 const Inbox = z.object({ json: z.looseObject({ more: z.boolean() }) });
-const Directory = z.object({
+const OwnFavourites = z.object({
   json: z.looseObject({ preferences: z.looseObject({ favorites: z.array(z.string()) }) }),
 });
 const needs = (page: Page) => page.getByRole("region", { name: "Needs you" });
@@ -349,7 +349,7 @@ test("quick reactions fit beside long and short messages, and take no room on a 
     const computer = await as("staff-principal", { language });
     await computer.route("**/rpc/staffHub/directory", async (route) => {
       const response = await route.fetch();
-      const { json } = Directory.parse(await response.json());
+      const { json } = OwnFavourites.parse(await response.json());
       json.preferences.favorites.push(...added);
       await route.fulfill({ response, json: { json } });
     });
