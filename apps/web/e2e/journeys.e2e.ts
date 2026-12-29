@@ -3901,7 +3901,10 @@ test.describe("Staff Hub", () => {
     ).toHaveJSProperty("complete", true);
     await colleague.keyboard.press("Escape");
     await button(colleague, "React").click();
-    await button(colleague, "React with 👍").click();
+    await colleague
+      .getByRole("dialog", { name: "React", exact: true })
+      .getByRole("button", { name: "React with 👍", exact: true })
+      .click();
     await expect(button(page, "👍 · 1 reaction")).toBeVisible();
     const quote = "Please take lunch duty.";
     await colleague
