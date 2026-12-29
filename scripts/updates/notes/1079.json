@@ -1,0 +1,12 @@
+{
+  "date": "2026-12-29",
+  "kind": "fixed",
+  "en": {
+    "title": "Find the quiz accommodation that needs removing",
+    "detail": "If an accommodation can no longer be saved, the quiz editor marks its row so you can remove it and save your other changes."
+  },
+  "ar": {
+    "title": "تحديد تسهيلات الاختبار التي يلزم حذفها",
+    "detail": "إذا تعذّر حفظ أحد التسهيلات، يشير محرّر الاختبار إلى صفّه لتتمكّن من حذفه وحفظ بقية تعديلاتك."
+  }
+}

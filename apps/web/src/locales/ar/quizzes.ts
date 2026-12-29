@@ -153,6 +153,7 @@ export const quizzes = {
   accommodationAdd: "أضف طالبًا",
   accommodationPick: "اختر طالبًا",
   accommodationRemove: "احذف تسهيلات {{name}}",
+  accommodationUnavailable: "لم يعد بالإمكان حفظ تسهيلات هذا الطالب. احذف هذا الصف.",
   accommodationBad:
     "أدخل أعدادًا صحيحة: من 0 إلى {{minutes}} دقيقة إضافية ومن 0 إلى {{attempts}} محاولات إضافية.",
   extraMinutes: "دقائق إضافية",

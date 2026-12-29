@@ -87,11 +87,13 @@ export function Accommodations({
   drafts,
   onChange,
   tried,
+  unavailable,
 }: {
   sectionId: SectionId;
   drafts: AccommodationDraft[];
   onChange: (drafts: AccommodationDraft[]) => void;
   tried: boolean;
+  unavailable: readonly string[];
 }) {
   const { t } = useTranslation();
   const roster = useClassRoster(sectionId);
@@ -118,6 +120,7 @@ export function Accommodations({
           {drafts.map((d) => {
             const name = nameOf(d.studentId);
             const bad = tried && fromDraft(d) === null;
+            const refused = unavailable.includes(d.studentId);
             const id = `${ids}-${d.studentId}`;
             return (
               <li key={d.studentId} className="flex flex-col gap-2 rounded-lg border p-3">
@@ -128,11 +131,17 @@ export function Accommodations({
                     variant="ghost"
                     size="icon-sm"
                     aria-label={t("quizzes.accommodationRemove", { name })}
+                    aria-describedby={refused ? `${id}-unavailable` : undefined}
                     onClick={() => onChange(drafts.filter((x) => x.studentId !== d.studentId))}
                   >
                     <XIcon aria-hidden />
                   </Button>
                 </div>
+                {refused && (
+                  <FieldError id={`${id}-unavailable`}>
+                    {t("quizzes.accommodationUnavailable")}
+                  </FieldError>
+                )}
                 <div className="grid gap-3 sm:grid-cols-3">
                   <Field data-invalid={bad || undefined}>
                     <FieldLabel htmlFor={`${id}-minutes`}>{t("quizzes.extraMinutes")}</FieldLabel>

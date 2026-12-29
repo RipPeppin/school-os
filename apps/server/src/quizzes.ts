@@ -207,15 +207,6 @@ export const quizzes = {
     const { db, schoolId, today } = context;
     const found = await quizWork(db, input.assignmentId);
     await can.gradeWork(context, found.sectionId);
-    // Those with an accommodation already keep it after leaving the class or school (issue 947).
-    const register = new Set([
-      ...(await studentsOn(db, found.sectionId, today)).map((p) => p.id),
-      ...((await quizOf(db, found.id))?.accommodations.map((a) => a.studentId) ?? []),
-    ]);
-    if (input.accommodations.some((a) => !register.has(a.studentId)))
-      throw new ORPCError("BAD_REQUEST", {
-        message: "Accommodations are only for students in this class.",
-      });
     const { assignmentId: _a, version, ...fields } = input;
     const grader = graderOf(context);
     return db.transaction(async (tx) => {
@@ -224,10 +215,25 @@ export const quizzes = {
       // Before the comparison: who may not change a closed quarter is told that, and no version.
       await guardClosed(tx, grader, row.sectionId, row.gradingPeriodId);
       const mine = contentsVersion(fields);
+      const stored = await quizOf(tx, row.id);
       if (version !== undefined) {
-        const stored = await quizOf(tx, row.id);
         const held = stored ? versionOfQuiz(stored) : NONE;
         refuseStaleList({ version: held, contents: held }, mine, version);
+      }
+      if (fields.accommodations.length) {
+        // Those with an accommodation already keep it after leaving the class or school (issue 947).
+        const eligible = new Set([
+          ...(await studentsOn(tx, row.sectionId, today)).map((p) => p.id),
+          ...(stored?.accommodations.map((a) => a.studentId) ?? []),
+        ]);
+        const ids = fields.accommodations
+          .map((accommodation) => accommodation.studentId)
+          .filter((id) => !eligible.has(id));
+        if (ids.length)
+          throw new ORPCError("BAD_REQUEST", {
+            message: "Some quiz accommodations can no longer be saved.",
+            data: { reason: "quizAccommodationUnavailable", ids },
+          });
       }
       await setLineItemPoints(tx, grader, row, quizPoints(input.questions));
       await tx

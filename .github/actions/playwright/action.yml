@@ -1,0 +1,44 @@
+name: Playwright browsers
+description: Installs browsers and the Ubuntu packages they need, from GitHub's cache.
+inputs:
+  package:
+    description: The workspace package whose Playwright to use
+    required: true
+  browsers:
+    description: Arguments for `playwright install`
+    required: true
+  cache:
+    description: Cache name; jobs with the same browsers share one
+    required: true
+runs:
+  using: composite
+  steps:
+    - id: key
+      shell: bash
+      run: |
+        mkdir -p ~/.cache/apt-debs
+        echo "playwright=$(pnpm --filter '${{ inputs.package }}' exec playwright --version)" >> "$GITHUB_OUTPUT"
+        echo "image=$ImageVersion" >> "$GITHUB_OUTPUT"
+    # Ubuntu's mirror drops to 100 kB/s for hours at times (#1026). apt still asks it for the package list, and
+    # downloads only the packages the cache lacks or holds in an older version. A new runner image makes a new
+    # cache from the last one.
+    - uses: actions/cache@v6
+      id: cache
+      with:
+        path: |
+          ~/.cache/ms-playwright
+          ~/.cache/apt-debs
+        key: ${{ inputs.cache }}-${{ runner.os }}-${{ steps.key.outputs.playwright }}-${{ steps.key.outputs.image }}
+        restore-keys: ${{ inputs.cache }}-${{ runner.os }}-
+    - shell: bash
+      run: |
+        sudo find ~/.cache/apt-debs -name '*.deb' -exec cp -t /var/cache/apt/archives {} +
+        pnpm --filter '${{ inputs.package }}' exec playwright install --with-deps ${{ inputs.browsers }}
+    # The cache is saved when the job ends, without packages Ubuntu has replaced.
+    - if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        sudo apt-get autoclean
+        rm -rf ~/.cache/apt-debs
+        mkdir -p ~/.cache/apt-debs
+        find /var/cache/apt/archives -maxdepth 1 -name '*.deb' -exec cp -t ~/.cache/apt-debs {} +

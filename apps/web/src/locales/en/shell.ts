@@ -266,6 +266,7 @@ export const shell = {
     notMarkedAway: "Nothing was sent: your child is no longer marked absent or late today.",
     absenceDayOver: "Nothing was sent: that day is over. Write to the school office instead.",
     attachmentUnavailable: "An attachment is unavailable. Remove it and attach it again.",
+    quizAccommodationUnavailable: "Remove the marked accommodations, then save again.",
     smsNotSetUp:
       "Nothing was sent: text messages aren't set up on this server. Ask whoever runs it for your school.",
     topicMerged:

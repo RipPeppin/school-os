@@ -15,6 +15,8 @@ export const ErrorReason = z.enum([
   "absenceDayOver",
   /** A draft references a file that can no longer be attached. */
   "attachmentUnavailable",
+  /** Quiz accommodations for students no longer eligible for those rows (issue 1001). */
+  "quizAccommodationUnavailable",
   /** A queued reply still points to an earlier conversation. */
   "topicMerged",
   /** The record changed after its editor opened (issue 739). `version` is what it holds now. */
@@ -113,6 +115,12 @@ const errorData = (error: unknown) =>
 export function unavailableStandards(error: unknown): readonly string[] {
   const data = errorData(error);
   return data?.reason === "standardUnavailable" ? (data.ids ?? []) : [];
+}
+
+/** The accommodation rows in this draft that the quiz can no longer keep. */
+export function unavailableQuizAccommodations(error: unknown): readonly string[] {
+  const data = errorData(error);
+  return data?.reason === "quizAccommodationUnavailable" ? (data.ids ?? []) : [];
 }
 
 /** What a record holds now, from the server's refusal to save an older editor's form over it. */

@@ -3,6 +3,7 @@ import {
   errorKind,
   QuizDraft,
   quizPoints,
+  unavailableQuizAccommodations,
   type QuizQuestion,
   type Quiz,
   type SectionId,
@@ -274,6 +275,7 @@ function Builder({
     send: form.submit,
   });
   const { questions, accommodations } = form.values;
+  const failure = errorKind(save.error);
   // The question list and accommodations say what is wrong themselves; this is for the rest.
   const listProblem = (error: string | undefined, unfinished: boolean) =>
     error && !unfinished && <FieldError>{error}</FieldError>;
@@ -325,6 +327,7 @@ function Builder({
                   drafts={accommodations}
                   onChange={(next) => form.set("accommodations", next)}
                   tried={tried}
+                  unavailable={unavailableQuizAccommodations(save.error)}
                 />
                 {listProblem(
                   error,
@@ -337,9 +340,11 @@ function Builder({
         </div>
         <SaveProblem
           of={versioned}
-          refused={t(
-            errorKind(save.error) === "periodClosed" ? "errors.periodClosed" : "quizzes.saveFailed",
-          )}
+          refused={
+            failure === "periodClosed" || failure === "quizAccommodationUnavailable"
+              ? t(`errors.${failure}`)
+              : t("quizzes.saveFailed")
+          }
           note={inUse && t("quizzes.mineNote")}
         />
         <Button type="submit" className="self-start" disabled={save.isPending || versioned.blocked}>

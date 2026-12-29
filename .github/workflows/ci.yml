@@ -122,17 +122,11 @@ jobs:
       - run: pnpm install --frozen-lockfile
       # One build: the Playwright checks below serve this dist/ (E2E_PREBUILT) instead of building again.
       - run: pnpm --filter @school-os/web build
-      - id: playwright
-        run: echo "version=$(pnpm --filter @school-os/web exec playwright --version)" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v6
-        id: browsers
+      - uses: ./.github/actions/playwright
         with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
-      - if: steps.browsers.outputs.cache-hit != 'true'
-        run: pnpm --filter @school-os/web exec playwright install --with-deps --only-shell chromium
-      - if: steps.browsers.outputs.cache-hit == 'true'
-        run: pnpm --filter @school-os/web exec playwright install-deps chromium
+          package: "@school-os/web"
+          browsers: --only-shell chromium
+          cache: playwright
       # The Pilot speed bar (docs/usability.md): click and time budgets on the built app.
       - if: matrix.shard == 1
         run: pnpm check:speed
@@ -181,17 +175,11 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - id: playwright
-        run: echo "version=$(pnpm --filter @school-os/web exec playwright --version)" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v6
-        id: browsers
+      - uses: ./.github/actions/playwright
         with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
-      - if: steps.browsers.outputs.cache-hit != 'true'
-        run: pnpm --filter @school-os/web exec playwright install --with-deps --only-shell chromium
-      - if: steps.browsers.outputs.cache-hit == 'true'
-        run: pnpm --filter @school-os/web exec playwright install-deps chromium
+          package: "@school-os/web"
+          browsers: --only-shell chromium
+          cache: playwright
       - run: pnpm check:e2e:server
 
   # Every route in docs/agents/feature-map.md as each allowed and blocked person (issue 426): fails on a
@@ -219,17 +207,11 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - id: playwright
-        run: echo "version=$(pnpm --filter @school-os/web exec playwright --version)" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v6
-        id: browsers
+      - uses: ./.github/actions/playwright
         with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
-      - if: steps.browsers.outputs.cache-hit != 'true'
-        run: pnpm --filter @school-os/web exec playwright install --with-deps --only-shell chromium
-      - if: steps.browsers.outputs.cache-hit == 'true'
-        run: pnpm --filter @school-os/web exec playwright install-deps chromium
+          package: "@school-os/web"
+          browsers: --only-shell chromium
+          cache: playwright
       - run: pnpm verify:screen --all
 
   # The website's accessibility check (apps/site/e2e): every built page in light and dark at four widths, WCAG
@@ -247,18 +229,12 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - id: playwright
-        run: echo "version=$(pnpm --filter @school-os/site exec playwright --version)" >> "$GITHUB_OUTPUT"
-      # The same browser cache as the e2e jobs: apps/site pins the same Playwright as apps/web.
-      - uses: actions/cache@v6
-        id: browsers
+      # The same cache as the e2e jobs: apps/site pins the same Playwright as apps/web.
+      - uses: ./.github/actions/playwright
         with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
-      - if: steps.browsers.outputs.cache-hit != 'true'
-        run: pnpm --filter @school-os/site exec playwright install --with-deps --only-shell chromium
-      - if: steps.browsers.outputs.cache-hit == 'true'
-        run: pnpm --filter @school-os/site exec playwright install-deps chromium
+          package: "@school-os/site"
+          browsers: --only-shell chromium
+          cache: playwright
       - run: pnpm --filter @school-os/site test
 
   # The public demo (apps/demo): the whole app and server in the browser, in Chromium, Firefox and WebKit,
@@ -280,18 +256,12 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - id: playwright
-        run: echo "version=$(pnpm --filter @school-os/demo exec playwright --version)" >> "$GITHUB_OUTPUT"
       # Its own cache: the other jobs' holds only Chromium.
-      - uses: actions/cache@v6
-        id: browsers
+      - uses: ./.github/actions/playwright
         with:
-          path: ~/.cache/ms-playwright
-          key: playwright-demo-${{ runner.os }}-${{ steps.playwright.outputs.version }}
-      - if: steps.browsers.outputs.cache-hit != 'true'
-        run: pnpm --filter @school-os/demo exec playwright install --with-deps chromium-headless-shell firefox webkit
-      - if: steps.browsers.outputs.cache-hit == 'true'
-        run: pnpm --filter @school-os/demo exec playwright install-deps chromium firefox webkit
+          package: "@school-os/demo"
+          browsers: chromium-headless-shell firefox webkit
+          cache: playwright-demo
       - run: pnpm --filter @school-os/demo build
       - run: pnpm --filter @school-os/demo exec playwright test --shard ${{ matrix.shard }}/3
       # Traces of failed tests; the school is fake, so they hold no real data.

@@ -137,6 +137,7 @@ export const quizzes = {
   accommodationAdd: "Add a student",
   accommodationPick: "Pick a student",
   accommodationRemove: "Remove accommodations for {{name}}",
+  accommodationUnavailable: "This student's accommodation can no longer be saved. Remove this row.",
   accommodationBad:
     "Enter whole numbers: 0 to {{minutes}} extra minutes and 0 to {{attempts}} extra attempts.",
   extraMinutes: "Extra minutes",
