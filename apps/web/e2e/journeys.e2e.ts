@@ -3660,7 +3660,10 @@ test.describe("Staff Hub", () => {
     const react = async (emoji: string) => {
       const before = acts.length;
       await rows.first().getByRole("button", { name: "React", exact: true }).click();
-      await button(reader, "React with " + emoji).click();
+      await reader
+        .getByRole("dialog", { name: "React", exact: true })
+        .getByRole("button", { name: "React with " + emoji, exact: true })
+        .click();
       await expect(button(reader, emoji + " · 1 reaction")).toBeVisible();
       await expect.poll(() => acts.length).toBe(before + 1);
     };
@@ -3989,7 +3992,10 @@ test.describe("Staff Hub", () => {
     await expect(button(page, "Reopen and reply")).toBeVisible();
     await expect(box(page, "Reply to " + subject)).toHaveCount(0);
     await button(page, "React").click();
-    await button(page, "React with ✅").click();
+    await page
+      .getByRole("dialog", { name: "React", exact: true })
+      .getByRole("button", { name: "React with ✅", exact: true })
+      .click();
     await expect(button(page, "✅ · 1 reaction")).toBeVisible();
     await page
       .getByRole("searchbox", { name: "Search messages" })
