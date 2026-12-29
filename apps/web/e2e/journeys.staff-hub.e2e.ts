@@ -244,6 +244,43 @@ test("Staff Hub context menus offer quick reactions and permitted conversation a
   await expect(teacher.getByRole("heading", { name: /^Staff potluck/ })).toBeVisible();
 });
 
+test("renaming from a Needs you card survives a colleague's post elsewhere (issue 752)", async ({
+  as,
+}) => {
+  const teacher = await as("staff-math");
+  const principal = await as("staff-principal");
+  await open(teacher, "/staff-hub");
+  const { channels } = z
+    .object({ channels: z.array(z.object({ id: z.string(), audience: z.string() })) })
+    .parse(await call(teacher, "directory", {}));
+  const math = channels.find((c) => c.id === "demo-math");
+  if (!math) throw new Error("The Math channel is missing");
+  const mention = async (text: string) => {
+    const target = { kind: "channel", channelId: math.id, audience: math.audience, title: text };
+    return send(teacher, "staff-math", target, text, ["staff-principal"]);
+  };
+  const title = `Journey rename ${crypto.randomUUID().slice(0, 8)}`;
+  const { topicId } = await mention(title);
+  await open(principal, "/staff-hub");
+  await needs(principal)
+    .getByRole("listitem")
+    .filter({ hasText: title })
+    .getByRole("button", { name: "Actions for this conversation", exact: true })
+    .click();
+  await principal.getByRole("menuitem", { name: "Rename", exact: true }).click();
+  const dialog = principal.getByRole("dialog");
+  await dialog.getByRole("textbox").fill(`${title} renamed`);
+  const elsewhere = `Elsewhere ${crypto.randomUUID().slice(0, 8)}`;
+  await mention(elsewhere);
+  // Behind the dialog, so not by role: once it shows, the page has taken in the post.
+  await expect(principal.getByText(elsewhere).first()).toBeVisible();
+  await expect(dialog.getByRole("textbox")).toHaveValue(`${title} renamed`);
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await open(principal, `/staff-hub?channel=demo-math&topic=${topicId}`);
+  await expect(principal.getByRole("heading", { name: `${title} renamed` })).toBeVisible();
+});
+
 test("quick reactions fit beside long and short messages, and take no room on a phone (issue 752)", async ({
   as,
 }) => {

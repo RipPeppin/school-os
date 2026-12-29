@@ -717,7 +717,8 @@ export function TopicCardMenu({
   const menu = useActionMenu();
   const description = useId();
   const [opened, setOpened] = useState(false);
-  const [modal, show] = useState(false);
+  // Its own copy: once the menu is closed, a colleague's post can clear what the menu loaded.
+  const [renaming, rename] = useState<HubTopic | null>(null);
   const details = useTopicMenu(topicId, opened && !topic);
   const page = details.isSuccess ? details.data : undefined;
   const h = topic ?? page?.topic;
@@ -793,20 +794,20 @@ export function TopicCardMenu({
                     run: () => change({ kind: "read", through: newest }),
                   },
                 { label: t("markUnread"), run: () => change({ kind: "unread" }) },
-                manage && { label: t("rename"), run: () => show(true) },
+                manage && { label: t("rename"), run: () => rename(h) },
               ]
             : []
         }
       />
-      {modal && h && (
+      {renaming && (
         <TopicDialog
-          topic={h}
+          topic={renaming}
           kind="rename"
           moveAudiences={[]}
-          close={() => show(false)}
+          close={() => rename(null)}
           open={open}
-          jump={() => open(h.id)}
-          day={() => open(h.id)}
+          jump={() => open(renaming.id)}
+          day={() => open(renaming.id)}
         />
       )}
       {(state.error || organise.error) && (
