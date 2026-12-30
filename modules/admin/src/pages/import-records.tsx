@@ -1,6 +1,7 @@
 import {
   errorKind,
   RECORD_TEMPLATES,
+  SectionPlacement,
   type RecordKind,
   type RecordsPreview,
   type SkippedRow,
@@ -27,6 +28,40 @@ const RECORDS: Record<RecordKind, readonly RecordsPreview["changes"][number]["re
   enrolment: ["enrolment"],
   grades: ["lineItem", "result"],
 };
+
+function proficiencyTemplate() {
+  const { required, optional } = RECORD_TEMPLATES.sections;
+  const rows = [[...required, ...optional].join(",")];
+  for (const subject of ["Arabic", "Quran", "Tafseer"]) {
+    for (const [first, last] of [
+      [6, 7],
+      [8, 12],
+    ] as const) {
+      const band = `${first}-${last}`;
+      for (const level of SectionPlacement.shape.level.options) {
+        const name = level
+          .replaceAll("-", " ")
+          .replaceAll(/\b\w/g, (letter) => letter.toUpperCase());
+        rows.push(
+          [
+            `${subject.toLowerCase()}-${band}-${level}`,
+            `${subject} ${name} (${band})`,
+            subject,
+            first,
+            "",
+            "",
+            "",
+            "",
+            "",
+            level,
+            band,
+          ].join(","),
+        );
+      }
+    }
+  }
+  return rows.join("\n") + "\n";
+}
 
 /** Staff, classes, class lists or grades from a CSV (#22): choose, match columns, check, import. */
 export function RecordsImport({ kind }: { kind: RecordKind }) {
@@ -175,6 +210,9 @@ export function RecordsImport({ kind }: { kind: RecordKind }) {
   return (
     <PageSection title={t("import.chooseTitle")}>
       <p className="text-sm text-muted-foreground">{t(`import.kindHelp.${kind}`)}</p>
+      {kind === "sections" && (
+        <p className="text-sm text-muted-foreground">{t("import.proficiencyTemplateHelp")}</p>
+      )}
       <FileChooser hint={t(`import.kindHint.${kind}`)} onFile={choose} />
       {preview.isPending && <output className="block">{t("import.reading")}</output>}
       {preview.isError && file && (
@@ -183,7 +221,7 @@ export function RecordsImport({ kind }: { kind: RecordKind }) {
           onRetry={() => start(file.csv, file.name, file.mapping)}
         />
       )}
-      <div>
+      <div className="flex flex-wrap gap-2">
         <Button
           variant="outline"
           onClick={() =>
@@ -196,6 +234,15 @@ export function RecordsImport({ kind }: { kind: RecordKind }) {
           <DownloadIcon data-icon="inline-start" />
           {t("import.template")}
         </Button>
+        {kind === "sections" && (
+          <Button
+            variant="outline"
+            onClick={() => download("proficiency-classes-template.csv", proficiencyTemplate())}
+          >
+            <DownloadIcon data-icon="inline-start" />
+            {t("import.proficiencyTemplate")}
+          </Button>
+        )}
       </div>
     </PageSection>
   );

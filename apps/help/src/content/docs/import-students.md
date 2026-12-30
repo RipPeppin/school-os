@@ -14,3 +14,9 @@ Open **Import** in the menu. Only the office and the principal can import, and o
 8. **Download the rows left out**, fix them in the spreadsheet, and import that file again.
 
 Importing sends no messages. Families are invited later, when you choose. School-os doesn't keep your file after it reads it.
+
+## Classes that group students by proficiency
+
+In **Import → Classes**, choose **Download proficiency classes template** for Arabic, Quran and Tafseer. It has a separate row for each level from Novice Low through Advanced High in grades 6–7 and 8–12. Keep the rows you need and fill in their rooms, days and times. Assign a teacher with `teacher_email` if the teacher already has the teacher role.
+
+You can use a different `grade_band`, such as `K-2`. Keep the class's required `grade_level` within that band. Give each class its own `section_id`, then use **Import → Class lists** with that ID and each student's ID to place them in a level. The student keeps their academic grade. A class list row is skipped if the student is outside the class's grade band.

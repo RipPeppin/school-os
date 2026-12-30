@@ -4,6 +4,8 @@ Domain terms used in school-os. Gradebook terms follow OneRoster 1.2 ([ADR 0005]
 
 | Term | Meaning |
 |---|---|
+| Grade band | An inclusive range of academic grades that can join a class with placement by proficiency. |
+| Proficiency level | The level taught in a class, such as Novice Mid. It is separate from a student's academic grade. |
 | Category | A group of line items that counts for a set share of the grade, for example tests or homework. |
 | Line item | One gradebook column. An assignment, quiz, Hifdh session, outside tool or import creates it. Teachers mostly see it as "an assignment". |
 | Result | One student's score on one line item. It records its source and keeps the original if a teacher overrides it. |

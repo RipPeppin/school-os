@@ -284,6 +284,48 @@ describePostgres("import on PostgreSQL", () => {
     expect(preview.rows).toMatchObject([{ student: { givenName: "Nadia", familyName: "عيسى" } }]);
   });
 
+  it("keeps proficiency classes separate by subject and grade band", async () => {
+    const office = await as(DEMO.office);
+    const classCsv = [
+      "section_id,course_name,subject,grade_level,room,days,starts_at,ends_at,proficiency_level,grade_band",
+      "AR67,Arabic A,Arabic,6,101,Mon,09:00,09:45,Novice Mid,6-7",
+      "AR812,Arabic B,Arabic,8,102,Mon,10:00,10:45,Novice Mid,8-12",
+      "QU67,Quran A,Quran,6,103,Mon,11:00,11:45,Advanced High,6-7",
+      "TA812,Tafseer A,Tafseer,8,104,Mon,12:00,12:45,Intermediate Low,8-12",
+      "INVALID,Invalid,Tafseer,8,104,Mon,12:00,12:45,Novice Mid,12-8",
+    ].join("\n");
+    const input = { kind: "sections" as const, csv: classCsv };
+    expect(await office.imports.commitRecords(input)).toMatchObject({
+      created: 4,
+      rowsSkipped: [{ code: "badPlacement" }],
+    });
+    expect(await office.imports.commitRecords(input)).toMatchObject({ created: 0, updated: 0 });
+    const sections = await office.core.sections({});
+    expect(sections.find((s) => s.courseName === "Arabic A")?.placement).toEqual({
+      level: "novice-mid",
+      firstGrade: 6,
+      lastGrade: 7,
+    });
+    expect(sections.find((s) => s.courseName === "Arabic B")?.placement).toEqual({
+      level: "novice-mid",
+      firstGrade: 8,
+      lastGrade: 12,
+    });
+    await office.imports.commit({
+      csv: [
+        `student_id,${IMPORT_COLUMNS.join(",")}`,
+        "PLACEMENT-7,Lina,Saleh,7,Hana,Saleh,placement@example.org,",
+      ].join("\n"),
+      decisions: {},
+    });
+    expect(
+      await office.imports.commitRecords({
+        kind: "enrolment",
+        csv: "section_id,student_id\nAR67,PLACEMENT-7\nAR812,PLACEMENT-7",
+      }),
+    ).toMatchObject({ created: 1, rowsSkipped: [{ code: "studentOutsideBand" }] });
+  });
+
   it("imports staff, classes, enrolment and grades, all re-runnable, grades for the principal only", async () => {
     const t = index.schoolSchema;
     const csv2 = (header: string, ...rows: string[]) => [header, ...rows].join("\n");

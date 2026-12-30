@@ -1,4 +1,19 @@
 export const classes = {
+  placement: {
+    label: "{{level}} · الصفوف {{first}}–{{last}}",
+    kindergarten: "الروضة",
+    levels: {
+      "novice-low": "مبتدئ منخفض",
+      "novice-mid": "مبتدئ متوسط",
+      "novice-high": "مبتدئ مرتفع",
+      "intermediate-low": "متوسط منخفض",
+      "intermediate-mid": "متوسط أوسط",
+      "intermediate-high": "متوسط مرتفع",
+      "advanced-low": "متقدم منخفض",
+      "advanced-mid": "متقدم متوسط",
+      "advanced-high": "متقدم مرتفع",
+    },
+  },
   title: "فصولك",
   none: "ليست لديك فصول هذا الفصل الدراسي.",
   today: "اليوم",

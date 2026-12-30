@@ -113,12 +113,32 @@ export const Guardianship = SchoolScoped.extend({
 export const limitsCustody = (g: { custodyNote?: string | null | undefined; canPickUp: boolean }) =>
   Boolean(g.custodyNote) || !g.canPickUp;
 
+/** Proficiency and eligible grade band for a class with placement by level (issue 358). */
+export const SectionPlacement = z
+  .object({
+    level: z.enum([
+      "novice-low",
+      "novice-mid",
+      "novice-high",
+      "intermediate-low",
+      "intermediate-mid",
+      "intermediate-high",
+      "advanced-low",
+      "advanced-mid",
+      "advanced-high",
+    ]),
+    firstGrade: z.number().int().min(0).max(12),
+    lastGrade: z.number().int().min(0).max(12),
+  })
+  .refine((band) => band.firstGrade <= band.lastGrade, "The grade band must be in order.");
+
 /** A section of a course: what people call "a class". */
 export const Section = SchoolScoped.extend({
   id: SectionId,
   courseName: z.string(),
   subject: z.string(),
   gradeLevel: z.number().int().min(0).max(12),
+  placement: SectionPlacement.optional(),
   teacherIds: z.array(PersonId),
   studentIds: z.array(PersonId),
   room: z.string(),

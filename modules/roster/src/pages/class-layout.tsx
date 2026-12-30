@@ -13,9 +13,10 @@ import {
 import { PageHeader } from "@school-os/ui/components/page";
 import { QueryError } from "@school-os/ui/components/query-error";
 import { Skeleton } from "@school-os/ui/components/skeleton";
-import { clock, gradeName } from "@school-os/ui/lib/format";
+import { clock } from "@school-os/ui/lib/format";
 
 import { useRoster, useSections } from "../hooks.ts";
+import { useSectionLevel } from "../section-level.ts";
 
 const TABS = [
   { to: "/classes/$sectionId", key: "home" },
@@ -41,6 +42,7 @@ export function ClassLayout({
   children: ReactNode;
 }) {
   const { t } = useTranslation();
+  const sectionLevel = useSectionLevel();
   const sections = useSections();
   // The roster is refused to anyone who can't open this class, so it doubles as the access check.
   const roster = useRoster(sectionId);
@@ -95,7 +97,7 @@ export function ClassLayout({
       </Breadcrumb>
       <PageHeader
         title={section.courseName}
-        description={`${gradeName(section.gradeLevel)} · ${section.room} · ${clock(section.startsAt)} · ${t("classes.students", { count: section.studentIds.length })}`}
+        description={`${sectionLevel(section)} · ${section.room} · ${clock(section.startsAt)} · ${t("classes.students", { count: section.studentIds.length })}`}
       />
       <nav aria-label={t("classes.sections", { course: section.courseName })}>
         {/* One row that scrolls sideways on phones. */}
