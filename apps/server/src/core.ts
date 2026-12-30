@@ -61,10 +61,15 @@ export async function sectionsWhere(db: SchoolDb, ids?: SectionId[]): Promise<Se
       ),
     )
     .orderBy(asc(t.sectionMember.personId));
-  return rows.map((row) => {
+  return rows.map(({ placement, ...row }) => {
     const of = (kind: "teacher" | "student") =>
       members.filter((m) => m.sectionId === row.id && m.kind === kind).map((m) => m.personId);
-    return { ...row, teacherIds: of("teacher"), studentIds: of("student") };
+    return {
+      ...row,
+      ...(placement && { placement }),
+      teacherIds: of("teacher"),
+      studentIds: of("student"),
+    };
   });
 }
 

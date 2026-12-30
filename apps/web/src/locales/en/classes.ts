@@ -1,4 +1,19 @@
 export const classes = {
+  placement: {
+    label: "{{level}} · Grades {{first}}–{{last}}",
+    kindergarten: "K",
+    levels: {
+      "novice-low": "Novice Low",
+      "novice-mid": "Novice Mid",
+      "novice-high": "Novice High",
+      "intermediate-low": "Intermediate Low",
+      "intermediate-mid": "Intermediate Mid",
+      "intermediate-high": "Intermediate High",
+      "advanced-low": "Advanced Low",
+      "advanced-mid": "Advanced Mid",
+      "advanced-high": "Advanced High",
+    },
+  },
   title: "Your classes",
   none: "You have no classes this term.",
   today: "Today",

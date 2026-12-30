@@ -16,12 +16,13 @@ import { PageHeader } from "@school-os/ui/components/page";
 import { QueryError } from "@school-os/ui/components/query-error";
 import { Skeleton } from "@school-os/ui/components/skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@school-os/ui/components/tooltip";
-import { clock, gradeName, longDate } from "@school-os/ui/lib/format";
+import { clock, longDate } from "@school-os/ui/lib/format";
 import { classToolIcon, statusIcon, subjectIconFor } from "@school-os/ui/lib/icons";
 import { tint } from "@school-os/ui/lib/tint";
 import { cn } from "@school-os/ui/lib/utils";
 
 import { useClassGlance, useMe, useSections, useSectionsAttendance } from "../hooks.ts";
+import { useSectionLevel } from "../section-level.ts";
 
 // shortcut: a class's colour comes from its place in the list, as on the calendar; switch to the
 // class's saved colour once ADR 0013's theme seeds land.
@@ -127,6 +128,7 @@ function ClassRow({
   cover: boolean;
 }) {
   const { t } = useTranslation();
+  const sectionLevel = useSectionLevel();
   const params = { sectionId: s.id };
   return (
     <li
@@ -175,8 +177,7 @@ function ClassRow({
           )}
         </div>
         <span className="truncate text-sm text-muted-foreground">
-          {gradeName(s.gradeLevel)} · {s.room} ·{" "}
-          {t("classes.students", { count: s.studentIds.length })}
+          {sectionLevel(s)} · {s.room} · {t("classes.students", { count: s.studentIds.length })}
         </span>
       </div>
       {/* `relative` lifts the actions above the row's stretched link so they stay clickable. */}
@@ -257,6 +258,7 @@ function ToolLink({
  */
 function ClassPreview({ section: s, colour }: { section: Section; colour: ClassColor }) {
   const { t } = useTranslation();
+  const sectionLevel = useSectionLevel();
   const glance = useClassGlance(s.id);
   const g = glance.data;
   const total = g?.distribution.reduce((n, d) => n + d.count, 0) ?? 0;
@@ -274,7 +276,7 @@ function ClassPreview({ section: s, colour }: { section: Section; colour: ClassC
         <div className="flex min-w-0 flex-col">
           <span className="truncate font-medium">{s.courseName}</span>
           <span className="text-xs text-muted-foreground">
-            {gradeName(s.gradeLevel)} · {s.room} · {clock(s.startsAt)}
+            {sectionLevel(s)} · {s.room} · {clock(s.startsAt)}
           </span>
         </div>
       </div>

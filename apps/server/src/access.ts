@@ -570,10 +570,16 @@ export async function schoolNow(db: SchoolDb) {
 export async function sectionOf(db: SchoolDb, id: SectionId) {
   const [row] = await db.select().from(t.section).where(eq(t.section.id, id));
   if (!row) throw new ORPCError("NOT_FOUND");
+  const { placement, ...section } = row;
   const members = await db.select().from(t.sectionMember).where(eq(t.sectionMember.sectionId, id));
   const of = (kind: "teacher" | "student") =>
     members.filter((m) => m.kind === kind).map((m) => m.personId);
-  return { ...row, teacherIds: of("teacher"), studentIds: of("student") };
+  return {
+    ...section,
+    ...(placement && { placement }),
+    teacherIds: of("teacher"),
+    studentIds: of("student"),
+  };
 }
 
 export const isStudentOf = async (db: SchoolDb, sectionId: SectionId, studentId: PersonId) =>

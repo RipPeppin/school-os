@@ -18,6 +18,7 @@ import {
   type PersonId,
   type Section,
   type SectionId,
+  SectionPlacement,
 } from "./schemas.ts";
 
 /** One template per kind: required columns, then optional ones. */
@@ -37,7 +38,7 @@ export const RECORD_TEMPLATES = {
       "starts_at",
       "ends_at",
     ],
-    optional: ["teacher_email"],
+    optional: ["teacher_email", "proficiency_level", "grade_band"],
   },
   enrolment: { required: ["section_id", "student_id"], optional: ["starts_on"] },
   grades: {
@@ -74,7 +75,7 @@ type StaffFields = {
 };
 type SectionFields = Pick<
   Section,
-  "courseName" | "subject" | "gradeLevel" | "room" | "days" | "startsAt" | "endsAt"
+  "courseName" | "subject" | "gradeLevel" | "placement" | "room" | "days" | "startsAt" | "endsAt"
 >;
 
 /** What a run does, in order. A grade names its line item by source ID: the item may be new in this run. */
@@ -336,7 +337,7 @@ export function planRecords(
         const endsAt = parseTime(get("ends_at"));
         const grade = get("grade_level").toUpperCase();
         const gradeLevel = grade === "K" ? 0 : Number(grade);
-        if (!Number.isInteger(gradeLevel) || gradeLevel < 0 || gradeLevel > 12) {
+        if (!grade || !Number.isInteger(gradeLevel) || gradeLevel < 0 || gradeLevel > 12) {
           skip(line, "badGrade", get("grade_level"));
           continue;
         }
@@ -364,17 +365,39 @@ export function planRecords(
           }
           teacherId = teacher.id;
         }
+        const sourceId = get("section_id");
+        const known = state.sections.find((s) => s.id === refOf("section", sourceId));
+        const level = get("proficiency_level").toLowerCase().replaceAll(/\s+/g, "-");
+        const band = get("grade_band").toUpperCase();
+        let placement = known?.placement;
+        if (level || band) {
+          const grades = /^(K|[0-9]{1,2})\s*[-–]\s*(K|[0-9]{1,2})$/u.exec(band);
+          const gradeNumber = (value: string | undefined) => (value === "K" ? 0 : Number(value));
+          const parsed = SectionPlacement.safeParse({
+            level,
+            firstGrade: gradeNumber(grades?.[1]),
+            lastGrade: gradeNumber(grades?.[2]),
+          });
+          if (!parsed.success) {
+            skip(line, "badPlacement");
+            continue;
+          }
+          placement = parsed.data;
+        }
+        if (placement && (gradeLevel < placement.firstGrade || gradeLevel > placement.lastGrade)) {
+          skip(line, "gradeOutsideBand", get("grade_level"));
+          continue;
+        }
         const section: SectionFields = {
           courseName: get("course_name"),
           subject: get("subject"),
           gradeLevel,
+          ...(placement && { placement }),
           room: get("room"),
           days,
           startsAt,
           endsAt,
         };
-        const sourceId = get("section_id");
-        const known = state.sections.find((s) => s.id === refOf("section", sourceId));
         if (!known) {
           plan.ops.push({
             op: "createSection",
@@ -390,7 +413,12 @@ export function planRecords(
           });
           continue;
         }
-        const set = changed<SectionFields>(known, section);
+        // Compare placement fields by value because PostgreSQL JSONB can reorder object keys.
+        const { placement: nextPlacement, ...fields } = section;
+        const set = changed<SectionFields>(known, fields);
+        if (nextPlacement && Object.keys(changed(known.placement ?? {}, nextPlacement)).length) {
+          set.placement = nextPlacement;
+        }
         const newTeacher =
           teacherId && !known.teacherIds.includes(teacherId) ? teacherId : undefined;
         if (!Object.keys(set).length && !newTeacher) {
@@ -421,6 +449,16 @@ export function planRecords(
         }
         if (!student || !hasRole(student, "student")) {
           skip(line, "unknownStudent", get("student_id"));
+          continue;
+        }
+        const { placement } = section;
+        if (
+          placement &&
+          (student.gradeLevel === undefined ||
+            student.gradeLevel < placement.firstGrade ||
+            student.gradeLevel > placement.lastGrade)
+        ) {
+          skip(line, "studentOutsideBand", get("student_id"));
           continue;
         }
         const startsOn = get("starts_on") || state.today;

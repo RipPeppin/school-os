@@ -22,6 +22,7 @@ import {
   type RubricCriterion,
   type RubricPicks,
   type School,
+  type Section,
   type SectionId,
   type SubmissionMode,
   type UnitItem,
@@ -184,6 +185,7 @@ export const section = pgTable("section", {
   courseName: text("course_name").notNull(),
   subject: text().notNull(),
   gradeLevel: integer("grade_level").notNull(),
+  placement: jsonb().$type<NonNullable<Section["placement"]>>(),
   room: text().notNull(),
   /** Minutes after midnight, school time. */
   startsAt: integer("starts_at").notNull(),
