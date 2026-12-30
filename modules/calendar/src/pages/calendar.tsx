@@ -387,6 +387,7 @@ export function CalendarPage({
             dir={i18n.dir()}
             numerals="latn"
             weekStartsOn={0}
+            today={today}
             selected={cursor}
             onSelect={(d: Date | undefined) => d && setCursor(d)}
             month={cursor}
