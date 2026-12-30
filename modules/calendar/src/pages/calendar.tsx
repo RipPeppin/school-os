@@ -369,6 +369,8 @@ export function CalendarPage({
               cursor={cursor}
               onOpenDay={(day) => {
                 rememberDay();
+                // A grey day of the month before or after opens its list; the month shown stays.
+                if (day.getMonth() === cursor.getMonth()) setCursor(day);
                 setOpenDay(day);
               }}
             />
