@@ -46,6 +46,7 @@ describe("contract layout", () => {
         "School",
         "Section",
         "SectionId",
+        "SectionPlacement",
         "WorkKind",
       ]),
     );
