@@ -113,7 +113,7 @@ export const Guardianship = SchoolScoped.extend({
 export const limitsCustody = (g: { custodyNote?: string | null | undefined; canPickUp: boolean }) =>
   Boolean(g.custodyNote) || !g.canPickUp;
 
-/** Proficiency and eligible grade band for a class with placement by level (#358). */
+/** Proficiency and eligible grade band for a class with placement by level (issue 358). */
 export const SectionPlacement = z
   .object({
     level: z.enum([
