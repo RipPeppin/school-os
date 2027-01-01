@@ -1,7 +1,7 @@
 // The seams lint can't see whole (issue 318, ADR 0002, ADR 0005, ADR 0009). Lint skips the shadcn
 // components and can't resolve a relative path to the package it lands in, so this reads every
 // import in modules/ and packages/ui/ and checks where it goes.
-import { globSync, readFileSync } from "node:fs";
+import { existsSync, globSync, readFileSync } from "node:fs";
 import { posix, relative, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -506,6 +506,21 @@ describe("failed loads", () => {
     expect(emptyFallbackProblem("modules/home/src/pages/new.tsx", 1)).toHaveLength(1);
     expect(emptyFallbackProblem("modules/roster/src/pages/classes.tsx", 0)).toHaveLength(1);
     expect(emptyFallbackProblem("modules/roster/src/pages/classes.tsx", 1)).toEqual([]);
+  });
+});
+
+// A contributor's agent has only what is in the repo, so a rule can't depend on a skill that isn't.
+const missingSkills = (rules: string) =>
+  [...rules.matchAll(/`([a-z0-9-]+)` skill/g)].flatMap(([, name]) =>
+    existsSync(resolve(root, `.claude/skills/${name}/SKILL.md`)) ? [] : [name],
+  );
+
+describe("skills the rules depend on", () => {
+  it("has each skill AGENTS.md names", () => {
+    const rules = readFileSync(resolve(root, "AGENTS.md"), "utf8");
+    expect(rules).toContain("`codebase-design` skill");
+    expect(missingSkills(rules)).toEqual([]);
+    expect(missingSkills("Use the `not-here` skill.")).toEqual(["not-here"]);
   });
 });
 

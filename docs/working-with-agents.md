@@ -6,17 +6,16 @@ Climb these steps in order. Each one is only useful when the one before it is a 
 
 ## Before you start
 
-A skill is a set of instructions that an agent loads when a task needs it. Install these once. The installer asks which agent you use.
+A skill is a set of instructions that an agent loads when a task needs it. The ones our rules depend on [come with the repo](../.claude/skills/README.md), so there is nothing to install for them: `ux-intent` for anything people see, `codebase-design` for a new or changed module, and `verify-school-os` for checking a screen. Install these extra ones once. The installer asks which agent you use.
 
 ```sh
-npx skills add Today20092/skills --skill ux-intent --skill web-ui-accessibility --global
+npx skills add Today20092/skills --skill web-ui-accessibility --global
 npx skills add t3dotgg/tstack --skill babysit-pr --skill modernize --skill leaving-pr-comments --global
 npx skills add mattpocock/skills --skill pr --global
 ```
 
 | Skill | Use it for |
 | --- | --- |
-| `ux-intent` | Anything people see. `AGENTS.md` asks every agent to use it. |
 | `web-ui-accessibility` | Screens that work with a keyboard, a phone and a screen reader. |
 | `modernize` | A pull request that fell behind `main`: should it still exist, and how do you update it? |
 | `babysit-pr` | Following a pull request until its checks pass and every review finding is answered. |
