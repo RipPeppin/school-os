@@ -395,6 +395,12 @@ const projectsRoute = createRoute({
   }),
 });
 
+const documentsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/documents",
+  component: lazy(() => import("@school-os/module-documents/pages/documents.tsx"), "DocumentsPage"),
+});
+
 const surveysRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/surveys",
@@ -571,6 +577,7 @@ const routeTree = rootRoute.addChildren([
   groupsRoute,
   groupSettingsRoute,
   groupRoute,
+  documentsRoute,
   surveysRoute,
   groupAttendanceRoute,
   gradesRoute,

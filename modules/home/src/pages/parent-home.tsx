@@ -26,6 +26,7 @@ import {
   useStudentAttendance,
   useStudentGrades,
   useThreads,
+  useTripSlips,
   useTodo,
 } from "../hooks.ts";
 
@@ -72,6 +73,7 @@ function ChildOverview({ child }: { child: Person & { left?: true | undefined } 
   // Every child's, not only the one shown: a meeting called off today can't wait for a switch.
   const today = useEvents(me.today, me.today);
   const threads = useThreads();
+  const slips = useTripSlips(!child.left);
   const name = firstName(child);
   const absenceItem = useAbsenceItem();
 
@@ -130,6 +132,20 @@ function ChildOverview({ child }: { child: Person & { left?: true | undefined } 
       action: { label: t("home.parent.read"), link: { to: "/inbox", search: { c: th.id } } },
     });
   }
+  if (!child.left && slips.data)
+    for (const slip of slips.data.received) {
+      if (slip.child.id !== child.id || slip.closed || slip.answer) continue;
+      attention.push({
+        id: slip.id,
+        tone: "warning",
+        title: slip.title,
+        detail: t("home.parent.tripDeadline", { date: longDate(slip.answerBy) }),
+        action: {
+          label: t("home.parent.reviewSlip"),
+          link: { to: "/documents", hash: "slip-" + slip.id + "-" + child.id },
+        },
+      });
+    }
   const missing = grades.data?.reduce((n, g) => n + g.missingCount, 0) ?? 0;
   if (!child.left && missing > 0) {
     attention.push({
@@ -150,7 +166,7 @@ function ChildOverview({ child }: { child: Person & { left?: true | undefined } 
     threads,
     announcements,
     today,
-    ...(child.left ? [] : [absence]),
+    ...(child.left ? [] : [absence, slips]),
   ];
   const failed = attentionSources.find((q) => q.isLoadingError);
   const loadingAttention = attentionSources.some((q) => q.isPending);

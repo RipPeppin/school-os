@@ -22,6 +22,7 @@ export const shell = {
   nav: {
     students: "الطلاب",
     more: "المزيد",
+    documents: "المستندات",
     surveys: "الاستبيانات",
     units: "الوحدات",
     discussions: "النقاشات",
@@ -67,6 +68,7 @@ export const shell = {
     conferences: "لقاءات بين أولياء الأمور والمعلمين",
     lunch: "قوائم الطعام وطلبات الغداء",
     projects: "عمل تقوم به مع موظفين آخرين",
+    documents: "أذونات الرحلات المدرسية",
     surveys: "أسئلة من المدرسة",
     import: "إضافة الطلاب والموظفين والصفوف",
     exports: "تنزيل سجلات المدرسة",

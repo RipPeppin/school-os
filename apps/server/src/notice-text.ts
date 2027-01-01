@@ -269,6 +269,16 @@ export const noticeText = {
         body: `سُجّل تأخر ${arFull(student)} عن الحضور يوم ${date}.`,
       },
     ),
+  tripSlip: (answerBy: string) =>
+    discreet(
+      both(
+        {
+          title: "Field trip permission",
+          body: `Please answer the permission slip by ${answerBy}.`,
+        },
+        { title: "إذن رحلة مدرسية", body: `يرجى الرد على إذن الرحلة بحلول ${answerBy}.` },
+      ),
+    ),
   newSurvey: (title: string, closesOn: string, named: boolean) =>
     both(
       {

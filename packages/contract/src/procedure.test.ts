@@ -76,6 +76,8 @@ it("knows every POST that changes something", () => {
       "feedback.setStatus",
       "incidents.reportClient",
       "links.create",
+      "documents.create",
+      "documents.remind",
       "surveys.create",
       "surveys.answer",
       "surveys.close",

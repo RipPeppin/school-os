@@ -631,6 +631,13 @@
       "when": 1798477805809,
       "tag": "0089_home_layout",
       "breakpoints": true
+    },
+    {
+      "idx": 90,
+      "version": "7",
+      "when": 1798509971481,
+      "tag": "0090_trip_slips",
+      "breakpoints": true
     }
   ]
 }

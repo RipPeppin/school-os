@@ -24,6 +24,8 @@ export const home = {
     self: "You have left the school. Your past grades and attendance are still here.",
   },
   parent: {
+    reviewSlip: "Answer slip",
+    tripDeadline: "Reply by {{date}}",
     chooseChild: "Choose a child",
     noChildren: "No children are linked to your account yet. Please contact the school office.",
     absentToday: "{{name}} was marked absent today",

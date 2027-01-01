@@ -28,6 +28,7 @@ import { assignments } from "./assignments.ts";
 import { attendance } from "./attendance.ts";
 import { exports } from "./exports.ts";
 import { feedback } from "./feedback.ts";
+import { documents } from "./documents.ts";
 import { surveys } from "./surveys.ts";
 import { imports } from "./imports.ts";
 import { gradebook } from "./gradebook.ts";
@@ -120,6 +121,7 @@ export const router = {
   webhooks,
   home,
   links,
+  documents,
   surveys,
   memo,
   standards,

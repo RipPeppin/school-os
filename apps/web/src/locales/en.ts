@@ -35,6 +35,7 @@ import { saveProblem } from "./en/saveProblem.ts";
 import { units } from "./en/units.ts";
 import { rubrics } from "./en/rubrics.ts";
 import { quizzes } from "./en/quizzes.ts";
+import { documents } from "./en/documents.ts";
 import { surveys } from "./en/surveys.ts";
 import { lunch } from "./en/lunch.ts";
 import { students } from "./en/students.ts";
@@ -73,6 +74,7 @@ export const en = {
   units,
   rubrics,
   quizzes,
+  documents,
   surveys,
   lunch,
   students,

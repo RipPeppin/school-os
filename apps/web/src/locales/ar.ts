@@ -34,6 +34,7 @@ import { saveProblem } from "./ar/saveProblem.ts";
 import { units } from "./ar/units.ts";
 import { rubrics } from "./ar/rubrics.ts";
 import { quizzes } from "./ar/quizzes.ts";
+import { documents } from "./ar/documents.ts";
 import { surveys } from "./ar/surveys.ts";
 import { lunch } from "./ar/lunch.ts";
 import { students } from "./ar/students.ts";
@@ -72,6 +73,7 @@ export const ar = {
   units,
   rubrics,
   quizzes,
+  documents,
   surveys,
   lunch,
   students,

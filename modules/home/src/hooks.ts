@@ -68,6 +68,11 @@ const subscribeOnline = (onChange: () => void) => onlineManager.subscribe(onChan
 export const useOnline = () =>
   useSyncExternalStore(subscribeOnline, () => onlineManager.isOnline());
 
+export function useTripSlips(enabled: boolean) {
+  const api = useApi();
+  return useQuery(api.documents.list.queryOptions({ enabled }));
+}
+
 export function useThreads() {
   const api = useApi();
   return useQuery(api.messaging.threads.queryOptions());

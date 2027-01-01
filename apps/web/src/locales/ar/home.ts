@@ -24,6 +24,8 @@ export const home = {
     self: "انتهى قيدك في المدرسة. ما زالت درجاتك وحضورك السابق هنا.",
   },
   parent: {
+    reviewSlip: "أجب عن الإذن",
+    tripDeadline: "الرد بحلول {{date}}",
     chooseChild: "اختر الطفل",
     noChildren: "لا يوجد أطفال مرتبطون بحسابك بعد. يُرجى التواصل مع مكتب المدرسة.",
     absentToday: "سُجّل {{name}} غائبًا اليوم",

@@ -112,6 +112,7 @@ export const schoolRecord = shared(async (db: SchoolDb, schoolId: string): Promi
   const {
     billingTool,
     feedSettings: _feeds,
+    requireAllGuardians: _documents,
     surveyRules: _surveys,
     printSettings: print,
     ...school

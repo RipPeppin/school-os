@@ -60,6 +60,7 @@ import {
   type GroupKind,
   type GroupSchedule,
   type WebhookEventType,
+  type TripDetails,
   type SurveyAnswer,
   type SurveyAudience,
   type SurveyQuestion,
@@ -144,6 +145,7 @@ export const school = pgTable("school", {
     .array()
     .notNull()
     .default([...STARTER_DRILL_KINDS]),
+  requireAllGuardians: boolean("require_all_guardians").notNull().default(false),
   /** Which students may be surveyed, whether by name, and the smallest group results show for (issues 516, 594). */
   surveyRules: jsonb("survey_rules")
     .$type<SurveyRules>()
@@ -2149,6 +2151,51 @@ export const idempotentRequest = pgTable(
     at: timestamp({ withTimezone: true, mode: "string" }).notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.personId, t.key] }), index().on(t.at)],
+);
+
+export const tripSlip = pgTable(
+  "trip_slip",
+  {
+    id: text().primaryKey(),
+    schoolId: schoolId(),
+    sectionId: text("section_id")
+      .$type<SectionId>()
+      .notNull()
+      .references(() => section.id),
+    authorId: text("author_id")
+      .$type<PersonId>()
+      .notNull()
+      .references(() => person.id),
+    details: jsonb().$type<TripDetails>().notNull(),
+    revision: integer().notNull().default(1),
+  },
+  (t) => [index().on(t.sectionId)],
+);
+
+// A change of mind adds another signature. The latest row for this revision is the current answer.
+export const tripReply = pgTable(
+  "trip_reply",
+  {
+    id: integer().primaryKey().generatedAlwaysAsIdentity(),
+    schoolId: schoolId(),
+    slipId: text("slip_id")
+      .notNull()
+      .references(() => tripSlip.id),
+    revision: integer().notNull(),
+    childId: text("child_id")
+      .$type<PersonId>()
+      .notNull()
+      .references(() => person.id),
+    guardianId: text("guardian_id")
+      .$type<PersonId>()
+      .notNull()
+      .references(() => person.id),
+    allow: boolean().notNull(),
+    signature: text().notNull(),
+    details: jsonb().$type<TripDetails>().notNull(),
+    signedAt: timestamp("signed_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
+  },
+  (t) => [index().on(t.slipId, t.revision, t.childId, t.guardianId, t.id)],
 );
 
 /** Surveys (issue 484), anonymous unless `named`. The questions never change once sent: answers are stored by their place. */

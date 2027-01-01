@@ -10,6 +10,8 @@ Status: draft. "Enforced now" means the server (`apps/server`, rules in `src/acc
 
 | Data | Principal | Office | Billing | Teacher | Parent | Student |
 | --- | --- | --- | --- | --- | --- | --- |
+| Field-trip permissions (#1069) | Set the guardian rule only | No | No | Own classes, student status only; for their own child, no status | Own children, own answers only | No |
+| Signed trip details, typed name and time | No | No | No | No | Own signature only | No |
 | Name, grade, class list, photo | All | All | Name and grade only | Class | Own; classmates' names only in shared class spaces | Own; classmates' names in class |
 | Family contacts | All | All | Billing contact only | Class (phone and email) | Own | No |
 | Custody and pick-up limits | All | All | No | Class: a flag, with the office as contact | Own | No |

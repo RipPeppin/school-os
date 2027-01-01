@@ -262,6 +262,7 @@ const screens: Record<string, Screen> = {
   groups: { route: "/groups", viewer: principal, path: "/groups" },
   group: { route: "/groups/$groupId", viewer: principal, path: "/groups/group-reading" },
   "group settings": { route: "/groups/settings", viewer: principal, path: "/groups/settings" },
+  documents: { route: "/documents", viewer: teacher, path: "/documents" },
   surveys: { route: "/surveys", viewer: principal, path: "/surveys" },
   "group attendance": {
     route: "/groups/$groupId/attendance",
