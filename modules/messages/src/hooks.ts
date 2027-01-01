@@ -61,6 +61,11 @@ export function useUnreadCount() {
   return { ...q, data: first ? { count: first.unread } : undefined };
 }
 
+export function useCanStartFamily(enabled: boolean) {
+  const api = useApi();
+  return useQuery({ ...api.messaging.canStartFamily.queryOptions(), enabled });
+}
+
 export function useRecipients() {
   const api = useApi();
   return useQuery(api.messaging.recipients.queryOptions());

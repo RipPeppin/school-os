@@ -48,6 +48,7 @@ describe("menus by role (#26)", () => {
       "calendar",
       "conferences",
       "lunch",
+      "documents",
       "surveys",
     ]);
     expect(menu(person("student"))).toEqual([
@@ -70,6 +71,7 @@ describe("menus by role (#26)", () => {
       "conferences",
       "lunch",
       "projects",
+      "documents",
       "surveys",
       "drills",
     ]);
@@ -83,6 +85,7 @@ describe("menus by role (#26)", () => {
       "calendar",
       "lunch",
       "projects",
+      "documents",
       "surveys",
       "import",
       "exports",
@@ -134,6 +137,7 @@ describe("menus by role (#26)", () => {
       "conferences",
       "lunch",
       "projects",
+      "documents",
       "surveys",
       "drills",
     ]);
@@ -208,20 +212,13 @@ const GRADEBOOK = "Open a gradebook";
 
 describe("palette commands by role (issue 474)", () => {
   it("offers each role only what it may do", () => {
-    expect(commands(person("teacher"))).toEqual([
-      ...SAVE_NEXT,
-      GRADEBOOK,
-      ATTENDANCE,
-      "New message",
-      "Add event",
-    ]);
-    expect(commands(person("parent"))).toEqual(["New message", "Add event"]);
+    expect(commands(person("teacher"))).toEqual([...SAVE_NEXT, GRADEBOOK, ATTENDANCE, "Add event"]);
+    expect(commands(person("parent"))).toEqual(["Add event"]);
     expect(commands(person("student"))).toEqual(["Add event"]);
     expect(commands(person("admin", ["principal"]))).toEqual([
       ...SAVE_NEXT,
       GRADEBOOK,
       ATTENDANCE,
-      "New message",
       "Add event",
       "Give someone a role",
       "Arrange cover",
@@ -231,11 +228,11 @@ describe("palette commands by role (issue 474)", () => {
       "Previous student",
       GRADEBOOK,
       ATTENDANCE,
-      "New message",
       "Add event",
       "Arrange cover",
     ]);
-    // Billing handles money: no class commands and no messages.
+    // New message is offered by the shell after checking the available audiences.
+    // Billing handles money and has no class commands.
     expect(commands(person("admin", ["billing"]))).toEqual(["Add event"]);
   });
 

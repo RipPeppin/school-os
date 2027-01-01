@@ -427,7 +427,8 @@ Not built, by decision ([#32](https://github.com/Today20092/school-os/issues/32)
 | Feature | What it does | Roles | Found in | Stage | Status |
 |---|---|---|---|---|---|
 | Document library | One place for policies, handbooks and forms, so there is one copy of each. | all | School Pro | 1.0 | Planned |
-| Forms to sign | Parents sign field-trip permission slips and other forms online with an e-signature, replacing printed forms. | P, A | new | 1.0 | Planned |
+| Field-trip permission slips | A teacher sends a slip to a class; parents answer for each child with a typed signature; the teacher sees who may go (#1069). | P, T | new | 1.0 | Working |
+| Other forms to sign | Parents sign other forms online with an e-signature, replacing printed forms. | P, A | new | 1.0 | Planned |
 | Custom student fields and files | The school adds its own fields and files to student records. | A | School Pro | 1.0 | Planned |
 
 ### state-reports

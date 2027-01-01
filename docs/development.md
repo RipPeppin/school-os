@@ -79,6 +79,18 @@ A browser test takes seconds of CI on every run and can fail at random, so keep 
 
 When unsure, use the browser. Before you move a browser test, break the product code on purpose and see the fast test fail. Never move or delete one because it is slow or fails at random: find out why it fails.
 
+### Checking a rule with an oracle
+
+An oracle (`*.oracle.test.ts`, with [TanStack Oracles](https://github.com/TanStack/oracles)) states a rule in one sentence, works out the right answer from that sentence alone, and compares it with the code on hundreds of made-up cases. `packages/contract/src/access.oracle.test.ts` holds who may see a student, their work and school news. `apps/server/src/class-access.oracle.test.ts` asks the running server the same kind of question after roles, teaching, covers and family links change one after another, so it also checks how those facts are read from the database (about 20 seconds). `pnpm test` runs both like any other test.
+
+- **Worth writing** for a rule about privacy, access or grades where several things combine (roles, dates, classes, family links), so nobody can list every case by hand. For one screen, one message or a rule with a few cases, write an ordinary test.
+- **Every rule quotes its written source** in `authority`: a document here, an issue, or words the app shows people. Never take a rule from the code, since the code is what it checks. When no document decides a case, leave it out, say so in `limits`, and open an issue for the owner.
+- **Never change a rule to make a failure pass.** A failure means the code is wrong, or the written rule changed. Fix the code, or change the document first with the owner's yes, then the rule, in the same pull request. The cold verifier checks this.
+- **Some cases are new on every run**, so a failure can show up on a change that didn't cause it. It is still a real case, and the output prints it. To run it again, run the printed `oracle-replay` command from the package that holds the file, with the path starting at `src/`. File a bug or fix it, don't rerun until it passes.
+- **After you change an access rule**, run `pnpm --filter @school-os/contract oracle:gaps` (under a minute). It breaks `access.ts` in small ways, one at a time, and lists each break no rule notices: add the missing rule or case. It is not a CI check.
+
+Dependabot updates `@tanstack/oracles` alone, since each `0.0.x` may change how rules are checked. Read its changelog and run `oracle:gaps` before you merge one.
+
 ## Load tests
 
 `pnpm check` runs the timed PostgreSQL suites one at a time after the rest of the tests. Database setup in a parallel suite can otherwise erase the timing signal for search and the 5,000-job burst. Run `pnpm exec vitest run --project timing` to repeat both with the same limits.
@@ -90,7 +102,7 @@ When unsure, use the browser. Before you move a browser test, break the product 
 - **Morning rush**: 250 staff and students sign in over 30 seconds, and each opens their home screen.
 - **Outage reconnect**: every teacher's device comes back online at once and sends its queue in order (each class's attendance, a score for each student on one assignment, and a reply in a thread), with idempotency keys as the offline queue sends them. Then every change is sent again at once, as if every answer was lost. Each change must be saved once: no student marked twice, no result saved twice, one message per reply. Marks and scores replace themselves (a fixed mark ID, a unique result), so the message count is what tests the idempotency keys; the other two guard those constraints.
 
-It prints a table: p50 and p95 latency for reads and writes (sign-ins count as writes), the share of calls that failed, the server's peak resident memory, the peak memory of the `school-os-pg` container (every database on it, not only this school; "unknown" without Docker) and the most connections the school's database held, against the school pool's 8. It exits 1 when a scenario has a failed call, a duplicate, or a server plus PostgreSQL peak over 2 GB. Pool exhaustion shows as failed calls: a request waits 5 seconds for a connection, then fails with a 500.
+It prints a table: p50 and p95 latency for reads and writes (sign-ins count as writes), the share of calls that failed, the server's peak resident memory, the peak memory of the `school-os-pg` container (every database on it, not only this school; "unknown" without Docker) and the most connections the school's database held (the default pool has 8). It exits 1 when a scenario has a failed call, a duplicate, or a server plus PostgreSQL peak over 2 GB. Pool exhaustion shows as failed calls: a request waits 5 seconds for a connection, then fails with a 500.
 
 The connection count can read one above the pool size for a moment while a closed connection's backend exits.
 
@@ -126,6 +138,54 @@ Measured 2026-12-20 on the same Windows PC, `pnpm load` run before, after, befor
 | Outage reconnect (writes) | 190 / 1802 ms, 150 / 895 ms | 118 / 671 ms, 130 / 750 ms |
 
 Most of what is left is the freshly started server itself: the same burst repeated on a warm server answered in 140 to 190 ms (p50), and 180 requests that touch no database took 200 ms on a cold server. When you add a read to a screen many people open at once, use `shared` or `batched`; the query must depend on nothing but their arguments.
+
+### Hosted school capacity
+
+Run `pnpm load --schools 3`, `pnpm load --schools 7` and `pnpm load --schools 12` against
+the shared development PostgreSQL, with no other dev servers or tests running. Each school
+gets its own generated database of 150 students on a separate loopback address. One server
+handles all schools. The classroom burst and morning rush start at the same time in each
+school. The last scenario compresses one school's rush into five seconds while the others
+make light use of Home. The report gives the other schools' latency and errors separately.
+A failed call from any school fails the run.
+
+The multi-school run checks a 4 GiB budget and sets `MAX_SCHOOL_POOLS` to the greater of
+seven and the number of schools. To compare with the default pool count, set
+`MAX_SCHOOL_POOLS=7` in the shell before running it. Apply CPU and memory limits outside
+the harness. It reports process and PostgreSQL peak memory and the combined number of school
+connections. Run it on a machine or VM that matches the intended host before sizing a deployment.
+
+Measured on 29 December 2026 on a Windows development PC with PostgreSQL 19 in Docker.
+The load process and app shared one logical CPU and a 2 GiB memory limit. PostgreSQL had
+a one-CPU quota in a Docker VM with just under 2 GiB of RAM. This covers the app and
+database, with no proxy, backups, network transit or browser rendering.
+
+| Schools | Classroom read p95 | Morning read / sign-in p95 | Failed calls in the morning | Peak app + DB | Other schools during one busy school's rush |
+| --- | --- | --- | ---: | ---: | --- |
+| 3 | 2.96 s | 1.40 s / 0.65 s | 0 of 2,970 | 645 MiB | 0 of 120 failed, read p95 0.87 s |
+| 7 | 6.66 s | 23.98 s / 10.38 s | 0 of 6,930 | 1,297 MiB | 0 of 360 failed, read p95 1.47 s |
+| 12, first run | 12.57 s | 44.03 s / 20.56 s | 780 of 11,095 | 1,705 MiB | 0 of 660 failed, read p95 2.53 s |
+| 12, second run | not recorded | not recorded | not recorded | not recorded | 183 of 596 failed, read p95 not recorded |
+
+The classroom bursts recorded in the table had no failed calls. **At twelve schools,
+isolation was not reliable on this host**: with twelve pools, one busy school's rush
+failed no calls from the other schools in the first run and 183 of 596 in the second. Plan
+for the worse run.
+
+At twelve schools, rerunning with the original seven-pool setting under the same CPU
+and memory limits exhausted PostgreSQL connections during classroom sign-in (`53300`).
+The harness reports the failed setup and still runs the remaining scenarios.
+
+| Twelve schools | Classroom burst | Morning-rush calls failed | Other schools' calls failed in the busy-school run | Most school connections |
+| --- | --- | ---: | ---: | ---: |
+| Original seven pools, eight connections each | Stopped at sign-in | 2,155 of 2,271 | 286 of 344 | 90 |
+| Twelve pools, five connections each, first run | 0 of 2,160 failed | 780 of 11,095 | 0 of 660 | 61 |
+| Twelve pools, five connections each, second run | not recorded | not recorded | 183 of 596 | not recorded |
+
+A failed sign-in leaves no session for the Home requests that would follow it, so the
+failing runs attempted fewer calls. The new setting removes the connection churn at
+twelve schools, but the simultaneous morning rush still timed out waiting for connections
+on this host, and one busy school could still make the others' calls fail.
 
 ### Staff Hub load and access checks
 

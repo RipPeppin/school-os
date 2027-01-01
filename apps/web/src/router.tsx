@@ -195,7 +195,7 @@ const classesRoute = createRoute({
 const studentsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/students",
-  validateSearch: z.object({ view: z.literal("left").optional().catch(undefined) }),
+  validateSearch: z.object({ view: z.enum(["left", "leaving"]).optional().catch(undefined) }),
   component: showing(StudentsPage, function Students() {
     return <StudentsPage view={studentsRoute.useSearch().view} />;
   }),
@@ -395,6 +395,12 @@ const projectsRoute = createRoute({
   }),
 });
 
+const documentsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/documents",
+  component: lazy(() => import("@school-os/module-documents/pages/documents.tsx"), "DocumentsPage"),
+});
+
 const surveysRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/surveys",
@@ -571,6 +577,7 @@ const routeTree = rootRoute.addChildren([
   groupsRoute,
   groupSettingsRoute,
   groupRoute,
+  documentsRoute,
   surveysRoute,
   groupAttendanceRoute,
   gradesRoute,

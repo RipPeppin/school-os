@@ -28,6 +28,8 @@ const RestIssue = z.object({
   issue_dependencies_summary: z.object({ blocked_by: z.number() }).optional(),
 });
 
+const Parent = z.object({ parent_issue_url: z.string().nullish() });
+
 export const github: GitHub = {
   comments: (issue) =>
     lines(RestComment, `repos/{owner}/{repo}/issues/${issue}/comments?per_page=100`),
@@ -100,4 +102,11 @@ export const github: GitHub = {
       "--json",
       "number,url,title,body,files",
     ).map((pr) => ({ ...pr, files: pr.files.map((f) => f.path) })),
+  siblings: (issue) => {
+    const parent = json(Parent, "api", `repos/{owner}/{repo}/issues/${issue}`).parent_issue_url;
+    if (!parent) return [];
+    return lines(RestIssue, `${parent}/sub_issues?per_page=100`)
+      .filter((i) => i.state === "open" && i.number !== issue)
+      .map((i) => ({ number: i.number, title: i.title }));
+  },
 };

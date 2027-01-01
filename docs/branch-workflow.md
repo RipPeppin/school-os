@@ -19,6 +19,20 @@ Git-ignored files, such as `.env` files, do not reach a new worktree. Copy one f
 
 Check that no one else is building the same thing. Look at open pull requests (`gh pr list`) and remote branches (`git fetch && git branch -r`) for the same area, and build on them instead of starting over. Then claim the issue with `pnpm ticket claim <n> --scope <paths...>` (`pnpm ticket next` lists what is free). It assigns the issue, records your claim, and backs off if another thread got there first; see [Claiming with `pnpm ticket`](agents/issue-tracker.md#claiming-with-pnpm-ticket). After you open the pull request, run `pnpm ticket pr <n> <url>`.
 
+### Same job?
+
+Two features can look different and be the same job. Graduation ([#949](https://github.com/Today20092/school-os/issues/949)) and a new student list ([#950](https://github.com/Today20092/school-os/issues/950)) both give several students a last day, but each pull request built its own way to save it. One ticket per feature hides this, so ask before any code:
+
+1. **Name the job** without the feature's name, and search for it: `git grep`, `gh issue list --state all --search "<words>"` and `gh pr list --state all --search "<words>"`. `pnpm ticket claim` also names work in progress under the same parent ticket, and the merged pull requests that touched your files, with how many were fixes. Read the ones that sound alike, and the files they changed.
+2. **Something does it already:** extend that module. If it is in an open pull request, build on that branch or wait for it. Don't write a second one.
+3. **Two tickets need it and nothing does it yet:** put the shared piece in the ticket that needs most of it, or in its own ticket, and mark the others as blocked by it (`gh issue edit <n> --add-blocked-by <blocker>`).
+4. **Only one feature needs it today:** build it plainly for that one. Share it when the second real use comes.
+5. **Write the answer in the ticket**, under "Done when": `Same job: <the job>. Uses <module or pull request>`, or `Same job: <the job>. None found`. `pnpm ticket claim` refuses until you give it with `--same-job`, and saves it on the ticket.
+
+**For a bug**, the job is the rule that went wrong. Find the module that owns the rule and every caller of it (`git grep`), and fix it there, once, so that each feature on top is fixed too. Then check the other callers for the same mistake. If the rule has copies, that is the bug: make the copies use the owner. When the files you claim were mostly fixed rather than extended, say so in the pull request and suggest what the module should hide.
+
+Features that only look alike stay apart: permission slips, surveys and conferences all collect answers from families, but under different rules. Share the rules that are truly the same, such as which parents hear about a student.
+
 Write multi-line issue, comment and pull request bodies to a file and pass `--body-file <file>` to `gh`. Shell heredocs and quoted multi-line strings break on Windows.
 
 ## Each task

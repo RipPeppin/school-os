@@ -17,6 +17,12 @@ describe("server config", () => {
     expect(parseConfig({ NODE_ENV: "test" }).dev).toBe(true);
   });
 
+  it("accepts the hosted pool count within the connection budget", () => {
+    expect(parseConfig({}).MAX_SCHOOL_POOLS).toBe(7);
+    expect(parseConfig({ MAX_SCHOOL_POOLS: "12" }).MAX_SCHOOL_POOLS).toBe(12);
+    expect(() => parseConfig({ MAX_SCHOOL_POOLS: "13" })).toThrow(/MAX_SCHOOL_POOLS/);
+  });
+
   it("refuses to start production without the control database, a secret and email", () => {
     expect(problems({})).toEqual([
       expect.stringMatching(/^Set CONTROL_DATABASE_URL/),

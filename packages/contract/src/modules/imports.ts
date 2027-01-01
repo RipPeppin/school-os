@@ -4,7 +4,7 @@ import { apiErrors } from "../errors.ts";
 import { ClassroomDecisions } from "../classroom.ts";
 import { DECISIONS, IMPORT_PROBLEMS, IMPORT_REASONS } from "../import.ts";
 import { api, postRead } from "../procedure.ts";
-import { SectionId } from "../schemas.ts";
+import { PersonId, SectionId } from "../schemas.ts";
 
 /** The largest import file (owner, 2026-12-10), in UTF-8 bytes. */
 export const MAX_IMPORT_BYTES = 20 * 1024 * 1024;
@@ -82,6 +82,24 @@ export const ImportPreview = z.object({
   /** What the import will do, once every uncertain case has a decision; empty before. */
   changes: z.array(Change),
   rowsSkipped: z.array(SkippedRow),
+  rosterReview: z
+    .discriminatedUnion("kind", [
+      z.object({ kind: z.literal("incomplete") }),
+      z.object({ kind: z.literal("rowsSkipped") }),
+      z.object({
+        kind: z.literal("missing"),
+        students: z.array(
+          z.object({
+            id: PersonId,
+            givenName: z.string(),
+            familyName: z.string(),
+            arabicName: z.string().optional(),
+            gradeLevel: z.number().int(),
+          }),
+        ),
+      }),
+    ])
+    .optional(),
 });
 export const ImportReport = z.object({
   studentsAdded: z.number(),

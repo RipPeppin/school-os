@@ -10,9 +10,11 @@ import {
   describeServer,
   fakeSchool,
   findButton,
+  findField,
   findText,
   queryText,
   renderApp,
+  type,
   waitFor,
 } from "../testing/app.tsx";
 
@@ -50,10 +52,12 @@ describeServer("importing students and families", () => {
     expect(queryText("more to import")).toBe(false);
     await click(check()!);
     await findButton(/^Import \d+ changes?$/);
+    await findText("Missing students can't be checked");
 
     // Changing a decision throws the checked plan away, so the import can't run on a stale one.
     await click(groups()[0]!.querySelectorAll("button")[1]!);
     expect(buttons(/^Import \d+ changes?$/)).toHaveLength(0);
+    expect(queryText("Missing students can't be checked")).toBe(false);
     await click(check()!);
     await click(await findButton(/^Import \d+ changes?$/));
     await findText("Import finished");
@@ -65,6 +69,7 @@ describeServer("importing students and families", () => {
     const parent = "Rima,Sabbagh,rima.s@example.com,";
     await upload(header, [`N-1,Nabil,Sabbagh,3,${parent}`, `N-2,Lina,Sabbagh,5,${parent}`]);
     await findText("2 rows are ready to import");
+    await findText("This file looks incomplete");
     await fakeSchool(DEMO.principal).client.imports.commit({
       csv: [header, `OTHER-1,Nabil,Sabbagh,3,${parent}`].join("\n"),
       decisions: {},
@@ -72,10 +77,15 @@ describeServer("importing students and families", () => {
 
     await click(await findButton("Check what will happen"));
     await findText("Decide 1 more to import.");
+    // Nobody is compared with the file until the question is answered.
+    expect(queryText("This file looks incomplete")).toBe(false);
     expect(queryText("Nothing to import")).toBe(false);
     expect(buttons(/^Import( \d+ changes?)?$/, document.querySelector("main")!)).toHaveLength(0);
     // The answer stays on the page, and the next check has something to do.
     await click(await findButton("Same student"));
+    expect((await findButton("Same student")).getAttribute("aria-pressed")).toBe("true");
+    // Who is missing depends on the answer, so the first check's result doesn't come back.
+    expect(queryText("This file looks incomplete")).toBe(false);
     await click(await findButton("Check what will happen"));
     await click(await findButton("Import 2 changes"));
     await findText("Import finished");
@@ -109,6 +119,100 @@ describeServer("importing students and families", () => {
     );
     await findText("2 rows are ready to import");
     expect(queryText("Match the columns")).toBe(false);
+  });
+});
+
+describeServer("students missing from a file", () => {
+  const SAVE = "Save last day for selected students";
+
+  const box = (name: string) =>
+    waitFor(() => {
+      const label = [...document.querySelectorAll("label")].find((l) => l.textContent === name);
+      return label && document.getElementById(label.htmlFor);
+    }, `the box for ${name}`);
+
+  /** The page with two missing students ticked and a last day typed. Each test has its own grade: they share one school. */
+  async function open(family: string, grade: number) {
+    const school = fakeSchool(DEMO.office);
+    const header = COLUMNS.join(",");
+    const all = Array.from(
+      { length: 12 },
+      (_, n) => `${family}-${n},Missing${n},${family},${grade},,,,`,
+    );
+    await school.client.imports.commit({ csv: [header, ...all].join("\n"), decisions: {} });
+    const { rosterReview } = await school.client.imports.preview({
+      csv: [header, ...all.slice(2)].join("\n"),
+    });
+    const ids = (rosterReview?.kind === "missing" ? rosterReview.students : []).flatMap((s) =>
+      s.familyName === family ? [s.id] : [],
+    );
+    await renderApp("/import", school);
+    await upload(header, all.slice(2));
+    for (const n of [0, 1]) await click(await box(`Missing${n} ${family} (Grade ${grade})`));
+    await type(await findField("Last day at school"), "2026-12-08");
+    await findText("2 students are off class lists and attendance.");
+    const lastDays = async () => {
+      const students = await school.client.students.list({});
+      return ids.map((id) => students.find((s) => s.id === id)?.lastDay ?? null);
+    };
+    return { school, ids, lastDays };
+  }
+
+  it("marks nobody when someone else changed one of them since", async () => {
+    const { ids, lastDays } = await open("Halabi", 12);
+    await fakeSchool(DEMO.principal).client.students.setLeaving({
+      studentId: ids[1]!,
+      lastDay: "2026-12-20",
+    });
+    await click(await findButton(SAVE));
+    await findText("Nothing was saved: someone changed one of these students since.");
+    expect(await lastDays()).toEqual([null, "2026-12-20"]);
+  });
+
+  it("saves once when pressed twice at once, and keeps Undo", async () => {
+    const { lastDays } = await open("Tamimi", 10);
+    const save = await findButton(SAVE);
+    // The second press lands before the button can turn itself off.
+    save.click();
+    await click(save);
+    await findText("Last day saved for 2 students");
+    await click(await findButton("Undo"));
+    await findText("Undone for 2 students");
+    expect(await lastDays()).toEqual([null, null]);
+  });
+
+  it("sends a save with no answer again without doing it twice, then undoes it for all", async () => {
+    const { school, lastDays } = await open("Barakat", 11);
+    school.network.lost = "students/setLeavingGroup";
+    await click(await findButton(SAVE));
+    await findText("Couldn't confirm the save");
+    // Nothing can be changed until it is settled.
+    expect((await findField("Last day at school")).hasAttribute("disabled")).toBe(true);
+    school.network.lost = undefined;
+    // Another page would drop the answer and its Undo, so it asks first.
+    [...document.querySelectorAll("a")].find((a) => a.textContent?.trim() === "Lunch")?.click();
+    await findText("Leave before the save is confirmed?");
+    await click(await findButton("Stay"));
+    // Saved after all, so the next check no longer names them: they stay until it is settled.
+    // The page lets go of this button a moment after it shows the message above.
+    const check = () => buttons("Check what will happen").find((b) => !b.hasAttribute("disabled"));
+    await click(await waitFor(check, "the check button to be enabled"));
+    await findText("What the import will do");
+    await box("Missing0 Barakat (Grade 11)");
+    await click(await findButton("Check again"));
+    await findText("Last day saved for 2 students");
+    expect(await lastDays()).toEqual(["2026-12-08", "2026-12-08"]);
+    // A lost answer to Undo is sent again too.
+    school.network.lost = "students/undoLeavingGroup";
+    await click(await findButton("Undo"));
+    await findText("Couldn't confirm the undo.");
+    school.network.lost = undefined;
+    await click(await findButton("Undo"));
+    await findText("Undone for 2 students");
+    expect(queryText("Changed again since")).toBe(false);
+    await box("Missing0 Barakat (Grade 11)");
+    await box("Missing1 Barakat (Grade 11)");
+    expect(await lastDays()).toEqual([null, null]);
   });
 });
 

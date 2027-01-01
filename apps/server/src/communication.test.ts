@@ -1011,6 +1011,46 @@ describePostgres("communication on PostgreSQL", () => {
     ).rejects.toBe(undo);
   });
 
+  it("says who can start a family message, as the list of families does (issue 762)", async () => {
+    const { noSchoolContact, sectionMember } = index.schoolSchema;
+    const db = index.schoolDb(dbUrl("school"));
+    const answers = async (id: string) => {
+      const { canStartFamily, recipients } = as(id).messaging;
+      const listed = (await recipients()).some((c) => c.students.some((s) => s.guardians.length));
+      return { can: await canStartFamily(), listed };
+    };
+    const yes = { can: true, listed: true };
+    const no = { can: false, listed: false };
+    expect(await answers(DEMO.teacher)).toEqual(yes);
+    expect(await answers(DEMO.office)).toEqual(yes);
+    expect(await answers(DEMO.billing)).toEqual(no);
+    expect(await answers(DEMO.parent)).toEqual(no);
+
+    // The office stopped messages with every family the teacher has.
+    await db.insert(noSchoolContact).values(
+      data.guardianships.map(({ guardianId, studentId }) => ({
+        guardianId,
+        studentId,
+        schoolId: data.school.id,
+        reason: "test",
+      })),
+    );
+    try {
+      expect(await answers(DEMO.teacher)).toEqual(no);
+    } finally {
+      await db.delete(noSchoolContact);
+    }
+
+    const theirs = eq(sectionMember.personId, DEMO.teacher);
+    const classes = await db.select().from(sectionMember).where(theirs);
+    await db.delete(sectionMember).where(theirs);
+    try {
+      expect(await answers(DEMO.teacher)).toEqual(no);
+    } finally {
+      await db.insert(sectionMember).values(classes);
+    }
+  });
+
   it("starts one thread per household, so a separate-household guardian is alone with the teacher", async () => {
     const t = index.schoolSchema;
     const db = index.schoolDb(dbUrl("school"));

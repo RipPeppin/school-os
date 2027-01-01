@@ -19,17 +19,18 @@ type SchoolPool = NodePgDatabase<typeof schoolSchema> & { $client: Pool };
 export const CONTROL_DATABASE_URL =
   config.CONTROL_DATABASE_URL ?? "postgres://postgres:postgres@localhost:5432/school_os_control";
 
+export const MAX_SCHOOL_POOLS = config.MAX_SCHOOL_POOLS;
+
 /**
- * Connection limits, so one host serving many schools stays under PostgreSQL's max_connections
- * (100 by default): 5 control + MAX_SCHOOL_POOLS x (8 school + 1 Staff Hub listener) + pg-boss's
- * 10 = 78 at most. 8 per school, not 4, so a 30-student class opening a screen at once queues half
- * as long (docs/development.md#load-tests, issue 449); fewer schools stay open at a time to pay for it.
- * The statement timeout is long enough for a school's migrations and restores.
+ * Share a budget of 72 connections across school query pools and their Staff Hub listeners.
+ * With the control pool (5) and pg-boss (10), this leaves 13 of PostgreSQL's default 100
+ * connections for migrations, maintenance and reserved slots. A school gets up to 8 query
+ * connections; more did not help a classroom burst (docs/development.md#load-tests, issue 449).
  */
 export const POOL_LIMITS = {
   // A transaction's queries take turns (issue 707).
   Client: SerialClient,
-  max: 8,
+  max: Math.min(8, Math.floor(72 / MAX_SCHOOL_POOLS) - 1),
   idleTimeoutMillis: 30_000,
   connectionTimeoutMillis: 5_000,
   statement_timeout: 120_000,
@@ -37,7 +38,6 @@ export const POOL_LIMITS = {
   // JIT compiles any plan costed over 100k (a 200k-message search estimate) for ~45 ms to run a 2 ms query.
   options: "-c jit=off",
 } satisfies PoolConfig;
-export const MAX_SCHOOL_POOLS = 7;
 /**
  * An evicted pool closes this long after eviction, so requests already using it can finish. Longer
  * than the app waits for an emergency alert (ALERT_TIMEOUT_MS in apps/web), which saves after its texts.

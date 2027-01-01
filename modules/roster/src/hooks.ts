@@ -7,7 +7,16 @@ import {
   useQueryClient,
   useSuspenseQuery,
 } from "@tanstack/react-query";
-import type { ApiClient, PersonId, SectionId } from "@school-os/contract";
+import { useBlocker } from "@tanstack/react-router";
+import { useEffect, useState } from "react";
+import {
+  errorKind,
+  newRequestId,
+  type ApiClient,
+  type GroupLeavingResult,
+  type PersonId,
+  type SectionId,
+} from "@school-os/contract";
 import { type ApiCache, useApi, useKeptWhenGone, readNow } from "@school-os/contract/react";
 
 /** The viewer, with the school's today. */
@@ -365,6 +374,83 @@ export function useLeavingPreview(studentId: PersonId, lastDay: string | undefin
 function useRefreshAll() {
   const queryClient = useQueryClient();
   return () => queryClient.invalidateQueries();
+}
+
+/** What saving `lastDay` for all of them would do. */
+export function useGroupLeavingPreview(studentIds: PersonId[], lastDay: string | undefined) {
+  const api = useApi();
+  return useQuery({
+    ...api.students.leavingGroupPreview.queryOptions({
+      input: { studentIds, lastDay: lastDay ?? "" },
+    }),
+    enabled: lastDay !== undefined && studentIds.length > 0,
+    staleTime: 0,
+    retry: false,
+  });
+}
+
+/** Answers that mean nothing was saved; any other leaves it unknown. */
+const REFUSALS = new Set(["conflict", "badRequest", "forbidden", "notFound"]);
+
+/**
+ * One last day for several students, never done twice: a double press is one save, and one with no
+ * answer is held until `again` settles it. While `sent` is set, show the form as it was sent, and
+ * `GroupLeavingStay` asks before leaving the page drops its result and Undo.
+ */
+export function useGroupLeavingSave<Student>(
+  onSaved: (result: GroupLeavingResult, students: Student[]) => void,
+) {
+  const api = useApi();
+  const onSettled = useRefreshAll();
+  const save = useMutation(
+    api.students.setLeavingGroup.mutationOptions({
+      onSettled,
+      // Its screen says what to do; the general pop-up would cover "Check again" on a phone.
+      meta: { reportsItself: true },
+    }),
+  );
+  type Input = Parameters<typeof save.mutate>[0];
+  // Made before the press, so a second press before the page can react has the same one.
+  const [saveId, setSaveId] = useState(newRequestId);
+  const [sent, setSent] = useState<{ input: Input; students: Student[]; unconfirmed: boolean }>();
+  const leaving = useBlocker({
+    shouldBlockFn: () => sent !== undefined,
+    enableBeforeUnload: () => sent !== undefined,
+    withResolver: true,
+  });
+  // Settled while it asked: the result is on the page, so the person stays to see it.
+  useEffect(() => {
+    if (!sent && leaving.status === "blocked") leaving.reset();
+  }, [sent, leaving]);
+  const run = (next: NonNullable<typeof sent>) => {
+    setSent(next);
+    save.mutate(next.input, {
+      onSuccess: (result) => {
+        setSent(undefined);
+        setSaveId(newRequestId());
+        onSaved(result, next.students);
+      },
+      onError: (error) =>
+        setSent(REFUSALS.has(errorKind(error)) ? undefined : { ...next, unconfirmed: true }),
+    });
+  };
+  return {
+    sent,
+    unconfirmed: sent?.unconfirmed === true,
+    saving: save.isPending,
+    leaving,
+    error: save.error,
+    clearError: save.reset,
+    send: (input: Omit<Input, "saveId">, students: Student[]) =>
+      run({ input: { ...input, saveId }, students, unconfirmed: false }),
+    again: () => sent && run(sent),
+  };
+}
+
+export function useUndoLeavingGroup() {
+  const api = useApi();
+  const onSettled = useRefreshAll();
+  return useMutation(api.students.undoLeavingGroup.mutationOptions({ onSettled }));
 }
 
 export function useSetLeaving() {

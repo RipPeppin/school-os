@@ -1,6 +1,6 @@
 // The notices the server writes itself, in English and Arabic (ADR 0011). Each recipient gets the one
 // for their language. A notice says who or what, never private details: messages stay behind sign-in.
-import type { GroupSchedule } from "@school-os/contract";
+import type { GroupSchedule, PersonId } from "@school-os/contract";
 import type { NewNotice } from "./notifications.ts";
 
 type Text = { title: string; body: string };
@@ -162,6 +162,59 @@ export const noticeText = {
       },
     ),
 
+  // Several of one teacher's meetings in one save, in one notice.
+  conferencesByLeaving: (
+    meetings: { student: Named & { id: PersonId }; startsAt: string; lastDay: string | null }[],
+    back: boolean,
+  ) => {
+    const lines = (
+      name: (p: Named) => string,
+      locale: string,
+      comma: string,
+      lastDay: (day: string) => string,
+    ) =>
+      meetings
+        .map((m) => {
+          const day = onDay(m.startsAt, locale);
+          // A cancelled meeting says the last day, as the notice for one meeting does.
+          const last = !back && m.lastDay ? lastDay(onDay(`${m.lastDay}T00:00:00`, locale)) : "";
+          return `${name(m.student)}${comma}${day} ${m.startsAt.slice(11, 16)}${last}`;
+        })
+        .join("\n");
+    // One student with two meetings is one student leaving.
+    const one = new Set(meetings.map((m) => m.student.id)).size === 1;
+    const text = both(
+      {
+        title: `Conferences ${back ? "back on" : "cancelled"}: ${meetings.length}`,
+        body: `${back ? "These bookings the office cancelled are back." : `${one ? "This student is" : "These students are"} leaving the school. The times are open again.`}\n${lines(
+          (p) => `${p.givenName} ${p.familyName}`,
+          "en-US",
+          ", ",
+          (d) => ` (last day ${d})`,
+        )}`,
+      },
+      {
+        title: `${back ? "لقاءات عادت" : "لقاءات أُلغيت"}: ${meetings.length}`,
+        body: `${back ? "عادت هذه الحجوزات التي ألغاها المكتب." : "مغادرة المدرسة هي سبب إلغاء هذه اللقاءات، وأوقاتها متاحة من جديد."}\n${lines(arFull, "ar-u-nu-latn", "، ", (d) => ` (آخر يوم ${d})`)}`,
+      },
+    );
+    if (meetings.length <= 3) return text;
+    // Too long for a lock screen: the count, and where the list is.
+    return {
+      ...text,
+      outside: { title: text.title, body: "Open Conferences in school-os to see which." },
+      translations: {
+        ar: {
+          ...text.translations.ar,
+          outside: {
+            title: text.translations.ar.title,
+            body: "افتح اللقاءات في school-os لمعرفتها.",
+          },
+        },
+      },
+    };
+  },
+
   // To the family, from the school: no child's name on a locked phone, and never why.
   familyConference: (teacher: Named, startsAt: string, back: boolean) => {
     const time = startsAt.slice(11, 16);
@@ -215,6 +268,16 @@ export const noticeText = {
         title: `سُجّل تأخر ${arGiven(student)} يوم ${date}`,
         body: `سُجّل تأخر ${arFull(student)} عن الحضور يوم ${date}.`,
       },
+    ),
+  tripSlip: (answerBy: string) =>
+    discreet(
+      both(
+        {
+          title: "Field trip permission",
+          body: `Please answer the permission slip by ${answerBy}.`,
+        },
+        { title: "إذن رحلة مدرسية", body: `يرجى الرد على إذن الرحلة بحلول ${answerBy}.` },
+      ),
     ),
   newSurvey: (title: string, closesOn: string, named: boolean) =>
     both(

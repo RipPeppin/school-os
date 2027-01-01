@@ -142,12 +142,25 @@ async function loadStaffHub(db: SchoolDb, schoolId: string, hub: Dataset["staffH
   if (alerts.length > 0) await db.insert(t.hubAlert).values(alerts);
 }
 
+/** Give another copy of the generated fixture its own school, leaving record IDs local to its DB. */
+function setSchoolId(value: unknown, schoolId: string) {
+  if (!value || typeof value !== "object") return;
+  if ("schoolId" in value && typeof value.schoolId === "string") value.schoolId = schoolId;
+  for (const child of Object.values(value)) setSchoolId(child, schoolId);
+}
+
 export async function seed({
   hostname = config.SEED_HOSTNAME ?? "localhost",
   databaseUrl = config.SEED_DATABASE_URL ?? fakeSchoolUrl(),
-} = {}) {
+  schoolId: fixtureSchoolId,
+}: { hostname?: string; databaseUrl?: string; schoolId?: string } = {}) {
   // The same default seed as the fake client, so IDs match in the browser and on the server.
-  const data = generateDataset();
+  const generated = generateDataset();
+  const data = fixtureSchoolId === undefined ? generated : structuredClone(generated);
+  if (fixtureSchoolId !== undefined) {
+    setSchoolId(data, fixtureSchoolId);
+    data.school.id = fixtureSchoolId;
+  }
   await migrateControl();
   await ensureDatabase(databaseUrl);
   await controlDb

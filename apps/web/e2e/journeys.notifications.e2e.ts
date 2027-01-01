@@ -153,7 +153,7 @@ test("a message with a button stays while it is hovered on purpose, and its butt
   const text = `Journey: the message with a button ${Date.now()}`;
   const writer = await as("staff-homeroom-5");
   await open(writer, "/staff-hub");
-  await writer.getByRole("button", { name: "New message", exact: true }).first().click();
+  await writer.getByRole("main").getByRole("button", { name: "New message", exact: true }).click();
   const dialog = writer.getByRole("dialog", { name: "New message" });
   const name = "Leila Barakat";
   await dialog.getByRole("searchbox", { name: "To", exact: true }).fill(name);

@@ -36,6 +36,7 @@ import {
   mustExist,
   type SignedIn,
   type Viewer,
+  factsOf,
 } from "./access.ts";
 import * as audit from "./audit.ts";
 import { visibleGroups } from "./groups.ts";
@@ -454,7 +455,7 @@ export async function familiesToWrite(db: Pick<SchoolDb, "select">, studentIds: 
  * Classes a person may write about: a teacher their own, and staff those their roles cover.
  * Parents and students reply only. Families are reached through their child.
  */
-export async function recipients(db: SchoolDb, person: Viewer, today: string, only?: SectionId[]) {
+async function recipientSections(db: SchoolDb, person: Viewer, today: string, only?: SectionId[]) {
   if (!can.writeFirst(person)) return [];
   // A student who left is off a teacher's list (issue 947); those whose role starts conversations
   // still reach the family, about records or a refund (issue 925).
@@ -462,11 +463,23 @@ export async function recipients(db: SchoolDb, person: Viewer, today: string, on
     sectionsWhere(db, only, today, true),
     sectionsWhere(db, only, today),
   ]);
-  const sections = here
+  return here
     .map((s) =>
       holds(person, "startConversations", s.id) ? (all.find((a) => a.id === s.id) ?? s) : s,
     )
     .filter((s) => can.messageClass(person, s));
+}
+
+async function canStartFamily(db: SchoolDb, person: Viewer, today: string) {
+  const sections = await recipientSections(db, person, today);
+  const studentIds = [...new Set(sections.flatMap((s) => s.studentIds))];
+  if (!studentIds.length) return false;
+  const { homes, isClosed } = await familiesToWrite(db, studentIds);
+  return homes.some(({ studentId }) => !isClosed(person.id, studentId));
+}
+
+export async function recipients(db: SchoolDb, person: Viewer, today: string, only?: SectionId[]) {
+  const sections = await recipientSections(db, person, today, only);
   const studentIds = [...new Set(sections.flatMap((s) => s.studentIds))];
   const { homes: families, isClosed } = await familiesToWrite(db, studentIds);
   const links = studentIds.length
@@ -514,7 +527,7 @@ async function groupRecipients(context: SignedIn, groupId: string) {
   const { db, viewer, today } = context;
   const [group] = (await visibleGroups(context, eq(t.studentGroup.id, groupId))).visible;
   if (!group) throw new ORPCError("NOT_FOUND");
-  if (!runsGroup(viewer.id, group) && !mayManageGroups(viewer))
+  if (!runsGroup(await factsOf(context), group) && !mayManageGroups(viewer))
     return { students: [], some: false };
   const reachable = new Map(
     (await recipients(db, viewer, today)).flatMap((r) => r.students.map((s) => [s.student.id, s])),
@@ -654,6 +667,9 @@ export const messaging = {
     return thread;
   }),
   threads: os.messaging.threads.handler(({ context }) => threadsOf(context)),
+  canStartFamily: os.messaging.canStartFamily.handler(({ context }) =>
+    canStartFamily(context.db, context.viewer, context.today),
+  ),
   recipients: os.messaging.recipients.handler(async ({ context }) =>
     recipients(context.db, context.viewer, context.today),
   ),

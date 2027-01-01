@@ -530,6 +530,7 @@ export function useStaffLive(enabled: boolean, watch: string | undefined) {
   }, [revoked, enabled, client, api]);
   return {
     status,
+    revoked,
     reconnecting:
       enabled && !revoked && (streaming ? stream.down : pulse.isError || pulse.isPaused),
   };

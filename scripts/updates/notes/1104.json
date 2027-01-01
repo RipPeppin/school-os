@@ -1,0 +1,12 @@
+{
+  "date": "2026-12-30",
+  "kind": "fixed",
+  "en": {
+    "title": "See why a message restriction couldn't be saved",
+    "detail": "The dialog brings the error into view, including on phones with large text."
+  },
+  "ar": {
+    "title": "معرفة سبب تعذّر حفظ قيد المراسلة",
+    "detail": "يعرض مربع الحوار رسالة الخطأ بوضوح، حتى على الهواتف ذات النص الكبير."
+  }
+}

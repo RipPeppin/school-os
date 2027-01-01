@@ -1,6 +1,14 @@
 // The app shell's own strings. Module and screen strings go in their own file here (ADR 0011).
 export const shell = {
   common: {
+    messageAudience: {
+      unavailable: "Unavailable right now",
+      title: "Who is this for?",
+      family: "A family",
+      familyHint: "Parents of your students will read it",
+      staff: "Staff only",
+      staffHint: "Families never see it",
+    },
     close: "Close",
     skipToContent: "Skip to content",
     menu: "Menu",
@@ -14,6 +22,7 @@ export const shell = {
   nav: {
     students: "Students",
     more: "More",
+    documents: "Documents",
     surveys: "Surveys",
     units: "Units",
     discussions: "Discussions",
@@ -55,6 +64,7 @@ export const shell = {
     conferences: "Meetings between parents and teachers",
     lunch: "Menus and lunch orders",
     projects: "Work you do with other staff",
+    documents: "Field trip permission slips",
     surveys: "Questions from the school",
     import: "Add students, staff and classes",
     exports: "Download school records",

@@ -14,6 +14,10 @@ const Env = z.object({
   NODE_ENV: text,
   PORT: z.coerce.number().int().positive().default(3000),
   CONTROL_DATABASE_URL: text,
+  // Hosted servers can keep up to twelve pools by sharing the same connection budget among them.
+  MAX_SCHOOL_POOLS: text.pipe(
+    z.coerce.number<string | undefined>().int().min(7).max(12).default(7),
+  ),
   BETTER_AUTH_SECRET: text.pipe(
     z.string().min(32, "BETTER_AUTH_SECRET must be at least 32 characters.").optional(),
   ),

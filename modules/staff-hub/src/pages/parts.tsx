@@ -236,11 +236,14 @@ export function Modal({
   title,
   description,
   close,
+  finalFocus,
   children,
 }: {
   title: string;
   description?: string;
   close: () => void;
+  /** What gets focus after closing, when what opened this is gone by then. */
+  finalFocus?: () => HTMLElement | null;
   children: ReactNode;
 }) {
   const t = useText();
@@ -262,6 +265,7 @@ export function Modal({
           touchSizes,
         )}
         showCloseButton={false}
+        {...(finalFocus && { finalFocus })}
       >
         <DialogHeader className="pe-10 text-start">
           <DialogTitle className="wrap-anywhere">{title}</DialogTitle>

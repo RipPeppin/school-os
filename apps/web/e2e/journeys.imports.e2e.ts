@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 
 import { expect, type Page } from "@playwright/test";
+import { holdSave } from "./hold-save.ts";
 import {
   choose,
   CLASS_LIST,
@@ -517,4 +518,137 @@ test("on an Arabic phone the office imports a family and is told which row to fi
   await expect(billing.getByText("Only the office and the principal can import.")).toBeVisible();
   await expect(billing.getByText("Choose a CSV file")).toHaveCount(0);
   await expect(billing.getByRole("link", { name: "Import", exact: true })).toHaveCount(0);
+});
+
+test("the office reviews missing students before marking anyone as leaving @staffing", async ({
+  as,
+}) => {
+  const f = family();
+  const office = await as("staff-office");
+  const continuing = Array.from(
+    { length: 14 },
+    (_, i) => `${f.id(i)},Continuing${i},${f.name},12,,,,`,
+  );
+  const leaving = `${f.id("leaving")},Departing,${f.name},12,,,,`;
+  const anotherGrade = `${f.id("still-here")},OtherGrade,${f.name},11,,,,`;
+  await open(office, "/import");
+  await importAll(
+    office,
+    "Students and families",
+    csv(STUDENTS, ...continuing, leaving, anotherGrade),
+    16,
+  );
+
+  await choose(office, "too-short.csv", csv(STUDENTS, continuing[0] ?? ""));
+  await expect(office.getByText("This file looks incomplete")).toBeVisible();
+  await expect(office.getByRole("checkbox", { name: /Departing/ })).toHaveCount(0);
+  await office.getByRole("button", { name: "Choose another file" }).click();
+
+  // A row that can't import may be the student who seems missing, so the screen says it can't tell.
+  await choose(
+    office,
+    "wrong-grade.csv",
+    csv(STUDENTS, ...continuing, leaving.replace(",12,", ",14,")),
+  );
+  await expect(office.getByText("Missing students can't be checked")).toBeVisible();
+  await expect(office.getByRole("checkbox", { name: /Departing/ })).toHaveCount(0);
+  await office.getByRole("button", { name: "Choose another file" }).click();
+
+  await choose(office, "grade-twelve.csv", csv(STUDENTS, ...continuing.slice(1)));
+  const missing = office.getByRole("checkbox", { name: `Departing ${f.name} (Grade 12)` });
+  await expect(missing).toBeVisible();
+  await expect(missing).not.toBeChecked();
+  await expect(office.getByRole("checkbox", { name: /OtherGrade/ })).toHaveCount(0);
+  await expect(
+    office.getByRole("button", { name: "Save last day for selected students" }),
+  ).toHaveCount(0);
+  // One press marks all of them, and says first what it does beyond this screen.
+  const second = office.getByRole("checkbox", { name: `Continuing0 ${f.name} (Grade 12)` });
+  await missing.check();
+  await second.check();
+  await office.getByLabel("Last day at school").fill("2026-12-08");
+  await expect(office.getByRole("heading", { name: "What happens" })).toBeVisible();
+  await expect(
+    office.getByText("From Wednesday, December 9, 2 students are off class lists and attendance."),
+  ).toBeVisible();
+  let release: () => void = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await office.route(
+    "**/rpc/students/setLeavingGroup",
+    async (route) => {
+      await held;
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  await office.getByRole("button", { name: "Save last day for selected students" }).click();
+  try {
+    await expect(office.getByRole("button", { name: "Choose another file" })).toBeDisabled();
+    await expect(office.getByRole("button", { name: "Check what will happen" })).toBeDisabled();
+    await expect(office.getByRole("button", { name: "Staff", exact: true })).toBeDisabled();
+  } finally {
+    release();
+  }
+  await expect(office.getByText("Last day saved for 2 students")).toBeFocused();
+  await expect(missing).toHaveCount(0);
+
+  // Undo brings both back to the list, and one of them is marked alone.
+  await office.getByRole("button", { name: "Undo" }).click();
+  await expect(office.getByText("Undone for 2 students")).toBeFocused();
+  await expect(second).not.toBeChecked();
+  await missing.check();
+  await office.getByRole("button", { name: "Save last day for selected students" }).click();
+  await expect(office.getByText("Last day saved for 1 student")).toBeFocused();
+  await expect(missing).toHaveCount(0);
+  await expect(second).toBeVisible();
+
+  await office.getByRole("button", { name: "Choose another file" }).click();
+  await choose(
+    office,
+    "grade-twelve.csv",
+    csv(STUDENTS, ...continuing.slice(1), `${f.id("new")},NewStudent,${f.name},12,,,,`),
+  );
+  await expect(
+    office.getByText(/students aren't on this list|student isn't on this list/),
+  ).toBeVisible();
+  await expect(missing).toHaveCount(0);
+  // Nobody can be marked as leaving while the file is checked again or imported.
+  const absent = office.getByRole("checkbox", { name: /Continuing0/ });
+  const recheck = await holdSave(office, "imports/preview");
+  await office.getByRole("button", { name: "Check what will happen" }).click();
+  await expect(absent).toBeDisabled();
+  recheck.release();
+  await expect(office.getByText("What the import will do")).toBeVisible();
+  await expect(absent).toBeEnabled();
+  const importing = await holdSave(office, "imports/commit");
+  await office.getByRole("button", { name: /^Import \d+ changes?$/ }).click();
+  await expect(absent).toBeDisabled();
+  importing.release();
+  await finished(office, "1 student added");
+
+  const principal = await as("staff-principal", { phone: true, language: "ar" });
+  await open(principal, "/import");
+  await choose(principal, "short.csv", csv(STUDENTS, continuing[0] ?? ""), "اختر ملف CSV");
+  await expect(principal.getByText("يبدو أن هذا الملف غير مكتمل")).toBeVisible();
+  await expect(principal.getByRole("checkbox", { name: /Departing/ })).toHaveCount(0);
+
+  await principal.getByRole("button", { name: "اختر ملفًا آخر" }).click();
+  await choose(
+    principal,
+    "grade-twelve.csv",
+    csv(STUDENTS, ...continuing.slice(1), `${f.id("new")},NewStudent,${f.name},12,,,,`),
+    "اختر ملف CSV",
+  );
+  const principalMissing = principal.getByRole("checkbox", { name: /Continuing0/ });
+  await expect(principalMissing).not.toBeChecked();
+  await principalMissing.check();
+  await principal.getByLabel("آخر يوم في المدرسة").fill("2026-12-08");
+  await principal.getByRole("button", { name: "حفظ آخر يوم للطلاب المحددين" }).click();
+  await expect(principal.getByText("حُفظ آخر يوم. عدد الطلاب: 1")).toBeVisible();
+  await expect(principalMissing).toHaveCount(0);
+
+  const billing = await as("staff-billing");
+  await open(billing, "/import");
+  await expect(billing.getByText("Only the office and the principal can import.")).toBeVisible();
+  await expect(billing.getByRole("checkbox", { name: /Departing/ })).toHaveCount(0);
 });

@@ -41,10 +41,12 @@
   "devDependencies": {
     "@orpc/client": "^1.17.3",
     "@school-os/fake-data": "workspace:*",
+    "@tanstack/oracles": "0.0.11",
     "@types/nodemailer": "^8.0.2",
     "@types/pg": "^8.23.1",
     "@types/web-push": "^3.6.4",
     "drizzle-kit": "^0.31.11",
+    "fast-check": "4.11.1",
     "gpt-tokenizer": "4.1.2",
     "smtp-server": "^3.21.9"
   }

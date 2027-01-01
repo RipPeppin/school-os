@@ -9,6 +9,7 @@ import {
   importClassWithTeacher,
   STUDENTS,
 } from "./import-files.ts";
+import { holdSave } from "./hold-save.ts";
 import { open, test } from "./people.ts";
 
 // "Stop messages" for one parent and one child (issue 789), as the office, the teacher and both parents.
@@ -187,6 +188,32 @@ test("the office closes one parent's conversations about one child, and opens th
     // The page behind has loaded what is set now.
     await expect(office.getByText("Reason: From the principal")).toBeAttached();
   }
+  // The browser can focus the new alert without scrolling the dialog (issue 998).
+  // Hold the real conflict response so we can test that behavior with the alert below the fold.
+  const held = await holdSave(office, "students/setNoContact");
+  await saveLate.focus();
+  await office.keyboard.press("Enter");
+  try {
+    expect(await held.saved).toBe(409);
+    await late.evaluate((popup) => {
+      popup.scrollTop = 0;
+      const focus = Object.getOwnPropertyDescriptors(HTMLElement.prototype).focus.value;
+      if (!focus) throw new Error("Expected the native focus method.");
+      HTMLElement.prototype.focus = function (this: HTMLElement, options) {
+        if (this.matches('[role="alert"][tabindex="-1"]')) {
+          HTMLElement.prototype.focus = focus;
+          focus.call(this, { ...options, preventScroll: true });
+        } else {
+          focus.call(this, options);
+        }
+      };
+    });
+  } finally {
+    held.release();
+  }
+  const conflict = late.getByRole("alert").filter({ hasText: "Someone else changed this" });
+  await expect(conflict).toBeFocused();
+  await expect(conflict).toBeInViewport({ ratio: 1 });
   await office.keyboard.press("Escape");
   await expect(late).toBeHidden();
   // The reason was for turning it on, so it isn't offered for allowing it again.

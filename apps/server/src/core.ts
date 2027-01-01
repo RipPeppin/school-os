@@ -112,6 +112,7 @@ export const schoolRecord = shared(async (db: SchoolDb, schoolId: string): Promi
   const {
     billingTool,
     feedSettings: _feeds,
+    requireAllGuardians: _documents,
     surveyRules: _surveys,
     printSettings: print,
     ...school
@@ -173,7 +174,7 @@ export const core = {
       schoolRecord(db, schoolId),
       studentsOf(db, person),
       // Asked only where the answer changes the menu.
-      !seesGroupsByRole(me) && runsAnyGroup(db, person.id),
+      !seesGroupsByRole(me) && (await factsOf(context)).staff && runsAnyGroup(db, person.id),
     ]);
     return {
       person: { ...me, ...(runs && { runsGroup: true as const }) },

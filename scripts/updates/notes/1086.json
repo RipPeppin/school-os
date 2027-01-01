@@ -1,0 +1,12 @@
+{
+  "date": "2027-01-01",
+  "kind": "new",
+  "en": {
+    "title": "Sign field-trip permission slips",
+    "detail": "Parents can answer for each child from Home. Teachers can see who may go and remind families who still need to reply."
+  },
+  "ar": {
+    "title": "توقيع أذونات الرحلات المدرسية",
+    "detail": "يمكن لأولياء الأمور الرد لكل طفل من الصفحة الرئيسية. ويمكن للمعلمين معرفة من يُسمح له بالمشاركة وتذكير الأسر التي لم ترد بعد."
+  }
+}

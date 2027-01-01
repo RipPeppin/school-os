@@ -1,6 +1,6 @@
 import { useRef, useEffect, useState, type ComponentType } from "react";
 import { useNavigate } from "@tanstack/react-router";
-import { SearchIcon, TagIcon } from "lucide-react";
+import { SearchIcon, SquarePenIcon, TagIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { clock, personName } from "@school-os/ui/lib/format";
 import { usePaletteSearch, useSections } from "../core/hooks.ts";
@@ -56,6 +56,7 @@ export function CommandPalette({
   person,
   pathname,
   labels,
+  onCompose,
 }: {
   pathname: string;
   labels: ModuleManifest["records"];
@@ -63,6 +64,7 @@ export function CommandPalette({
   /** `commandsFor` this person: anything else never shows, even if a screen offers it. */
   commands: readonly ModuleCommand[];
   person: Person;
+  onCompose?: (() => void) | undefined;
 }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
@@ -284,8 +286,25 @@ export function CommandPalette({
                   </CommandItem>
                 ))}
               </CommandGroup>
-              {others.length > 0 && (
+              {(onCompose || others.length > 0) && (
                 <CommandGroup heading={t("palette.actions")}>
+                  {onCompose && (
+                    <CommandItem
+                      value="command:new-message"
+                      label={t("messages.compose")}
+                      keywords={["en", "ar"].flatMap((lng) => [
+                        t("messages.compose", { lng }),
+                        ...t("palette.command.composeKeywords", { lng }).split(","),
+                      ])}
+                      onSelect={() => {
+                        setOpen(false);
+                        onCompose();
+                      }}
+                    >
+                      <SquarePenIcon aria-hidden />
+                      {t("messages.compose")}
+                    </CommandItem>
+                  )}
                   {others.map((c) => (
                     <CommandItem
                       key={c.labelKey}

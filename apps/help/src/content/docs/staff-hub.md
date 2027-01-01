@@ -2,7 +2,7 @@
 title: "How do I send a staff message?"
 ---
 
-1. Open **Staff Hub** and select **New message**. You can also select **New staff message** from another screen.
+1. Open **Staff Hub** and select **New message**. From another screen, select **New message** at the top, then **Staff only** if you are asked who it is for.
 2. Type a channel name, such as Grade 6. For a private chat, select your colleagues and choose **Start a private chat**.
 3. Open the participant count to check who can read your message. In a channel, check how far back members can read.
 4. Write your message. Leave **Topic title (optional)** blank to use the first line or check the suggested title and change it.

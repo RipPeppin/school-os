@@ -248,6 +248,11 @@ export const AuditEntry = z.discriminatedUnion("action", [
   }),
   AuditBase.extend({ action: z.literal("calendarEvent.deleted"), before: SchoolEventRecord }),
   AuditBase.extend({ action: z.literal("calendarEvent.restored"), after: SchoolEventRecord }),
+  AuditBase.extend({
+    action: z.literal("tripRules.changed"),
+    before: z.object({ requireAll: z.boolean() }),
+    after: z.object({ requireAll: z.boolean() }),
+  }),
   /** The school's survey rules changed (issue 516); the subject is the school. */
   AuditBase.extend({
     action: z.literal("surveyRules.changed"),

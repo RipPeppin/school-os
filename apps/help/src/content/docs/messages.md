@@ -26,7 +26,7 @@ Parents see under the box when teachers and the office usually reply.
 
 ## Teachers: start a message
 
-1. Tap **New message**.
+1. Tap **New message**. If you are asked who it is for, choose **A family**.
 2. Choose a class.
 3. Choose the students, parents or teachers to write to.
 

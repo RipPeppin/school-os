@@ -1,0 +1,12 @@
+{
+  "date": "2026-12-29",
+  "kind": "new",
+  "en": {
+    "title": "Review students missing from an import",
+    "detail": "Office staff can review students missing from the grades in a file and set a last day for those who have left."
+  },
+  "ar": {
+    "title": "مراجعة الطلاب غير المدرجين في ملف الاستيراد",
+    "detail": "يمكن للإدارة مراجعة الطلاب غير المدرجين في الملف وتحديد آخر يوم لمن غادروا المدرسة."
+  }
+}

@@ -67,7 +67,8 @@ function flow(
 }
 
 flow("staff-cover", "staff-math", async (page, act) => {
-  await act.click(page.getByRole("button", { name: "New staff message" }));
+  await act.click(page.getByRole("banner").getByRole("button", { name: "New message" }));
+  await act.click(page.getByRole("button", { name: /^Staff only/ }));
   const message = page.getByRole("dialog", { name: "New staff message" });
   await act.fill(message.getByRole("searchbox", { name: "To", exact: true }), "Grade 6");
   await act.click(message.getByRole("button", { name: /^Grade 6 team/ }));

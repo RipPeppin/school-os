@@ -20,6 +20,22 @@ describe("school database pools", () => {
     expect(second.$client.options.max).toBe(POOL_LIMITS.max);
   });
 
+  it.each([
+    ["7", 8],
+    ["8", 8],
+    ["12", 5],
+  ])("shares 72 connections among %s schools, listeners included", async (schools, max) => {
+    vi.resetModules();
+    vi.stubEnv("MAX_SCHOOL_POOLS", schools);
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+      vi.resetModules();
+    });
+    const { POOL_LIMITS: limits } = await import("./index.ts");
+    expect(limits.max).toBe(max);
+    expect(Number(schools) * (limits.max + 1)).toBeLessThanOrEqual(72);
+  });
+
   it("keeps an evicted pool open for the five minutes an emergency alert may take", async () => {
     vi.useFakeTimers();
     onTestFinished(() => void vi.useRealTimers());

@@ -11,8 +11,11 @@ import { firstName, personName } from "@school-os/ui/lib/format";
 
 import { useSetNoContact } from "../hooks.ts";
 
-/** The Save button is off while a save runs, and the error may be below the fold, so focus goes to it. */
-const focus = (el: HTMLElement | null) => el?.focus();
+/** Focus alone can leave an error clipped by the scrollable dialog. */
+function showSaveError(element: HTMLElement | null) {
+  element?.focus({ preventScroll: true });
+  element?.scrollIntoView({ block: "center" });
+}
 
 type Guardian = StudentDetail["households"][number][number];
 
@@ -148,7 +151,7 @@ export function NoContact({
                 )}
               </div>
               {failure && (
-                <ErrorText ref={focus} tabIndex={-1} className="rounded-lg outline-none">
+                <ErrorText ref={showSaveError} tabIndex={-1} className="rounded-lg outline-none">
                   {t(
                     failure === "conflict"
                       ? "students.noContact.changed"

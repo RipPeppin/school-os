@@ -215,6 +215,13 @@ export function useImportPreview() {
   return useMutation(api.imports.preview.mutationOptions());
 }
 
+/** Last days are being saved or undone, so the file can't be changed or imported meanwhile. */
+export function useSavingImportLeavers() {
+  const { students } = useApi();
+  const saving = useIsMutating({ mutationKey: students.setLeavingGroup.mutationKey() });
+  return saving + useIsMutating({ mutationKey: students.undoLeavingGroup.mutationKey() }) > 0;
+}
+
 /** What a staff, sections, enrolment or grades file will do. Changes nothing. */
 export function useRecordsPreview() {
   const api = useApi();

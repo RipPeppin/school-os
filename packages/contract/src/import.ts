@@ -249,10 +249,13 @@ export function readRows(
 ): {
   rows: ImportRow[];
   problems: RowProblem[];
+  explicitGrades: Set<number>;
 } {
   const { header, body } = csvTable(text);
   const problems: RowProblem[] = [];
-  if (!header) return { rows: [], problems: [{ line: 1, level: "error", code: "empty" }] };
+  const explicitGrades = new Set<number>();
+  if (!header)
+    return { rows: [], explicitGrades, problems: [{ line: 1, level: "error", code: "empty" }] };
   const headers = Object.fromEntries(header.map((h, i) => [h.trim().toLowerCase(), i]));
   const at = (field: string): number | undefined =>
     headers[(mapping[field] ?? field).trim().toLowerCase()];
@@ -260,6 +263,7 @@ export function readRows(
   if (missing.length)
     return {
       rows: [],
+      explicitGrades,
       problems: [
         {
           line: 1,
@@ -291,6 +295,8 @@ export function readRows(
       });
       return;
     }
+    // Existing imports accept a blank grade as 0, but it does not establish roster coverage.
+    if (grade) explicitGrades.add(gradeLevel);
     const email = normalizeEmail(get("guardian_email"));
     const phone = normalizePhone(get("guardian_phone"));
     if (get("guardian_email") && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email ?? "")) {
@@ -325,7 +331,7 @@ export function readRows(
       },
     });
   });
-  return { rows, problems };
+  return { rows, problems, explicitGrades };
 }
 
 /**
@@ -482,7 +488,7 @@ export function proposeFamilies(
 
 const lower = (v: string) => v.trim().toLowerCase();
 /** A name to compare. Its first space ends the given name: "Mary Ann White" can be split in two ways. */
-const nameKey = (p: { givenName: string; familyName: string }) =>
+export const nameKey = (p: { givenName: string; familyName: string }) =>
   `${lower(p.givenName).replaceAll(/\s+/g, "_")} ${lower(p.familyName)}`;
 /** Several values as one map key. */
 const keyOf = (...parts: (string | number | undefined)[]) => JSON.stringify(parts);

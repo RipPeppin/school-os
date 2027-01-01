@@ -86,6 +86,58 @@ describePostgres("import on PostgreSQL", () => {
     expect(await code((await as(DEMO.billing)).imports.preview({ csv }))).toBe("FORBIDDEN");
   });
 
+  it("reviews only covered grades and keeps missing students enrolled until the office saves a last day", async () => {
+    const office = await as(DEMO.office);
+    const columns = ["student_id", ...IMPORT_COLUMNS].join(",");
+    const grade = Array.from({ length: 14 }, (_, i) => `RG-${i},Roster${i},Review,12,,,,`);
+    const file = (rows: string[]) => [columns, ...rows].join("\n");
+    await office.imports.commit({
+      csv: file([...grade, "RG-other,OtherGrade,Review,11,,,,"]),
+      decisions: {},
+    });
+    const partial = file([...grade.slice(1), "RG-blank,BlankGrade,Review,,,,,"]);
+    const review = (await office.imports.preview({ csv: partial })).rosterReview;
+    expect(review?.kind).toBe("missing");
+    if (review?.kind !== "missing") throw new Error("Expected the roster review.");
+    const missing = review.students.find((student) => student.givenName === "Roster0");
+    expect(missing?.gradeLevel).toBe(12);
+    expect(review.students.every((student) => student.gradeLevel === 12)).toBe(true);
+    // By name, as the Students list has them, and the same after every check.
+    const order = review.students.map((student) => student.familyName);
+    expect(order).toEqual(order.toSorted((a, b) => a.localeCompare(b)));
+    expect((await office.imports.preview({ csv: file(grade.slice(0, 1)) })).rosterReview).toEqual({
+      kind: "incomplete",
+    });
+    // A row left out may be the student who seems missing, so nobody is named.
+    const faulty = file([...grade.slice(1), "RG-0,Roster0,Review,14,,,,"]);
+    expect((await office.imports.preview({ csv: faulty })).rosterReview).toEqual({
+      kind: "rowsSkipped",
+    });
+    if (!missing) throw new Error("Expected the missing student.");
+    await office.imports.commit({ csv: partial, decisions: {} });
+    const students = await office.students.get({ studentId: missing.id });
+    expect(students.leaving).toBeUndefined();
+    await office.students.setLeaving({ studentId: missing.id, lastDay: "2026-12-08" });
+    const again = (await office.imports.preview({ csv: partial })).rosterReview;
+    expect(again?.kind === "missing" && again.students.some(({ id }) => id === missing.id)).toBe(
+      false,
+    );
+  });
+
+  it("lists no student as missing whose name is in a file without student IDs", async () => {
+    const office = await as(DEMO.office);
+    const row = (i: number, grade: number | "") => `NoId${i},Review,${grade},,,,`;
+    const rows = Array.from({ length: 30 }, (_, i) => row(i, 10));
+    const file = (all: string[]) => [IMPORT_COLUMNS.join(","), ...all].join("\n");
+    await office.imports.commit({ csv: file(rows), decisions: {} });
+    // One grade left blank, one changed, and one student really gone.
+    const next = file([row(0, ""), row(1, 11), ...rows.slice(3)]);
+    const review = (await office.imports.preview({ csv: next })).rosterReview;
+    if (review?.kind !== "missing") throw new Error("Expected the roster review.");
+    const names = review.students.map((student) => student.givenName);
+    expect(names.filter((name) => name.startsWith("NoId"))).toEqual(["NoId2"]);
+  });
+
   it("previews families without changing anything", async () => {
     const office = await as(DEMO.office);
     const before = (await schoolDb.select().from(index.schoolSchema.person)).length;

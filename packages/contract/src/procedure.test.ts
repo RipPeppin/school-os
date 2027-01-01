@@ -76,6 +76,8 @@ it("knows every POST that changes something", () => {
       "feedback.setStatus",
       "incidents.reportClient",
       "links.create",
+      "documents.create",
+      "documents.remind",
       "surveys.create",
       "surveys.answer",
       "surveys.close",
@@ -86,6 +88,7 @@ it("knows every POST that changes something", () => {
       "memo.publish",
       "standards.import",
       "students.undoLeaving",
+      "students.undoLeavingGroup",
     ]
   `);
 });

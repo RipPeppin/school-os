@@ -17,6 +17,7 @@ import { QueryError } from "@school-os/ui/components/query-error";
 import { ToggleGroup, ToggleGroupItem } from "@school-os/ui/components/toggle-group";
 import { saveWithDraft, useDraft, useDraftReceipt } from "@school-os/ui/lib/drafts";
 import { statusIcon } from "@school-os/ui/lib/icons";
+import { MissingStudents } from "./import-leavers.tsx";
 import { DownloadIcon } from "lucide-react";
 
 import { useFormat } from "../format.ts";
@@ -25,7 +26,7 @@ import { download, FileChooser, headersOf, PlanTable, skippedCsv } from "./impor
 import { ClassroomImport } from "./import-classroom.tsx";
 import { RecordsImport } from "./import-records.tsx";
 import { fingerprint, restoreDecisions, savedReview } from "./review-memory.ts";
-import { useImportCommit, useImportPreview, useMe } from "../hooks.ts";
+import { useImportCommit, useImportPreview, useMe, useSavingImportLeavers } from "../hooks.ts";
 
 const COLUMNS = [...IMPORT_OPTIONAL_COLUMNS, ...IMPORT_COLUMNS].join(",");
 const FIELDS = [
@@ -72,6 +73,7 @@ const showContact = (v: string) =>
 export function ImportPage({ section }: { section?: string | undefined } = {}) {
   const { t } = useTranslation();
   const me = useMe();
+  const savingLeavers = useSavingImportLeavers();
   // A class's gradebook links here with its section, to import that class from Google Classroom.
   const people = holds(me.person, "managePeople");
   const grades = holds(me.person, "importGrades");
@@ -115,7 +117,7 @@ export function ImportPage({ section }: { section?: string | undefined } = {}) {
         className="flex-wrap"
       >
         {kinds.map((k) => (
-          <ToggleGroupItem key={k} value={k}>
+          <ToggleGroupItem key={k} value={k} disabled={savingLeavers}>
             {t(`import.kind.${k}`)}
           </ToggleGroupItem>
         ))}
@@ -224,6 +226,10 @@ function StudentsImport() {
       ) : preview.data ? (
         <Review
           data={checked ?? preview.data}
+          // A changed answer resets the plan: who is missing is unknown until the next check.
+          rosterReview={
+            (plan.data ?? (!Object.keys(decisions).length ? preview.data : undefined))?.rosterReview
+          }
           decisions={decisions}
           resumed={resumed}
           onDecide={(id, d) => {
@@ -283,6 +289,7 @@ function StudentsImport() {
 
 function Review({
   data,
+  rosterReview,
   decisions,
   resumed,
   onDecide,
@@ -296,6 +303,7 @@ function Review({
   failed,
 }: {
   data: ImportPreview;
+  rosterReview: ImportPreview["rosterReview"];
   decisions: Record<string, Decision>;
   resumed: number;
   onDecide: (id: string, d: Decision) => void;
@@ -310,6 +318,7 @@ function Review({
 }) {
   const { t } = useTranslation();
   const { gradeName } = useFormat();
+  const savingLeavers = useSavingImportLeavers();
   const errors = data.problems.filter((p) => p.level === "error");
   const warnings = data.problems.filter((p) => p.level === "warning");
   const left = data.uncertain.filter((u) => !decisions[u.id]).length;
@@ -355,6 +364,8 @@ function Review({
         {t("import.summaryFamilies", { count: data.families.length })}
       </p>
 
+      <MissingStudents review={rosterReview} disabled={importing || checking} />
+
       {data.uncertain.length > 0 && (
         <PageSection title={t("import.decideTitle")} description={t("import.decideHelp")}>
           {resumed > 0 && (
@@ -399,7 +410,7 @@ function Review({
                   className="flex-wrap"
                 >
                   {choices[u.kind].map((c) => (
-                    <ToggleGroupItem key={c} value={c}>
+                    <ToggleGroupItem key={c} value={c} disabled={savingLeavers}>
                       {t(`import.choice.${c}`)}
                     </ToggleGroupItem>
                   ))}
@@ -465,15 +476,18 @@ function Review({
         {checkFailed && <ErrorText>{t("import.checkFailed")}</ErrorText>}
         <div className="flex flex-wrap items-center gap-3">
           {changes ? (
-            <Button onClick={onImport} disabled={importing || toImport === 0}>
+            <Button onClick={onImport} disabled={savingLeavers || importing || toImport === 0}>
               {importing ? t("import.importing") : t("import.importButton", { count: toImport })}
             </Button>
           ) : (
-            <Button onClick={onCheck} disabled={left > 0 || checking || data.rows.length === 0}>
+            <Button
+              onClick={onCheck}
+              disabled={savingLeavers || left > 0 || checking || data.rows.length === 0}
+            >
               {checking ? t("import.checking") : t("import.check")}
             </Button>
           )}
-          <Button variant="ghost" onClick={onBack}>
+          <Button variant="ghost" onClick={onBack} disabled={savingLeavers}>
             {t("import.chooseAnother")}
           </Button>
           {/* Always here, so a screen reader hears the reason when it appears. */}

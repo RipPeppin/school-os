@@ -208,7 +208,6 @@ describeServer("the command palette (issue 473)", () => {
   it.each([
     [DEMO.principal, "Give someone a role", "/permissions", "Staff permissions"],
     [DEMO.office, "Arrange cover", "/cover", "Cover"],
-    [DEMO.parent, "New message", "/inbox?compose=true", "New message"],
     ["staff-assistant", "Take attendance", "/classes/section-36/attendance", "Today's attendance"],
     [DEMO.teacher, "Open a gradebook", "/classes/section-36/grades", "Gradebook"],
   ])("takes %s who chooses %s to %s", async (id, action, path, heading) => {

@@ -112,6 +112,13 @@ export const messagingProcedures = {
       summary: "The signed-in person's conversations, newest first. Only threads they are in.",
     })
     .output(z.array(ThreadWithPeople)),
+  canStartFamily: api
+    .route({
+      method: "GET",
+      path: "/me/can-start-family-message",
+      summary: "Whether the signed-in person may start a message to at least one family.",
+    })
+    .output(z.boolean()),
   recipients: api
     .route({
       method: "GET",

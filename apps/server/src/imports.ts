@@ -8,6 +8,8 @@ import {
   ClassroomError,
   dueAtFor,
   type FamilyLinks,
+  type ImportPreview,
+  nameKey,
   planClassroom,
   type RecordOp,
   type RecordsPlan,
@@ -46,6 +48,31 @@ import {
 
 const os = authed;
 
+function reviewRoster(
+  roster: Awaited<ReturnType<typeof known>>["roster"],
+  grades: ReadonlySet<number>,
+  plan: ReturnType<typeof importPlanFor>,
+): ImportPreview["rosterReview"] {
+  if (plan.undecided) return undefined;
+  // A row left out could be someone who seems missing.
+  if (plan.rowsSkipped.length) return { kind: "rowsSkipped" };
+  if (!grades.size) return undefined;
+  const covered = roster.filter(({ gradeLevel }) => grades.has(gradeLevel));
+  const students = plan.families.flatMap((family) => family.students);
+  const mentioned = new Set(students.flatMap(({ existingId }) => existingId ?? []));
+  // Without a student ID, a row with a new or blank grade counts as a new student, but its name is on the list.
+  const added = new Set(
+    students.flatMap((student) => (student.existingId ? [] : nameKey(student))),
+  );
+  const missing = covered
+    .filter((student) => !mentioned.has(student.id) && !added.has(nameKey(student)))
+    .toSorted(
+      (a, b) => a.familyName.localeCompare(b.familyName) || a.givenName.localeCompare(b.givenName),
+    );
+  if (missing.length * 2 > covered.length) return { kind: "incomplete" };
+  return missing.length ? { kind: "missing", students: missing } : undefined;
+}
+
 /** The import's own time: a school-os edit after it (`person.updated_at`) is flagged by the next one. */
 const imported = sql<string>`now()`;
 
@@ -80,7 +107,23 @@ async function known(db: Pick<SchoolDb, "select">) {
     guardianIds: of(f.id, "guardian"),
     studentIds: of(f.id, "student"),
   }));
-  return { people: people.map(toPerson), refs, families, links, edited };
+  const roster = people.flatMap((person) =>
+    person.roles.includes("student") &&
+    !person.leftOn &&
+    !person.disabled &&
+    person.gradeLevel !== null
+      ? [
+          {
+            id: PersonId.parse(person.id),
+            givenName: person.givenName,
+            familyName: person.familyName,
+            ...(person.arabicName ? { arabicName: person.arabicName } : {}),
+            gradeLevel: person.gradeLevel,
+          },
+        ]
+      : [],
+  );
+  return { people: people.map(toPerson), roster, refs, families, links, edited };
 }
 
 /** Staff, sections, enrolment and grades: what the import rules compare a file with. */
@@ -457,10 +500,12 @@ export const imports = {
 
   preview: os.imports.preview.handler(async ({ context, input }) => {
     can.importPeople(context.viewer);
-    const { rows, problems } = readRows(input.csv, input.mapping);
-    const { people, ...rest } = await known(context.db);
+    const { rows, problems, explicitGrades } = readRows(input.csv, input.mapping);
+    const { people, roster, ...rest } = await known(context.db);
     const plan = importPlanFor(input.csv, people, input.decisions ?? {}, rest, input.mapping);
+    const rosterReview = reviewRoster(roster, explicitGrades, plan);
     return {
+      ...(rosterReview ? { rosterReview } : {}),
       rows,
       problems,
       ...plan.proposal,

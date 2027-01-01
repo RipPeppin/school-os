@@ -273,10 +273,18 @@ export function NewMessage({
 }
 
 /** Opening from grade entry leaves the route and all the teacher's work in place. */
-export default function QuickMessage({ context, close }: { context: string; close: () => void }) {
+export default function QuickMessage({
+  context,
+  close,
+  finalFocus,
+}: {
+  context: string;
+  close: () => void;
+  finalFocus: () => HTMLElement | null;
+}) {
   const t = useText();
   return (
-    <Modal title={t("newStaff")} close={close}>
+    <Modal title={t("newStaff")} close={close} finalFocus={finalFocus}>
       <StaffOnly>
         <NewMessage sectionId={context.match(/^\/classes\/([\w-]+)(?:\/|$)/u)?.[1]} close={close} />
       </StaffOnly>

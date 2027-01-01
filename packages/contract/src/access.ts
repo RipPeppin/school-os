@@ -18,6 +18,11 @@ export type ViewerFacts = {
   teaches: ReadonlySet<SectionId>;
   /** Classes they cover today as a substitute. */
   covers: ReadonlySet<SectionId>;
+  /**
+   * Staff today, by role or named in a staff group: a group that isn't a class, and still names them
+   * as its owner or staff, is theirs to run only while they are.
+   */
+  staff: boolean;
   /** Their guardianships, whether or not they hold the parent role. */
   /** `left`: that child has left the school; access stays, news stops (issue 925). */
   children: readonly { studentId: PersonId; seesGrades: boolean; left?: true }[];
@@ -116,7 +121,7 @@ export const reachOf = <S>(
 ): Reach<S> => ({
   students,
   sectionIds: new Set([
-    ...v.teaches,
+    ...(hasRole(v.person, "teacher") ? v.teaches : []),
     ...sectionsHeld(v.person, "viewAssignments"),
     ...studentClassesToday,
   ]),

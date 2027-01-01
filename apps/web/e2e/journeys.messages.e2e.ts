@@ -106,7 +106,7 @@ test("on a touch keyboard Enter adds a line, in Messages and in Staff Hub", asyn
   await expect(message).toHaveValue("One\n");
 
   await open(page, "/staff-hub");
-  await page.getByRole("button", { name: "New message" }).click();
+  await page.getByRole("main").getByRole("button", { name: "New message", exact: true }).click();
   await page.getByRole("searchbox", { name: "To", exact: true }).fill("grade 6");
   await page
     .getByRole("dialog")

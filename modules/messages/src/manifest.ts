@@ -1,4 +1,4 @@
-import { MessageSquareIcon, PencilIcon } from "lucide-react";
+import { MessageSquareIcon } from "lucide-react";
 import { hasRole, holds } from "@school-os/contract";
 import type { ModuleManifest, Person } from "@school-os/contract";
 
@@ -25,16 +25,7 @@ export const manifest = {
       badge: "unread-messages",
     },
   ],
-  commands: [
-    {
-      kind: "navigate",
-      to: "/inbox?compose=true",
-      labelKey: "messages.compose",
-      keywordsKey: "palette.command.composeKeywords",
-      icon: PencilIcon,
-      visible: messages,
-    },
-  ],
+  commands: [],
   records: { thread: "palette.conversations" },
   permissions: ["messages.read.own", "messages.send.class"],
   events: { sends: ["message.sent"], receives: [] },

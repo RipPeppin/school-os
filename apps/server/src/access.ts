@@ -495,17 +495,27 @@ export const inForceOn = (startsOn: Column, endsOn: Column, day: string) =>
   and(or(isNull(startsOn), lte(startsOn, day)), or(isNull(endsOn), gte(endsOn, day)));
 
 /**
- * The section_member rows that put someone on a class's lists on `day`: in force then, and for a
- * student still at the school then (issue 947). Without a day, everyone ever, for records. Pass
- * `today` with a day that may be past.
+ * SQL: does this person hold the teacher role now? Only that makes a class theirs to teach or cover.
+ * Taking the role leaves the rows, so giving it back brings the classes back (issue 1089).
+ */
+export const holdsTeacherRole = (personId: Column) =>
+  sql`exists (select 1 from ${t.person} where ${t.person.id} = ${personId} and ${t.person.roles} @> '{teacher}')`;
+
+/**
+ * The section_member rows that put someone on a class's lists on `day`: in force then, for a
+ * student still at the school then (issue 947), and for a teacher holding the teacher role now.
+ * Without a day, everyone ever, for records. Pass `today` with a day that may be past.
  */
 export const memberOn = (day: string | undefined, today = day) =>
   day
     ? and(
         inForceOn(t.sectionMember.startsOn, t.sectionMember.endsOn, day),
         or(
-          ne(t.sectionMember.kind, "student"),
-          sql`exists (select 1 from ${t.person} where ${t.person.id} = ${t.sectionMember.personId} and ${onListOn(day, today ?? day)})`,
+          and(eq(t.sectionMember.kind, "teacher"), holdsTeacherRole(t.sectionMember.personId)),
+          and(
+            eq(t.sectionMember.kind, "student"),
+            sql`exists (select 1 from ${t.person} where ${t.person.id} = ${t.sectionMember.personId} and ${onListOn(day, today ?? day)})`,
+          ),
         ),
       )
     : undefined;
@@ -569,17 +579,26 @@ const wardsOf = batched(async (db: SchoolDb, ids: PersonId[]) =>
 );
 
 async function gatherFacts({ db, viewer, today }: Viewing): Promise<ViewerFacts> {
-  const [teaches, covers, wards] = await Promise.all([
+  const [teaches, covers, wards, staffGroups] = await Promise.all([
     sectionIdsOf(db, viewer.id, "teacher", today),
     hasRole(viewer, "teacher") ? coveredSectionIds(db, viewer.id, today) : [],
     wardsOf(db, viewer.id),
+    // Being named in a group decides only for someone no role makes a student or staff.
+    GROUP_ROLES.some((r) => hasRole(viewer, r)) ? [] : staffGroupRows(db),
   ]);
   const children = wards.map((ward) => ({
     studentId: ward.studentId,
     seesGrades: ward.seesGrades,
     ...(!isAtSchool(ward, today) && { left: true as const }),
   }));
-  return { person: viewer, today, teaches: new Set(teaches), covers: new Set(covers), children };
+  return {
+    person: viewer,
+    today,
+    teaches: new Set(teaches),
+    covers: new Set(covers),
+    staff: groupPlace(viewer, new Set(namedInGroups(staffGroups))) === "staff",
+    children,
+  };
 }
 
 const canSeeStudent = async (v: Viewing, studentId: PersonId) =>
@@ -638,6 +657,7 @@ const coverRows = batched(async (db: SchoolDb, ids: PersonId[], day: string) =>
       .where(
         and(
           inArray(t.coverGrant.teacherId, ids),
+          holdsTeacherRole(t.coverGrant.teacherId),
           inForceOn(t.coverGrant.startsOn, t.coverGrant.endsOn, day),
         ),
       ),
@@ -946,6 +966,23 @@ export const groupPlace = (
       ? "staff"
       : undefined;
 
+/**
+ * Those of these people who are still staff and have not left the school. A group that isn't a class
+ * keeps naming who ran it, but a former teacher or staff member runs it no more.
+ */
+export async function stillStaff(db: Pick<SchoolDb, "select">, ids: PersonId[]) {
+  if (!ids.length) return [];
+  const [people, groups] = await Promise.all([
+    db
+      .select({ id: t.person.id, roles: t.person.roles })
+      .from(t.person)
+      .where(and(inArray(t.person.id, ids), eq(t.person.disabled, false))),
+    staffGroupRows(db),
+  ]);
+  const named = new Set(namedInGroups(groups));
+  return people.filter((p) => groupPlace(p, named) === "staff").map((p) => p.id);
+}
+
 /** Resolve family access once for both the class reader and search. Siblings can
  * share a class. Prefer the viewer, then a child whose work the guardian may read. */
 export async function familySections(v: Viewing, sectionId?: SectionId) {
@@ -1219,10 +1256,26 @@ export const can = {
     ...(hasRole(person, "parent") ? (["parents"] as const) : []),
     ...(hasRole(person, "student") ? (["students"] as const) : []),
   ],
+  documentAccess: (viewer: Viewer) => {
+    const teacher = hasRole(viewer, "teacher"),
+      parent = hasRole(viewer, "parent"),
+      principal = policy.hasFullAccess(viewer);
+    allow(!isStudent(viewer) && (teacher || parent || principal));
+    return { teacher, parent, principal };
+  },
+  sendSlip: async (v: Viewing, sectionId: SectionId) =>
+    allow(
+      !isStudent(v.viewer) && hasRole(v.viewer, "teacher") && (await teachesToday(v, sectionId)),
+    ),
+  signSlip: async (v: Viewing, childId: PersonId) =>
+    allow(!isStudent(v.viewer) && hasRole(v.viewer, "parent") && (await isOwnChild(v, childId))),
+  setSlipRules: (viewer: Viewer) => allow(!isStudent(viewer) && policy.hasFullAccess(viewer)),
   /** The school's survey rules (issue 516): full access only, not a role manager, nor whoever runs surveys. */
   setSurveyRules: (actor: Viewer) => allow(policy.hasFullAccess(actor)),
   /** Granting admin permission sets: Principal only (#26). */
   setPermissions: (actor: Viewer) => allow(holds(actor, "manageRoles")),
+  /** A class naming them is theirs only while they hold the teacher role (issue 1089). */
+  teach: (person: Pick<Person, "roles">) => hasRole(person, "teacher"),
   /** Substitute cover goes only to teachers, so only teachers have covered classes. */
   cover: (person: PersonRow) => hasRole(person, "teacher"),
   /** Conference slots are a teacher's own times (issue 205). */
@@ -1256,8 +1309,8 @@ export const can = {
    * A group's register (issue 511): only the staff who run the group, not those who manage groups;
    * and, for the students left to the office (`leftToOffice`), whoever keeps the register (issue 815).
    */
-  takeGroupRegister: (person: Viewer, group: policy.StudentGroup, left: readonly PersonId[]) =>
-    allow(policy.runsGroup(person.id, group) || (left.length > 0 && holds(person, "keepRegister"))),
+  takeGroupRegister: (f: ViewerFacts, group: policy.StudentGroup, left: readonly PersonId[]) =>
+    allow(policy.runsGroup(f, group) || (left.length > 0 && holds(f.person, "keepRegister"))),
   /** Emergency texts to every family (#23): Principal only, as the contract says. */
   sendAlerts: (person: Viewer) => allow(holds(person, "sendAlerts")),
   /** The drills and training log (issue 485): whoever the school gives `recordDrills`. */

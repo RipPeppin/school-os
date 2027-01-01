@@ -31,7 +31,10 @@ import {
   authed,
   type SignedIn,
   awayOn,
+  holdsTeacherRole,
   memberOn,
+  factsOf,
+  stillStaff,
 } from "./access.ts";
 import { absenceReasons, awayMark, reasonsBetween } from "./absence-reasons.ts";
 import * as audit from "./audit.ts";
@@ -154,8 +157,9 @@ async function groupRegister(
   const away = await awayOn(db, day, context.today);
   group.studentIds = group.studentIds.filter((id) => !away.has(id));
   const left = (await leftToOffice(db, [group])).get(group.id) ?? [];
-  can.takeGroupRegister(context.viewer, group, left);
-  const office = !runsGroup(context.viewer.id, group);
+  const facts = await factsOf(context);
+  can.takeGroupRegister(facts, group, left);
+  const office = !runsGroup(facts, group);
   if (office) group.studentIds = left;
   if (!group.takesAttendance || !(await settingsOf(db, schoolId)).attendance)
     throw new ORPCError("NOT_FOUND");
@@ -208,7 +212,7 @@ export async function registersOf(db: SchoolDb, day: string, which: SQL) {
             and(
               inArray(t.sectionMember.sectionId, sectionIds),
               eq(t.sectionMember.kind, "teacher"),
-              inForceOn(t.sectionMember.startsOn, t.sectionMember.endsOn, day),
+              memberOn(day),
             ),
           )),
         ...(await db
@@ -217,6 +221,7 @@ export async function registersOf(db: SchoolDb, day: string, which: SQL) {
           .where(
             and(
               inArray(t.coverGrant.sectionId, sectionIds),
+              holdsTeacherRole(t.coverGrant.teacherId),
               inForceOn(t.coverGrant.startsOn, t.coverGrant.endsOn, day),
             ),
           )),
@@ -705,7 +710,7 @@ export const attendance = {
     const unmarked = students.filter((s) => !marks.some((x) => x.studentId === s.id));
     const own = await childrenAmong(
       db,
-      office ? [] : [group.ownerId, ...group.staffIds],
+      office ? [] : await stillStaff(db, [group.ownerId, ...group.staffIds]),
       unmarked.map((s) => s.id),
     );
     return {

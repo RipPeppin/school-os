@@ -76,6 +76,29 @@ describeServer("a failed refresh keeps editors open", () => {
     );
   });
 
+  it("a parent's Home, with the trip slip that still waits", async () => {
+    const teacher = fakeSchool("staff-science").client;
+    const sectionId = (await teacher.documents.list()).sections.find(
+      (s) => s.name === "Science 7",
+    )!.id;
+    await teacher.documents.create({
+      sectionId,
+      newId: crypto.randomUUID(),
+      title: "Planetarium trip",
+      place: "Planetarium",
+      date: "2026-12-18",
+      leavesAt: "09:00",
+      returnsAt: "14:00",
+      answerBy: "2026-12-15",
+      note: "",
+    });
+    const school = fakeSchool("guardian-32");
+    const app = await renderApp("/", school);
+    await findText("Planetarium trip");
+    await failRefresh(school, app);
+    expect(queryText("Planetarium trip")).toBe(true);
+  });
+
   it("the lunch weeks, with the deadline they opened with", async () => {
     const school = fakeSchool(DEMO.office);
     const app = await renderApp("/lunch/manage", school);
@@ -261,7 +284,12 @@ describeServer("a failed refresh keeps editors open", () => {
     const { topics } = await school.client.staffHub.inbox({ phrase: "" });
     const topic = topics.find((t) => t.channelId && t.canReply)!;
     const app = await renderApp("/staff-hub", school);
-    await click(await findButton("New message"));
+    await click(
+      await findButton(
+        "New message",
+        await waitFor(() => document.querySelector("main"), "the Staff Hub main area"),
+      ),
+    );
     await click(
       await findButton(new RegExp(topic.title), document.querySelector("[role=dialog]")!),
     );

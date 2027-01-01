@@ -11,6 +11,26 @@ Status: **beta**. Read [Known gaps](#known-gaps) before you put a school on it.
 - Ports 80 and 443 open to the internet, so Caddy can get certificates.
 - For staff sign-in: a Google OAuth client. An SMTP account: the server won't start without one, because it sends parents their sign-in links by email.
 
+### Shared hosts
+
+Set `MAX_SCHOOL_POOLS` in `.env` to the number of schools on the host if it serves eight to
+twelve. The app sets aside a connection for each school's Staff Hub listener and gives its
+query pool a share of the remaining connection budget. Keep the default of seven on smaller
+installs. Use a separate server for additional schools once you reach twelve on one installation.
+
+On a **2 CPU, 4 GiB** host, start with up to three schools of about 150 students each.
+In the [hosted load test](development.md#hosted-school-capacity), three schools had no
+failed calls and a 1.4-second morning read p95. Seven had no failed calls but a
+24-second morning read p95. Twelve had timeouts, and in one of two runs a single busy
+school made 183 of 596 calls from the other schools fail.
+
+The test gave the app 2 GiB of memory and PostgreSQL just under 2 GiB, more than the 768 MB
+and 512 MB that `compose.yaml` allows them. On a shared host, raise the `memory` limits of
+`app` and `db` in `compose.yaml`, then repeat the test on the intended server size before
+adding schools. Check failed calls and peak memory as well as latency. Move schools to
+another host or add CPU and memory when the busiest school day exceeds the response time you
+need or leaves too little memory for backups and other services.
+
 ## First install
 
 1. Copy the repository (or just `Dockerfile`, `compose.yaml`, `Caddyfile` and `.env.example` plus the source) to the server.

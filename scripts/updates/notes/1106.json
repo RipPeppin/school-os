@@ -1,0 +1,12 @@
+{
+  "date": "2026-12-31",
+  "kind": "new",
+  "en": {
+    "title": "Choose who a new message is for",
+    "detail": "Staff can choose a family or staff only from the New message button. Drafts stay with their audience."
+  },
+  "ar": {
+    "title": "اختر لمن ترسل رسالة جديدة",
+    "detail": "يمكن للموظفين اختيار إحدى العائلات أو الموظفين فقط من زر رسالة جديدة. وتبقى المسودات منفصلة لكل جهة."
+  }
+}

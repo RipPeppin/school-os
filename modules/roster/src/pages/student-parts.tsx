@@ -6,6 +6,8 @@ import { Avatar, AvatarFallback } from "@school-os/ui/components/avatar";
 import { Badge } from "@school-os/ui/components/badge";
 import { gradeName, initials, mediumDate, personName } from "@school-os/ui/lib/format";
 
+import type { GroupLeavingDone } from "./group-leaving.tsx";
+
 /**
  * Where the person was in the list, so Back returns there with the search kept (issue 946). In
  * memory only: search text stays out of addresses and browser storage (docs/privacy.md).
@@ -18,6 +20,8 @@ export const listMemory = {
   opened: "",
   /** The list it was opened from, which "Students" leads back to. */
   view: undefined as "left" | undefined,
+  /** The last save for several students, said above the lists with its Undo (issue 949). */
+  group: undefined as { done: GroupLeavingDone; seen: boolean } | undefined,
 };
 
 type Row = Omit<StudentRow, "parents"> & { parents?: StudentRow["parents"] };

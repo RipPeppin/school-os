@@ -21,6 +21,18 @@ Students who left are under **Left the school**, at the end of the list. Search 
 
 Before the day, **Change** moves it and **Not leaving** clears it. Both book again what was cancelled, if the time is still free. After the day, **Came back to school** puts the student back in their classes; book conferences and lunch again. **Undo** takes back the last change.
 
+## When several students are leaving
+
+1. On **Students**, tap **Several are leaving**.
+2. Choose a grade. Everyone in it is ticked. Tap a name to leave someone out.
+3. Choose one last day and, if you like, why.
+4. Read **What happens**. Tap a count to see the names. A student who already has a last day shows it; the new day replaces it.
+5. Tap **Save for ... students in Grade ...**. All are saved, or none. A student who joins the grade while the page is open is marked new and not ticked. A teacher with several cancelled conferences gets one notice.
+
+**Undo** takes all of them back. A student you changed again since stays as they are, and the message names them.
+
+If no answer comes back, the page says **Couldn't confirm the save** and keeps everything as you sent it. **Check again** sends the same save: it is never applied twice, and you see what it did and get its Undo.
+
 ## Stop messages between the school and one parent about one child
 
 Use this when, for example, a court order says so. It works for one parent and one child. The software never turns it on by itself.
