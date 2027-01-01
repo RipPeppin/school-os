@@ -2265,9 +2265,11 @@ test.describe("Staff Hub", () => {
       window.getSelection()?.removeAllRanges();
       window.getSelection()?.addRange(range);
     });
-    await sent.locator("em").click({ button: "right" });
-    await page.getByRole("menuitem", { name: "Quote selection" }).click();
-    await expect(page.locator("fieldset")).toContainText("schedule from Sara");
+    await sent.hover();
+    await sent.getByRole("button", { name: "Quote", exact: true }).click();
+    await expect(page.locator("fieldset").filter({ has: entry })).toContainText(
+      "schedule from Sara",
+    );
     await entry.fill("I can help.");
     await button(page, "Send").click();
     const quoted = button(page, "Jump to quote");
@@ -3663,7 +3665,10 @@ test.describe("Staff Hub", () => {
     const react = async (emoji: string) => {
       const before = acts.length;
       await rows.first().getByRole("button", { name: "React", exact: true }).click();
-      await button(reader, "React with " + emoji).click();
+      await reader
+        .getByRole("dialog", { name: "React", exact: true })
+        .getByRole("button", { name: "React with " + emoji, exact: true })
+        .click();
       await expect(button(reader, emoji + " · 1 reaction")).toBeVisible();
       await expect.poll(() => acts.length).toBe(before + 1);
     };
@@ -3904,7 +3909,10 @@ test.describe("Staff Hub", () => {
     ).toHaveJSProperty("complete", true);
     await colleague.keyboard.press("Escape");
     await button(colleague, "React").click();
-    await button(colleague, "React with 👍").click();
+    await colleague
+      .getByRole("dialog", { name: "React", exact: true })
+      .getByRole("button", { name: "React with 👍", exact: true })
+      .click();
     await expect(button(page, "👍 · 1 reaction")).toBeVisible();
     const quote = "Please take lunch duty.";
     await colleague
@@ -3991,7 +3999,10 @@ test.describe("Staff Hub", () => {
     await expect(button(page, "Reopen and reply")).toBeVisible();
     await expect(box(page, "Reply to " + subject)).toHaveCount(0);
     await button(page, "React").click();
-    await button(page, "React with ✅").click();
+    await page
+      .getByRole("dialog", { name: "React", exact: true })
+      .getByRole("button", { name: "React with ✅", exact: true })
+      .click();
     await expect(button(page, "✅ · 1 reaction")).toBeVisible();
     await page
       .getByRole("searchbox", { name: "Search messages" })

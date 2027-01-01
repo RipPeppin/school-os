@@ -333,6 +333,7 @@ export const staffHub = {
   shortcut: "اختصارات لوحة المفاتيح",
   previewFiles: "المرفقات",
   menu: "إجراءات المحادثة",
+  actionsForTopic: "إجراءات هذه المحادثة",
   otherMessages: "رسائل أخرى",
   notFound: "لا توجد عناصر لعرضها بعد",
   inPerson: "مراسلة {{person}}",

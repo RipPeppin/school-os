@@ -33,7 +33,7 @@ import { draftKey, forgetDraft } from "../draft.ts";
 import { StaffStatus, useDraftList, usePending } from "../hooks.ts";
 import { Conversation } from "./conversation.tsx";
 import { Activity, SearchFilters, Topics } from "./inbox.tsx";
-import { MessageMenu } from "./message.tsx";
+import { MessageMenu } from "./action-menu.tsx";
 import { NewMessage } from "./quick-message.tsx";
 import { Failure, Loading, Modal, StaffOnly, touchSizes, useHub, useText } from "./parts.tsx";
 import { Front, Places } from "./places.tsx";
@@ -171,7 +171,7 @@ function Hub({ topic, message, channel, view, person }: Route) {
   const [selection, highlight] = useState<{ id: string; passage: string } | null>(null);
   const c = channel ? channels.get(channel) : undefined;
   const [show, showing] = useState<(typeof chips)[number]>("open");
-  const [seen, saw] = useState<string | undefined>(undefined);
+  const [seen, saw] = useState<{ channel: string | undefined; topic: string }>();
   const expanded = !!(topic || message);
   const [focus, focusOnly] = useState(false);
   const focused = focus && expanded;
@@ -256,10 +256,15 @@ function Hub({ topic, message, channel, view, person }: Route) {
     }
   };
   const compose = () => set({ kind: "compose", channelId: c?.canStart ? c.id : undefined });
-  // Stable handlers, so memoised rows and messages skip redraws when the page state changes.
-  const handlers = useRef({ open, jump, chat });
+  /** Leaves this conversation if it is the open one, which would mark it read again. */
+  const leave = (id: string) => {
+    if (expanded && id === (topic ?? seen?.topic)) go(base);
+  };
+  // Stable handlers, so memoised rows and messages skip redraws when the page state changes, and a
+  // late answer acts on the page as it is by then.
+  const handlers = useRef({ open, jump, chat, leave });
   useLayoutEffect(() => {
-    handlers.current = { open, jump, chat };
+    handlers.current = { open, jump, chat, leave };
   });
   const props = useMemo(
     () => ({
@@ -596,8 +601,9 @@ function Hub({ topic, message, channel, view, person }: Route) {
               members={(id) => set({ kind: "channel", id })}
               compose={(id) => set({ kind: "compose", channelId: id })}
               reading={expanded}
-              channel={channel ?? (expanded ? seen : undefined)}
+              channel={channel ?? (expanded ? seen?.channel : undefined)}
               topic={topic}
+              markedUnread={(id) => handlers.current.leave(id)}
               all={all}
             />
           }
@@ -610,7 +616,7 @@ function Hub({ topic, message, channel, view, person }: Route) {
                 passage={selection && selection.id === message ? selection.passage : undefined}
                 {...props}
                 back={back}
-                channelShown={saw}
+                shown={saw}
               />
             ) : (
               place

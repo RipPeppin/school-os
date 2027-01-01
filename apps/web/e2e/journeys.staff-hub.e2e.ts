@@ -15,10 +15,356 @@ const Front = z.object({
   }),
 });
 const Inbox = z.object({ json: z.looseObject({ more: z.boolean() }) });
+const OwnFavourites = z.object({
+  json: z.looseObject({ preferences: z.looseObject({ favorites: z.array(z.string()) }) }),
+});
 const needs = (page: Page) => page.getByRole("region", { name: "Needs you" });
 const places = (page: Page) => page.getByRole("navigation", { name: "Staff Hub places" });
 const button = (page: Page, name: string | RegExp) =>
   page.getByRole("button", { name, exact: true });
+
+test("Staff Hub context menus offer quick reactions and permitted conversation actions (issue 752)", async ({
+  as,
+}) => {
+  const principal = await as("staff-principal");
+  const teacher = await as("staff-math");
+  await open(principal, "/staff-hub?channel=staff");
+  const title = `Journey 752 ${crypto.randomUUID().slice(0, 8)}`;
+  const body = `${title} https://example.com/context-menu`;
+  const directory = z.object({
+    channels: z.array(z.object({ id: z.string(), audience: z.string() })),
+  });
+  const staff = directory
+    .parse(await call(principal, "directory", {}))
+    .channels.find((c) => c.id === "staff");
+  if (!staff) throw new Error("All staff channel is missing");
+  const { topicId } = await send(
+    principal,
+    "staff-principal",
+    { kind: "channel", channelId: staff.id, audience: staff.audience, title },
+    body,
+    ["staff-math"],
+  );
+  const item = (page: Page, name: string | RegExp) =>
+    page.getByRole("menuitem", { name, exact: true });
+  await open(teacher, "/staff-hub");
+  const card = needs(teacher).getByRole("listitem").filter({ hasText: title });
+  const cardLink = card.getByRole("button").first();
+  await cardLink.press("Shift+F10");
+  await expect(item(teacher, "Pin for me")).toBeFocused();
+  await teacher.keyboard.press("ArrowDown");
+  await expect(item(teacher, "Mute")).toBeFocused();
+  await expect(item(teacher, "Rename")).toHaveCount(0);
+  await teacher.keyboard.press("Escape");
+  await expect(cardLink).toBeFocused();
+
+  // Marked unread from the side while it is open, it closes: open, it would be read again at once.
+  const beside = places(teacher)
+    .getByRole("list", { name: "Open in All staff" })
+    .getByRole("button", { name: new RegExp(title) });
+  await cardLink.click();
+  await expect(teacher).toHaveURL(/message=/);
+  await beside.click({ button: "right" });
+  await expect(item(teacher, "Mark read")).toHaveCount(0);
+  await item(teacher, "Mark unread").click();
+  await expect(teacher).not.toHaveURL(/message=/);
+  await teacher.waitForTimeout(1500);
+  await beside.click({ button: "right" });
+  await expect(item(teacher, "Mark read")).toBeVisible();
+  await teacher.keyboard.press("Escape");
+
+  const conversation = `/staff-hub?channel=staff&topic=${topicId}`;
+  await open(teacher, conversation);
+  const message = teacher.getByRole("article").filter({ hasText: title });
+  const words = message.getByText(title, { exact: false }).last();
+  const menu = teacher.getByRole("menu");
+  await words.hover();
+  await expect(message.getByRole("button", { name: "React with 👍" })).toBeVisible();
+  await words.click({ button: "right", position: { x: 8, y: 8 } });
+  await expect(menu).toBeVisible();
+  const expected = await words.boundingBox();
+  const actual = await menu.boundingBox();
+  if (!expected || !actual) throw new Error("No message or menu bounds");
+  expect(actual.x).toBeLessThanOrEqual(expected.x + 20);
+  expect(actual.x + actual.width).toBeGreaterThan(expected.x);
+  await item(teacher, "React with 👍").click();
+  await expect(message.getByRole("button", { name: "👍 · 1 reaction" })).toBeVisible();
+
+  const trigger = message.getByRole("button", { name: /^Message actions/ });
+  // The words can't hold focus, so after a right-click Escape leaves it on the message's button.
+  await words.click({ button: "right", position: { x: 8, y: 8 } });
+  await expect(item(teacher, "React with 👍")).toBeFocused();
+  await teacher.keyboard.press("Escape");
+  await expect(trigger).toBeFocused();
+  await trigger.press("Shift+F10");
+  await expect(item(teacher, "React with 👍")).toBeFocused();
+  // Windows asks for the browser's menu when the menu key is let go, after focus moved into ours.
+  const secondMenu = await item(teacher, "React with 👍").evaluate((el) =>
+    el.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })),
+  );
+  expect(secondMenu, "the browser's menu over ours").toBe(false);
+  await teacher.keyboard.press("ArrowDown");
+  await expect(item(teacher, "React with ❤️")).toBeFocused();
+  await teacher.keyboard.press("Escape");
+  await expect(trigger).toBeFocused();
+  await trigger.click();
+  await item(teacher, "React").click();
+  await expect(teacher.getByRole("dialog")).toBeVisible();
+  await teacher.keyboard.press("Escape");
+  await expect(teacher.getByRole("dialog")).toBeHidden();
+
+  await beside.click({ button: "right" });
+  await expect(item(teacher, "Mute")).toBeVisible();
+  await teacher.keyboard.press("Escape");
+
+  const nativeContext = async (target: Locator, select = false) =>
+    target.evaluate((el, selected) => {
+      const selection = window.getSelection();
+      if (selected) selection?.selectAllChildren(el);
+      el.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerType: "mouse" }));
+      const accepted = el.dispatchEvent(
+        new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2 }),
+      );
+      selection?.removeAllRanges();
+      return accepted;
+    }, select);
+  expect(await nativeContext(message.getByRole("link", { name: /example\.com/ }))).toBe(true);
+  expect(await nativeContext(words, true)).toBe(true);
+  await expect(menu).toBeHidden();
+
+  const phone = await as("staff-math", { phone: true });
+  await open(phone, conversation);
+  const phoneMessage = phone.getByRole("article").filter({ hasText: title });
+  const phoneWords = phoneMessage.getByText(title, { exact: false }).last();
+  const finger = {
+    pointerId: 1,
+    pointerType: "touch",
+    isPrimary: true,
+    clientX: 120,
+    clientY: 180,
+  };
+  // A phone selects the word under the finger itself. Android then asks for a menu; an iPhone doesn't.
+  const phoneSelects = (asks: boolean) =>
+    phoneWords.evaluate((el, contextmenu) => {
+      window.getSelection()?.selectAllChildren(el);
+      return (
+        contextmenu &&
+        el.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }))
+      );
+    }, asks);
+  await phoneWords.dispatchEvent("pointerdown", finger);
+  expect(await phoneSelects(true), "the phone's own menu").toBe(false);
+  await expect(item(phone, "React with ❤️")).toBeVisible();
+  expect(await phone.evaluate(() => window.getSelection()?.toString())).toBe("");
+  await phoneWords.dispatchEvent("pointerup", finger);
+  await phone.keyboard.press("Escape");
+  await expect(phone.getByRole("menu")).toBeHidden();
+  await phoneWords.dispatchEvent("pointerdown", finger);
+  await phoneSelects(false);
+  await expect(item(phone, "React with ❤️")).toBeVisible();
+  await phoneWords.dispatchEvent("pointerup", finger);
+  await item(phone, "React with ❤️").tap();
+  await expect(phoneMessage.getByRole("button", { name: "❤️ · 1 reaction" })).toBeVisible();
+
+  await open(teacher, "/staff-hub?channel=staff");
+  const readerRow = teacher
+    .getByRole("list", { name: "Conversations" })
+    .getByRole("button", { name: new RegExp(title) })
+    .first();
+  await readerRow.press("ContextMenu");
+  await expect(item(teacher, /^Resolve for everyone in /)).toHaveCount(0);
+  await expect(item(teacher, "Rename")).toHaveCount(0);
+  await item(teacher, "Mute").click();
+  await readerRow.press("Shift+F10");
+  await expect(item(teacher, "Unmute")).toBeVisible();
+  await item(teacher, "Pin for me").click();
+  await readerRow.click({ button: "right" });
+  await expect(item(teacher, "Unpin for me")).toBeVisible();
+  await item(teacher, "Mark unread").click();
+  await readerRow.press("Shift+F10");
+  await item(teacher, "Mark read").click();
+
+  await open(principal, "/staff-hub?channel=staff");
+  const rowMenu = (heading: string) =>
+    principal
+      .getByRole("listitem")
+      .filter({ has: principal.getByRole("button", { name: new RegExp(heading) }) })
+      .getByRole("button", { name: "Actions for this conversation", exact: true })
+      .first();
+  await rowMenu(title).click();
+  await item(principal, "Rename").click();
+  const renamed = `${title} renamed`;
+  await principal.getByRole("dialog").getByRole("textbox").fill(renamed);
+  await principal.getByRole("dialog").getByRole("button", { name: "Save", exact: true }).click();
+  await rowMenu(renamed).click();
+  await item(principal, "Resolve for everyone in All staff").click();
+  const resolved = principal.getByRole("list", { name: "Resolved", exact: true });
+  const resolvedMenu = resolved
+    .getByRole("listitem")
+    .filter({ hasText: renamed })
+    .getByRole("button", { name: "Actions for this conversation", exact: true });
+  await resolvedMenu.click();
+  await item(principal, "Reopen").click();
+  await expect(resolvedMenu).toHaveCount(0);
+  await rowMenu(renamed).click();
+  await expect(item(principal, "Resolve for everyone in All staff")).toBeVisible();
+
+  // Marked unread after a jump inside it, it closes too, instead of going back to where it was.
+  // Not while their phone has it open too: that would read it.
+  await phone.close();
+  await open(teacher, conversation);
+  const said = teacher.getByRole("article").filter({ hasText: body });
+  await said.hover();
+  await said.getByRole("button", { name: "Quote", exact: true }).click();
+  await teacher.getByRole("textbox", { name: /^Reply to/ }).fill("Quoted for the jump.");
+  await button(teacher, "Send").click();
+  await button(teacher, "Jump to quote").click();
+  await expect(teacher).toHaveURL(/message=/);
+  await beside.click({ button: "right" });
+  await item(teacher, "Mark unread").click();
+  await expect(teacher).toHaveURL(/\/staff-hub\?channel=staff$/);
+  await teacher.waitForTimeout(1500);
+  await beside.click({ button: "right" });
+  await expect(item(teacher, "Mark read")).toBeVisible();
+  await teacher.keyboard.press("Escape");
+
+  // Answered late, it leaves alone the conversation opened meanwhile.
+  await open(teacher, conversation);
+  let letGo = () => {};
+  const held = new Promise<void>((resolve) => (letGo = resolve));
+  await teacher.route("**/rpc/staffHub/state", async (route) => {
+    if (route.request().postData()?.includes('"unread"')) await held;
+    await route.continue();
+  });
+  await beside.click({ button: "right" });
+  await item(teacher, "Mark unread").click();
+  await places(teacher)
+    .getByRole("list", { name: "Open in All staff" })
+    .getByRole("button", { name: /^Staff potluck/ })
+    .click();
+  await expect(teacher.getByRole("heading", { name: /^Staff potluck/ })).toBeVisible();
+  const answered = teacher.waitForResponse(
+    (response) => !!response.request().postData()?.includes('"unread"'),
+  );
+  letGo();
+  await answered;
+  await teacher.waitForTimeout(500);
+  await expect(teacher.getByRole("heading", { name: /^Staff potluck/ })).toBeVisible();
+});
+
+test("a colleague's post leaves an open rename window and conversation menu alone (issue 752)", async ({
+  as,
+}) => {
+  const teacher = await as("staff-math");
+  const principal = await as("staff-principal");
+  await open(teacher, "/staff-hub");
+  const { channels } = z
+    .object({ channels: z.array(z.object({ id: z.string(), audience: z.string() })) })
+    .parse(await call(teacher, "directory", {}));
+  const math = channels.find((c) => c.id === "demo-math");
+  if (!math) throw new Error("The Math channel is missing");
+  const mention = async (text: string) => {
+    const target = { kind: "channel", channelId: math.id, audience: math.audience, title: text };
+    return send(teacher, "staff-math", target, text, ["staff-principal"]);
+  };
+  const title = `Journey rename ${crypto.randomUUID().slice(0, 8)}`;
+  const { topicId } = await mention(title);
+  await open(principal, "/staff-hub");
+  await needs(principal)
+    .getByRole("listitem")
+    .filter({ hasText: title })
+    .getByRole("button", { name: "Actions for this conversation", exact: true })
+    .click();
+  await principal.getByRole("menuitem", { name: "Rename", exact: true }).click();
+  const dialog = principal.getByRole("dialog");
+  await dialog.getByRole("textbox").fill(`${title} renamed`);
+  const elsewhere = `Elsewhere ${crypto.randomUUID().slice(0, 8)}`;
+  const second = await mention(elsewhere);
+  // Behind the dialog, so not by role: once it shows, the page has taken in the post.
+  await expect(principal.getByText(elsewhere).first()).toBeVisible();
+  await expect(dialog.getByRole("textbox")).toHaveValue(`${title} renamed`);
+  // With the keyboard: the alert about that post may lie over the button.
+  await dialog.getByRole("button", { name: "Save", exact: true }).press("Enter");
+  await expect(dialog).toBeHidden();
+
+  // A post in the conversation below moves it above the one whose menu is open.
+  await open(principal, "/staff-hub?channel=demo-math");
+  const rows = principal.getByRole("list", { name: "Conversations" }).getByRole("listitem");
+  const row = rows.filter({ hasText: elsewhere });
+  const actions = row.getByRole("button", { name: "Actions for this conversation", exact: true });
+  await actions.click();
+  const item = (name: string) => principal.getByRole("menuitem", { name, exact: true });
+  await expect(item("Mute")).toBeVisible();
+  const below = { kind: "topic", topicId, audience: math.audience };
+  await send(teacher, "staff-math", below, "Moved up.");
+  await expect(rows.filter({ hasText: /renamed|Elsewhere/ }).first()).toContainText("Moved up.");
+  await item("Mute").click();
+  await actions.click();
+  await expect(item("Unmute")).toBeVisible();
+
+  // The same with the rename window open: it stays whole, and the mouse still reaches Save.
+  await principal.keyboard.press("Escape");
+  await expect(principal.getByRole("menu")).toBeHidden();
+  await rows
+    .filter({ hasText: "Moved up." })
+    .getByRole("button", { name: "Actions for this conversation", exact: true })
+    .click();
+  await item("Rename").click();
+  await dialog.getByRole("textbox").fill(`${title} moved`);
+  await send(teacher, "staff-math", { ...below, topicId: second.topicId }, "Above again.");
+  await expect(principal.getByText("Above again.").first()).toBeVisible();
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(rows.filter({ hasText: `${title} moved` })).toBeVisible();
+});
+
+test("quick reactions fit beside long and short messages, and take no room on a phone (issue 752)", async ({
+  as,
+}) => {
+  const long = "This message is long enough to fill the line and wrap. ".repeat(6).trim();
+  // The third is far enough back for the list to skip painting it off screen.
+  const words = (n: number) => (n === 3 || n === 39 ? `Fit ${n}. ${long}` : `Fit ${n}.`);
+  const office = await as("staff-office");
+  await open(office, "/staff-hub");
+  const { topicId, history, openRead } = await longChat(office, "staff-homeroom-2", words, 40);
+  const reader = await as("staff-principal");
+  await openRead(reader);
+  const { audience } = (await history()).topic;
+  await send(reader, "staff-principal", { kind: "topic", topicId, audience }, `Mine. ${long}`);
+
+  const sideways = async (page: Page) => {
+    await open(page, `/staff-hub?topic=${topicId}`);
+    await expect(page.getByRole("article").filter({ hasText: "Mine." })).toBeInViewport();
+    const list = page.locator("section", { has: page.getByRole("article") }).last();
+    return () => list.evaluate((el) => el.scrollWidth - el.clientWidth);
+  };
+  const phone = await as("staff-principal", { phone: true });
+  expect.soft(await (await sideways(phone))(), "pixels too wide on a phone").toBe(0);
+  // Five favourites unless someone chooses their own, and twelve at most.
+  const more = ["🎉", "🙏", "🤲", "💡", "🔥", "🌟", "💯"];
+  for (const { language, added } of [
+    { language: "en", added: [] },
+    { language: "ar", added: [] },
+    { language: "en", added: more },
+  ] as const) {
+    const computer = await as("staff-principal", { language });
+    await computer.route("**/rpc/staffHub/directory", async (route) => {
+      const response = await route.fetch();
+      const { json } = OwnFavourites.parse(await response.json());
+      json.preferences.favorites.push(...added);
+      await route.fulfill({ response, json: { json } });
+    });
+    const extra = await sideways(computer);
+    const which = `${language}, ${5 + added.length} favourites`;
+    expect.soft(await extra(), `pixels too wide on a computer, ${which}`).toBe(0);
+    for (const text of ["Mine.", "Fit 39.", "Fit 38.", "Fit 4.", "Fit 3."]) {
+      const message = computer.getByRole("article").filter({ hasText: text });
+      await message.getByText(text).hover({ timeout: 10_000 });
+      // A trial click fails when anything covers the button or cuts it off.
+      for (const emoji of [/👍$/, /✅$/, ...(added.length ? [/💯$/] : [])])
+        await message.getByRole("button", { name: emoji }).click({ trial: true, timeout: 10_000 });
+    }
+  }
+});
 
 async function write(page: Page, to: string, text: string) {
   await page
@@ -185,7 +531,7 @@ for (const phone of [false, true])
     // Every row has a face, channel conversations too.
     // Asked of the list as it is, not row by row: other journeys resolve conversations meanwhile.
     const face = teacher.locator('[data-slot="avatar"]');
-    await expect(list.getByRole("button").filter({ hasNot: face })).toHaveCount(0);
+    await expect(list.getByRole("listitem").filter({ hasNot: face })).toHaveCount(0);
   });
 
 for (const phone of [false, true])
@@ -248,7 +594,7 @@ for (const phone of [false, true])
       await school;
       await route.continue();
     });
-    await button(teacher, "React with 👍").click();
+    await teacher.getByRole("dialog").getByRole("button", { name: "React with 👍" }).click();
     await expect(target.getByRole("button", { name: "👍 · 1 reaction" })).toBeVisible();
     const below = await teacher
       .locator("section", { has: teacher.getByRole("article") })
@@ -540,7 +886,13 @@ async function call(page: Page, procedure: string, json: object) {
 }
 
 /** Sends as `senderId`, whoever is signed in on `page`. */
-const send = async (page: Page, senderId: string, target: object, body: string) =>
+const send = async (
+  page: Page,
+  senderId: string,
+  target: object,
+  body: string,
+  mentions: string[] = [],
+) =>
   Receipt.parse(
     await call(page, "send", {
       clientId: crypto.randomUUID(),
@@ -549,7 +901,7 @@ const send = async (page: Page, senderId: string, target: object, body: string) 
       body,
       files: [],
       quote: null,
-      mentions: [],
+      mentions,
       everyone: false,
       poll: null,
       silent: false,

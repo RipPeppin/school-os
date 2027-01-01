@@ -570,6 +570,12 @@ export function useInbox(input: HubFilter, enabled = true) {
 export function useFront() {
   return useQuery({ ...useApi().staffHub.front.queryOptions(), gcTime: 0 });
 }
+/** Load current permissions only when opening a menu on a conversation card. */
+export function useTopicMenu(topicId: string, enabled: boolean) {
+  const api = useApi().staffHub.history;
+  const options = api.queryOptions({ input: { topicId } });
+  return useQuery({ ...options, queryKey: [...options.queryKey, "menu"], enabled, gcTime: 0 });
+}
 export function useActivity(input: HubFilter, enabled = true) {
   const api = useApi().staffHub;
   return useQuery({

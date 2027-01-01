@@ -250,6 +250,8 @@ export function Modal({
   return (
     <Dialog
       open
+      // Outside the row that opened it: moving that row in its list would break the window.
+      container={document.body}
       onOpenChange={(open) => {
         if (!open) close();
       }}
