@@ -8,6 +8,10 @@
 @custom-variant dark (&:where(.dark, .dark *)); /* design-system-allow: defines the dark variant itself */
 /* Set on <html> by lib/large-text.ts. Anything only large text needs goes here. */
 @custom-variant large-text (&:where([data-large-text] *));
+/* Keep the shared toast stack away from the form's own submit button and error. */
+@custom-variant form-footer-open (
+  body:has([role="dialog"][data-open] :is([data-slot="sheet-footer"], [data-slot="dialog-footer"])) &
+);
 @source "../../../../apps";
 @source "../../../../modules";
 @source "..";
