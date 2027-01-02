@@ -234,3 +234,57 @@ for (const { name, person, path, save, start, submit, failed } of [
         await expect(form).toBeHidden({ timeout: 1000 });
       }).toPass();
     });
+
+test("a failed survey leaves its error and Send on screen at 200% text on a phone", async ({
+  as,
+}) => {
+  const page = await as("staff-principal", { phone: true, refused: 500 });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open(page, "/surveys");
+  await page.addStyleTag({ content: "html { font-size: 200% }" });
+  await page.getByRole("button", { name: en.new, exact: true }).click();
+  const form = page.getByRole("dialog", { name: en.new });
+  await form.getByLabel(en.titleLabel).fill("Large text");
+  await form.getByRole("button", { name: en.audience.staff, exact: true }).click();
+  await form
+    .getByLabel(en.lastDay)
+    .fill(new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10));
+  await form.locator("#survey-text-0").fill("Can you read the error?");
+  await page.route("**/rpc/surveys/create", (route) => route.fulfill({ status: 500, json: {} }));
+  const send = form.getByRole("button", { name: en.sendSurvey });
+  await send.click();
+  const report = page.locator('[data-slot="toast"]');
+  await expect(report).toBeVisible();
+  await expect(async () => {
+    const button = await send.boundingBox();
+    const notice = await report.boundingBox();
+    expect((button?.y ?? 0) + (button?.height ?? 0)).toBeLessThanOrEqual(notice?.y ?? 0);
+  }).toPass({ timeout: 3000 });
+  await expect(send).toBeInViewport({ ratio: 1 });
+  await expect(form.getByText(en.notSaved)).toBeInViewport({ ratio: 1 });
+  await expect(report).toBeVisible();
+});
+
+test("a form with buttons that always show doesn't jump while the notification is up", async ({
+  as,
+}) => {
+  const page = await as("staff-office", { phone: true, refused: 500 });
+  await page.setViewportSize({ width: 375, height: 667 });
+  await open(page, "/calendar");
+  await page.getByRole("button", { name: "Add event", exact: true }).click();
+  const form = page.getByRole("dialog");
+  await form.getByLabel("Name").fill("Journey: never added");
+  await page.route("**/rpc/calendar/saveSchoolEvent", (route) =>
+    route.fulfill({ status: 500, json: {} }),
+  );
+  await form.getByRole("button", { name: "Add to calendar" }).click();
+  const report = page.locator('[data-slot="toast"]');
+  await expect(report).toBeVisible();
+  const grade = form.getByRole("button", { name: "One grade", exact: true });
+  await grade.scrollIntoViewIfNeeded();
+  const before = await form.evaluate((panel) => panel.scrollTop);
+  await grade.tap();
+  await expect(form.getByLabel("Which grade")).toBeVisible();
+  expect(await form.evaluate((panel) => panel.scrollTop)).toBe(before);
+  await expect(report).toBeVisible();
+});

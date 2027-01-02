@@ -272,7 +272,17 @@ function attachToastRegion(region: HTMLElement) {
     for (const footer of footers) footer.scrollIntoView({ block: "nearest" });
   };
   // A panel's own error can come after the notification, and again after each try.
-  const panels = new MutationObserver(() => show(near()));
+  // Buttons already on screen are left alone: scrolling to sticky ones would move the form.
+  const panels = new MutationObserver(() =>
+    show(
+      near().filter((footer) => {
+        const panel = footer.closest('[role="dialog"]');
+        return (
+          panel && footer.getBoundingClientRect().bottom > panel.getBoundingClientRect().bottom + 1
+        );
+      }),
+    ),
+  );
   const observer = new ResizeObserver(() => {
     panels.disconnect();
     // The usual corner stack is absolute and leaves the region with no layout height.
