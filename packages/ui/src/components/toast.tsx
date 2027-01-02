@@ -252,25 +252,37 @@ function hoverOnPurpose(region: HTMLElement) {
 function attachToastRegion(region: HTMLElement) {
   const releaseHover = hoverOnPurpose(region);
   const property = "--form-toast-space";
+  const buttons = () =>
+    Array.from(
+      document.querySelectorAll(
+        '[role="dialog"][data-open] :is([data-slot="sheet-footer"], [data-slot="dialog-footer"])',
+      ),
+    );
+  /** The buttons on screen, or that a new error just pushed off it. */
+  const near = () =>
+    buttons().filter((footer) => {
+      const panel = footer.closest('[role="dialog"]');
+      return (
+        panel &&
+        footer.getBoundingClientRect().top <
+          panel.getBoundingClientRect().bottom + region.offsetHeight
+      );
+    });
+  const show = (footers: Element[]) => {
+    for (const footer of footers) footer.scrollIntoView({ block: "nearest" });
+  };
+  // A form's own error can come after the notification, and again after each try.
+  const forms = new ResizeObserver(() => show(near()));
   const observer = new ResizeObserver(() => {
+    forms.disconnect();
     // The usual corner stack is absolute and leaves the region with no layout height.
     const height = region.offsetHeight;
     if (height) {
-      // A long form gets shorter. Buttons that were on screen, or that a new error just pushed off it,
-      // stay there with the error above them.
-      const buttons = Array.from(
-        document.querySelectorAll(
-          '[role="dialog"][data-open] :is([data-slot="sheet-footer"], [data-slot="dialog-footer"])',
-        ),
-      ).filter((footer) => {
-        const panel = footer.closest('[role="dialog"]');
-        return (
-          panel &&
-          footer.getBoundingClientRect().top < panel.getBoundingClientRect().bottom + height
-        );
-      });
+      // The form gets shorter: its buttons stay on screen, with the error above them.
+      const shown = near();
       document.body.style.setProperty(property, `calc(${height}px + 2rem)`);
-      for (const footer of buttons) footer.scrollIntoView({ block: "nearest" });
+      show(shown);
+      for (const { parentElement } of buttons()) if (parentElement) forms.observe(parentElement);
     } else {
       document.body.style.removeProperty(property);
     }
@@ -278,6 +290,7 @@ function attachToastRegion(region: HTMLElement) {
   observer.observe(region);
   return () => {
     observer.disconnect();
+    forms.disconnect();
     document.body.style.removeProperty(property);
     releaseHover();
   };

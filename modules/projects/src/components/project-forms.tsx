@@ -193,8 +193,8 @@ export function EditForm({
           value={form.labels}
           onChange={(labels) => setForm((f) => ({ ...f, labels }))}
         />
-        {update.isError && <ErrorText>{t("projects.notSaved")}</ErrorText>}
       </div>
+      {update.isError && <ErrorText className="px-4 pt-3">{t("projects.notSaved")}</ErrorText>}
       {/* Below the part that scrolls, so what saving does is on screen beside Save on a phone too. */}
       <output className="block px-4 text-sm font-medium not-empty:py-3">
         {losesIt
@@ -307,8 +307,8 @@ export function NewProjectSheet({
             </Field>
             <VisibilityPicker value={visibility} onChange={setVisibility} />
             <LabelPicker value={labels} onChange={setLabels} />
-            {create.isError && <ErrorText>{t("projects.notSaved")}</ErrorText>}
           </div>
+          {create.isError && <ErrorText className="p-4">{t("projects.notSaved")}</ErrorText>}
           <DialogFooter className="mx-0 mb-0">
             <Button type="submit" disabled={create.isPending}>
               {t("projects.add")}

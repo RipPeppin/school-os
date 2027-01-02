@@ -6,6 +6,7 @@ import { shell as arShell } from "../src/locales/ar/shell.ts";
 import { shell as enShell } from "../src/locales/en/shell.ts";
 import { announcements } from "../src/locales/en/announcements.ts";
 import { permissions } from "../src/locales/en/permissions.ts";
+import { projects } from "../src/locales/en/projects.ts";
 import { students } from "../src/locales/en/students.ts";
 
 for (const language of ["en", "ar"] as const) {
@@ -83,7 +84,8 @@ test("a failed announcement keeps its dialog usable and can be reported on a pho
   );
   const post = form.getByRole("button", { name: "Post", exact: true });
   await post.tap();
-  await expect(form.getByText(announcements.notPosted)).toBeVisible();
+  await expect(form.getByText(announcements.notPosted)).toBeInViewport({ ratio: 1 });
+  await expect(post).toBeInViewport({ ratio: 1 });
   const report = page.getByRole("button", { name: enShell.feedback.error.report, exact: true });
   await expect(report).toBeInViewport({ ratio: 1 });
   await title.tap({ timeout: 5_000 });
@@ -92,8 +94,8 @@ test("a failed announcement keeps its dialog usable and can be reported on a pho
   await expect(page.getByRole("dialog", { name: "Send feedback" })).toBeVisible();
 });
 
-// The tallest dialog, and the two whose Save had no footer: a failed save leaves each one whole on the
-// screen, above the notification.
+// The tallest dialogs, and the two whose Save had no footer: a failed save leaves each one whole on the
+// screen, above the notification, with its error and Save in view.
 for (const { name, person, path, save, start, submit, failed } of [
   {
     name: "Edit role",
@@ -105,6 +107,34 @@ for (const { name, person, path, save, start, submit, failed } of [
     },
     submit: "Save",
     failed: permissions.saveFailed,
+  },
+  {
+    // Its error comes after the notification.
+    name: "New group",
+    person: "staff-principal",
+    path: "/permissions",
+    save: "core/saveGroup",
+    start: async (page: Page) => {
+      await page.getByRole("button", { name: permissions.newGroup, exact: true }).click();
+      const form = page.getByRole("dialog");
+      await form.getByLabel("Group name").fill("Journey: never saved");
+      await form.getByRole("checkbox").first().check();
+    },
+    submit: "Save",
+    failed: permissions.saveFailed,
+  },
+  {
+    // Its fields scroll apart from its buttons.
+    name: "New project",
+    person: "staff-principal",
+    path: "/projects",
+    save: "projects/create",
+    start: async (page: Page) => {
+      await page.getByRole("button", { name: projects.new, exact: true }).click();
+      await page.getByRole("dialog").getByLabel(projects.titleLabel).fill("Journey: never saved");
+    },
+    submit: projects.add,
+    failed: projects.notSaved,
   },
   {
     name: "Stop messages",
@@ -162,7 +192,7 @@ for (const { name, person, path, save, start, submit, failed } of [
       }).toPass({ timeout: 5000 });
       // What went wrong is there without scrolling, and so is the way to try again.
       await expect(form.getByText(failed)).toBeInViewport({ ratio: 1 });
-      await expect(again).toBeInViewport();
+      await expect(again).toBeInViewport({ ratio: 1 });
       await again.click({ timeout: 5000 });
       await expect.poll(() => attempts).toBe(2);
       // Some of these refuse to close while they save, so press again as a person would.
