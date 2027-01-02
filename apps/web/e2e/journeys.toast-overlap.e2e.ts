@@ -4,6 +4,7 @@ import { surveys as en } from "../src/locales/en/surveys.ts";
 import { surveys as ar } from "../src/locales/ar/surveys.ts";
 import { shell as arShell } from "../src/locales/ar/shell.ts";
 import { shell as enShell } from "../src/locales/en/shell.ts";
+import { announcements } from "../src/locales/en/announcements.ts";
 
 for (const language of ["en", "ar"] as const) {
   for (const width of [375, 1280]) {
@@ -43,11 +44,16 @@ for (const language of ["en", "ar"] as const) {
           async () => {
             const reportBox = await report.boundingBox();
             const footerBox = await footer.boundingBox();
-            return !!reportBox && !!footerBox && reportBox.y + reportBox.height <= footerBox.y;
+            return !!reportBox && !!footerBox && reportBox.y >= footerBox.y + footerBox.height;
           },
           { timeout: 3000 },
         )
         .toBe(true);
+      const title = form.getByLabel(text.titleLabel);
+      if (width === 375) await title.tap({ timeout: 5_000 });
+      else await title.click({ timeout: 5_000 });
+      await expect(title).toBeFocused();
+      await title.fill("Revised survey");
       await submit.click({ timeout: 5_000 });
       await expect.poll(() => attempts).toBe(2);
       const close = form.getByRole("button", { name: shell.common.close, exact: true });
@@ -57,3 +63,29 @@ for (const language of ["en", "ar"] as const) {
     });
   }
 }
+
+test("a failed announcement keeps its dialog usable and can be reported on a phone", async ({
+  as,
+}) => {
+  const page = await as("staff-principal", { phone: true, refused: 500 });
+  await open(page, "/");
+  await page.getByRole("button", { name: "New announcement", exact: true }).tap();
+  const form = page.getByRole("dialog", { name: "New announcement" });
+  const title = form.getByLabel("Title");
+  await title.fill("School update");
+  await form.getByLabel("Message").fill("The library is open.");
+  await form.getByRole("combobox", { name: "Send to" }).tap();
+  await page.getByRole("option", { name: "All staff", exact: true }).tap();
+  await page.route("**/rpc/announcements/create", (route) =>
+    route.fulfill({ status: 500, json: {} }),
+  );
+  const post = form.getByRole("button", { name: "Post", exact: true });
+  await post.tap();
+  await expect(form.getByText(announcements.notPosted)).toBeVisible();
+  const report = page.getByRole("button", { name: enShell.feedback.error.report, exact: true });
+  await expect(report).toBeInViewport({ ratio: 1 });
+  await title.tap({ timeout: 5_000 });
+  await expect(title).toBeFocused();
+  await report.tap({ timeout: 5_000 });
+  await expect(page.getByRole("dialog", { name: "Send feedback" })).toBeVisible();
+});
