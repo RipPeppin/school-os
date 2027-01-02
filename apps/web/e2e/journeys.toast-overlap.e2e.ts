@@ -193,6 +193,8 @@ for (const { name, person, path, save, start, submit, failed } of [
       // What went wrong is there without scrolling, and so is the way to try again.
       await expect(form.getByText(failed)).toBeInViewport({ ratio: 1 });
       await expect(again).toBeInViewport({ ratio: 1 });
+      // It leaves by itself, and then there is room again: the checks above count only while it is here.
+      await expect(report).toBeVisible();
       await again.click({ timeout: 5000 });
       await expect.poll(() => attempts).toBe(2);
       // Some of these refuse to close while they save, so press again as a person would.

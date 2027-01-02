@@ -194,7 +194,7 @@ export function EditForm({
           onChange={(labels) => setForm((f) => ({ ...f, labels }))}
         />
       </div>
-      {update.isError && <ErrorText className="px-4 pt-3">{t("projects.notSaved")}</ErrorText>}
+      {update.isError && <ErrorText className="p-4">{t("projects.notSaved")}</ErrorText>}
       {/* Below the part that scrolls, so what saving does is on screen beside Save on a phone too. */}
       <output className="block px-4 text-sm font-medium not-empty:py-3">
         {losesIt
