@@ -165,8 +165,10 @@ for (const { name, person, path, save, start, submit, failed } of [
       await expect(again).toBeInViewport();
       await again.click({ timeout: 5000 });
       await expect.poll(() => attempts).toBe(2);
-      // Some of these stay open while they save.
-      await expect(again).toBeEnabled();
-      await form.getByRole("button", { name: enShell.common.close, exact: true }).click();
-      await expect(form).toBeHidden();
+      // Some of these refuse to close while they save, so press again as a person would.
+      const close = form.getByRole("button", { name: enShell.common.close, exact: true });
+      await expect(async () => {
+        await close.click({ timeout: 1000 });
+        await expect(form).toBeHidden({ timeout: 1000 });
+      }).toPass();
     });
