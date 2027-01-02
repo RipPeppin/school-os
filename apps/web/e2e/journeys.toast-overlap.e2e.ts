@@ -11,6 +11,7 @@ for (const language of ["en", "ar"] as const) {
       as,
     }) => {
       const text = language === "ar" ? ar : en;
+      const shell = language === "ar" ? arShell : enShell;
       const page = await as("staff-principal", { language, phone: width === 375, refused: 500 });
       await page.setViewportSize({ width, height: 700 });
       await open(page, "/surveys");
@@ -31,7 +32,7 @@ for (const language of ["en", "ar"] as const) {
       await submit.click();
       const inline = form.getByText(text.notSaved);
       const report = page.locator('[data-slot="toast"]').filter({
-        hasText: (language === "ar" ? arShell : enShell).feedback.error.title,
+        hasText: shell.feedback.error.title,
       });
       await expect(report).toBeVisible();
       await expect(inline).toBeInViewport({ ratio: 1 });
@@ -49,6 +50,10 @@ for (const language of ["en", "ar"] as const) {
         .toBe(true);
       await submit.click({ timeout: 5_000 });
       await expect.poll(() => attempts).toBe(2);
+      const close = form.getByRole("button", { name: shell.common.close, exact: true });
+      if (width === 375) await close.tap({ timeout: 5_000 });
+      else await close.click({ timeout: 5_000 });
+      await expect(form).toBeHidden();
     });
   }
 }

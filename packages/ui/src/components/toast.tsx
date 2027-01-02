@@ -26,7 +26,8 @@ function ToastRegion({
       className={cn(
         "pointer-events-none fixed inset-x-4 top-auto bottom-4 z-50 m-0 mx-auto w-auto max-w-sm overflow-visible border-0 bg-transparent p-0 outline-none sm:end-4 sm:start-auto sm:mx-0 sm:w-full",
         "[--stack-direction:-1] [--toast-start:auto] [--toast-end:0px] [--toast-origin:bottom]",
-        "form-footer-open:top-4 form-footer-open:bottom-auto",
+        // Leave room for the form's close button as well as its footer.
+        "form-footer-open:top-14 form-footer-open:bottom-auto",
         "form-footer-open:[--stack-direction:1] form-footer-open:[--toast-start:0px] form-footer-open:[--toast-end:auto] form-footer-open:[--toast-origin:top]",
         className,
       )}
