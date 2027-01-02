@@ -271,10 +271,10 @@ function attachToastRegion(region: HTMLElement) {
   const show = (footers: Element[]) => {
     for (const footer of footers) footer.scrollIntoView({ block: "nearest" });
   };
-  // A form's own error can come after the notification, and again after each try.
-  const forms = new ResizeObserver(() => show(near()));
+  // A panel's own error can come after the notification, and again after each try.
+  const panels = new MutationObserver(() => show(near()));
   const observer = new ResizeObserver(() => {
-    forms.disconnect();
+    panels.disconnect();
     // The usual corner stack is absolute and leaves the region with no layout height.
     const height = region.offsetHeight;
     if (height) {
@@ -282,7 +282,10 @@ function attachToastRegion(region: HTMLElement) {
       const shown = near();
       document.body.style.setProperty(property, `calc(${height}px + 2rem)`);
       show(shown);
-      for (const { parentElement } of buttons()) if (parentElement) forms.observe(parentElement);
+      for (const footer of buttons()) {
+        const panel = footer.closest('[role="dialog"]');
+        if (panel) panels.observe(panel, { childList: true, subtree: true });
+      }
     } else {
       document.body.style.removeProperty(property);
     }
@@ -290,7 +293,7 @@ function attachToastRegion(region: HTMLElement) {
   observer.observe(region);
   return () => {
     observer.disconnect();
-    forms.disconnect();
+    panels.disconnect();
     document.body.style.removeProperty(property);
     releaseHover();
   };

@@ -1,10 +1,12 @@
 import { expect, type Page } from "@playwright/test";
+import * as z from "zod";
 import { open, test } from "./people.ts";
 import { surveys as en } from "../src/locales/en/surveys.ts";
 import { surveys as ar } from "../src/locales/ar/surveys.ts";
 import { shell as arShell } from "../src/locales/ar/shell.ts";
 import { shell as enShell } from "../src/locales/en/shell.ts";
 import { announcements } from "../src/locales/en/announcements.ts";
+import { calendar } from "../src/locales/en/calendar.ts";
 import { permissions } from "../src/locales/en/permissions.ts";
 import { projects } from "../src/locales/en/projects.ts";
 import { students } from "../src/locales/en/students.ts";
@@ -135,6 +137,34 @@ for (const { name, person, path, save, start, submit, failed } of [
     },
     submit: projects.add,
     failed: projects.notSaved,
+  },
+  {
+    // Its buttons sit in the window itself, not in a form.
+    name: "Calendar event",
+    person: "staff-office",
+    path: "/calendar",
+    save: "calendar/deleteEvent",
+    start: async (page: Page) => {
+      const response = await page.request.post("/rpc/calendar/saveSchoolEvent", {
+        headers: { origin: new URL(page.url()).origin },
+        data: {
+          json: {
+            title: "Journey: never deleted",
+            kind: "event",
+            startsAt: "2027-03-22T17:00:00",
+            endsAt: "2027-03-22T19:00:00",
+            allDay: false,
+            place: "Main hall",
+            note: "Doors open at 4:30. Bring a chair. ".repeat(10),
+            audience: { scope: "school" },
+          },
+        },
+      });
+      const event = z.object({ json: z.object({ id: z.string() }) }).parse(await response.json());
+      await open(page, `/calendar?date=2027-03-22&event=${event.json.id}`);
+    },
+    submit: calendar.popup.deleteAll,
+    failed: "“Journey: never deleted” was not deleted. Try again.",
   },
   {
     name: "Stop messages",
