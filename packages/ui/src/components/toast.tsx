@@ -256,7 +256,21 @@ function attachToastRegion(region: HTMLElement) {
     // The usual corner stack is absolute and leaves the region with no layout height.
     const height = region.offsetHeight;
     if (height) {
+      // A long form gets shorter. Buttons that were on screen, or that a new error just pushed off it,
+      // stay there with the error above them.
+      const buttons = Array.from(
+        document.querySelectorAll(
+          '[role="dialog"][data-open] :is([data-slot="sheet-footer"], [data-slot="dialog-footer"])',
+        ),
+      ).filter((footer) => {
+        const panel = footer.closest('[role="dialog"]');
+        return (
+          panel &&
+          footer.getBoundingClientRect().top < panel.getBoundingClientRect().bottom + height
+        );
+      });
       document.body.style.setProperty(property, `calc(${height}px + 2rem)`);
+      for (const footer of buttons) footer.scrollIntoView({ block: "nearest" });
     } else {
       document.body.style.removeProperty(property);
     }

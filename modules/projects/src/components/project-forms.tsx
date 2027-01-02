@@ -238,7 +238,7 @@ export function NewProjectSheet({
 
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 p-0 sm:max-w-xl">
+      <DialogContent className="flex flex-col gap-0 p-0 sm:max-w-xl">
         <form
           className="flex min-h-0 flex-1 flex-col"
           onSubmit={(e) => {
